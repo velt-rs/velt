@@ -1,0 +1,25 @@
+# Breaking changes and notable changes from 0.1 to 0.2 (working list)
+
+Internal list the CHANGELOG and the blog post are built from. Every agent that changes public API
+appends a bullet under its area: what changed, the migration in one line, and the commit.
+
+## Rust and tooling
+- MSRV is now Rust 1.89 (cosmic-text 0.19 needs it). (integration, `c441a6e`)
+
+## State
+- `Signal` handles carry a generation: `get`/`with` on a disposed signal now panic with a clear message
+  instead of silently reading a reused slot; `set`/`update` on a disposed signal are no-ops. Use
+  `try_get`/`try_with` where a signal may already be gone (timers). `size_of::<Signal<T>>()` is 8
+  bytes (was 4). (state)
+- `Signal::live_count()` is deprecated; use `velt::core::signal_count()`. (state)
+
+## Images and icons
+- `image_rgba(id, w, h, Arc<Vec<u8>>)` is now `image_rgba(w, h, impl Into<Arc<[u8]>>)`: the content
+  is the cache key, no ids. (media)
+- `Icon` has a new variant `Icon::Svg`; exhaustive `match`es over `Icon` need a wildcard arm. (media)
+
+## CLI and templates
+- `velt docs chart|theme|…` cheat sheets moved to `velt docs --quick`; plain words now search the guide. (docs)
+- `velt new` writes one English `AGENTS.md` plus `CLAUDE.md`, `.mcp.json`, a devcontainer, CI and
+  `tests/ui.rs` for every template. (integration, testing)
+- The `data-table` template uses the new `DataTable` (`data_table(rows, search)`). (components)
