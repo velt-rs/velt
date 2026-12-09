@@ -33,10 +33,11 @@ signal handles are `!Send` and slots retire before generation wrap.
 - [ ] 6. **Race – concurrent preference edits lose updates** (`crates/velt-shell/src/cloud.rs:133`): two
   `pref_set_str` calls can read the same JSON snapshot and each replace it. Lock the whole
   read-modify-write per preference file (inter-process lock if processes share it).
-- [ ] 7. **Leak – dropped tickets leave continuations queued** (`crates/velt-core/src/wake.rs:66`):
+- [x] 7. **Leak – dropped tickets leave continuations queued** (`crates/velt-core/src/wake.rs:66`):
   `Deliver::drop` posts a cancellation without waking the consumer, so captures stay alive until unrelated
   activity. Notify on cancellation without setting the rebuild bit; drain mail on notify-only wakes in
   headless mode too.
+  **Done** in `b4d07b6`: a cancellation notifies without the rebuild bit; `park_until` drops expired continuations on wake, so the headless loop needs no change (test `dropped_ticket_wakes_the_sleeping_ui_thread_and_frees_the_continuation`).
 - [ ] 8. **Leak – unmounted state can survive indefinitely** (`component.rs:350`, `ui.rs:129`): cleanup
   needs another rebuild after removal; if the app goes idle the removed hook stays live and a late timer
   can still mutate it. Sweep after the removal build; offer cancellable component-owned timers.
