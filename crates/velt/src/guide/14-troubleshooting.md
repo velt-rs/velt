@@ -108,7 +108,6 @@ Feature-gated as well: `svg`, `icons` and `vector`, or all media features at onc
 | Panic "Signal#… wurde nach `dispose` gelesen" (read after dispose) | a timer or callback outlived its component and reads its `use_state` signal, or a disposed signal is still in use | read with `try_get()` / `try_with(..)` there, or keep the state in a parent or in `main()` |
 | A handler panics with "already borrowed" | reading a signal inside its own `update` closure | read first, then `update`; use the `&mut` value you get |
 | CPU busy, view rebuilds every frame | setting a signal unconditionally in the view | set signals in handlers; in the view only with a change check (`set_if_changed`) |
-| Toasts never appear | no `toaster()` in the tree | add `toaster()` once at the root (`stack().child(content).child(toaster())`) |
 | Focus, animations or input text jump between list rows | elements identified by position | `.key(item.id)` on rows; wrap rows that call `use_state` in `with_key(id, \|\| ..)` |
 | Component state belongs to the wrong item after a condition changes | `use_state` identity is the call site plus call order | call hooks unconditionally, or wrap in `with_key` |
 | Background result never shows | UI not woken | load with `use_resource`, use `cloud::spawn_bg` (wakes automatically) or call `wake_ui()` after sending |

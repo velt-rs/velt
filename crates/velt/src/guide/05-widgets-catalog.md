@@ -398,17 +398,13 @@ Space too). `.icon(..)` and `.height(..)` (default 168) adjust it.
 
 ### Toasts *kit*
 
-Mount `toaster()` **once** at the root, then call the `toast*` functions from anywhere on the UI
-thread (handlers, timers):
+Call the `toast*` functions from anywhere on the UI thread (handlers, timers). The toast stack
+appears on top of the app by itself, bottom right; there is nothing to mount:
 
 ```rust
 use velt::prelude::*;
 
-fn root(content: Element) -> Element {
-    stack().full().child(content).child(toaster())
-}
-
-let ui = root(button_primary("Save").on_click(|_| toast_success("Saved")));
+let ui = button_primary("Save").on_click(|_| toast_success("Saved"));
 # let _ = ui;
 ```
 

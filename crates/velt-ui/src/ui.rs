@@ -112,6 +112,8 @@ thread_local! {
     static TOGGLE_INSPECTOR: Cell<bool> = const { Cell::new(false) };
     static WINDOW_METRICS: Cell<WindowMetrics> = Cell::new(WindowMetrics::default());
     static FOCUS_REQUEST: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// Ebenen über jeder App (`add_root_layer`).
+    static ROOT_LAYERS: RefCell<Vec<(&'static str, LayerFn)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Aktuelle Fenster-Metriken (SafeArea, Traffic-Lights, Eckenradius, Fokus, Vollbild).
@@ -139,10 +141,42 @@ pub fn request_frame() {
 /// Tastaturfokus auf das Element mit dieser `.test_id(..)` legen – im nächsten Frame, also auch
 /// aus einem Handler heraus: `button("Umbenennen").on_click(|_| focus("name"))`. Ist das Element
 /// selbst nicht fokussierbar, bekommt das erste fokussierbare darin den Fokus (das Textfeld in
-/// `input(..)`). Gibt es keins, steht eine Warnung im Log. Beim Erscheinen: `.autofocus()`.
+/// `search_input(..)`). Gibt es keins, steht eine Warnung im Log. Beim Erscheinen: `.autofocus()`.
 pub fn focus(test_id: &str) {
     FOCUS_REQUEST.with(|f| *f.borrow_mut() = Some(test_id.to_string()));
     request_frame();
+}
+
+/// Baut eine Ebene über der App (`add_root_layer`).
+type LayerFn = fn() -> Option<Element>;
+
+/// Eine Ebene über jeder App, ohne dass die App sie einhängt – so erscheint der Toast-Stapel aus
+/// velt-kit. `build` läuft nach jedem Aufbau der View; ihr Element hängt als letztes Kind an der
+/// Wurzel (ein Portal oder versteckt, damit es dort keinen Platz einnimmt). `None` = gerade
+/// nichts. Je `key` einmal; weitere Aufrufe ändern nichts.
+pub fn add_root_layer(key: &'static str, build: fn() -> Option<Element>) {
+    let added = ROOT_LAYERS.with(|l| {
+        let mut l = l.borrow_mut();
+        let new = !l.iter().any(|(k, _)| *k == key);
+        if new {
+            l.push((key, build));
+        }
+        new
+    });
+    if added {
+        request_rebuild();
+    }
+}
+
+/// Angemeldete Ebenen an die frisch gebaute Wurzel hängen (ohne Allokation, wenn keine da sind).
+fn append_root_layers(root: &mut Element) {
+    let n = ROOT_LAYERS.with(|l| l.borrow().len());
+    for i in 0..n {
+        let Some((key, build)) = ROOT_LAYERS.with(|l| l.borrow().get(i).copied()) else { break };
+        if let Some(layer) = build() {
+            root.children.push(layer.key(key));
+        }
+    }
 }
 
 /// View im nächsten Frame neu bauen (für Dauer-Animationen, die vom Build abhängen).
@@ -519,7 +553,14 @@ impl Ui {
             WINDOW_METRICS.with(|w| w.set(self.window));
             let mut cx = Cx { stats: &self.stats, viewport: self.viewport, window: self.window, time };
             // Eine panische View lässt den letzten guten Baum stehen – die App läuft weiter.
-            if let Some(mut el) = guard("View", || velt_core::signal::build_scope(|| view(&mut cx))) {
+            let built = guard("View", || {
+                velt_core::signal::build_scope(|| {
+                    let mut root = view(&mut cx);
+                    append_root_layers(&mut root);
+                    root
+                })
+            });
+            if let Some(mut el) = built {
                 resolve_text(&mut el, &TextProps::default());
                 // Unveränderte Teilbäume behalten ihre Messungen – das Layout misst nur Geändertes.
                 if let Some(mut old) = self.root.take() {
@@ -2380,8 +2421,8 @@ mod tests {
         );
     }
 
-    /// `.autofocus()` greift beim Erscheinen (auch im Wrapper `input(..)`), danach nicht mehr;
-    /// `focus(test_id)` setzt den Fokus aus Code.
+    /// `.autofocus()` greift beim Erscheinen, danach nicht mehr; `focus(test_id)` setzt den Fokus
+    /// aus Code, auch in das Feld eines Wrappers (`search_input`).
     #[test]
     fn autofocus_und_focus_per_test_id() {
         let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -2398,7 +2439,7 @@ mod tests {
                 .full()
                 .p(20.0)
                 .gap(12.0)
-                .child(input(mail, "Mail").test_id("mail"))
+                .child(crate::widgets::search_input(mail, "Mail").test_id("mail"))
                 .child_if(show.get(), || input(name, "Name").autofocus().test_id("name"))
                 .child(button_outline("Leer").test_id("blank"))
         };

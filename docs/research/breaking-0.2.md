@@ -42,6 +42,8 @@ appends a bullet under its area: what changed, the migration in one line, and th
 - New `scroll_x()`. Shift+mouse wheel now scrolls horizontally on every platform (macOS already
   did); on Windows/Linux it no longer scrolls a vertical `scroll()`. A trackpad gesture stays
   with the scroll area it started in. (api-1)
+- Toasts appear without `toaster()`; `toaster()` is deprecated and returns an empty element
+  (remove `.child(toaster())`). The stack is always the topmost layer. (api-1)
 - Event handlers (`on_click`, `on_press`, `on_drag`, `on_hover`, `on_pointer_move`,
   `on_context_menu`, `on_submit`, `on_change`) and the kit callbacks (`on_select`, `action`,
   `on_activate`, `CommandItem::new` …) now accept closures with any return type, so

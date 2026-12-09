@@ -171,6 +171,9 @@ pub mod prelude {
     pub use velt_ui::{card_box, hstack, vstack, zstack};
     // Komponenten-Kit (Feature `kit`, Paket `velt-kit`) – explizit, damit nichts mehrdeutig wird.
     #[cfg(feature = "kit")]
+    #[allow(deprecated)]
+    pub use velt_kit::toaster;
+    #[cfg(feature = "kit")]
     pub use velt_kit::{
         AlertDialog, Carousel, Column, CommandItem, DataTable, Date, DateRange, DropZone, Glyph, InputGroup, InputOtp,
         Item, MenuEntry, NavItem, Pane, PropertyGrid, Resizable, SelectionMode, SheetSide, Sidebar, SidebarItem,
@@ -184,8 +187,8 @@ pub mod prelude {
         rating, rating_display, resizable_h, resizable_v, separator_vertical, sheet, sheet_with_size, sidebar,
         sidebar_trigger, slider_range, slider_with, star, status_bar, status_indicator, status_item, stepper, steps,
         steps_detailed, table, tag_input, time_picker, toast, toast_error, toast_info, toast_loading, toast_success,
-        toast_warning, toaster, toggle_button, toggle_group, toggle_group_icons, toggle_group_multi, toolbar,
-        toolbar_button, toolbar_separator, toolbar_toggle, tree_view, update_toast, use_table_state,
+        toast_warning, toggle_button, toggle_group, toggle_group_icons, toggle_group_multi, toolbar, toolbar_button,
+        toolbar_separator, toolbar_toggle, tree_view, update_toast, use_table_state,
     };
 }
 

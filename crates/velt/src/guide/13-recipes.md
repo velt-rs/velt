@@ -112,7 +112,7 @@ let page = col()
 ```
 
 When the dialog opens, its first text field gets keyboard focus; Tab stays inside, Escape and
-a click outside close it. Mount `toaster()` once at the root for the toast (recipe 4).
+a click outside close it. The toast appears on its own.
 
 ## 3. Confirm before deleting
 
@@ -189,7 +189,6 @@ fn editor(doc: Signal<String>, saved: Signal<String>) -> Element {
                 )
                 .child(textarea(doc, "Write something …").grow(1.0)),
         )
-        .child(toaster()) // once, at the root
 }
 
 # let _ = editor(Signal::new(String::new()), Signal::new(String::new()));
@@ -605,8 +604,7 @@ let root = stack()
         false
     })
     .child(text("⌘K opens the palette"))
-    .child(command_palette(open, query, &commands))
-    .child(toaster());
+    .child(command_palette(open, query, &commands));
 # let _ = root;
 ```
 

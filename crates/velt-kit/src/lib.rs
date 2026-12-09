@@ -8,7 +8,7 @@
 //! komplett auf Design-Tokens (`theme()`) und denselben Feder-Mikrointeraktionen wie
 //! das Basis-Kit in [`velt_ui::widgets`]:
 //!
-//! - **Feedback:** [`toast`] / [`toaster`] (Sonner-Stapel), [`empty_state`], [`progress_circle`],
+//! - **Feedback:** [`toast`] (Sonner-Stapel, erscheint von selbst), [`empty_state`], [`progress_circle`],
 //!   [`avatar_group`], [`drop_zone`]
 //! - **Menüs:** [`context_menu`], [`dropdown_menu`], [`menubar`] mit Tastatur-Navigation,
 //!   Befehlspalette [`command`] / [`command_dialog`]
@@ -27,9 +27,7 @@
 //! ```ignore
 //! use velt::prelude::*;
 //!
-//! stack().full()
-//!     .child(button_primary("Speichern").on_click(|_| toast_success("Gespeichert")))
-//!     .child(toaster()) // einmal an der Wurzel
+//! button_primary("Speichern").on_click(|_| toast_success("Gespeichert"))
 //! ```
 
 use std::cell::Cell;
@@ -92,9 +90,11 @@ pub use resizable::{Pane, Resizable, resizable_h, resizable_v};
 pub use sidebar::{Item, Sidebar, SidebarItem, item, sidebar, sidebar_trigger};
 pub use sliders::{slider_range, slider_with};
 pub use time::{Time, TimePicker, time_picker};
+#[allow(deprecated)]
+pub use toast::toaster;
 pub use toast::{
     Toast, ToastId, ToastKind, dismiss_all_toasts, dismiss_toast, toast, toast_error, toast_info, toast_loading,
-    toast_success, toast_warning, toaster, update_toast,
+    toast_success, toast_warning, update_toast,
 };
 
 /// Rückruf ohne Argumente (Menüpunkt, Toast-Aktion …).

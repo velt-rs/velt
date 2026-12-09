@@ -1135,7 +1135,7 @@ impl Element {
         self
     }
     /// Bekommt den Tastaturfokus, sobald es erscheint (Dialog öffnet sich, Seite wechselt) – das
-    /// Element selbst oder das erste fokussierbare darin, z. B. das Textfeld in `input(..)`.
+    /// Element selbst oder das erste fokussierbare darin, z. B. das Textfeld in `search_input(..)`.
     /// Danach entscheidet der Nutzer; erst wenn das Element verschwindet und wiederkommt, greift
     /// es erneut. Fokus aus einem Handler heraus: [`focus`](crate::focus).
     pub fn autofocus(mut self) -> Self {

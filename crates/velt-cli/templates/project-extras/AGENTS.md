@@ -96,7 +96,7 @@ MCP clients get the same as tools: `.mcp.json` starts `velt mcp` (`velt_build`, 
     Ready-made screens and components: `velt list`, then `velt add <package>`.
 20. Widget labels take `&str` (`button(&label)`); text helpers take `String`, `&str` or a
     signal (`text(count)`).
-21. Mount `toaster()` once at the root, otherwise toasts never show.
+21. Toasts (`toast_success(..)` …) show up on their own; there is no `toaster()` to mount.
 22. Dialogs and sheets are driven by an `open: Signal<bool>`; close them by setting it to
     `false`. A modal focuses its first text field when it opens.
 23. `.on_submit(..)`, `.on_change(..)`, `.secure()` and `.multiline(..)` work on text fields

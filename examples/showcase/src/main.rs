@@ -320,7 +320,6 @@ fn app(s: S, cx: &mut Cx) -> Element {
         .child(share_dialog(s))
         .child(command_dialog(s))
         .child(toasts(s))
-        .child(toaster())
 }
 
 fn sidebar(s: S) -> Element {

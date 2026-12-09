@@ -1,5 +1,4 @@
-//! `.on_change(..)` an Auswahl-Widgets: Wert als Text, nur bei echter Änderung, auch per Tastatur
-//! und über einen Wrapper.
+//! Widget-API im Zusammenspiel: `.on_change(..)` an Auswahl-Widgets, Toasts ohne `toaster()`.
 #![cfg(all(feature = "testing", feature = "kit"))]
 
 use velt::prelude::*;
@@ -9,6 +8,8 @@ fn last(seen: Signal<Vec<String>>) -> String {
     seen.with(|s| s.last().cloned().unwrap_or_default())
 }
 
+/// `.on_change(..)`: Wert als Text, nur bei echter Änderung, auch per Tastatur und über einen
+/// Wrapper.
 #[test]
 fn on_change_an_auswahl_widgets() {
     let wifi = Signal::new(false);
@@ -89,5 +90,24 @@ fn on_change_an_auswahl_widgets() {
     let c = switches[1].center();
     app.click(&format!("{},{}", c.x, c.y));
     assert_eq!(last(seen), "notify=true");
+    app.assert_no_errors();
+}
+
+/// Toasts erscheinen von selbst (kein `toaster()` in der View) und nicht doppelt, wenn alter Code
+/// `toaster()` noch einhängt.
+#[test]
+fn toasts_ohne_toaster() {
+    let mut app = TestApp::new(|_| {
+        col().p(16.0).child(button_primary("Save").on_click(|_| toast_success("Saved to disk")))
+    });
+    app.click("Save");
+    app.assert_visible("Saved to disk");
+
+    #[allow(deprecated)]
+    let mut old = TestApp::new(|_| {
+        stack().full().child(button_primary("Save").on_click(|_| toast("Saved again"))).child(toaster())
+    });
+    old.click("Save");
+    assert_eq!(old.find_all("Saved again").len(), 1, "genau ein Stapel");
     app.assert_no_errors();
 }

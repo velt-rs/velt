@@ -303,7 +303,6 @@ item pages of the API reference; the chapters linked per group explain how the p
 
 | Item | Description |
 |---|---|
-| `toaster()` | the toast stack; mount once at the root |
 | `toast(title)` | neutral toast |
 | `toast_success(title)` / `toast_error(title)` / `toast_info(title)` / `toast_warning(title)` | colored toasts |
 | `toast_loading(title)` | toast with spinner that stays until updated |
@@ -448,6 +447,8 @@ with the feature `testing` under `[dev-dependencies]`.
 ## Outside the prelude
 
 `velt::ui::clipboard` (`set`, `get`), `velt::ui::raw_input` (unstyled text field),
+`velt::ui::ChangeSlot` and `.change_slot(..)` (`.on_change` for your own selection widgets),
+`velt::ui::add_root_layer` (a layer on top of every app, like the toast stack),
 `velt::ui::form::parse_number`, `velt::ui::decode_image` (pixels of an encoded image),
 `velt::ui::set_image_cache_budget` and `velt::ui::image_cache_usage` (image memory),
 `velt::secrets` (feature `secrets`), `velt::update`

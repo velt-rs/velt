@@ -67,7 +67,7 @@ without border, height or focus ring.
   trap focus: opening one focuses its first text field, Tab stays inside, screen readers see
   only the modal, and focus returns to the previous element when it closes.
 - `.autofocus()` focuses an element when it appears: the element itself or the first
-  focusable one inside it (the text field of `input(..)`). It fires once per appearance, then
+  focusable one inside it (the text field of `search_input(..)`). It fires once per appearance, then
   the user decides. Inside a dialog it picks that field instead of the first one.
 - `focus("test_id")` moves focus from code, e.g. in a click handler: on the next frame the
   element with that `.test_id(..)` (or the first focusable element inside it) gets focus. An
