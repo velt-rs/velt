@@ -48,6 +48,29 @@ pub fn http_get(url: &str, headers: &[(&str, &str)]) -> Result<String, String> {
     resp.body_mut().read_to_string().map_err(|e| format!("HTTP Body lesen: {e}"))
 }
 
+/// Synchrones HTTP GET für Binärdaten (Bilder, Dateien) – höchstens 64 MB.
+#[cfg(feature = "cloud")]
+pub fn http_get_bytes(url: &str, headers: &[(&str, &str)]) -> Result<Vec<u8>, String> {
+    let mut req = agent().get(url);
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    let mut resp = req.call().map_err(|e| format!("HTTP GET {url}: {e}"))?;
+    resp.body_mut().with_config().limit(64 << 20).read_to_vec().map_err(|e| format!("HTTP Body lesen: {e}"))
+}
+
+/// Bild aus dem Netz (PNG, JPEG, GIF, WebP, SVG): geladen, sobald es sichtbar wird – im
+/// Hintergrund, mit Platzhalter und Einblenden, je URL einmal (Cache mit Speicherbudget).
+///
+/// ```ignore
+/// cloud::image_url("https://example.com/avatar.png").size(40.0, 40.0).rounded_full()
+/// ```
+#[cfg(feature = "cloud")]
+pub fn image_url(url: &str) -> velt_ui::Element {
+    let u = url.to_owned();
+    velt_ui::image_loader(url, move || http_get_bytes(&u, &[]))
+}
+
 /// Synchrones HTTP POST JSON (z. B. für OpenAI/Anthropic/Cloudflare Worker APIs).
 #[cfg(feature = "cloud")]
 pub fn http_post_json(url: &str, json_body: &str, headers: &[(&str, &str)]) -> Result<String, String> {

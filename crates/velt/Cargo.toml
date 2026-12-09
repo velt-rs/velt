@@ -25,8 +25,20 @@ cloud = ["velt-shell/cloud"]
 updater = ["velt-shell/updater", "dep:velt-update"]
 # API-Keys & Tokens im System-Schlüsselbund (`velt::secrets`).
 secrets = ["velt-shell/secrets"]
-# Alles zusammen (Cloud + Auto-Updater + Schlüsselbund).
-full = ["cloud", "updater", "secrets"]
+# Vektorpfade im Canvas (`VectorPath`, `fill_path`, `stroke_path`) – nur tiny-skia.
+vector = ["velt-ui/vector"]
+# SVG: `svg(…)`, `svg_file(…)`, SVG in `image_*`, eigene SVG-Icons (`Icon::svg`); enthält `vector`.
+svg = ["vector", "velt-ui/svg"]
+# Lucide-Icon-Set (2000+ Icons, ISC) als `lucide::name()`; enthält `svg`.
+icons = ["svg", "velt-ui/icons"]
+# Animierte und statische GIFs.
+gif = ["velt-ui/gif"]
+# WebP (verlustbehaftet, verlustfrei, animiert).
+webp = ["velt-ui/webp"]
+# Alles für Bilder und Vektorgrafik.
+media = ["svg", "icons", "gif", "webp"]
+# Alles zusammen (Cloud + Auto-Updater + Schlüsselbund + Medien).
+full = ["cloud", "updater", "secrets", "media"]
 
 [dependencies]
 velt-core.workspace = true
