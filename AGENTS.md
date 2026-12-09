@@ -15,20 +15,24 @@ test runner and a signed delta updater. Background and design decisions: `ARCHIT
 
 | Path | What lives there |
 |---|---|
-| `crates/velt-core` | no dependencies: `Signal` (`signal.rs`), geometry (`geom.rs`), OKLCH `Color` (`color.rs`), `Spring` (`motion.rs`), hot-patch registry for `velt dev` (`hot.rs`) |
+| `crates/velt-core` | no dependencies: `Signal` (`signal.rs`), geometry (`geom.rs`), OKLCH `Color` (`color.rs`), `Spring` (`motion.rs`), hot-patch registry for `velt dev` (`hot.rs`), devtools discovery files shared by app and CLI (`devtools.rs`) |
 | `crates/velt-text` | text shaping and layout cache on cosmic-text, `FontFamily`, `TextAlign` |
-| `crates/velt-render` | wgpu renderer: scene (`scene.rs`), pipelines (`renderer.rs`), glyph atlas, WGSL shaders in `shaders/` |
-| `crates/velt-ui` | the UI runtime: `element.rs` (builder API), `layout.rs`, `paint.rs`, `ui.rs` (frame loop, input, focus, hit-testing, tree dump), `component.rs` (hooks, memo), `widgets.rs` (core widgets), `theme.rs`, `tw.rs` (Tailwind parser), `style.rs`, `overlay.rs` (portals), `charts.rs`, `form.rs`, `router.rs`, `i18n.rs`, `a11y.rs`, `inspector.rs` |
+| `crates/velt-render` | wgpu renderer: scene (`scene.rs`), pipelines (`renderer.rs`), glyph atlas, WGSL shaders in `shaders/`, adapter choice for offscreen rendering incl. software GPUs (`offscreen.rs`) |
+| `crates/velt-ui` | the UI runtime: `element.rs` (builder API), `layout.rs`, `paint.rs`, `ui.rs` (frame loop, input, focus, hit-testing, tree dump), `component.rs` (hooks, memo), `widgets.rs` (core widgets), `theme.rs`, `tw.rs` (Tailwind parser), `style.rs`, `overlay.rs` (portals), `charts.rs`, `form.rs`, `router.rs`, `i18n.rs`, `a11y.rs`, `inspector.rs`, `devtools.rs` (selectors, tree text/JSON, logs for the devtools) |
 | `crates/velt-kit` | component kit (feature `kit`, on by default): toasts, menus, pickers (combobox, date), overlays (sheet, drawer, hover card), navigation, inputs, glyphs, `Date` |
-| `crates/velt-shell` | platform layer: `App` + winit event loop (`lib.rs`), headless runner and script language (`headless.rs`), macOS specifics, AccessKit bridge, `cloud`, `os`, `secrets`, in-app updater (`updater.rs`) |
+| `crates/velt-shell` | platform layer: `App` + winit event loop (`lib.rs`), headless runner and server (`headless.rs`), one command executor for script steps and live devtools commands (`devtools_exec.rs`), the devtools endpoint (`devtools.rs`), macOS specifics, AccessKit bridge, `cloud`, `os`, `secrets`, in-app updater (`updater.rs`) |
 | `crates/velt-update` | update library: manifest, Ed25519 keys, bsdiff patches, atomic bundle swap, rollback guard |
 | `crates/velt` | facade crate: re-exports, `prelude`, crate docs (`lib.rs`) and the **guide** (`src/guide/*.md`) |
-| `crates/velt-cli` | the `velt` binary: `main.rs` (new, dev, bundle, install, keygen, release, doctor), `registry.rs` (add, list, search, installable component sources, app `AGENTS.md`), `plugin.rs` (plugin template), `docs.rs` (`velt docs`), `guide/` (generated copy of the guide), `templates/project-extras/` (files for new projects) |
+| `crates/velt-cli` | the `velt` binary: `main.rs` (dispatch, `velt --help`, bundle, install, keygen, release), `new.rs` + `extras.rs` (`velt new`, project extras), `templates/project-extras/` (AGENTS.md, CLAUDE.md, .mcp.json, CI, devcontainer for new projects), `registry.rs` (add, list, search, installable component sources), `plugin.rs` (plugin template), `dev.rs` (`velt dev`), `docs.rs` + `guide/` (`velt docs`, generated copy of the guide), `doctor.rs`, `selfupdate.rs`, `devtools_cli.rs` (`velt devtools`), `mcp.rs` + `mcp/` (`velt mcp`) |
 | `examples/hello` | minimal app used by CI click tests |
 | `examples/showcase` | every component on pages (`--page overview|components|motion|lists|typography|glass|kit`) |
 | `examples/good-harness`, `examples/bench-app`, `examples/bench` | larger demo app and benchmarks (not published) |
 | `website/` | static website, `llms.txt`, `llms-full.txt` (generated) |
 | `scripts/build-llms.sh` | regenerates `velt-cli/guide/` and the llms files from the guide |
+| `docs/ai/` | for AI agents: `devtools.md` (endpoint protocol, `velt devtools`), `mcp.md` (`velt mcp` tools), `cloud-agents.md` (containers, CI, software rendering) |
+| `docker/dev/Dockerfile`, `.devcontainer/`, `scripts/cloud-setup.sh` | dev image and setup for machines without GPU or display (Codespaces, cloud agents, CI) |
+| `install.sh`, `install.ps1`, `docs/install.md` | one-line installers for the CLI |
+| `scripts/release.sh`, `scripts/release-package.sh`, `scripts/release-rehearsal.sh`, `docs/release.md` | release checks, archives, a full local rehearsal; `.github/workflows/release.yml` and `docker.yml` |
 
 Dependencies point downwards only: `velt-text` and `velt-render` build on `velt-core`;
 `velt-ui` on those three; `velt-kit` and `velt-shell` on `velt-ui` (the shell also on
@@ -43,8 +47,11 @@ Dependencies point downwards only: `velt-text` and `velt-render` build on `velt-
 | new kit component | `velt-kit/src/<area>.rs`, export in `velt-kit/src/lib.rs` **and** add it to the explicit kit list in `crates/velt/src/lib.rs` (`prelude`) |
 | new Tailwind class | `parse_token` in `velt-ui/src/tw.rs` + the class table in guide chapter 03 (`scripts/build-llms.sh --check` fails otherwise) |
 | new theme token | `velt-ui/src/theme.rs` (`Theme` fields, `token()`, `token_names()`, CSS parsing) |
-| new headless script step or flag | `velt-shell/src/headless.rs` (parser, validation, tests) + guide chapter 10 |
-| new CLI command or flag | `velt-cli/src/main.rs` (dispatch + `print_help`) + guide chapter 11 |
+| new headless script step or flag | `velt-shell/src/headless.rs` / `devtools_exec.rs` (parser, validation, tests) + guide chapter 10 |
+| new devtools command | `velt-shell/src/devtools_exec.rs`, then `velt-cli/src/devtools_cli.rs`, the MCP tool in `velt-cli/src/mcp/tools.rs` and `docs/ai/devtools.md` / `mcp.md` |
+| new CLI command or flag | `velt-cli/src/main.rs` (`COMMANDS`, dispatch, `HELP`) + the command's own `print_help` + guide chapter 11 |
+| files every new project gets | `velt-cli/templates/project-extras/` (placeholders in `extras.rs`) |
+| MSRV | `rust-version` in `Cargo.toml` and the copies in `install.sh`, `install.ps1`, `scripts/cloud-setup.sh`, guide chapter 01, this file, `docs/ai/cloud-agents.md` (`scripts/release.sh check` and a `velt doctor` test compare them) |
 | text shown to users | built-in strings go through `i18n` keys with English and German texts |
 
 Every public API change also updates the guide (chapters 05/15 list every widget and prelude
@@ -67,7 +74,16 @@ scripts/build-llms.sh --check
 Faster loops while working on one crate: `cargo test -p velt-ui`, `cargo test -p velt --doc`
 (the guide's code samples), `cargo clippy -p velt-cli --all-targets -- -D warnings`.
 Linux needs `libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev
-libdbus-1-dev pkg-config`. The toolchain is stable Rust, edition 2024, MSRV 1.89.
+libdbus-1-dev pkg-config`. The toolchain is stable Rust, edition 2024, MSRV 1.89 (CI job `msrv`
+checks the workspace with exactly that version). Without GPU or display (containers, cloud
+agents): `bash scripts/cloud-setup.sh` or the dev image, see `docs/ai/cloud-agents.md`.
+
+The CLI also ships for Windows and Linux: `scripts/release-cross-clippy.sh` runs clippy for
+`velt-cli` on `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu` from any host (stand-ins
+replace the target C compiler that `qbsdiff`'s C code would need; details in `docs/release.md`).
+
+Workflows (`.github/workflows/*.yml`) are linted with actionlint:
+`docker run --rm -v "$PWD:/repo:ro" --workdir /repo rhysd/actionlint:latest`.
 
 ## Visual verification (headless)
 
@@ -82,9 +98,22 @@ cargo run -p hello -- --script "click-text +1; click-text +1; wait 10; assert-te
 ```
 
 Script steps, flags, exit codes and the tree schema are in guide chapter 10
-(`velt docs testing`). CI renders the showcase pages and runs click tests in the
-`headless-screens` job; keep those scripts passing. Screenshots in `docs/screenshots/` are
-committed on purpose; other `*.png` files are git-ignored.
+(`velt docs testing`). CI renders the showcase pages and runs click tests in the `headless` job
+(macOS with Metal, Linux with software rendering, `--locale de-DE`); keep those scripts passing.
+Screenshots in `docs/screenshots/` are committed on purpose; other `*.png` files are git-ignored.
+No GPU? `VELT_GPU=software` with Mesa's lavapipe installed renders the same way.
+
+To drive a *running* app instead of a one-shot script, start it with devtools and talk to it:
+
+```sh
+cargo run -p velt-cli -- dev --bin hello           # or without a window: VELT_HEADLESS=1 cargo run -p hello
+cargo run -p velt-cli -- devtools tree             # UI tree with #test_ids and coordinates
+cargo run -p velt-cli -- devtools click "Dialog testen"
+cargo run -p velt-cli -- devtools screenshot /tmp/now.png
+```
+
+`velt mcp` offers the same as MCP tools (`docs/ai/mcp.md`); `velt_run {"bin": "showcase"}`
+starts an example of this workspace.
 
 ## Conventions
 
@@ -119,3 +148,15 @@ committed on purpose; other `*.png` files are git-ignored.
   as `[Text](crate::guide::module_name)`.
 - Item docs (`///`) in the engine crates stay short and German; the `velt` crate front page is
   English.
+
+## Releases
+
+`docs/release.md` describes the whole path. Before a release, rehearse it locally as a fresh user
+(installer, `velt doctor`, `velt new`, build, screenshot, `velt dev`, `velt add`, `velt bundle`,
+`velt self-update`) – nothing is uploaded:
+
+```sh
+scripts/release-rehearsal.sh start        # build, package crates, serve the release locally
+scripts/release-rehearsal.sh run          # --no-bundle skips the macOS .app step
+scripts/release-rehearsal.sh clean
+```

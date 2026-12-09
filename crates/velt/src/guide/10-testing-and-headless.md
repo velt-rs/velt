@@ -27,9 +27,17 @@ cargo run -- --dump-tree - | jq '.root'
 
 Apps that need these flag names themselves can opt out with `App::new(..).cli_flags(false)`.
 
-Headless runs on the same GPU code path as the window, so it needs a GPU adapter. Velt's own
-CI renders its screenshots on `macos-latest` runners; on Linux machines without a GPU, a
-software Vulkan driver (Mesa's lavapipe, package `mesa-vulkan-drivers`) can stand in.
+`--headless` (or the environment variable `VELT_HEADLESS=1`, which also works with
+`cli_flags(false)`) is the long-running variant: the app stays offscreen and serves its devtools
+until it is told to `quit`, so `velt devtools` or `velt mcp` can drive it step by step – see
+[The `velt` CLI](crate::guide::cli).
+
+Headless runs on the same GPU code path as the window and needs a GPU adapter – a software one
+is enough. On machines without a GPU (CI runners, containers, cloud agents) Velt picks Mesa's
+lavapipe or llvmpipe by itself (Debian/Ubuntu: `mesa-vulkan-drivers`, plus fonts such as
+`fonts-inter` and `fonts-noto-core`); `VELT_GPU=software` forces software rendering so
+screenshots look the same on every machine. Velt's own CI renders its screenshots on macOS
+(Metal) and on Linux without a GPU this way.
 
 ## Make your UI scriptable
 
@@ -148,6 +156,9 @@ Use the rectangles to compute `click <x> <y>` targets for elements without a tes
 4. Assert what matters with `assert-text` / `assert-id`, so the check can run again in CI.
 5. When something is not where you expect it, read `--dump-tree` instead of guessing
    coordinates.
+6. To work with a running app instead of one-shot runs, keep `velt dev` open (or start the app
+   with `--headless`) and use `velt devtools tree`, `velt devtools click '#id'`,
+   `velt devtools screenshot /tmp/now.png` – or the same as tools through `velt mcp`.
 
 ## In CI
 
@@ -166,7 +177,9 @@ Use the rectangles to compute `click <x> <y>` targets for elements without a tes
 ```
 
 The step fails with exit code 1 when an assertion fails, and the uploaded screenshot shows
-the state at the failure.
+the state at the failure. Projects from `velt new` already contain such a workflow
+(`.github/workflows/ci.yml`): format, clippy, tests and dark/light screenshots on Linux without
+a GPU.
 
 ## Testing logic without rendering
 

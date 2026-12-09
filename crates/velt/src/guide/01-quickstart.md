@@ -17,12 +17,14 @@ sudo apt-get install libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev \
 
 ```sh
 cargo install velt-cli   # installs the `velt` binary
-velt doctor              # checks Rust, signing tools and the environment
+velt doctor              # checks Rust, the C toolchain, GPU and the environment
 ```
 
-The CLI is optional — Velt is a normal crate (`cargo add velt`) — but it creates projects,
-rebuilds on save, patches literals live, bundles `.app`/`.dmg` files and prints this guide
-(`velt docs`).
+Every GitHub release also has prebuilt binaries and a one-line installer (`install.sh`,
+`install.ps1`) that sets up Rust as well. The CLI is optional — Velt is a normal crate
+(`cargo add velt`) — but it creates projects, rebuilds on save, patches literals live, lets you
+and AI agents drive the running app (`velt devtools`, `velt mcp`), bundles `.app`/`.dmg` files
+and prints this guide (`velt docs`).
 
 ## Create a project
 
@@ -34,7 +36,9 @@ velt dev                                 # run; rebuild on save, live-patch lite
 ```
 
 `velt new` writes `Cargo.toml` (with the `velt` dependency and tuned build profiles),
-`src/main.rs`, a `.gitignore` and `AGENTS.md`/`CLAUDE.md` with instructions for coding agents.
+`src/main.rs`, `README.md`, a `.gitignore`, `AGENTS.md`/`CLAUDE.md` with instructions for
+coding agents, `.mcp.json` for `velt mcp`, a CI workflow with headless screenshots and a dev
+container – see [The `velt` CLI](crate::guide::cli).
 
 To add Velt to an existing crate instead: `cargo add velt`.
 

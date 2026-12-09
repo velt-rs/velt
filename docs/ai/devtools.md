@@ -135,11 +135,11 @@ also see what is visible behind it.
 | `drag` | `from`, `to` (selector objects or text) or `x1`,`y1`,`x2`,`y2`; `steps` (10) | `{"from", "to"}` |
 | `focus` | selector | `{"target"}` |
 | `wait` | `ms`, or `frames`, or selector + `gone` + `timeout_ms` (5000) | `waited_ms`, `found` / `gone` |
-| `assert` | selector, `gone` | `{"found"}` or `{"gone": true}` – `not_found` if not satisfied |
+| `assert` | selector, `gone` | `{"found"}` or `{"gone": true}` – else `not_found` (missing) or `failed` (with `gone`: still visible) |
 | `resize` | `w`, `h` (pt) | `{"viewport"}` |
 | `theme` | `mode`: `light`, `dark`, `system` | `{"theme"}` |
 | `locale` | `locale`, e.g. `en-US` | `{"locale"}` |
-| `logs` | `since` (sequence number), `limit` (100), `level` | `{"entries", "last", "dropped"}` |
+| `logs` | `since` (sequence number, exclusive; 0 = the newest `limit` entries), `limit` (100), `level` | `{"entries", "last", "dropped"}` – `last` is the newest sequence number; to continue, pass the highest `seq` you received (`last` unless `limit` cut the list) |
 | `perf` | `reset`, `ms` (keep rendering this long first) | CPU frame times p50/p95/max, fps, rebuilds, relayouts, elements, GPU instances, `debug_build`, `hints` |
 | `inspect` | selector | layout rect, padding/gap/alignment, colors, radius, handlers, role, states, `path` |
 | `state` | `limit` (100) | `exposed` signals, `hooks` (`use_state` with call site), other `signals` |
