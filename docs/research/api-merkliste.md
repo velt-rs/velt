@@ -1,0 +1,75 @@
+# API issue list (v0.2 consistency pass)
+
+Collected by the docs agent while writing the guide (2026-12-09). Each item has a proposed fix.
+Agents that fix an item mark it `[x]` and add the commit or a short note. Items marked
+**owner:** belong to a specific agent and should not be touched by others.
+
+**Theme**
+- [ ] 1. `App::theme(t)` is overwritten in windowed mode (it works headless) → have it install a recipe, or add `App::theme_recipe`.
+- [ ] 2. `token_names()` returns snake_case but `token()` expects kebab-case → accept both.
+- [ ] 3. `ThemeMode::label()` returns German only → go through i18n keys.
+
+**Tailwind (`.tw`)**
+- [ ] 4. Unknown classes are silently ignored (`inline-flex`, `space-y-*`, `gap-x-*`, `border-4`, `rounded-t-*`, `dark:` …) → warn in debug builds and add aliases.
+- [ ] 5. The color whitelist misses `sidebar-primary-foreground`, `sidebar-accent-foreground`, `sidebar-ring`, `success/warning/info-foreground`, `shadow`, `overlay`, `glass` → derive it from `Theme::token_names()`.
+- [ ] 6. `tw` only takes `&'static str` → error message pointing to `tw_dyn`.
+
+**Naming and signatures**
+- [ ] 7. `Element::shadows([Shadow; 2])` but `Visual::shadows(a, b)` → one signature.
+- [ ] 8. Many aliases: `input`/`text_input`, `switch`/`toggle`, `separator`/`divider`, `button_danger`/`button_destructive`, `stepper`/`number_input`, `kids`/`children`, `animate`/`transition`, `appear`/`enter` → one canonical name each plus `#[doc(alias)]`.
+- [ ] 9. `button()` is the outline style → keep it, but say so in its doc comment.
+- [ ] 10. `icon_button(&str)` vs `icon_button_vec(Icon)`, and `button_icon` vs `icon_button` → `icon_button(Icon)` and `icon_button_text(&str)`.
+- [ ] 11. Widget labels take `&str`, text helpers take `impl IntoText` → let labels take `impl IntoText` too.
+- [ ] 12. `IntoText` is not implemented for numbers → implement it for integers and floats.
+- [ ] 13. `alert(icon, title, desc)` vs `alert_destructive(title, desc)` → same arity.
+- [ ] 14. `raw_input` takes a `String` placeholder; `input` takes `&str` → take `&str`.
+- [ ] 15. `sparkline(Vec<f32>)` vs `sparkline_curve(&[f32])` → both take `&[f32]`.
+- [ ] 16. `image_rgba` needs a manual id and an `Arc<Vec<u8>>` → hash the content and accept `impl Into<Arc<[u8]>>`.
+- [ ] 17. `Element::rounded()` sets the rounded font, while Tailwind `rounded` sets the radius → rename to `font_rounded()`.
+- [ ] 18. `w_pct`/`h_pct` take fractions, not percentages → rename to `w_frac`, or accept 0–100.
+- [ ] 19. `HAIRLINE` is a magic `-1.0` → a `Border::Hairline` value or a `.hairline_border()` method.
+- [ ] 20. Prelude names are easily shadowed by local variables (`text`, `title`, `label`, `input`, `card`, `select`, …) → document it; long term, consider namespacing.
+
+**Widgets**
+- [ ] 21. `select` uses `Signal<usize>` but `combobox` uses `Signal<Option<usize>>` → unify, or add `select_opt`.
+- [ ] 22. `slider` is fixed to 0..1 → add `slider_range(min, max, step)`.
+- [ ] 23. Selection widgets (`switch`, `select`, `segmented`, `tabs`, `slider`, `radio_group`, `combobox`) have no change callback → add `.on_change`.
+- [ ] 24. `on_submit`, `on_change`, `secure` and `multiline` silently do nothing on non-input elements (`search_input`, `form.field`) → forward them to the inner input, or panic in debug.
+- [ ] 25. There is no way to move focus from code (only modals auto-focus) → `.autofocus()` / `focus(test_id)`.
+- [ ] 26. `popover` has no outside-click or Escape handling and no self-toggle → handle both like `dropdown_menu_with`.
+- [ ] 27. `Placement` lacks `RightEnd` and `LeftEnd` → add them.
+- [ ] 28. `toaster()` must be mounted by hand, otherwise toasts are invisible → mount it automatically in `App`.
+- [ ] 29. The toast functions return `ToastId`, so `.on_click(|_| toast(..))` does not compile → let handlers accept any return type, or return `()` and add `toast_with_id`.
+- [ ] 30. `dialog` and `sheet` take many positional `&str`s and need `div()` for empty slots → a builder: `Dialog::new(open).title(..).footer(..)`.
+- [ ] 31. `accordion` has no external open state → `accordion_with(open, ..)`.
+- [ ] 32. `line_chart` contains dead code (`let _ = c;`) → clean up.
+- [ ] 33. `ImageFit` is exported but there is no `.fit()` builder, and the image module docs mention `.fit()` → add it.
+- [ ] 34. Scrolling is vertical only → add `scroll_x()`.
+
+**State, hooks and forms**
+- [ ] 35. `Signal::new` inside the view leaks silently → a debug warning when called during a build. **owner:** state agent
+- [ ] 36. Signals have no generation check, so after `dispose` a slot can be reused and an old handle (for example in a timer) changes the wrong signal → store a generation counter in the handle. **owner:** state agent
+- [ ] 37. `Signal::live_count()` needs a type parameter → a free function. **owner:** state agent
+- [ ] 38. `set_timeout` callbacks don't trigger a rebuild → document it, or rebuild after timers. **owner:** state agent
+- [ ] 39. `Element::key` docs mention component state, but hooks only follow `with_key` → fix the docs, or make `.key` scope hooks. **owner:** state agent
+- [ ] 40. The form API makes you repeat the rules in `submit`, `Rule::Custom` only accepts fn pointers, and `form.field` returns a container, so `test_id`/`on_submit` don't reach the input → `form.field(..)` returns a handle; `Rule::custom(impl Fn)`.
+- [ ] 41. `Cx` duplicates globals (`cx.theme()` vs `theme()`, `cx.window()` vs `window_metrics()`) → pick one.
+- [ ] 42. The `t!` macro name clashes visually with the common `let t = theme();` → document it.
+
+**Platform, i18n and runtime strings**
+- [ ] 43. `Date::month_name`/`weekday_short` are German only, alongside `*_label` → remove them or route through i18n.
+- [ ] 44. The `os` module docs mention `dropped_files` (real name: `take_dropped_files`); file dialogs return `None` off macOS → fix the docs, use `rfd` on Windows/Linux. **owner:** desktop agent
+- [ ] 45. `prefs_path` uses the macOS path on every OS; `prefs_save` is documented as atomic but uses plain `fs::write` → per-OS directories, write to a temp file and rename. **owner:** platform agent
+- [ ] 46. `spawn_bg` lives in the `cloud` module although it needs no feature → re-export it at the root. **owner:** platform agent
+- [ ] 47. Panic texts, the headless summary and cloud errors are German, while the docs are English → English, or translated via i18n.
+
+**Headless runner**
+- [ ] 48. `find_by_text` uses the layout rectangle but `find_by_test_id` the painted one, so `assert-text` passes for text scrolled out of view → use painted rectangles for both.
+- [ ] 49. Scripts accept only `cmd` as modifier → add a `primary` alias (⌘ on macOS, Ctrl elsewhere).
+
+**CLI and updater**
+- [ ] 50. `velt --help` omits `keygen --id` and `release --notes/--id` → add them.
+- [ ] 51. `velt add kit` exists although `kit` is a default feature → say "already active" or drop it.
+- [ ] 52. `velt bundle` never writes `VeltUpdateURL`/`VeltUpdatePublicKey`, though the velt-update docs say it does, and has no custom icon option → `--update-url`, `--update-key`, `--icon`.
+- [ ] 53. In-app update installs need a macOS `.app` bundle, but the README claims macOS/Windows/Linux → fix the README, or support plain binaries.
+- [ ] 54. Not in the prelude: `clipboard`, `raw_input`, `parse_number` → add them. **owner:** platform agent
