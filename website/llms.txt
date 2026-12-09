@@ -23,7 +23,8 @@
 - [Packaging and updates](https://docs.rs/velt/latest/velt/guide/packaging_and_updates/index.html): Release builds, macOS `.app` bundles and disk images with Developer ID signing and notarization, and the built-in updater: Ed25519-signed delta updates with automatic rollback.
 - [Recipes](https://docs.rs/velt/latest/velt/guide/recipes/index.html): Copy-paste solutions for common app features: app shell, modal forms, tables, lists, settings, command palette, toasts, async loading, shortcuts, persistence and more. Every recipe compiles against this version of Velt.
 - [Troubleshooting](https://docs.rs/velt/latest/velt/guide/troubleshooting/index.html): The compiler errors you will meet with Velt and their fixes, runtime mistakes that compile but misbehave, and performance pitfalls.
-- [API index](https://docs.rs/velt/latest/velt/guide/api_index/index.html): Every item in `velt::prelude` with a one-line description, grouped by topic. Items marked *kit* need the default `kit` feature, *updater* the `updater` feature.
+- [API index](https://docs.rs/velt/latest/velt/guide/api_index/index.html): Every item in `velt::prelude` with a one-line description, grouped by topic. Items marked *kit* need the default `kit` feature, *updater*, *vector*, *svg* and *icons* the feature of that name.
+- [Images and vector graphics](https://docs.rs/velt/latest/velt/guide/images_and_vector/index.html): PNG, JPEG, GIF and WebP (animated too), SVG, the Lucide icon set and vector paths in `canvas`: loading in the background, fit modes, tinting, caching, feature flags and what they cost.
 
 ## Reference
 

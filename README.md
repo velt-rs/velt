@@ -84,7 +84,7 @@ cargo publish                    # ab jetzt: `velt add kpi` für alle
 | **Interaktion** | Hover/Press/Fokus/Group-Hover/Disabled-Varianten · Klick, Rechtsklick, Drag, Doppelklick · Tab-Fokusnavigation mit **Fokusfalle in Dialogen** (Fokus kommt nach dem Schließen zurück) · Tooltips · Trackpad-Scroll mit Momentum & **Gummiband** · Tastatur-Handler |
 | **Text-Eingabe** | Einzeilig & **mehrzeilig** (`textarea`, wächst mit dem Inhalt) · Cursor, Auswahl, ⌘A/C/X/V, ⌥-Wortsprünge, ↑/↓ nach sichtbaren Zeilen · **Undo/Redo** (⌘Z / ⇧⌘Z, Tippen wird gebündelt) · **IME** für Chinesisch/Japanisch/Koreanisch (Vorschautext unterstrichen am Cursor) · Passwortfelder geben ihren Inhalt nirgends preis – nicht beim Kopieren, nicht im Tree-Dump, nicht an Screenreader |
 | **Barrierefreiheit** | **AccessKit** standardmäßig an: VoiceOver (macOS), Narrator (Windows), Orca (Linux) · Rollen, Namen, Zustände (an/aus, ausgewählt, aufgeklappt, Wertebereich) werden aus den Widgets abgeleitet, eigene per `.role()` / `.aria_label()` · Dialoge sind modal · kostet nichts, solange kein Screenreader läuft |
-| **Bilder** | `image_file("~/foto.jpg")`, `image_bytes(include_bytes!(…))`, `image_rgba(…)` · PNG & JPEG, dekodiert einmal und gecacht · `ImageFit` (cover/contain/fill) |
+| **Bilder & Vektorgrafik** | `image_file("~/foto.jpg")`, `image_bytes(include_bytes!(…))`, `image_data(…)`, `image_rgba(w, h, …)`, `image_loader(…)` · PNG & JPEG, mit Features **GIF & WebP** (auch animiert) und **SVG** (resvg, scharf in jeder Größe) · im Hintergrund dekodiert, Platzhalter & Einblenden, LRU-Cache, Mip-Stufen · `ImageFit` (cover/contain/fill), `.tint()` · **Lucide-Icons** (2000+, nur benutzte im Binary) · **Vektorpfade** im Canvas (Béziers, Bögen, Strichelung, Verläufe) |
 | **Robustheit** | Ein `panic!` in einem Klick-Handler, Timer oder View **beendet die App nicht**: Velt fängt ihn ab, zeigt einen Fehlerhinweis und läuft mit dem letzten guten Zustand weiter · `set_error_hook` für eigenes Crash-Reporting · `report_error` für eigene Fehler |
 | **Sicherheit** | `velt::secrets` (Feature `secrets`): API-Keys & Tokens im **System-Schlüsselbund** (Keychain / Credential Manager / Secret Service) statt in Dateien · Updates: Ed25519-Signatur wird **vor** jedem Schreibzugriff geprüft, Pfad-Traversal & Symlink-Tricks werden abgewiesen, kein Downgrade, öffentlicher Schlüssel im Release nicht per Umgebung austauschbar |
 | **Design-System** | **shadcn/ui (Zinc/Neutral/Slate/Stone) als Standard** · semantische OKLCH-Tokens (`background`, `card`, `primary`, `muted`, `border`, `ring` …) · **Tailwind-Klassen `.tw("…")`** (gecacht) · 1:1 Import von shadcn-CSS-Themes (`Theme::from_css`) inkl. Live-Reload (`VELT_THEME_FILE`) |
@@ -175,14 +175,19 @@ Mehr zum Innenleben: [ARCHITECTURE.md](ARCHITECTURE.md).
 | `cloud` | aus | HTTP-Client (rustls) & JSON-Preferences |
 | `updater` | aus | Eingebauter Delta-Updater |
 | `secrets` | aus | System-Schlüsselbund |
-| `full` | aus | `cloud` + `updater` + `secrets` |
+| `vector` | aus | Vektorpfade im Canvas (`VectorPath`, tiny-skia) |
+| `svg` | aus | SVG über resvg (`svg(…)`, SVG in `image_*`, `Icon::svg`); enthält `vector` |
+| `icons` | aus | Lucide-Iconset als `lucide::name()`; enthält `svg` |
+| `gif` / `webp` | aus | GIF bzw. WebP, auch animiert |
+| `media` | aus | `svg` + `icons` + `gif` + `webp` |
+| `full` | aus | `cloud` + `updater` + `secrets` + `media` |
 
 ## Roadmap (ehrlich: was noch fehlt)
 
 - **Mehrere Fenster**, Tray-Icon, System-Benachrichtigungen, native Menüs über die App-Leiste hinaus
 - Popover-Inhalt mit `w_full()`/`grow` misst sich heute an der Fensterbreite statt am Auslöser
   (Kit-Menüs umgehen das); Scroll-into-view für Listen; gestrichelte Rahmen
-- **SVG** und große Bilder (heute bis 1000 px Kantenlänge über den gemeinsamen Atlas)
+- Große Bilder (heute bis 1000 px Kantenlänge über den gemeinsamen Atlas), AVIF, Text in SVGs
 - **Feinere Reaktivität:** nur betroffene Teilbäume neu bauen (heute: ganzer View, mit Memo & Layout-Cache)
 - **Windows & Linux** auf echter Hardware durchtesten (baut bereits in der CI)
 - **Kaltstart < 100 ms**, Blur nur im Bereich der Glasflächen, Timestamp-Queries im Inspector

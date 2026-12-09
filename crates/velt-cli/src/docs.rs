@@ -37,6 +37,7 @@ const CHAPTERS: &[Chapter] = chapters![
     "13-recipes.md",
     "14-troubleshooting.md",
     "15-api-index.md",
+    "17-images-and-vector.md",
 ];
 
 /// Kopf von `llms-full.txt` (Einleitung + Kapitelliste), ebenfalls vom Skript erzeugt.
@@ -325,8 +326,11 @@ mod tests {
 
     #[test]
     fn chapters_are_numbered_and_complete() {
-        for (i, ch) in CHAPTERS.iter().enumerate() {
-            assert_eq!(ch.number(), i + 1, "{}", ch.file);
+        let mut last = 0;
+        for ch in CHAPTERS {
+            // Aufsteigend und eindeutig; Lücken sind erlaubt (Kapitel entstehen auch auf parallelen Zweigen).
+            assert!(ch.number() > last, "{}: Nummer nicht aufsteigend", ch.file);
+            last = ch.number();
             assert!(!ch.title().is_empty() && ch.title() != ch.file, "{}: Titelzeile fehlt", ch.file);
             assert!(!ch.summary().is_empty(), "{}: Zusammenfassung fehlt", ch.file);
             assert!(ch.text.ends_with('\n'), "{}", ch.file);

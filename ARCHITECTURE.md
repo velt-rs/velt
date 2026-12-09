@@ -97,8 +97,10 @@ Alles ist dieselbe Struktur: Fläche, Schatten, Glyphe, Farb-Glyphe, Glas.
 - **Verläufe** werden in OKLab interpoliert (keine grauen Mitten) und gedithert (kein Banding).
 - **Glas**: An jeder Glasfläche wird der bisherige Frame per Dual-Kawase (4 Stufen bis 1/16)
   geblurt, gesättigt und eingefärbt; danach geht es im selben Ziel weiter.
-- **Glyphen-Atlas**: Shelf-Packing, 2048² R8 + 1024² RGBA; jede Glyphe wird genau einmal
+- **Glyphen-Atlas**: Shelf-Packing, 2048² R8 + 2048² RGBA; jede Glyphe wird genau einmal
   gerastert. Während Skalier-Animationen werden Glyphen gestreckt statt neu gerastert.
+  Bilder (Mip-Stufe passend zur Anzeigegröße), SVGs und Vektorpfade liegen im selben Atlas;
+  je Frame dürfen sie höchstens die Hälfte einer Seite belegen, sonst nehmen sie kleinere Stufen.
 - Farben bleiben im **sRGB-Gamma-Raum** (Nicht-sRGB-Swapchain): Blending verhält sich wie in
   Browsern/Figma, Designs sehen 1:1 aus. Helle Schrift bekommt einen leichten Kontrastausgleich.
 
@@ -153,6 +155,6 @@ Event-Loop schläft mit `ControlFlow::Wait`/`WaitUntil`; gerendert wird nur bei 
 - Ganze View-Funktion wird bei jeder Signal-Änderung neu gebaut (bei 2.000 Elementen ~0,8 ms).
   Fine-grained Updates nur der betroffenen Teilbäume sind der nächste Schritt.
 - Blur läuft über das ganze Fenster, auch für kleine Glasflächen.
-- Keine Austritts-Animationen (Elemente verschwinden sofort), keine Bilder/SVG, kein IME-Composing.
+- Keine Austritts-Animationen (Elemente verschwinden sofort), kein IME-Composing.
 - Zwischenablage über `pbcopy`/`pbpaste` (macOS); native APIs folgen.
 - Getestet auf macOS (Metal). Windows/Linux sind vorgesehen, aber noch nicht geprüft.

@@ -26,4 +26,5 @@ Chapters:
 12. Packaging and updates — Release builds, macOS `.app` bundles and disk images with Developer ID signing and notarization, and the built-in updater: Ed25519-signed delta updates with automatic rollback.
 13. Recipes — Copy-paste solutions for common app features: app shell, modal forms, tables, lists, settings, command palette, toasts, async loading, shortcuts, persistence and more. Every recipe compiles against this version of Velt.
 14. Troubleshooting — The compiler errors you will meet with Velt and their fixes, runtime mistakes that compile but misbehave, and performance pitfalls.
-15. API index — Every item in `velt::prelude` with a one-line description, grouped by topic. Items marked *kit* need the default `kit` feature, *updater* the `updater` feature.
+15. API index — Every item in `velt::prelude` with a one-line description, grouped by topic. Items marked *kit* need the default `kit` feature, *updater*, *vector*, *svg* and *icons* the feature of that name.
+16. Images and vector graphics — PNG, JPEG, GIF and WebP (animated too), SVG, the Lucide icon set and vector paths in `canvas`: loading in the background, fit modes, tinting, caching, feature flags and what they cost.

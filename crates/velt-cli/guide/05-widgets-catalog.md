@@ -447,7 +447,9 @@ let icons = row()
 ChevronDown ChevronUp ChevronLeft ArrowRight ArrowUpRight Sun Moon Settings Command Layers
 Sparkles List Type Sliders Bell Info AlertTriangle CheckCircle Terminal LayoutDashboard Palette
 Zap Copy ExternalLink MoreHorizontal Loader`. `Glyph` (kit): `Star Calendar Folder FolderOpen
-File CircleX Trash Inbox Home Pencil User Mail ChevronsUpDown Undo`.
+File CircleX Trash Inbox Home Pencil User Mail ChevronsUpDown Undo`. More than 2,000 more
+icons: the Lucide set with the `icons` feature, `icon(lucide::house())` — see
+[Images and vector graphics](https://docs.rs/velt/latest/velt/guide/images_and_vector/index.html).
 
 ## Images
 
@@ -455,13 +457,16 @@ File CircleX Trash Inbox Home Pencil User Mail ChevronsUpDown Undo`.
 use velt::prelude::*;
 
 let logo = image_file("assets/logo.png").size(64.0, 64.0); // reloads when the file changes
-let photo = image_file("~/Pictures/photo.jpg").w(320.0);    // `~` is expanded
+let photo = image_file("~/Pictures/photo.jpg").w(320.0).fit(ImageFit::Contain); // `~` is expanded
 ```
 
-`image_bytes(include_bytes!("logo.png"))` embeds a PNG/JPEG in the binary;
-`image_rgba(id, width, height, Arc<Vec<u8>>)` shows raw RGBA8 pixels (`id` identifies the
-pixels for the GPU cache — change it when the pixels change). Images are decoded once,
-cached and scaled to at most 1000 px per side; they fill their box (cover).
+`image_bytes(include_bytes!("logo.png"))` embeds an image in the binary, `image_data(bytes)`
+shows encoded bytes from memory, `image_rgba(width, height, pixels)` raw RGBA8 pixels (the
+content is the cache key) and `image_loader(key, load)` anything slow behind a placeholder.
+PNG and JPEG always work; GIF, WebP (animated too) and SVG need the `gif`, `webp` and `svg`
+features. Images decode in the background, are cached and fill their box (`ImageFit::Cover`).
+Formats, fit modes, animations, SVG, Lucide icons and vector paths:
+[Images and vector graphics](https://docs.rs/velt/latest/velt/guide/images_and_vector/index.html).
 
 ## Charts
 
@@ -503,4 +508,6 @@ let gauge = canvas(move |c| {
 `canvas(|c: &mut CanvasCx| ..)` draws with local coordinates in pt: `fill`, `squircle`,
 `circle`, `gradient`, `stroke`, `shadow`, `line`, `polyline`, `smooth_curve`, `smooth_area`,
 `arc`; `c.width()`, `c.height()`, `c.time` (seconds) and `c.request_frame()` for continuous
-animation. Give a canvas a size — it has no content size of its own.
+animation. Give a canvas a size — it has no content size of its own. With the `vector`
+feature, `c.fill_path` and `c.stroke_path` draw any `VectorPath`: Bézier curves, arcs,
+dashes, even-odd fills and gradients ([Images and vector graphics](https://docs.rs/velt/latest/velt/guide/images_and_vector/index.html)).
