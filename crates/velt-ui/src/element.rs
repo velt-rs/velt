@@ -154,13 +154,20 @@ pub struct Element {
     pub(crate) key: Option<u64>,
     pub(crate) children: Vec<Element>,
     // --- Ergebnis von Resolve/Layout ---
-    pub(crate) inherit: TextProps,
     pub(crate) id: u64,
     pub(crate) rect: Rect,
     pub(crate) text_layout: Option<Arc<TextLayout>>,
     pub(crate) content: Size,
     pub(crate) measure_cache: MeasureCache,
     pub(crate) has_portal: bool,
+    /// Teilbaum unverändert aus dem letzten Layout übernommen (`layout::reuse_layout`): Rechtecke,
+    /// Ids und Text-Layouts stimmen, solange Id und Rechteck gleich bleiben.
+    pub(crate) reused: bool,
+    /// Elemente im Teilbaum, die das letzte Layout gezählt hat (für die Statistik beim Überspringen).
+    pub(crate) subtree: u32,
+    /// Kinder liegen geordnet entlang einer Achse (`layout::SORTED_Y`/`SORTED_X`, 0 = nein): Paint
+    /// sucht die sichtbaren per Binärsuche, statt jedes einzeln zu verwerfen.
+    pub(crate) sorted: u8,
 }
 
 /// Kleiner Cache: (verfügbarer Platz → gemessene Größe), 4 Einträge, ringförmig.
@@ -211,13 +218,15 @@ impl Element {
             name: None,
             key: None,
             children: Vec::new(),
-            inherit: TextProps::default(),
             id: 0,
             rect: Rect::ZERO,
             text_layout: None,
             content: Size::ZERO,
             measure_cache: MeasureCache::default(),
             has_portal: false,
+            reused: false,
+            subtree: 0,
+            sorted: 0,
         }
     }
 
@@ -1277,7 +1286,6 @@ pub(crate) fn compose(prev: Option<Refine>, f: impl Fn(Visual) -> Visual + 'stat
 /// bekommt seinen endgültigen Stil aus eigenen + geerbten Eigenschaften.
 pub(crate) fn resolve_text(el: &mut Element, inherited: &TextProps) {
     let merged = inherited.merge(&el.text_props);
-    el.inherit = *inherited;
     match &mut el.kind {
         Kind::Text(spec) => {
             spec.style = merged.to_style();

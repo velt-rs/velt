@@ -163,6 +163,8 @@ struct Offscreen {
     first: bool,
     title: String,
     quit: bool,
+    /// `VELT_BENCH=1`: Messung je Frame (siehe `crate::Bench`).
+    bench: Option<crate::Bench>,
 }
 
 impl Host for Offscreen {
@@ -171,6 +173,10 @@ impl Host for Offscreen {
     }
 
     fn frame(&mut self) {
+        let cpu0 = crate::perf::thread_cpu_us();
+        if self.bench.as_ref().is_some_and(|b| b.rebuild) {
+            velt_core::mark_dirty();
+        }
         self.ui.frame(&mut *self.view, &mut self.scene, &mut self.renderer.atlas);
         if self.renderer.atlas.take_overflow() {
             self.renderer.atlas.clear();
@@ -178,6 +184,11 @@ impl Host for Offscreen {
         let t = Instant::now();
         let stats = self.renderer.render(&self.scene, &self.target, self.w, self.h);
         self.ui.report_render(stats, t.elapsed().as_micros() as u32);
+        if let Some(b) = &mut self.bench {
+            b.record(*self.ui.stats(), 0, crate::perf::thread_cpu_us().saturating_sub(cpu0) as u32);
+            // GPU nicht davonlaufen lassen (außerhalb der Messung): wie VSync im Fenster.
+            let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+        }
         if self.first {
             self.first = false;
             self.ui.set_startup_ms(self.t0.elapsed().as_secs_f32() * 1000.0);
@@ -305,6 +316,8 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32)) {
         first: true,
         title: title.to_string(),
         quit: false,
+        // `VELT_BENCH=1`: jeden Frame messen (Thread-CPU), am Ende Statistik + `velt-bench:`-Zeile.
+        bench: crate::Bench::from_env().map(crate::Bench::headless),
     };
     host.frame();
 
@@ -328,6 +341,9 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32)) {
             velt_core::mark_dirty();
         }
         host.frame();
+    }
+    if let Some(b) = &host.bench {
+        b.report();
     }
 
     let mut io_error = false;

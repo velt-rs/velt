@@ -280,6 +280,9 @@ pub(crate) struct ElementState {
 pub(crate) struct StateStore {
     map: FxHashMap<u64, ElementState>,
     pub frame: u64,
+    /// Frame des letzten Layouts. Was es angefasst hat (jeder Scroll-Container des Baums), gehört
+    /// zum aktuellen Baum und bleibt bis zum nächsten Layout – auch wenn bis dahin nur gezeichnet wird.
+    pub layout_frame: u64,
 }
 
 impl StateStore {
@@ -292,6 +295,15 @@ impl StateStore {
 
     pub fn peek(&self, id: u64) -> Option<&ElementState> {
         self.map.get(&id)
+    }
+
+    /// Wie `peek`, hält den Eintrag aber am Leben – für gezeichnete Scroll-Container, die das
+    /// Layout nicht mehr anfasst (zwischengespeichert in einem `memo`).
+    pub fn touch(&mut self, id: u64) -> Option<&ElementState> {
+        let frame = self.frame;
+        let e = self.map.get_mut(&id)?;
+        e.last_frame = frame;
+        Some(e)
     }
 
     pub fn scroll(&mut self, id: u64) -> &mut ScrollState {
@@ -342,11 +354,11 @@ impl StateStore {
         (anim, virtual_anim, wake)
     }
 
-    /// Einträge entfernen, die länger nicht gezeichnet wurden.
+    /// Einträge entfernen, die länger nicht gezeichnet wurden und nicht zum aktuellen Baum gehören.
     pub fn gc(&mut self) {
-        let f = self.frame;
+        let (f, live) = (self.frame, self.layout_frame);
         if f.is_multiple_of(120) {
-            self.map.retain(|_, e| f.saturating_sub(e.last_frame) < 240);
+            self.map.retain(|_, e| e.last_frame >= live || f.saturating_sub(e.last_frame) < 240);
         }
     }
 }
@@ -355,6 +367,40 @@ impl StateStore {
 mod tests {
     use super::*;
     use crate::input::ScrollPhase;
+
+    #[test]
+    fn scroll_state_of_current_tree_survives_paint_only_frames() {
+        let mut store = StateStore::default();
+        store.scroll(8).offset = 99.0;
+        // Layout in Frame 1 fasst den Scroll-Container 7 an (8 gehört nicht mehr zum Baum).
+        store.frame = 1;
+        store.layout_frame = 1;
+        store.scroll(7).offset = 420.0;
+        // Danach lange nur gezeichnet (Scrollen, Hover, Animation): kein Layout fasst 7 mehr an.
+        for _ in 0..600 {
+            store.frame += 1;
+            store.gc();
+        }
+        assert_eq!(store.peek(7).and_then(|e| e.scroll.as_ref()).map(|s| s.offset), Some(420.0));
+        assert!(store.peek(8).is_none(), "Einträge außerhalb des Baums werden freigegeben");
+        // Neues Layout ohne 7 (etwa in einem zwischengespeicherten `memo`): solange 7 gezeichnet
+        // wird, bleibt er; danach wird sein Zustand freigegeben.
+        store.layout_frame = store.frame;
+        for _ in 0..600 {
+            store.frame += 1;
+            store.touch(7);
+            store.gc();
+        }
+        assert_eq!(store.peek(7).and_then(|e| e.scroll.as_ref()).map(|s| s.offset), Some(420.0));
+        // Nächster Frame mit Layout, 7 weder gelayoutet noch gezeichnet: weg.
+        store.frame += 1;
+        store.layout_frame = store.frame;
+        for _ in 0..600 {
+            store.frame += 1;
+            store.gc();
+        }
+        assert!(store.peek(7).is_none());
+    }
 
     #[test]
     fn scroll_non_overflowing_never_overscrolls() {

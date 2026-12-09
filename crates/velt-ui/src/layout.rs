@@ -29,7 +29,8 @@ pub(crate) struct LayoutCx<'a> {
 
 impl<'a> LayoutCx<'a> {
     pub fn new(text: &'a mut TextSystem, store: &'a mut StateStore) -> Self {
-        Self { text, store, count: 0, path: Vec::with_capacity(32), portals: Vec::new() }
+        // Ohne Vorab-Kapazität: der Frame legt den Kontext auch an, wenn gar nicht gelayoutet wird.
+        Self { text, store, count: 0, path: Vec::new(), portals: Vec::new() }
     }
 }
 
@@ -93,10 +94,15 @@ fn truncated(spec: &TextSpec, avail_w: f32, cx: &mut LayoutCx) -> std::sync::Arc
 fn assign_ids(el: &mut Element) {
     let id = el.id;
     for (i, c) in el.children.iter_mut().enumerate() {
-        c.id = match c.key {
+        let nid = match c.key {
             Some(k) => combine(id, k ^ KEY_SALT),
             None => combine(id, i as u64),
         };
+        // Übernommene Rechtecke und Ids gelten nur, solange der Pfad derselbe bleibt.
+        if c.id != nid {
+            c.reused = false;
+        }
+        c.id = nid;
     }
 }
 
@@ -316,14 +322,26 @@ fn measure_stack(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
 
 /// Wurzel: füllt das Fenster.
 pub(crate) fn layout_root(root: &mut Element, size: Size, id: u64, cx: &mut LayoutCx) {
+    if root.id != id {
+        root.reused = false;
+    }
     root.id = id;
     cx.path.clear();
     arrange(root, Rect::new(0.0, 0.0, size.w, size.h), cx);
 }
 
 pub(crate) fn arrange(el: &mut Element, rect: Rect, cx: &mut LayoutCx) {
+    // Unverändert übernommen, gleiche Id, gleiches Rechteck: die übernommenen Rechtecke des ganzen
+    // Teilbaums stimmen schon – nichts zu tun.
+    if el.reused && el.rect == rect {
+        cx.count += el.subtree as usize;
+        return;
+    }
+    let was_reused = std::mem::replace(&mut el.reused, false);
+    let before = cx.count;
     el.rect = rect;
     if el.layout.hidden {
+        el.subtree = 0;
         return;
     }
     cx.count += 1;
@@ -332,7 +350,9 @@ pub(crate) fn arrange(el: &mut Element, rect: Rect, cx: &mut LayoutCx) {
     match &el.kind {
         Kind::Text(spec) => {
             let current = el.text_layout.as_ref().map(|t| t.size.w).unwrap_or(f32::INFINITY);
-            if current > inner.w + 0.5 || spec.style.align != TextAlign::Start || el.text_layout.is_none() {
+            // Übernommenes mehrzeiliges oder gekürztes Layout gilt nur für die alte Breite.
+            let stale = was_reused && (spec.truncate || el.text_layout.as_ref().is_some_and(|t| t.lines.len() > 1));
+            if stale || current > inner.w + 0.5 || spec.style.align != TextAlign::Start || el.text_layout.is_none() {
                 el.text_layout = Some(text_layout(spec, inner.w, cx));
             }
         }
@@ -365,6 +385,51 @@ pub(crate) fn arrange(el: &mut Element, rect: Rect, cx: &mut LayoutCx) {
     }
     arrange_absolute(el, rect, cx);
     collect_portals(el, cx);
+    el.subtree = (cx.count - before) as u32;
+    el.sorted = sort_axis(el);
+}
+
+/// Kinder entlang y geordnet (Spalte, Raster).
+pub(crate) const SORTED_Y: u8 = 1;
+/// Kinder entlang x geordnet (Zeile ohne Umbruch).
+pub(crate) const SORTED_X: u8 = 2;
+/// Ab so vielen Kindern lohnt die Binärsuche beim Zeichnen.
+const SORTED_MIN: usize = 32;
+
+/// Liegen die Kinder ohne Überholen hintereinander und zeichnen sie (bis auf kleine Hover-Effekte)
+/// dort, wo das Layout sie hingelegt hat? Dann darf `paint` die sichtbaren per Binärsuche finden.
+/// Kinder mit Feder (Layout-Animation), Effekt, eigener Position oder mehr als 16 pt Versatz bzw.
+/// Skalierung schließen das aus – sie werden auch außerhalb des Sichtbereichs weiter animiert bzw.
+/// woanders gezeichnet. Hängt am Visual: nach jedem Rebuild neu bestimmen, auch ohne Layout.
+pub(crate) fn sort_axis(el: &Element) -> u8 {
+    if el.children.len() < SORTED_MIN {
+        return 0;
+    }
+    let axis = match el.layout.direction {
+        Direction::Column | Direction::Grid => SORTED_Y,
+        Direction::Row if !el.layout.wrap => SORTED_X,
+        _ => return 0,
+    };
+    let mut prev = (f32::NEG_INFINITY, f32::NEG_INFINITY);
+    for c in &el.children {
+        let v = &c.visual;
+        let reach = v.offset.x.abs().max(v.offset.y.abs()) + (v.scale - 1.0).abs() * 0.5 * c.rect.w.max(c.rect.h);
+        if c.out_of_flow()
+            || c.transition.is_some()
+            || c.effect.is_some()
+            || c.rect.is_empty()
+            || reach.is_nan()
+            || reach > 16.0
+        {
+            return 0;
+        }
+        let span = if axis == SORTED_Y { (c.rect.y, c.rect.bottom()) } else { (c.rect.x, c.rect.right()) };
+        if span.0 < prev.0 || span.1 < prev.1 {
+            return 0;
+        }
+        prev = span;
+    }
+    axis
 }
 
 #[inline]
@@ -835,6 +900,51 @@ pub(crate) fn measure_free(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> 
     measure(el, avail, cx)
 }
 
+/// Nach einem Rebuild: Teilbäume, die für das Layout gleich geblieben sind (gleiche Art, gleicher
+/// Layout-Stil, gleicher Text, gleiche Schlüssel und Kinder), übernehmen Messungen, Rechtecke und
+/// Text-Layouts des alten Baums. Das Layout rechnet dann nur noch, was sich wirklich geändert hat –
+/// Tippen in ein Suchfeld vermisst nicht mehr die ganze Liste daneben. Gibt zurück, ob der ganze
+/// Teilbaum gleich ist. Räumt den alten Baum dabei ab: verglichene Kinder werden gleich freigegeben,
+/// solange sie noch im Cache liegen, und Text-Layouts wandern ohne Referenzzählung herüber.
+pub(crate) fn reuse_layout(new: &mut Element, old: &mut Element) -> bool {
+    let mut same = new.layout == old.layout && new.key == old.key && new.children.len() == old.children.len();
+    match (&new.kind, &old.kind) {
+        (Kind::Container, Kind::Container) | (Kind::Canvas(_), Kind::Canvas(_)) => {}
+        (Kind::Icon(a), Kind::Icon(b)) => same &= a == b,
+        (Kind::Text(a), Kind::Text(b)) => {
+            // Ohne altes Layout (neue Schriften eingemischt, ausgeblendet) gibt es nichts zu übernehmen.
+            same &= a.text == b.text
+                && a.style == b.style
+                && a.wrap == b.wrap
+                && a.truncate == b.truncate
+                && old.text_layout.is_some();
+        }
+        // Portal-Inhalt bekommt seine Id vom Portal, nicht vom Elternelement: gar nichts übernehmen.
+        (Kind::Portal(_), _) => return false,
+        // Scroll-Container (Zustand im Store, den `arrange` pflegt), Eingabefeld (Signalwert), Bild
+        // (Ladezustand), virtuelle Liste (Zeilen-Builder) und Memo (eigener Cache) hängen an Zustand
+        // außerhalb des Elements: selbst immer neu layouten – ihr Inhalt darf übernommen werden.
+        _ => same = false,
+    }
+    // Auch unter einem geänderten Element bleiben gleiche Teilbäume erhalten.
+    for (n, o) in new.children.iter_mut().zip(old.children.iter_mut()) {
+        same &= reuse_layout(n, o);
+    }
+    // Die Rekursion hat die Enkel schon freigegeben – jetzt die verglichenen Kinder, solange sie warm sind.
+    drop(std::mem::take(&mut old.children));
+    if same {
+        new.measure_cache = old.measure_cache;
+        new.text_layout = old.text_layout.take();
+        new.rect = old.rect;
+        new.id = old.id;
+        new.content = old.content;
+        new.subtree = old.subtree;
+        new.sorted = sort_axis(new);
+        new.reused = true;
+    }
+    same
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -847,6 +957,86 @@ mod tests {
         let mut cx = LayoutCx::new(&mut text_system, &mut store);
         layout_root(&mut root, Size::new(w, h), 1, &mut cx);
         root
+    }
+
+    fn rects(el: &Element, out: &mut Vec<Rect>) {
+        out.push(el.rect);
+        for c in &el.children {
+            rects(c, out);
+        }
+    }
+
+    #[test]
+    fn rebuild_reuses_layout_of_unchanged_subtrees() {
+        let mut ts = TextSystem::new_fast();
+        let mut store = StateStore::default();
+        let para = "Ein Absatz, der in der Spalte je nach Fensterbreite unterschiedlich oft umbricht.";
+        let tree = |title: &str| {
+            let mut root =
+                col()
+                    .p(8.0)
+                    .gap(4.0)
+                    .child(row().gap(6.0).child(text(title)).child(text("fest").text_center()))
+                    .child(col().children((0..50).map(|i| {
+                        row().gap(4.0).child(text(format!("Zeile {i}")).grow(1.0)).child(text("rechts").w(80.0))
+                    })))
+                    .child(col().w_full().child(text(para)));
+            resolve_text(&mut root, &crate::style::TextProps::default());
+            root
+        };
+        let mut lay = |root: &mut Element, ts: &mut TextSystem, w: f32| {
+            let mut cx = LayoutCx::new(ts, &mut store);
+            layout_root(root, Size::new(w, 2000.0), 1, &mut cx);
+            let mut out = Vec::new();
+            rects(root, &mut out);
+            (out, cx.count)
+        };
+        let lines = |root: &Element| root.children[2].children[0].text_layout.as_ref().map(|l| l.lines.len());
+        let mut old = tree("Titel");
+        let first = lay(&mut old, &mut ts, 400.0);
+        let old_lines = lines(&old);
+
+        // Gleicher Baum neu gebaut: nichts wird neu gesetzt, Ergebnis identisch.
+        let mut same = tree("Titel");
+        assert!(reuse_layout(&mut same, &mut old));
+        ts.reset_stats();
+        assert_eq!(lay(&mut same, &mut ts, 400.0), first);
+        assert_eq!(ts.stats.hits + ts.stats.misses, 0, "unveränderter Baum neu vermessen: {:?}", ts.stats);
+        assert_eq!(lines(&same), old_lines);
+
+        // Geänderter Titel: nur er wird neu gesetzt – und das Ergebnis gleicht einem frischen Layout.
+        let mut changed = tree("Ein deutlich längerer Titel");
+        assert!(!reuse_layout(&mut changed, &mut same));
+        ts.reset_stats();
+        let got = lay(&mut changed, &mut ts, 400.0);
+        // 103 Texte im Baum: neu gesetzt wird nur der Titel, abgefragt nur seine Zeile.
+        assert_eq!(ts.stats.misses, 1, "{:?}", ts.stats);
+        assert!(ts.stats.hits <= 5, "zu viel neu vermessen: {:?}", ts.stats);
+        assert_eq!(got, lay(&mut tree("Ein deutlich längerer Titel"), &mut ts, 400.0));
+
+        // Andere Breite nach dem Rebuild: übernommene Umbrüche dürfen nicht stehen bleiben.
+        let changed_lines = lines(&changed);
+        let mut narrow = tree("Ein deutlich längerer Titel");
+        assert!(reuse_layout(&mut narrow, &mut changed));
+        let got = lay(&mut narrow, &mut ts, 220.0);
+        let mut fresh = tree("Ein deutlich längerer Titel");
+        assert_eq!(got, lay(&mut fresh, &mut ts, 220.0));
+        assert_eq!(lines(&narrow), lines(&fresh));
+        assert!(lines(&narrow) > changed_lines, "schmaler muss öfter umbrechen");
+
+        // Neue Schriften eingemischt (`Ui::merge_fonts` leert Text-Layouts und Messungen): der
+        // nächste Rebuild darf das Geleerte nicht übernehmen, sonst fehlt der Text.
+        fn clear(el: &mut Element) {
+            el.text_layout = None;
+            el.measure_cache.clear();
+            el.children.iter_mut().for_each(clear);
+        }
+        clear(&mut narrow);
+        let mut next = tree("Ein deutlich längerer Titel");
+        assert!(!reuse_layout(&mut next, &mut narrow));
+        assert_eq!(lay(&mut next, &mut ts, 220.0), got);
+        assert_eq!(lines(&next), lines(&fresh));
+        assert!(next.children[0].children[1].text_layout.is_some(), "Text nach Schriftwechsel ohne Layout");
     }
 
     #[test]

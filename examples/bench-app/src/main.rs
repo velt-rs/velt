@@ -19,6 +19,8 @@ use std::time::{Duration, Instant};
 use velt::prelude::*;
 use velt::render::{Clip, Fill, Scene};
 
+mod stress;
+
 // ------------------------------------------------------------------ CLI-Konfiguration
 
 #[derive(Clone, Copy)]
@@ -27,6 +29,8 @@ struct CliConfig {
     swarm_count: usize,
     force_theme: Option<bool>,
     run_suite: bool,
+    /// `--scene stress`: nur die Stresstest-Szene, ohne App-Rahmen und ohne HUD-Timer (für Messungen).
+    stress_scene: bool,
 }
 
 impl CliConfig {
@@ -52,7 +56,8 @@ impl CliConfig {
             None
         };
         let run_suite = args.iter().any(|a| a == "--run-suite");
-        Self { arena, swarm_count, force_theme, run_suite }
+        let stress_scene = val("--scene").as_deref() == Some("stress");
+        Self { arena, swarm_count, force_theme, run_suite, stress_scene }
     }
 }
 
@@ -452,13 +457,21 @@ const ARENAS: [(&str, &str, &str, Icon); 6] = [
 
 fn main() {
     let cfg = CliConfig::from_args();
-    let sampler = ProcSampler::spawn();
-    let boot_t0 = Instant::now();
 
     if let Some(dark) = cfg.force_theme {
         set_theme_mode(if dark { ThemeMode::Dark } else { ThemeMode::Light });
         set_theme_instant(Theme::shadcn(BaseColor::Zinc, dark));
     }
+
+    // Messszene: ohne `ps`-Sampler im Hintergrund, damit nichts Fremdes mitmisst.
+    if cfg.stress_scene {
+        let query = Signal::new(String::new());
+        App::new(move |_| stress::stress_scene(query)).title("Velt Stresstest").size(1280.0, 820.0).run();
+        return;
+    }
+
+    let sampler = ProcSampler::spawn();
+    let boot_t0 = Instant::now();
 
     let state = AppState {
         arena: Signal::new(cfg.arena),

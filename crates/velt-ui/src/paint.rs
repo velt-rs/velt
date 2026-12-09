@@ -526,7 +526,8 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
             let c = cell.borrow();
             paint(&c.child, cx, cctx);
         }
-        for c in &el.children {
+        let (from, to) = visible_children(el, &cctx);
+        for c in &el.children[from..to] {
             paint(c, cx, cctx);
         }
     }
@@ -536,8 +537,35 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
     }
 }
 
+/// Spielraum der Binärsuche: Versatz und Skalierung aus dem Visual (bis 16 pt, `layout::sort_axis`)
+/// plus Hover-, Aktiv- und Fokus-Effekte bis 48 pt – solche Kinder werden noch gezeichnet.
+const CULL_MARGIN: f32 = 64.0;
+
+/// Lange, geordnete Kinderlisten (Spalte, Zeile, Raster): nur die Kinder, die den Clip berühren
+/// können – per Binärsuche, statt jedes der 2.000 Kinder einer Liste einzeln zu verwerfen. Was
+/// geordnet ist, entscheidet das Layout (`Element::sorted`); die genaue Prüfung macht `paint`.
+fn visible_children(el: &Element, cctx: &Ctx) -> (usize, usize) {
+    let n = el.children.len();
+    if el.sorted == 0 || cctx.clip == Rect::EVERYTHING || cctx.xf.scale <= 0.0 {
+        return (0, n);
+    }
+    let (xf, clip, y) = (cctx.xf, cctx.clip, el.sorted == crate::layout::SORTED_Y);
+    let (lo, hi) = if y {
+        (clip.y - CULL_MARGIN, clip.bottom() + CULL_MARGIN)
+    } else {
+        (clip.x - CULL_MARGIN, clip.right() + CULL_MARGIN)
+    };
+    let span = |c: &Element| {
+        let r = xf.apply_rect(&c.rect);
+        if y { (r.y, r.bottom()) } else { (r.x, r.right()) }
+    };
+    let from = el.children.partition_point(|c| span(c).1 < lo);
+    let to = from + el.children[from..].partition_point(|c| span(c).0 <= hi);
+    (from, to)
+}
+
 fn paint_scrollbar(cx: &mut PaintCx, id: u64, screen: Rect, opacity: f32, clip: Clip) {
-    let Some(st) = cx.store.peek(id).and_then(|e| e.scroll.as_ref()) else { return };
+    let Some(st) = cx.store.touch(id).and_then(|e| e.scroll.as_ref()) else { return };
     let a = st.bar.value();
     if a <= 0.01 || st.max <= 0.5 {
         return;
@@ -614,7 +642,25 @@ fn paint_input(
     region: Option<usize>,
     focused: bool,
 ) {
-    let value = spec.value.get();
+    // Wert nur leihen statt kopieren: ein Frame ohne Eingabe bleibt allokationsfrei.
+    spec.value
+        .with(|value| paint_input_value(cx, id, spec, value, xf, inner, opacity, text_color, clip, region, focused));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_input_value(
+    cx: &mut PaintCx,
+    id: u64,
+    spec: &InputSpec,
+    value: &str,
+    xf: &Transform,
+    inner: Rect,
+    opacity: f32,
+    text_color: Color,
+    clip: Clip,
+    region: Option<usize>,
+    focused: bool,
+) {
     let preedit = if focused { cx.store.input(id).preedit.clone() } else { String::new() };
     let empty = value.is_empty() && preedit.is_empty();
     // IME-Vorschau (noch nicht bestätigt) wird an der Cursorposition eingeblendet.
@@ -625,7 +671,7 @@ fn paint_input(
     let cursor0 = if value.is_char_boundary(cursor0) { cursor0 } else { value.len() };
     let with_preedit;
     let base: &str = if preedit.is_empty() {
-        &value
+        value
     } else {
         with_preedit = format!("{}{}{}", &value[..cursor0], preedit, &value[cursor0..]);
         &with_preedit

@@ -225,11 +225,16 @@ pub struct TextStats {
     pub shape_us: u64,
 }
 
+/// Untergrenze für das Sofort-Aufräumen des Layout-Caches (Einträge).
+const CACHE_TRIM_MIN: usize = 4096;
+
 pub struct TextSystem {
     fonts: FontSystem,
     swash: SwashCache,
     cache: FxHashMap<u64, (Arc<TextLayout>, u64)>,
     frame: u64,
+    /// Ab dieser Größe räumt `end_frame` sofort auf (statt nur alle 240 Frames).
+    trim_at: usize,
     names: [String; 4],
     pub stats: TextStats,
     pub load_ms: f32,
@@ -357,6 +362,7 @@ impl TextSystem {
             swash: SwashCache::new(),
             cache: FxHashMap::default(),
             frame: 0,
+            trim_at: CACHE_TRIM_MIN,
             names,
             stats: TextStats::default(),
             load_ms: t.elapsed().as_secs_f32() * 1000.0,
@@ -489,11 +495,17 @@ impl TextSystem {
     }
 
     /// Frame-Ende: Statistik + alte Einträge verwerfen.
+    ///
+    /// Verworfen wird nur, was 600 Frames lang nicht abgefragt wurde *und* von niemandem mehr
+    /// gehalten wird. Layouts des aktuellen Baums bleiben – auch wenn lange nur gezeichnet
+    /// (gescrollt, gehovert) wurde: sonst müsste der nächste Rebuild alles neu setzen. Großer
+    /// Cache: aufgeräumt wird erst, wenn er sich seit dem letzten Mal verdoppelt hat, nicht jeden Frame.
     pub fn end_frame(&mut self) {
         self.frame += 1;
-        if self.cache.len() > 4096 || self.frame.is_multiple_of(240) {
+        if self.cache.len() > self.trim_at || self.frame.is_multiple_of(240) {
             let f = self.frame;
-            self.cache.retain(|_, (_, last)| f - *last < 600);
+            self.cache.retain(|_, (layout, last)| f - *last < 600 || Arc::strong_count(layout) > 1);
+            self.trim_at = (self.cache.len() * 2).max(CACHE_TRIM_MIN);
         }
         self.stats.cached = self.cache.len();
     }
@@ -555,6 +567,23 @@ mod tests {
         eprintln!("200 gecachte Strings in {:?}", t.elapsed());
         let (key, _, _) = a.glyphs[0].physical((0.0, 0.0), 2.0);
         assert!(ts.rasterize(key).is_some());
+    }
+
+    #[test]
+    fn held_layouts_survive_long_paint_only_phases() {
+        let mut ts = TextSystem::new_fast();
+        let style = TextStyle::default();
+        let held = ts.layout("bleibt im Baum", &style, None);
+        drop(ts.layout("nur kurz gebraucht", &style, None));
+        // Lange nur gezeichnet (Scrollen, Hover): kein Layout fragt den Cache ab.
+        for _ in 0..1000 {
+            ts.end_frame();
+        }
+        let misses = ts.stats.misses;
+        assert!(Arc::ptr_eq(&held, &ts.layout("bleibt im Baum", &style, None)), "gehaltenes Layout verworfen");
+        assert_eq!(ts.stats.misses, misses);
+        ts.layout("nur kurz gebraucht", &style, None);
+        assert_eq!(ts.stats.misses, misses + 1, "ungenutztes Layout bleibt ewig im Cache");
     }
 
     #[test]

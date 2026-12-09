@@ -16,7 +16,7 @@ use crate::component;
 use crate::element::{Element, Kind, resolve_text};
 use crate::input::*;
 use crate::inspector;
-use crate::layout::{LayoutCx, PortalRef, arrange, layout_root, measure_free};
+use crate::layout::{LayoutCx, PortalRef, arrange, layout_root, measure_free, reuse_layout};
 use crate::overlay::{Anchor, place_portal};
 use crate::paint::{Ctx, PaintCx, paint};
 use crate::state::StateStore;
@@ -480,6 +480,10 @@ impl Ui {
             // Eine panische View lässt den letzten guten Baum stehen – die App läuft weiter.
             if let Some(mut el) = guard("View", || view(&mut cx)) {
                 resolve_text(&mut el, &TextProps::default());
+                // Unveränderte Teilbäume behalten ihre Messungen – das Layout misst nur Geändertes.
+                if let Some(mut old) = self.root.take() {
+                    reuse_layout(&mut el, &mut old);
+                }
                 self.root = Some(el);
             } else if self.root.is_none() {
                 self.root = Some(crate::element::col());
@@ -494,6 +498,9 @@ impl Ui {
         self.store.frame += 1;
         let run_layout = rebuild || self.resized || virtual_scroll_anim || self.needs_layout;
         self.needs_layout = false;
+        if run_layout {
+            self.store.layout_frame = self.store.frame;
+        }
         let mut lcx = LayoutCx::new(&mut self.text, &mut self.store);
         if run_layout {
             if let Some(root) = &mut self.root {
@@ -1833,6 +1840,7 @@ fn tooltip_element(msg: &str, t: Theme) -> Element {
 fn clear_text(el: &mut Element) {
     el.text_layout = None;
     el.measure_cache.clear();
+    el.reused = false;
     if let Kind::Memo(cell) = &el.kind {
         let mut c = cell.borrow_mut();
         c.resolved = false;
@@ -1853,7 +1861,7 @@ fn atlas_count(atlas: &GlyphAtlas) -> u32 {
 mod tests {
     use super::*;
     use crate::component::{memo, use_state};
-    use crate::element::{col, div, grid, row, text};
+    use crate::element::{col, div, grid, row, scroll, text};
     use crate::overlay::anchored_portal;
     use crate::widgets::{button_ghost, button_outline, button_primary, dialog, input, progress};
     use std::cell::Cell;
@@ -2498,5 +2506,110 @@ mod tests {
         reload_cards.update(|v| *v += 1);
         ui.frame(&mut view, &mut scene, &mut atlas);
         assert_eq!(memo_builds.get(), 2);
+    }
+
+    /// Lange Zeilen- und Spaltenlisten zeichnen nur die Kinder im Sichtbereich (Binärsuche statt
+    /// jedes Kind einzeln zu verwerfen) – das Bild muss genau dasselbe bleiben.
+    #[test]
+    fn culling_long_lists_paints_the_same_scene() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 120.0);
+        ui.set_viewport(Size::new(700.0, 500.0), 2.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let mut view = |_: &mut Cx| {
+            let t = theme::theme();
+            let (card, muted, dot) = (t.card, t.muted, t.primary);
+            let rows = (0..200).map(move |i| {
+                row()
+                    .h(28.0)
+                    .gap(4.0)
+                    .items_center()
+                    .bg(if i % 2 == 0 { card } else { muted })
+                    .hover(|v| v.offset(0.0, -2.0).scale(1.02))
+                    .child(text(format!("Zeile {i}")).w(80.0))
+                    .child(
+                        row().gap(2.0).children((0..120).map(move |k| div().size(6.0, 6.0 + (k % 3) as f32).bg(dot))),
+                    )
+            });
+            col().full().p(8.0).child(scroll().w_full().h(400.0).child(col().w_full().children(rows)))
+        };
+        for _ in 0..3 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        // Mitten in die Liste – Versatz direkt gesetzt, ohne Eingabe: keine Scrollleiste, die nach der
+        // Wanduhr ausblendet. Der Zeiger steht über einer Zeile (Hover hebt sie an).
+        let scroller = ui.root.as_ref().expect("Baum").children[0].id;
+        ui.store.scroll(scroller).offset = 2500.0;
+        ui.pointer_move(Point::new(150.0, 200.0));
+        for _ in 0..3 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        let list = &ui.root.as_ref().expect("Baum").children[0].children[0];
+        assert_eq!(list.sorted, crate::layout::SORTED_Y, "200 Zeilen untereinander: geordnet");
+        assert_eq!(list.children[0].children[1].sorted, crate::layout::SORTED_X, "120 Kästchen nebeneinander");
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let culled = format!("{:?}", scene.instances);
+
+        fn unsorted(el: &mut Element) {
+            el.sorted = 0;
+            el.children.iter_mut().for_each(unsorted);
+        }
+        unsorted(ui.root.as_mut().expect("Baum"));
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert!(!ui.stats().rebuilt && ui.stats().layout_us == 0, "Vergleichsframe darf nicht neu layouten");
+        assert_eq!(culled, format!("{:?}", scene.instances), "Culling zeichnet anders als ohne");
+    }
+
+    /// Ein Rebuild übernimmt Messungen unveränderter Teilbäume. Das Bild muss trotzdem exakt dem eines
+    /// frisch aufgebauten Ui gleichen – auch wenn darüber etwas umbricht, dazukommt und alles verschiebt.
+    #[test]
+    fn layout_reuse_paints_like_a_fresh_ui() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (long, hint) = (Signal::new(false), Signal::new(false));
+        let mut view = move |_: &mut Cx| {
+            let dot = theme::theme().primary;
+            let title =
+                if long.get() { "Ein deutlich längerer Titel, der in der Zeile umbrechen muss" } else { "Titel" };
+            col()
+                .full()
+                .p(12.0)
+                .gap(8.0)
+                .child(row().gap(8.0).child(text(title).grow(1.0)).child(text("rechts").text_center().w(90.0)))
+                .children(hint.get().then(|| text("Neu eingeblendeter Hinweis").semibold()))
+                .child(scroll().w_full().h(260.0).child(col().w_full().gap(2.0).children((0..60).map(|i| {
+                    row().gap(6.0).child(text(format!("Zeile {i}")).w(70.0)).child(
+                        text("Fließtext, der in der schmalen Spalte umbricht und mehrere Zeilen belegt.").grow(1.0),
+                    )
+                }))))
+                .child(row().gap(4.0).children((0..40).map(move |_| div().size(8.0, 8.0).bg(dot))))
+                .child(text("Fußzeile mit etwas Text, die sich mit allem darüber nach unten verschiebt."))
+        };
+        // Gemeinsamer Atlas: gleiche Glyphen landen an derselben Stelle, die Szenen sind vergleichbar.
+        let mut atlas = GlyphAtlas::new();
+        fn shot(ui: &mut Ui, atlas: &mut GlyphAtlas, view: &mut dyn FnMut(&mut Cx) -> Element) -> String {
+            let mut scene = Scene::new();
+            for _ in 0..3 {
+                ui.frame(view, &mut scene, atlas);
+            }
+            format!("{:?}", scene.instances)
+        }
+        fn fresh_ui() -> Ui {
+            let mut ui = Ui::new(TextSystem::new_fast());
+            ui.set_viewport(Size::new(420.0, 600.0), 2.0);
+            ui
+        }
+        let mut reused = fresh_ui();
+        shot(&mut reused, &mut atlas, &mut view);
+        // Titel bricht um: alles darunter rutscht nach unten, die Liste wird übernommen.
+        // Dann ein eingeschobener Hinweis (Kinder verschieben sich), dann alles zurück.
+        for (l, h) in [(true, false), (true, true), (false, false)] {
+            long.set(l);
+            hint.set(h);
+            let after_rebuild = shot(&mut reused, &mut atlas, &mut view);
+            let fresh = shot(&mut fresh_ui(), &mut atlas, &mut view);
+            assert_eq!(after_rebuild, fresh, "Rebuild mit Übernahme zeichnet anders (Titel lang: {l}, Hinweis: {h})");
+        }
     }
 }

@@ -12,7 +12,7 @@ use std::sync::mpsc::{self, Receiver};
 use velt_core::Color;
 
 #[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
+#[derive(Clone, Copy, PartialEq, Pod, Zeroable)]
 struct Globals {
     viewport: [f32; 2],
     text_contrast: f32,
@@ -26,6 +26,11 @@ struct BlurParams {
     offset: f32,
     _pad: f32,
 }
+
+const GLOBALS_SIZE: wgpu::BufferSize = wgpu::BufferSize::new(size_of::<Globals>() as u64).unwrap();
+const COPY_ALIGN: wgpu::BufferSize = wgpu::BufferSize::new(wgpu::COPY_BUFFER_ALIGNMENT).unwrap();
+/// Mindestgröße der wiederverwendeten Upload-Puffer (Globals + Instanzen eines Frames).
+const UPLOAD_CHUNK: u64 = 64 * 1024;
 
 const BLUR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const BLUR_LEVELS: usize = 4;
@@ -92,6 +97,13 @@ pub struct Renderer {
     offscreen: Option<Offscreen>,
     dummy_view: wgpu::TextureView,
     uploaded: Option<(u64, usize)>,
+    /// Upload-Ring: gemappte Staging-Puffer, die Frame für Frame wiederverwendet werden. Die Kopien
+    /// landen im Command-Buffer des Frames. `queue.write_buffer`/`write_texture` legten dagegen je
+    /// Aufruf einen neuen Puffer an (Metal: Allokation + Freigabe pro Frame) und einen zweiten
+    /// Command-Buffer obendrauf.
+    belt: wgpu::util::StagingBelt,
+    /// Zuletzt hochgeladene Globals – unverändert (fast immer) wird nichts geschrieben.
+    globals_written: Option<Globals>,
     /// Glyphen-Atlas (CPU-Seite) – der Painter legt hier Glyphen ab.
     pub atlas: GlyphAtlas,
     /// < 1.0 macht helle Schrift kräftiger (Gamma-Ausgleich).
@@ -282,6 +294,7 @@ impl Renderer {
             &dummy_view,
             &instances,
         );
+        let belt = wgpu::util::StagingBelt::new(device.clone(), UPLOAD_CHUNK);
 
         Self {
             device,
@@ -306,6 +319,8 @@ impl Renderer {
             offscreen: None,
             dummy_view,
             uploaded: None,
+            belt,
+            globals_written: None,
             atlas: GlyphAtlas::new(),
             text_contrast: 0.82,
         }
@@ -557,8 +572,9 @@ impl Renderer {
         uploads.len() as u32
     }
 
-    fn upload_instances(&mut self, inst: &[Instance]) {
-        if inst.is_empty() {
+    fn upload_instances(&mut self, encoder: &mut wgpu::CommandEncoder, inst: &[Instance]) {
+        let bytes: &[u8] = bytemuck::cast_slice(inst);
+        if bytes.is_empty() {
             return;
         }
         if inst.len() > self.instance_cap {
@@ -581,7 +597,14 @@ impl Renderer {
                 &self.instances,
             );
         }
-        self.queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(inst));
+        // Auf Zweierpotenzen aufgerundet: der Ring braucht dann nur wenige Puffergrößen, auch wenn die
+        // Instanzzahl von Frame zu Frame schwankt (Scrollen, Tippen).
+        let len = bytes.len() as u64;
+        let slice =
+            self.belt.allocate(wgpu::BufferSize::new(len.next_power_of_two()).unwrap_or(COPY_ALIGN), COPY_ALIGN);
+        let (staging, at) = (slice.buffer().clone(), slice.offset());
+        slice.get_mapped_range_mut().expect("Upload-Puffer ist gemappt").slice(..bytes.len()).copy_from_slice(bytes);
+        encoder.copy_buffer_to_buffer(&staging, at, &self.instances, 0, len);
     }
 
     fn main_pass(
@@ -742,12 +765,19 @@ impl Renderer {
     /// Rendert die Szene in `target` (Swapchain oder Textur im selben Format).
     pub fn render(&mut self, scene: &Scene, target: &wgpu::TextureView, width: u32, height: u32) -> RenderStats {
         let mut stats = RenderStats { instances: scene.instances.len() as u32, ..Default::default() };
+        let mut encoder =
+            self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("velt-frame") });
         stats.uploaded_glyphs = self.flush_atlas();
         let g = Globals { viewport: [width as f32, height as f32], text_contrast: self.text_contrast, _pad: 0.0 };
-        self.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&g));
+        if self.globals_written != Some(g) {
+            self.belt
+                .write_buffer(&mut encoder, &self.globals, 0, GLOBALS_SIZE)
+                .copy_from_slice(bytemuck::bytes_of(&g));
+            self.globals_written = Some(g);
+        }
         let key = (scene.version, scene.instances.len());
         if self.uploaded != Some(key) {
-            self.upload_instances(&scene.instances);
+            self.upload_instances(&mut encoder, &scene.instances);
             self.compute_runs(&scene.instances);
             self.uploaded = Some(key);
         }
@@ -763,8 +793,6 @@ impl Renderer {
             }
         }
 
-        let mut encoder =
-            self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("velt-frame") });
         let clear = wgpu_color(scene.clear_color);
         let n = scene.instances.len() as u32;
 
@@ -806,7 +834,10 @@ impl Renderer {
             stats.passes += 2;
             stats.draw_calls += 1;
         }
+        self.belt.finish();
         self.queue.submit(Some(encoder.finish()));
+        // Upload-Puffer zurückholen: werden wieder gemappt, sobald die GPU mit ihnen fertig ist.
+        self.belt.recall();
         stats
     }
 
