@@ -1,0 +1,19 @@
+[package]
+name = "compare-velt"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+velt = { path = "../../../crates/velt" }
+
+# Own workspace: do not attach to the repo workspace.
+[workspace]
+
+# Same release profile as the Velt repository root (the root profile is ignored for
+# out-of-workspace projects, so it is repeated here).
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "unwind"

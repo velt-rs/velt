@@ -1,0 +1,23 @@
+{"fw":"velt","velt_rev":"b0da0d1"}
+{"fw":"velt","deps_crates":357,"rustc":"rustc 1.95.0 (59807616e 2026-04-14)"}
+{"fw":"velt","artifact":"compare-velt","exe_bytes":8042768,"zip_bytes":3451339}
+{"fw":"velt","deps_crates":136,"note":"cargo tree unique crates incl. 6 Velt crates, excl. app, macOS target, normal+build deps"}
+{"fw":"egui","deps_crates":179,"rustc":"rustc 1.95.0 (59807616e 2026-04-14)"}
+{"fw":"egui","artifact":"compare-egui","exe_bytes":11336000,"zip_bytes":4941157}
+{"fw":"iced","deps_crates":152,"rustc":"rustc 1.95.0 (59807616e 2026-04-14)"}
+{"fw":"iced","artifact":"compare-iced","exe_bytes":8103152,"zip_bytes":3306099}
+{"fw":"slint","deps_crates":262,"rustc":"rustc 1.95.0 (59807616e 2026-04-14)"}
+{"fw":"slint","artifact":"compare-slint","exe_bytes":13277408,"zip_bytes":6672176}
+{"fw":"tauri","deps_crates":215,"deps_npm_dev":12,"rustc":"rustc 1.95.0 (59807616e 2026-04-14)"}
+{"fw":"tauri","artifact":"Compare.app","bundle_bytes":3201242,"bundle_du_kb":3136,"zip_bytes":1368531}
+{"fw":"tauri","artifact":"compare-tauri","exe_bytes":3187616,"zip_bytes":1358606}
+{"fw":"tauri","artifact":"Compare.app/Contents/MacOS/compare-tauri","exe_bytes":3187616}
+{"fw":"electron","deps_npm_total":52}
+{"fw":"electron","artifact":"Compare.app","bundle_bytes":263460932,"bundle_du_kb":258156,"zip_bytes":119200886}
+{"fw":"electron","artifact":"Compare.app/Contents/MacOS/Compare","exe_bytes":33968}
+{"fw":"velt","artifact":"Compare.app (velt bundle)","bundle_bytes":8508040,"bundle_du_kb":8320,"zip_bytes":3651918}
+{"fw":"velt","velt_rev":"046f409"}
+{"fw":"velt","deps_crates":136,"rustc":"rustc 1.95.0 (59807616e 2026-04-14)"}
+{"fw":"velt","artifact":"compare-velt","exe_bytes":8512832,"zip_bytes":3668344}
+{"fw":"velt","artifact":"Compare.app (velt bundle)","bundle_bytes":8508040,"bundle_du_kb":8320,"zip_bytes":3651918}
+{"fw":"velt","deps_crates":136,"note":"cargo tree unique crates incl. 6 Velt crates, excl. app, macOS target, normal+build deps"}

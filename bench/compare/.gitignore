@@ -1,0 +1,8 @@
+.artifacts/
+target/
+node_modules/
+out/
+results/*.tmp
+tools/winwatch
+tools/scrollsim
+tools/__pycache__/

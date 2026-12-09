@@ -1,0 +1,21 @@
+[package]
+name = "compare-slint"
+version = "0.1.0"
+edition = "2021"
+publish = false
+build = "build.rs"
+
+[dependencies]
+slint = "1.19"
+
+[build-dependencies]
+slint-build = "1.19"
+
+[workspace]
+
+# Same release profile as the Velt repository root (thin LTO, 4 codegen units, strip, unwind).
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "unwind"

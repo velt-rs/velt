@@ -1,0 +1,16 @@
+{"fw":"velt","step":"clean_build","wall_s":98.69,"user_s":425.42,"sys_s":19.30,"load1":52.73,"ts":"2026-12-09T17:07:29"}
+{"fw":"velt","step":"incremental","wall_s":42.95,"user_s":148.11,"sys_s":3.72,"load1":104.91,"ts":"2026-12-09T17:08:12"}
+{"fw":"egui","step":"clean_build","wall_s":168.71,"user_s":598.39,"sys_s":28.30,"load1":110.81,"ts":"2026-12-09T17:11:19"}
+{"fw":"egui","step":"incremental","wall_s":49.73,"user_s":196.51,"sys_s":4.78,"load1":151.81,"ts":"2026-12-09T17:12:09"}
+{"fw":"iced","step":"clean_build","wall_s":121.97,"user_s":454.35,"sys_s":22.43,"load1":152.62,"ts":"2026-12-09T17:14:14"}
+{"fw":"iced","step":"incremental","wall_s":39.67,"user_s":203.16,"sys_s":4.78,"load1":86.13,"ts":"2026-12-09T17:14:54"}
+{"fw":"slint","step":"clean_build","wall_s":159.46,"user_s":727.87,"sys_s":45.85,"load1":140.78,"ts":"2026-12-09T17:28:03"}
+{"fw":"slint","step":"incremental","wall_s":49.39,"user_s":195.35,"sys_s":4.90,"load1":127.98,"ts":"2026-12-09T17:28:53"}
+{"fw":"tauri","step":"npm_install","wall_s":1.02,"user_s":0.58,"sys_s":0.24,"load1":142.92,"ts":"2026-12-09T17:29:00"}
+{"fw":"tauri","step":"clean_build","wall_s":118.07,"user_s":335.56,"sys_s":34.25,"load1":142.92,"ts":"2026-12-09T17:30:58"}
+{"fw":"tauri","step":"incremental","wall_s":50.64,"user_s":48.17,"sys_s":1.07,"load1":56.11,"ts":"2026-12-09T17:31:49"}
+{"fw":"electron","step":"npm_install","wall_s":0.88,"user_s":0.72,"sys_s":0.55,"load1":25.67,"ts":"2026-12-09T17:31:54"}
+{"fw":"electron","step":"clean_build","wall_s":6.28,"user_s":2.85,"sys_s":0.97,"load1":25.67,"ts":"2026-12-09T17:32:00"}
+{"fw":"electron","step":"incremental","wall_s":2.80,"user_s":1.99,"sys_s":0.77,"load1":24.02,"ts":"2026-12-09T17:32:03"}
+{"fw":"velt","step":"clean_build","wall_s":139.84,"user_s":435.16,"sys_s":19.00,"load1":38.13,"ts":"2026-12-09T17:49:35"}
+{"fw":"velt","step":"incremental","wall_s":47.46,"user_s":175.34,"sys_s":4.23,"load1":129.36,"ts":"2026-12-09T17:50:23"}

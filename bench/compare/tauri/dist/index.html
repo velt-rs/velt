@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Compare</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 14px -apple-system, system-ui, sans-serif; color: #111; background: #fff; }
+  #app { display: flex; height: 100%; }
+  #sidebar { width: 220px; overflow-y: auto; border-right: 1px solid #ddd; padding: 8px; }
+  #sidebar div { padding: 6px 10px; border-radius: 6px; }
+  #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  header { height: 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; }
+  header h1 { font-size: 20px; margin: 0; }
+  #content { flex: 1; overflow-y: auto; padding: 16px; }
+  .toolbar { display: flex; gap: 8px; margin-bottom: 12px; }
+  .toolbar input { flex: 1; padding: 6px 10px; border: 1px solid #ccc; border-radius: 6px; font: inherit; }
+  .toolbar button { padding: 6px 14px; border: 0; border-radius: 6px; background: #111; color: #fff; font: inherit; cursor: pointer; }
+  #cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .card { border: 1px solid #ddd; border-radius: 8px; padding: 14px; }
+  .card h2 { font-size: 15px; margin: 0 0 6px; }
+  .card p { margin: 0; color: #666; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="sidebar"></div>
+  <div id="main">
+    <header><h1>Compare App</h1><span id="count">Count: 0</span></header>
+    <div id="content">
+      <div class="toolbar"><input id="text" placeholder="Type here..."><button id="inc">Increment</button></div>
+      <div id="cards"></div>
+    </div>
+  </div>
+</div>
+<script>
+  const sidebar = document.getElementById('sidebar');
+  for (let i = 1; i <= 50; i++) { const d = document.createElement('div'); d.textContent = 'Item ' + i; sidebar.appendChild(d); }
+  const cards = document.getElementById('cards');
+  for (let i = 1; i <= 24; i++) {
+    const c = document.createElement('div'); c.className = 'card';
+    c.innerHTML = '<h2>Card ' + i + '</h2><p>First line of card text.</p><p>Second line of card text.</p>';
+    cards.appendChild(c);
+  }
+  let count = 0;
+  document.getElementById('inc').addEventListener('click', () => {
+    count++; document.getElementById('count').textContent = 'Count: ' + count;
+  });
+</script>
+</body>
+</html>
