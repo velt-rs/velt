@@ -6,13 +6,13 @@ Agents that fix an item mark it `[x]` and add the commit or a short note. Items 
 
 **Theme**
 - [x] 1. `App::theme(t)` is overwritten in windowed mode (it works headless) → have it install a recipe, or add `App::theme_recipe`. — done (api-1): `App::theme(t)` installs `t` as a recipe and pins its mode (also fixed in `velt::testing`, which had the same bug); new `App::theme_recipe(|dark| ..)`.
-- [ ] 2. `token_names()` returns snake_case but `token()` expects kebab-case → accept both.
+- [x] 2. `token_names()` returns snake_case but `token()` expects kebab-case → accept both. — done (api-1): `token()` already took both; now without allocating, documented on both functions and tested for every name; `.tw` colors take both too.
 - [ ] 3. `ThemeMode::label()` returns German only → go through i18n keys.
 
 **Tailwind (`.tw`)**
-- [ ] 4. Unknown classes are silently ignored (`inline-flex`, `space-y-*`, `gap-x-*`, `border-4`, `rounded-t-*`, `dark:` …) → warn in debug builds and add aliases.
-- [ ] 5. The color whitelist misses `sidebar-primary-foreground`, `sidebar-accent-foreground`, `sidebar-ring`, `success/warning/info-foreground`, `shadow`, `overlay`, `glass` → derive it from `Theme::token_names()`.
-- [ ] 6. `tw` only takes `&'static str` → error message pointing to `tw_dyn`.
+- [x] 4. Unknown classes are silently ignored (`inline-flex`, `space-y-*`, `gap-x-*`, `border-4`, `rounded-t-*`, `dark:` …) → warn in debug builds and add aliases. — done (api-1): debug builds log `velt tw: …` once per class with call site and hint (closest class, or how Velt does `block`/`z-*`/`overflow-auto`/breakpoints); all listed classes plus `dark:` added; no-ops like `relative`/`shrink-0` accepted.
+- [x] 5. The color whitelist misses `sidebar-primary-foreground`, `sidebar-accent-foreground`, `sidebar-ring`, `success/warning/info-foreground`, `shadow`, `overlay`, `glass` → derive it from `Theme::token_names()`. — done (api-1): `.tw` colors resolve through the same token list as `Theme::token`; a test covers every token.
+- [x] 6. `tw` only takes `&'static str` → error message pointing to `tw_dyn`. — done differently (api-1): `tw` takes any string (`impl AsRef<str>`; cached by address with a content check, then by content), so there is no error to explain; `tw_dyn` is deprecated.
 
 **Naming and signatures**
 - [ ] 7. `Element::shadows([Shadow; 2])` but `Visual::shadows(a, b)` → one signature.

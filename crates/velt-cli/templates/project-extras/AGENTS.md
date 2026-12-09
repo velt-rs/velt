@@ -82,8 +82,8 @@ MCP clients get the same as tools: `.mcp.json` starts `velt mcp` (`velt_build`, 
 15. Colors come from the theme so dark mode works: `let t = theme();` then `t.primary`,
     `t.card`, `t.muted_foreground`, `t.border`. Don't hard-code colors.
 16. `.tw("flex items-center gap-2 p-4 rounded-lg bg-card border")` supports a documented
-    subset of Tailwind; unknown classes are silently ignored (`velt docs layout` has the full
-    table). Runtime-built classes: `.tw_dyn(&classes)`.
+    subset of Tailwind (`velt docs layout` has the full table); unknown classes are ignored and
+    debug builds log `velt tw: …` with a suggestion. It takes any string: `.tw(format!("gap-{n}"))`.
 17. Round corners with `.radius(r)`, `.squircle(r)` or `.rounded_full()` — `.rounded()` selects
     the rounded *font*.
 18. On macOS the content reaches under the title bar: begin the root (or the sidebar) with

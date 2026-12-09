@@ -76,11 +76,6 @@ signal itself — `text(count_signal)` works for any `Signal<T: Display>`.
 
 All sizes are `f32`: `.p(16.0)`, `.gap(8.0)`, `.w(320.0)`.
 
-### "temporary value dropped while borrowed" with `.tw(&format!(..))`
-
-`.tw("…")` is parsed once per call site and needs a `&'static str` (a string literal). Build classes at runtime
-with `.tw_dyn(&format!("p-{n}"))`.
-
 ### "`*const …` cannot be sent between threads safely" (E0277)
 
 `Signal` is `!Send`: it cannot move into `std::thread::spawn` or `cloud::spawn_bg`. Send the
@@ -137,7 +132,7 @@ Feature-gated as well: `svg`, `icons` and `vector`, or all media features at onc
 | `set_timeout` callback seems to do nothing | it changes nothing the view reads, or its component is gone (writes to disposed signals are ignored) | set a signal the view reads (or call `request_rebuild()`); keep state that timers need in a parent or in `main()` |
 | `.w_pct(50.0)` is huge | percent helpers take fractions | `.w_pct(0.5)` |
 | `.rounded()` didn't round the corners | `rounded()` selects SF Pro Rounded | `.radius(8.0)`, `.squircle(12.0)`, `.rounded_full()` |
-| A Tailwind class has no effect | unsupported classes are ignored silently | check the class table in [Layout and styling](crate::guide::layout_and_styling) (`space-y-2` → `gap-2`; `dark:` does not exist — use theme tokens) |
+| A Tailwind class has no effect | unsupported classes are ignored | debug builds log `velt tw: Klasse … ist unbekannt` once per class with the call site and a suggestion; the class table is in [Layout and styling](crate::guide::layout_and_styling) |
 | Custom theme lost after switching light/dark | `App::theme(t)` and `set_theme(t)` are one fixed theme for one mode | `App::theme_recipe(\|dark\| ..)` or `set_theme_recipe` |
 | Translated text stays in the old language inside `memo` | memo key doesn't change with the locale | add `i18n::locale_rev()` to the key |
 | Popover stays open on outside click | `popover` only shows/hides | close it yourself, or use `dropdown_menu` / `dialog` |

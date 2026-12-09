@@ -476,19 +476,23 @@ impl Element {
     // --- Tailwind ---
     /// Tailwind-Klassen (Teilmenge von Tailwind v4 mit shadcn-Tokens), z. B.
     /// `"flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm hover:bg-accent"`.
-    /// Wird pro Aufrufstelle **einmal** übersetzt und danach über die Adresse gecacht.
+    /// Nimmt jeden String – Literal, `String`, `&str` (`.tw(format!("gap-{n}"))`); übersetzt wird
+    /// jeder Klassen-String einmal, danach kommt er aus dem Cache. Unbekannte Klassen meldet der
+    /// Debug-Build einmal im Log (`velt tw: …`), mit Aufrufstelle und Vorschlag.
     #[track_caller]
-    pub fn tw(self, classes: &'static str) -> Self {
-        if let Some(patched) = hot::str_at(Location::caller(), "tw", 0) {
-            crate::tw::apply_dyn(self, &patched)
-        } else {
-            crate::tw::apply_static(self, classes)
+    pub fn tw(self, classes: impl AsRef<str>) -> Self {
+        let at = Location::caller();
+        match hot::str_at(at, "tw", 0) {
+            Some(patched) => crate::tw::apply(self, &patched, at),
+            None => crate::tw::apply(self, classes.as_ref(), at),
         }
     }
 
-    /// Wie `tw`, aber für zur Laufzeit gebaute Klassen (Cache über den Inhalt).
+    /// Früher für zur Laufzeit gebaute Klassen – `tw` nimmt inzwischen jeden String.
+    #[deprecated(since = "0.2.0", note = "`.tw(..)` nimmt jeden String (auch `String` und `&str`)")]
+    #[track_caller]
     pub fn tw_dyn(self, classes: &str) -> Self {
-        crate::tw::apply_dyn(self, classes)
+        crate::tw::apply(self, classes, Location::caller())
     }
 
     // --- Richtung ---

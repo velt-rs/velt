@@ -19,6 +19,19 @@ appends a bullet under its area: what changed, the migration in one line, and th
   switches it. For a custom theme that follows light/dark use the new
   `App::theme_recipe(|dark| ..)`. (api-1)
 
+## Tailwind classes (`.tw`)
+- `.tw(..)` takes any string (`impl AsRef<str>`): `.tw(format!("gap-{n}"))` works. `tw_dyn` is
+  deprecated – replace `.tw_dyn(&s)` with `.tw(&s)`. (api-1)
+- Classes that were silently ignored now apply: `inline-flex`, `space-x/y-*`, `gap-x-*`,
+  `border-N`/`border-x`/`border-y`/`border-t-N`, `rounded-t/b/l/r/tl/tr/br/bl-*`, `dark:`,
+  `font-thin/extralight/black`, `text-5xl/6xl`, `leading-loose`, `ring-4`, `max-w-7xl/none`, and
+  every theme color token (`sidebar-ring`, `success-foreground`, `shadow`, …). Remove such classes
+  if a layout relied on them doing nothing. (api-1)
+- `gap-y-N` on a column now spaces the children (it was a no-op there); `border-t border-b` now
+  borders both sides (the last one used to win). (api-1)
+- Debug builds log a warning (`velt tw: …`) once per unknown class, with the call site and a
+  suggestion. (api-1)
+
 ## Images and icons
 - `image_rgba(id, w, h, Arc<Vec<u8>>)` is now `image_rgba(w, h, impl Into<Arc<[u8]>>)`: the content
   is the cache key, no ids. (media)
