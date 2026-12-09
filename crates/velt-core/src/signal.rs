@@ -99,7 +99,8 @@ pub fn record_deps(deps: &[(u32, u64)]) {
 
 #[inline]
 fn record_read(idx: u32, ver: u64) {
-    TRACK_STACK.with(|st| {
+    // `try_with`: Lesen beim Thread-Ende (ein `Drop` in der Arena) findet keinen Stapel mehr vor.
+    let _ = TRACK_STACK.try_with(|st| {
         for frame in st.borrow_mut().iter_mut() {
             if !frame.iter().any(|&(i, _)| i == idx) {
                 frame.push((idx, ver));
@@ -125,9 +126,17 @@ pub fn is_dirty() -> bool {
     DIRTY.with(|d| d.get())
 }
 
-/// Anzahl lebender Signals (Inspector, Tests, Suche nach Lecks).
+/// Anzahl lebender Signals (Inspector, Tests, Suche nach Lecks). Beim Thread-Ende 0.
 pub fn signal_count() -> usize {
-    ARENA.with(|a| a.borrow().live)
+    ARENA.try_with(|a| a.borrow().live).unwrap_or(0)
+}
+
+/// Endet der Thread gerade (Thread-Locals abgebaut)? Dann gibt die Arena ihre Werte frei, und ein
+/// `Drop` darin darf Signals nur noch ins Leere lesen, schreiben und freigeben – nicht abbrechen:
+/// eine Panik beim Abbau der Thread-Locals beendet den ganzen Prozess.
+#[cold]
+fn thread_ending() -> bool {
+    ARENA.try_with(|_| ()).is_err()
 }
 
 // ------------------------------------------------------------------ Diagnosen
@@ -167,7 +176,7 @@ fn diag(level: Diag, msg: &str) {
 #[cold]
 #[track_caller]
 fn stale_write(idx: u32) {
-    if !cfg!(debug_assertions) {
+    if !cfg!(debug_assertions) || thread_ending() {
         return;
     }
     thread_local! {
@@ -189,6 +198,12 @@ fn stale_write(idx: u32) {
 #[cold]
 #[track_caller]
 fn stale_read(idx: u32) -> ! {
+    if thread_ending() {
+        panic!(
+            "Signal#{idx} wurde beim Ende seines Threads gelesen – die Signals sind schon freigegeben. \
+             Hinweis: in `Drop` `try_get()`/`try_with(..)` nehmen (liefern dann `None`)"
+        )
+    }
     panic!(
         "Signal#{idx} wurde nach `dispose` gelesen – das Handle ist veraltet (z. B. in einem Timer oder einer \
          Closure einer Komponente, die nicht mehr gebaut wird; ihr use_state-Zustand wird mit ihr freigegeben). \
@@ -412,7 +427,8 @@ impl<T: 'static> Signal<T> {
     /// Handle veraltet: Setzen wird ignoriert, Lesen bricht ab (`try_get` liefert `None`).
     /// Zweimal freigeben schadet nicht.
     pub fn dispose(self) {
-        let old = ARENA.with(|a| {
+        // `try_with`: beim Thread-Ende gibt die Arena ohnehin alles frei.
+        let old = ARENA.try_with(|a| {
             let mut a = a.borrow_mut();
             let Arena { entries, free, live } = &mut *a;
             let e = entries.get_mut(self.idx as usize)?;
@@ -430,7 +446,7 @@ impl<T: 'static> Signal<T> {
             Some(old)
         });
         // Erst nach dem Ausleihen freigeben: ein `Drop` des Werts darf selbst Signals anfassen.
-        drop(old);
+        drop(old.ok().flatten());
     }
 
     /// Anzahl belegter Signals (für Inspector/Tests).
@@ -439,10 +455,10 @@ impl<T: 'static> Signal<T> {
         signal_count()
     }
 
-    /// Lebt das Signal noch (nicht freigegeben)?
+    /// Lebt das Signal noch (nicht freigegeben)? Beim Thread-Ende nie.
     #[inline]
     fn slot(&self) -> Option<(Slot, u64)> {
-        ARENA.with(|a| a.borrow().live(self.idx, self.generation).map(|(s, v)| (s.clone(), v)))
+        ARENA.try_with(|a| a.borrow().live(self.idx, self.generation).map(|(s, v)| (s.clone(), v))).ok().flatten()
     }
 
     /// Lesen per Referenz, `None` nach `dispose` – für Timer, Hintergrund-Ergebnisse und alles,
@@ -730,6 +746,33 @@ mod tests {
         assert!(set.is_ok(), "`Drop` des alten Werts darf das Signal lesen");
         assert_eq!(seen_on_set, Some(2), "der alte Wert sieht beim Freigeben schon den neuen");
         assert_eq!(seen.get(), None, "nach dispose liest `try_with` nichts mehr");
+    }
+
+    /// Besitzt ein anderes Signal und räumt es im `Drop` ab.
+    struct OwnsSignal(Signal<String>);
+
+    impl Drop for OwnsSignal {
+        fn drop(&mut self) {
+            let _ = self.0.try_get();
+            self.0.set(String::from("weg"));
+            self.0.dispose();
+            let _ = signal_count();
+        }
+    }
+
+    /// Endet ein Thread, gibt die Arena beim Abbau der Thread-Locals alle Werte frei. Greift ein
+    /// `Drop` dabei auf Signals zu, darf das nicht abbrechen (eine Panik dort beendet den Prozess).
+    #[test]
+    fn thread_end_with_signals_touched_in_drop() {
+        crate::run_isolated("signal::tests::thread_end_with_signals_touched_in_drop", || {
+            std::thread::spawn(|| {
+                let other = Signal::new(String::from("x"));
+                let _owner = Signal::new(OwnsSignal(other));
+                // Kein dispose: aufgeräumt wird beim Thread-Ende.
+            })
+            .join()
+            .expect("Thread");
+        });
     }
 
     #[test]

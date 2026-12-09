@@ -47,6 +47,17 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct UiWaker(Arc<Shared>);
 
 impl UiWaker {
+    fn new() -> UiWaker {
+        UiWaker(Arc::new(Shared {
+            rebuild: AtomicBool::new(false),
+            mail: Mutex::new(Vec::new()),
+            has_mail: AtomicBool::new(false),
+            token: Mutex::new(false),
+            cv: Condvar::new(),
+            notify: Mutex::new(None),
+        }))
+    }
+
     /// Neu bauen lassen und den UI-Thread wecken.
     pub fn wake(&self) {
         self.0.rebuild.store(true, Ordering::Release);
@@ -79,16 +90,12 @@ struct Local {
     next: Cell<u64>,
 }
 
+// Beim Thread-Ende werden die angelegten Fortsetzungen mit den Thread-Locals verworfen; ein `Drop`
+// darin kann wieder hierher greifen. Deshalb nehmen alle Wege, die dabei laufen können, `try_with`
+// (eine Panik beim Abbau der Thread-Locals beendet den ganzen Prozess).
 thread_local! {
     static LOCAL: Local = Local {
-        waker: UiWaker(Arc::new(Shared {
-            rebuild: AtomicBool::new(false),
-            mail: Mutex::new(Vec::new()),
-            has_mail: AtomicBool::new(false),
-            token: Mutex::new(false),
-            cv: Condvar::new(),
-            notify: Mutex::new(None),
-        })),
+        waker: UiWaker::new(),
         pending: RefCell::new(FxHashMap::default()),
         next: Cell::new(0),
     };
@@ -116,17 +123,17 @@ pub fn wake_main() {
 
 /// Shell: zusätzlicher Weckweg für den UI-Thread dieses Threads (Fenster: Event-Loop-Proxy).
 pub fn set_notify(hook: Option<Notify>) {
-    LOCAL.with(|l| *lock(&l.waker.0.notify) = hook);
+    let _ = LOCAL.try_with(|l| *lock(&l.waker.0.notify) = hook);
 }
 
 /// UI-Thread: Wunsch „neu bauen“ abholen (und zurücksetzen).
 pub fn take_rebuild() -> bool {
-    LOCAL.with(|l| l.waker.0.rebuild.swap(false, Ordering::AcqRel))
+    LOCAL.try_with(|l| l.waker.0.rebuild.swap(false, Ordering::AcqRel)).unwrap_or(false)
 }
 
 /// UI-Thread: Liegt ein Wunsch „neu bauen“ vor? (Ohne ihn abzuholen.)
 pub fn rebuild_pending() -> bool {
-    LOCAL.with(|l| l.waker.0.rebuild.load(Ordering::Acquire))
+    LOCAL.try_with(|l| l.waker.0.rebuild.load(Ordering::Acquire)).unwrap_or(false)
 }
 
 /// UI-Thread: schlafen bis `until` – oder bis jemand diesen Thread weckt ([`UiWaker::wake`],
@@ -170,34 +177,39 @@ impl<T> Drop for Deliver<T> {
 }
 
 /// UI-Thread: Fortsetzung `then` anlegen. Ein anderer Thread stellt ihr mit [`Deliver::send`] den
-/// Wert zu; `then` läuft danach auf diesem Thread, vor dem nächsten Build.
+/// Wert zu; `then` läuft danach auf diesem Thread, vor dem nächsten Build. Beim Thread-Ende läuft
+/// keine Fortsetzung mehr: `then` wird gleich verworfen, das Ticket geht ins Leere.
 pub fn deferred<T: Send + 'static>(then: impl FnOnce(T) + 'static) -> Deliver<T> {
-    LOCAL.with(|l| {
-        let ticket = l.next.get() + 1;
-        l.next.set(ticket);
-        let then: Then = Box::new(move |value: Payload| {
-            if let Ok(v) = value.downcast::<T>() {
-                then(*v);
-            }
-        });
-        l.pending.borrow_mut().insert(ticket, then);
-        Deliver { ticket, waker: l.waker.clone(), sent: false, _value: PhantomData }
-    })
+    LOCAL
+        .try_with(|l| {
+            let ticket = l.next.get() + 1;
+            l.next.set(ticket);
+            let then: Then = Box::new(move |value: Payload| {
+                if let Ok(v) = value.downcast::<T>() {
+                    then(*v);
+                }
+            });
+            l.pending.borrow_mut().insert(ticket, then);
+            Deliver { ticket, waker: l.waker.clone(), sent: false, _value: PhantomData }
+        })
+        .unwrap_or_else(|_| Deliver { ticket: 0, waker: UiWaker::new(), sent: false, _value: PhantomData })
 }
 
 /// UI-Thread: angekommene Werte an ihre Fortsetzungen geben. `run` führt jede aus (velt-ui fängt
 /// darin Panics ab). Liefert, wie viele ausgeführt wurden. Ohne Post: keine Allokation.
 pub fn deliver_pending(mut run: impl FnMut(Box<dyn FnOnce()>)) -> usize {
-    let mail = LOCAL.with(|l| {
-        if l.waker.0.has_mail.swap(false, Ordering::AcqRel) {
-            std::mem::take(&mut *lock(&l.waker.0.mail))
-        } else {
-            Vec::new()
-        }
-    });
+    let mail = LOCAL
+        .try_with(|l| {
+            if l.waker.0.has_mail.swap(false, Ordering::AcqRel) {
+                std::mem::take(&mut *lock(&l.waker.0.mail))
+            } else {
+                Vec::new()
+            }
+        })
+        .unwrap_or_default();
     let mut done = 0;
     for (ticket, value) in mail {
-        let then = LOCAL.with(|l| l.pending.borrow_mut().remove(&ticket));
+        let then = LOCAL.try_with(|l| l.pending.borrow_mut().remove(&ticket)).ok().flatten();
         if let (Some(then), Some(value)) = (then, value) {
             run(Box::new(move || then(value)));
             done += 1;
@@ -208,7 +220,7 @@ pub fn deliver_pending(mut run: impl FnMut(Box<dyn FnOnce()>)) -> usize {
 
 /// UI-Thread: Anzahl angelegter, noch nicht zugestellter Fortsetzungen (Tests, Inspector).
 pub fn pending_count() -> usize {
-    LOCAL.with(|l| l.pending.borrow().len())
+    LOCAL.try_with(|l| l.pending.borrow().len()).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -269,6 +281,35 @@ mod tests {
         let t2 = Instant::now();
         park_until(t2 + Duration::from_millis(15));
         assert!(t2.elapsed() >= Duration::from_millis(15));
+    }
+
+    /// Fasst im `Drop` die Zustellung dieses Threads an.
+    struct TouchesWake;
+
+    impl Drop for TouchesWake {
+        fn drop(&mut self) {
+            let _ = pending_count();
+            let _ = rebuild_pending();
+            let _ = take_rebuild();
+            set_notify(None);
+            drop(deferred(|_: u8| {}));
+        }
+    }
+
+    /// Endet der UI-Thread mit noch angelegten Fortsetzungen, werden sie beim Abbau der
+    /// Thread-Locals verworfen. Ein `Drop` darin darf nicht abbrechen (sonst endet der Prozess).
+    #[test]
+    fn thread_end_with_pending_continuations() {
+        crate::run_isolated("wake::tests::thread_end_with_pending_continuations", || {
+            std::thread::spawn(|| {
+                let held = TouchesWake;
+                let ticket = deferred(move |_: u8| drop(held));
+                // Verfällt, die Post wird nie abgeholt: die Fortsetzung lebt bis zum Thread-Ende.
+                drop(ticket);
+            })
+            .join()
+            .expect("Thread");
+        });
     }
 
     #[test]
