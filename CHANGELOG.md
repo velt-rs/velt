@@ -1,0 +1,90 @@
+# Changelog
+
+All notable changes to Velt are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Velt adheres to
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html) (while below 1.0, a minor bump may break the API).
+All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `velt-text`, `velt-ui`,
+`velt-kit`, `velt-shell`, `velt-update`) share one version number.
+
+## [0.2.0] - UNRELEASED
+
+<!-- ORCHESTRATOR: complete this section before tagging. It was drafted from the git log up to the
+     install/release work stream. Add the entries of the other v0.2 work streams (for example
+     `velt mcp` / `velt devtools`, `velt docs`, website, README), then delete this comment.
+     scripts/release.sh refuses to tag while this marker is present. -->
+
+First public release.
+
+### Added
+
+- **One-command install.** `curl -fsSL https://github.com/velt-rs/velt/releases/latest/download/install.sh | sh`
+  (macOS, Linux) and `irm https://github.com/velt-rs/velt/releases/latest/download/install.ps1 | iex`
+  (Windows) install a prebuilt `velt` after verifying its SHA-256 checksum, fall back to
+  `cargo install velt-cli --locked`, offer to install Rust via rustup and put `velt` on the `PATH`.
+  `cargo binstall velt-cli` uses the same archives.
+- Prebuilt `velt` binaries on every GitHub Release: macOS (Apple Silicon and Intel), Linux (x86_64 and
+  aarch64, statically linked) and Windows (x86_64).
+- `velt new` works from any directory: new projects depend on `velt` from crates.io, matching the CLI
+  version. `--velt-path`, `--velt-git` (with `--velt-branch`/`--velt-tag`/`--velt-rev`), `--velt-version`
+  and `VELT_SOURCE=path:…|git:…|crates:…` select another source. New projects get a `README.md`, a
+  `.gitignore`, `rust-version` and a git repository (skipped silently without git).
+- Project extras: every file under `crates/velt-cli/templates/project-extras/` (including dot
+  directories such as `.github/`) is added to every new project, with `{{name}}`, `{{crate_name}}`,
+  `{{velt_version}}` and other placeholders filled in.
+- `velt doctor` checks the toolchain per operating system: Rust version, Xcode Command Line Tools, MSVC
+  Build Tools, Linux linker and window-system libraries (with the exact `apt`/`dnf`/`pacman` command),
+  GPU adapter, `PATH` and disk space. `--json` for scripts; the exit code is non-zero when something
+  blocks building.
+- `velt self-update` updates `velt` the way it was installed (installer, `cargo install` or checkout);
+  `--check` only looks for a newer version.
+- `velt-kit`, the component kit, as its own crate (default feature `kit` of `velt`): toasts, context and
+  dropdown menus, combobox, calendar and date picker, sheet/drawer, hover card, tree view, breadcrumb,
+  pagination, stepper, radio and toggle groups, tag input, number field, rating, empty state.
+- Router with typed pages and history (⌘[ / ⌘]), forms with validation rules (errors are announced to
+  screen readers), i18n catalogs with `t!`, plurals and locale-aware number formatting. Apps start in the
+  system language.
+- `velt::secrets` (feature `secrets`): API keys and tokens in the system keychain (Keychain, Credential
+  Manager, Secret Service).
+- Accessibility through AccessKit (VoiceOver, Narrator, Orca): roles, names and states are derived from
+  the widgets; custom ones via `.role()`/`.aria_*()`; dialogs are modal with a focus trap.
+- Crash resilience: a panic in a handler, timer or view no longer ends the app — Velt shows an error
+  notice and keeps running with the last good state (`set_error_hook`, `report_error`).
+- Multi-line `textarea` with undo/redo and IME preedit; images (PNG, JPEG) from files or bytes.
+- `velt new --template plugin` scaffolds a publishable UI package `velt-<name>`; `velt add <name>`
+  installs `velt-<name>` from crates.io; `velt search`.
+- `velt bundle --sign/--notarize/--entitlements` for Developer ID signing and notarization on macOS.
+- Feature flags `a11y` (default), `kit` (default), `cloud`, `updater`, `secrets` and `full`.
+- Headless runner: scripts are validated before they run, exit codes 0/1/2, right-click, `wait 400ms`.
+- CI on macOS, Windows and Linux; release workflow that builds, checksums and publishes everything from
+  a `v*` tag (`.github/workflows/release.yml`, `scripts/release.sh`, `scripts/release-rehearsal.sh`).
+
+### Changed
+
+- New projects no longer depend on the checkout `velt` was built from. A local checkout is used only
+  when asked for (`--velt-path`, `VELT_SOURCE`), when `velt new` runs inside a checkout, or when `velt`
+  itself was built with `./install.sh --from-source`.
+- `install.sh` installs into `~/.cargo/bin` (previously `~/.local/bin`) and downloads a release instead of
+  always compiling; `./install.sh --from-source` builds the checkout.
+- The component kit moved from `velt-ui` into the new `velt-kit` crate.
+- Release builds use `panic = "unwind"` so that panics in handlers stay recoverable.
+- `velt bundle` takes the binary name from `[package] name`; on Linux and Windows it explains that
+  bundling is macOS-only for now and how to build a release binary instead.
+
+### Fixed
+
+- Password fields never reveal their content (copying, tree dumps, screen readers).
+- Focus trap in dialogs, one Esc closes a dialog, nested portals (combobox inside a dialog), Enter and
+  Space activate focused buttons, `click-id` after scrolling.
+- `velt add` never overwrites local changes (lock file; `--force` keeps a `.bak` copy).
+- Generated `Cargo.toml` files are valid on Windows (paths), and projects created inside another Cargo
+  workspace build on their own.
+
+### Security
+
+- `velt-update` verifies the Ed25519 signature before writing anything and rejects path traversal,
+  symlink chains, Windows device names and downgrades; the public key can only be overridden from the
+  environment in debug builds.
+- The installers refuse binaries whose SHA-256 checksum does not match `SHA256SUMS`.
+
+[0.2.0]: https://github.com/velt-rs/velt/releases/tag/v0.2.0
