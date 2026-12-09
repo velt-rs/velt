@@ -4,12 +4,16 @@
 //! Abschluss automatisch per `wake_ui()`.
 
 #[cfg(feature = "cloud")]
+use std::cell::Cell;
+#[cfg(feature = "cloud")]
 use std::fs;
+#[cfg(feature = "cloud")]
+use std::path::Path;
 use std::path::PathBuf;
 #[cfg(feature = "cloud")]
-use std::sync::OnceLock;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 #[cfg(feature = "cloud")]
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[cfg(feature = "cloud")]
 fn agent() -> &'static ureq::Agent {
@@ -97,29 +101,42 @@ fn legacy_prefs_path(app_id: &str) -> Option<PathBuf> {
     Some(PathBuf::from(home).join("Library").join("Application Support").join(app_id).join("prefs.json"))
 }
 
+/// Inhalt von `prefs.json`.
+#[cfg(feature = "cloud")]
+type Prefs = serde_json::Map<String, serde_json::Value>;
+
 /// Lädt die gespeicherte `prefs.json`-Map (leere Map falls noch nicht vorhanden).
 #[cfg(feature = "cloud")]
 pub fn prefs_load(app_id: &str) -> serde_json::Map<String, serde_json::Value> {
-    let raw = match fs::read_to_string(prefs_path(app_id)) {
-        Ok(raw) => raw,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            match legacy_prefs_path(app_id).and_then(|p| fs::read_to_string(p).ok()) {
-                Some(raw) => raw,
-                None => return serde_json::Map::new(),
-            }
-        }
-        Err(_) => return serde_json::Map::new(),
-    };
-    serde_json::from_str(&raw).unwrap_or_default()
+    load_from(&prefs_path(app_id), legacy_prefs_path(app_id).as_deref())
 }
 
 /// Speichert die `prefs.json`-Map atomar: Temp-Datei im selben Ordner, `sync_all`, dann `rename`
-/// (ersetzt auch unter Windows) – ein Absturz hinterlässt nie eine halbe Datei.
+/// (ersetzt auch unter Windows) – ein Absturz hinterlässt nie eine halbe Datei. Ersetzt die ganze
+/// Datei: einzelne Werte ändern mit [`prefs_update`], sonst gehen gleichzeitige Änderungen verloren.
 #[cfg(feature = "cloud")]
 pub fn prefs_save(app_id: &str, map: &serde_json::Map<String, serde_json::Value>) -> Result<(), String> {
     let path = prefs_path(app_id);
-    let body = serde_json::to_string_pretty(map).map_err(|e| e.to_string())?;
-    velt_core::paths::write_atomic(&path, body.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))
+    let _lock = PrefsLock::acquire(&path)?;
+    save_to(&path, map)
+}
+
+/// Ändert `prefs.json` in einem Zug: laden, `edit` anwenden, atomar speichern – gesperrt gegen
+/// gleichzeitige Änderungen aus anderen Threads und anderen Prozessen derselben App (ohne Sperre
+/// lesen zwei Schreiber denselben Stand, und der zweite überschreibt die Änderung des ersten).
+/// Liefert, was `edit` liefert. In `edit` keine weiteren Einstellungen speichern (das ist ein Fehler).
+///
+/// ```ignore
+/// cloud::prefs_update(APP_ID, |prefs| {
+///     prefs.insert("window_width".into(), 1200.into());
+/// })?;
+/// ```
+#[cfg(feature = "cloud")]
+pub fn prefs_update<R>(
+    app_id: &str,
+    edit: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> R,
+) -> Result<R, String> {
+    update_at(&prefs_path(app_id), legacy_prefs_path(app_id).as_deref(), edit)
 }
 
 /// Liest einen String-Wert aus `prefs.json`.
@@ -128,12 +145,130 @@ pub fn pref_get_str(app_id: &str, key: &str) -> Option<String> {
     prefs_load(app_id).get(key).and_then(|v| v.as_str()).map(|s| s.to_string())
 }
 
-/// Setzt einen String-Wert in `prefs.json` und speichert ihn dauerhaft.
+/// Setzt einen String-Wert in `prefs.json` und speichert ihn dauerhaft (gesperrt wie
+/// [`prefs_update`]).
 #[cfg(feature = "cloud")]
 pub fn pref_set_str(app_id: &str, key: &str, val: &str) -> Result<(), String> {
-    let mut map = prefs_load(app_id);
-    map.insert(key.to_string(), serde_json::Value::String(val.to_string()));
-    prefs_save(app_id, &map)
+    prefs_update(app_id, |map| {
+        map.insert(key.to_string(), serde_json::Value::String(val.to_string()));
+    })
+}
+
+/// Map aus `path`; fehlt die Datei, aus `legacy` (frühere Ablage), sonst leer.
+#[cfg(feature = "cloud")]
+fn load_from(path: &Path, legacy: Option<&Path>) -> Prefs {
+    let raw = match fs::read_to_string(path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => match legacy.and_then(|p| fs::read_to_string(p).ok()) {
+            Some(raw) => raw,
+            None => return Prefs::new(),
+        },
+        Err(_) => return Prefs::new(),
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+#[cfg(feature = "cloud")]
+fn save_to(path: &Path, map: &Prefs) -> Result<(), String> {
+    let body = serde_json::to_string_pretty(map).map_err(|e| e.to_string())?;
+    velt_core::paths::write_atomic(path, body.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Lesen, `edit` anwenden, speichern – alles unter der Sperre.
+#[cfg(feature = "cloud")]
+fn update_at<R>(path: &Path, legacy: Option<&Path>, edit: impl FnOnce(&mut Prefs) -> R) -> Result<R, String> {
+    let _lock = PrefsLock::acquire(path)?;
+    let mut map = load_from(path, legacy);
+    let out = edit(&mut map);
+    save_to(path, &map)?;
+    Ok(out)
+}
+
+/// So lange wird höchstens auf einen anderen Prozess gewartet; der hält die Sperre nur für Lesen
+/// und Schreiben einer kleinen Datei.
+#[cfg(feature = "cloud")]
+const LOCK_WAIT: Duration = Duration::from_secs(5);
+
+#[cfg(feature = "cloud")]
+thread_local! {
+    /// Hält dieser Thread die Sperre gerade (in `prefs_update`)? Ein zweites Sperren blockierte
+    /// sich selbst.
+    static HOLDS_LOCK: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Sperre der Einstellungen für Lesen-Ändern-Schreiben, solange sie lebt: im Prozess ein Mutex,
+/// zwischen Prozessen eine Sperrdatei neben `prefs.json` (`flock` bzw. `LockFileEx`). `prefs.json`
+/// selbst lässt sich nicht sperren – `write_atomic` ersetzt sie bei jedem Speichern durch eine neue.
+#[cfg(feature = "cloud")]
+struct PrefsLock {
+    /// Die Sperre fällt mit dem Schließen. `None`: Dateisystem ohne Sperren – dann schützt nur
+    /// der Mutex (vor anderen Threads, nicht vor anderen Prozessen).
+    _file: Option<fs::File>,
+    _guard: MutexGuard<'static, ()>,
+}
+
+#[cfg(feature = "cloud")]
+impl PrefsLock {
+    fn acquire(path: &Path) -> Result<PrefsLock, String> {
+        // Ein Mutex für alle Dateien: Einstellungen werden selten geschrieben.
+        static IN_PROCESS: Mutex<()> = Mutex::new(());
+        if HOLDS_LOCK.with(Cell::get) {
+            return Err(format!("{}: in `prefs_update` keine weiteren Einstellungen speichern", path.display()));
+        }
+        let guard = IN_PROCESS.lock().unwrap_or_else(PoisonError::into_inner);
+        let file = lock_file(path)?;
+        HOLDS_LOCK.with(|h| h.set(true));
+        Ok(PrefsLock { _file: file, _guard: guard })
+    }
+}
+
+#[cfg(feature = "cloud")]
+impl Drop for PrefsLock {
+    fn drop(&mut self) {
+        let _ = HOLDS_LOCK.try_with(|h| h.set(false));
+    }
+}
+
+/// Sperrdatei neben der Einstellungsdatei: `.prefs.json.lock`. Bleibt liegen – wer sie löscht,
+/// während ein anderer sie gesperrt hält, ließe zwei Schreiber gleichzeitig zu.
+#[cfg(feature = "cloud")]
+fn lock_path(path: &Path) -> PathBuf {
+    let mut name = std::ffi::OsString::from(".");
+    name.push(path.file_name().unwrap_or_default());
+    name.push(".lock");
+    path.with_file_name(name)
+}
+
+/// Sperrdatei neben `path` exklusiv sperren; auf einen anderen Prozess höchstens [`LOCK_WAIT`]
+/// warten. `None`, wenn das Dateisystem nicht sperren kann.
+#[cfg(feature = "cloud")]
+fn lock_file(path: &Path) -> Result<Option<fs::File>, String> {
+    let lock = lock_path(path);
+    if let Some(dir) = lock.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    // Lässt sich die Sperrdatei nicht anlegen, scheitert gleich auch das Speichern – mit dessen Meldung.
+    let Ok(file) = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&lock) else {
+        return Ok(None);
+    };
+    let deadline = Instant::now() + LOCK_WAIT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(fs::TryLockError::WouldBlock) => {
+                return Err(format!(
+                    "{}: seit {} s von einem anderen Prozess gesperrt",
+                    path.display(),
+                    LOCK_WAIT.as_secs()
+                ));
+            }
+            // Manche Netzlaufwerke können nicht sperren: dann schützt nur der Mutex im Prozess.
+            Err(fs::TryLockError::Error(_)) => return Ok(None),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -153,5 +288,104 @@ mod tests {
         if !cfg!(target_os = "macos") {
             assert!(!p.components().any(|c| c.as_os_str() == "Library"), "macOS-Pfad auf {p:?}");
         }
+    }
+}
+
+#[cfg(all(test, feature = "cloud"))]
+mod prefs_tests {
+    use super::*;
+
+    /// Eigener leerer Ordner je Test im Temp-Ordner; wird am Ende entfernt.
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> TempDir {
+            let dir = std::env::temp_dir().join(format!("velt-prefs-test-{}-{name}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).expect("Temp-Ordner");
+            TempDir(dir)
+        }
+
+        fn prefs(&self) -> PathBuf {
+            self.0.join("prefs.json")
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn set_at(path: &Path, key: &str, val: &str) -> Result<(), String> {
+        update_at(path, None, |map| {
+            map.insert(key.into(), val.into());
+        })
+    }
+
+    /// Mehrere Threads setzen gleichzeitig verschiedene Schlüssel: keine Änderung geht verloren
+    /// (vorher lasen zwei Schreiber denselben Stand, und der zweite überschrieb den ersten).
+    #[test]
+    fn concurrent_writes_keep_every_key() {
+        let dir = TempDir::new("parallel");
+        let path = dir.prefs();
+        let writers: Vec<_> = (0..8)
+            .map(|t| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    for i in 0..6 {
+                        set_at(&path, &format!("k{t}-{i}"), "x").expect("speichern");
+                    }
+                })
+            })
+            .collect();
+        for w in writers {
+            w.join().expect("Thread");
+        }
+        let map = load_from(&path, None);
+        assert_eq!(map.len(), 48, "verlorene Änderungen – übrig: {:?}", map.keys().collect::<Vec<_>>());
+    }
+
+    /// Ein anderer Prozess derselben App hält die Sperre: Schreiben wartet, bis er fertig ist. (Ein
+    /// eigener Handle auf die Sperrdatei sperrt wie ein fremder Prozess – `flock`/`LockFileEx`
+    /// gelten je geöffneter Datei.)
+    #[test]
+    fn writer_waits_for_the_lock_of_another_process() {
+        let dir = TempDir::new("lock");
+        let path = dir.prefs();
+        let other = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(lock_path(&path))
+            .expect("Sperrdatei");
+        other.lock().expect("sperren");
+        let p = path.clone();
+        let writer = std::thread::spawn(move || set_at(&p, "theme", "dark"));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!path.exists(), "schreibt nicht, solange der andere Prozess die Sperre hält");
+        other.unlock().expect("entsperren");
+        writer.join().expect("Thread").expect("speichern");
+        assert_eq!(load_from(&path, None).get("theme").and_then(|v| v.as_str()), Some("dark"));
+    }
+
+    /// Wer in `prefs_update` noch einmal speichert, bekommt einen Fehler, statt sich selbst zu
+    /// blockieren; die äußere Änderung bleibt gültig.
+    #[test]
+    fn nested_write_in_an_update_fails_instead_of_blocking() {
+        let dir = TempDir::new("nested");
+        let path = dir.prefs();
+        let inner = update_at(&path, None, |map| {
+            map.insert("outer".into(), 1.into());
+            set_at(&path, "inner", "x")
+        })
+        .expect("äußere Änderung");
+        assert!(inner.is_err(), "verschachteltes Speichern muss scheitern");
+        let map = load_from(&path, None);
+        assert_eq!(map.get("outer"), Some(&1.into()));
+        assert!(!map.contains_key("inner"));
+        // Danach ist die Sperre wieder frei.
+        set_at(&path, "later", "y").expect("speichern nach dem Update");
     }
 }

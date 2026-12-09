@@ -397,18 +397,29 @@ use velt::prelude::*;
 const APP_ID: &str = "dev.example.notes";
 let theme_name = cloud::pref_get_str(APP_ID, "theme").unwrap_or_else(|| "system".into());
 cloud::pref_set_str(APP_ID, "theme", "dark").expect("save prefs");
-let mut all = cloud::prefs_load(APP_ID); // serde_json::Map
-all.insert("window_width".into(), 1200.into());
-cloud::prefs_save(APP_ID, &all).expect("save prefs");
-# let _ = theme_name;
+// Several values, or values that are not strings: one locked read-modify-write.
+cloud::prefs_update(APP_ID, |prefs| {
+    // `prefs` is the whole file as a serde_json::Map.
+    prefs.insert("window_width".into(), 1200.into());
+    prefs.insert("sidebar_open".into(), true.into());
+})
+.expect("save prefs");
+let all = cloud::prefs_load(APP_ID); // read everything
+# let _ = (theme_name, all);
 # }
 ```
 
 The file is `prefs.json` in the app's folder under the OS config directory
 (`cloud::prefs_path(app_id)`): `~/Library/Application Support/<app_id>/` on macOS,
 `%APPDATA%\<app_id>\` on Windows and `$XDG_CONFIG_HOME/<app_id>/` (default `~/.config/<app_id>/`)
-on Linux. `prefs_save` writes a temporary file next to it and renames it over the old one, so a
-crash never leaves a half-written file.
+on Linux. Saving writes a temporary file next to it and renames it over the old one, so a crash
+never leaves a half-written file.
+
+`pref_set_str` and `prefs_update` hold a lock from reading the file to writing it back, against
+other threads and against other running instances of the app (through a `.prefs.json.lock` file
+next to it), so two changes at the same time never overwrite each other. Don't save prefs inside
+the `prefs_update` closure — that returns an error. `prefs_save(app_id, &map)` replaces the whole
+file: use it for a map you built completely, and `prefs_update` to change values.
 
 For your own files use `velt::paths`: `app_config_dir`, `app_data_dir`, `app_state_dir` and
 `app_cache_dir` return the per-OS folder for an app id (`~/Library/Caches`, `%LOCALAPPDATA%`,

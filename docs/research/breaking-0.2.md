@@ -68,6 +68,13 @@ appends a bullet under its area: what changed, the migration in one line, and th
   is the cache key, no ids. (media)
 - `Icon` has a new variant `Icon::Svg`; exhaustive `match`es over `Icon` need a wildcard arm. (media)
 
+## Settings (`cloud`)
+- New `cloud::prefs_update(app_id, |prefs| ..)`: one locked read-modify-write of `prefs.json`.
+  `pref_set_str`, `prefs_update` and `prefs_save` now lock the file (a mutex in the process plus a
+  `.prefs.json.lock` file next to it; another process is waited for at most 5 s), so concurrent
+  writers no longer lose each other's changes. Saving inside the `prefs_update` closure returns an
+  error. Migration: replace `prefs_load` + insert + `prefs_save` with `prefs_update`. (core-review)
+
 ## CLI and templates
 - `velt docs chart|theme|…` cheat sheets moved to `velt docs --quick`; plain words now search the guide. (docs)
 - `velt new` writes one English `AGENTS.md` plus `CLAUDE.md`, `.mcp.json`, a devcontainer, CI and
