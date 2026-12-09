@@ -302,7 +302,7 @@ impl StateStore {
         self.get(id).input.get_or_insert_with(|| InputState {
             cursor: usize::MAX,
             anchor: usize::MAX,
-            blink_start: Instant::now(),
+            blink_start: velt_core::clock::now(),
             scroll_x: 0.0,
             scroll_y: 0.0,
             undo: Vec::new(),

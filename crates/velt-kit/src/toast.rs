@@ -115,7 +115,7 @@ impl Toast {
     }
     /// In die globale Warteschlange stellen.
     pub fn show(self) -> ToastId {
-        let now = Instant::now();
+        let now = velt_core::clock::now();
         let mut out = (0, None, Vec::new());
         queue().update(|q| out = q.push(self, now));
         let (id, timer, evicted) = out;
@@ -162,7 +162,7 @@ pub fn toast_loading(title: impl Into<String>) -> ToastId {
 /// Inhalt eines sichtbaren Toasts ersetzen (Timer startet neu), z. B. Laden → Erfolg.
 pub fn update_toast(id: ToastId, toast: Toast) {
     let mut timer = None;
-    queue().update(|q| timer = q.replace(id, toast, Instant::now()));
+    queue().update(|q| timer = q.replace(id, toast, velt_core::clock::now()));
     if let Some(tm) = timer {
         schedule(tm);
     }
@@ -344,7 +344,7 @@ fn set_hover(h: bool) {
     if q.with(|q| q.paused == h || q.items.is_empty()) {
         return;
     }
-    let now = Instant::now();
+    let now = velt_core::clock::now();
     let mut timers = Vec::new();
     q.update(|q| {
         if h {

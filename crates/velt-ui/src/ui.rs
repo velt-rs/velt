@@ -126,7 +126,7 @@ pub fn toggle_inspector() {
 
 /// Funktion nach `after` auf dem UI-Thread ausführen.
 pub fn set_timeout(after: Duration, f: impl FnOnce() + 'static) {
-    TIMERS.with(|t| t.borrow_mut().push((Instant::now() + after, Box::new(f))));
+    TIMERS.with(|t| t.borrow_mut().push((velt_core::clock::now() + after, Box::new(f))));
 }
 
 /// Nächsten Frame anfordern (ohne Rebuild).
@@ -204,7 +204,7 @@ pub fn report_error(msg: &str) {
     crate::devtools::log::log(crate::devtools::Level::Error, "error", msg);
     ERRORS.with(|e| {
         let mut e = e.borrow_mut();
-        e.push((msg.to_string(), Instant::now()));
+        e.push((msg.to_string(), velt_core::clock::now()));
         let n = e.len();
         if n > 3 {
             e.drain(..n - 3);
@@ -344,7 +344,7 @@ impl Ui {
             needs_layout: true,
             resized: false,
             wakeup: None,
-            start: Instant::now(),
+            start: velt_core::clock::now(),
             inspector: false,
             debug_bounds: false,
             fixed_dt: None,
@@ -446,7 +446,7 @@ impl Ui {
 
     /// Ein kompletter Frame in `scene`.
     pub fn frame(&mut self, view: &mut dyn FnMut(&mut Cx) -> Element, scene: &mut Scene, atlas: &mut GlyphAtlas) {
-        let now = Instant::now();
+        let now = velt_core::clock::now();
         let dt = match (self.fixed_dt, self.last_frame) {
             (Some(dt), _) => dt,
             (None, Some(t)) if self.animating => now.duration_since(t).as_secs_f32().clamp(1.0 / 500.0, 1.0 / 24.0),
@@ -473,7 +473,7 @@ impl Ui {
         let rebuild = velt_core::take_dirty() || self.root.is_none() || theme_anim || hot_changed;
         self.stats.rebuilt = rebuild;
         if rebuild {
-            let t = Instant::now();
+            let t = velt_core::clock::now();
             component::begin_build();
             WINDOW_METRICS.with(|w| w.set(self.window));
             let mut cx = Cx { stats: &self.stats, viewport: self.viewport, window: self.window, time };
@@ -484,13 +484,13 @@ impl Ui {
             } else if self.root.is_none() {
                 self.root = Some(crate::element::col());
             }
-            self.stats.build_us = t.elapsed().as_micros() as u32;
+            self.stats.build_us = velt_core::clock::now().duration_since(t).as_micros() as u32;
         } else {
             self.stats.build_us = 0;
         }
 
         // 2) Layout – nur wenn Baum neu gebaut, Größe geändert oder eine virtuelle Liste scrollt.
-        let t = Instant::now();
+        let t = velt_core::clock::now();
         self.store.frame += 1;
         let run_layout = rebuild || self.resized || virtual_scroll_anim || self.needs_layout;
         self.needs_layout = false;
@@ -510,10 +510,11 @@ impl Ui {
         } else {
             None
         };
-        self.stats.layout_us = if run_layout || self.inspector { t.elapsed().as_micros() as u32 } else { 0 };
+        self.stats.layout_us =
+            if run_layout || self.inspector { velt_core::clock::now().duration_since(t).as_micros() as u32 } else { 0 };
 
         // 3) Paint
-        let t = Instant::now();
+        let t = velt_core::clock::now();
         let th = theme::theme();
         scene.reset(th.background);
         self.regions.clear();
@@ -760,7 +761,7 @@ impl Ui {
                 paint_wake = Some(paint_wake.map_or(w, |a| a.min(w)));
             }
         }
-        self.stats.paint_us = t.elapsed().as_micros() as u32;
+        self.stats.paint_us = velt_core::clock::now().duration_since(t).as_micros() as u32;
         self.stats.regions = self.regions.len() as u32;
         self.resized = false;
 
@@ -839,7 +840,7 @@ impl Ui {
                     self.focused =
                         self.regions[start..].iter().find(|r| r.focusable && r.input.is_some()).map(|r| r.id);
                     if let Some(f) = self.focused {
-                        self.store.input(f).blink_start = Instant::now();
+                        self.store.input(f).blink_start = velt_core::clock::now();
                     }
                 }
             }
@@ -913,7 +914,7 @@ impl Ui {
                 }
             }
             (_, Some((new_id, txt, rect))) => {
-                self.hover_tip = Some((new_id, txt, rect, Instant::now()));
+                self.hover_tip = Some((new_id, txt, rect, velt_core::clock::now()));
             }
             (_, None) => {
                 self.hover_tip = None;
@@ -982,7 +983,7 @@ impl Ui {
                 let idx = info.hit(p);
                 let st = self.store.input(id);
                 st.cursor = idx;
-                st.blink_start = Instant::now();
+                st.blink_start = velt_core::clock::now();
             }
             if let Some(d) = region.handlers.drag.clone() {
                 let ev = self.event(&region, p, p - last, p - start, DragPhase::Move, clicks);
@@ -1062,7 +1063,7 @@ impl Ui {
         self.needs_paint = true;
         let Some(i) = target else { return };
         let region = self.regions[i].clone();
-        let now = Instant::now();
+        let now = velt_core::clock::now();
         let clicks = match self.last_click {
             Some((t, id, n)) if id == region.id && now.duration_since(t) < Duration::from_millis(400) => n + 1,
             _ => 1,
@@ -1124,7 +1125,7 @@ impl Ui {
             if self.regions[i].scroll {
                 let id = self.regions[i].id;
                 let virt = self.regions[i].scroll_virtual;
-                self.store.scroll(id).input(-delta.y, precise, phase, Instant::now());
+                self.store.scroll(id).input(-delta.y, precise, phase, velt_core::clock::now());
                 if virt {
                     self.needs_layout = true;
                 }
@@ -1178,7 +1179,7 @@ impl Ui {
                     let st = self.store.input(next);
                     st.anchor = 0;
                     st.cursor = len;
-                    st.blink_start = Instant::now();
+                    st.blink_start = velt_core::clock::now();
                 }
                 self.needs_paint = true;
                 return true;
@@ -1433,10 +1434,10 @@ impl Ui {
         }
         st.cursor = cur;
         st.anchor = anc;
-        st.blink_start = Instant::now();
+        st.blink_start = velt_core::clock::now();
         if changed && !history {
             // Rückgängig: zusammenhängendes Tippen/Löschen ist ein Schritt.
-            let now = Instant::now();
+            let now = velt_core::clock::now();
             let merge = kind != 3
                 && st.last_edit.is_some_and(|(t, k)| k == kind && now.duration_since(t) < Duration::from_millis(1200));
             if !merge {

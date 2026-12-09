@@ -3,6 +3,7 @@
 //! Das Fundament von Velt – bewusst ohne eine einzige Dependency:
 //! Geometrie, OKLCH-Farben, reaktive Signals und Feder-Physik.
 
+pub mod clock;
 pub mod color;
 pub mod devtools;
 pub mod geom;
