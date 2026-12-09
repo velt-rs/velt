@@ -32,7 +32,7 @@ Agents that fix an item mark it `[x]` and add the commit or a short note. Items 
 
 **Widgets**
 - [ ] 21. `select` uses `Signal<usize>` but `combobox` uses `Signal<Option<usize>>` → unify, or add `select_opt`.
-- [ ] 22. `slider` is fixed to 0..1 → add `slider_range(min, max, step)`.
+- [x] 22. `slider` is fixed to 0..1 → add `slider_range(min, max, step)`. — already done (`355a823`): `slider_with(value, min, max, step)` for one value, `slider_range(Signal<(f32, f32)>, min, max, step)` for two thumbs (velt-kit).
 - [ ] 23. Selection widgets (`switch`, `select`, `segmented`, `tabs`, `slider`, `radio_group`, `combobox`) have no change callback → add `.on_change`.
 - [ ] 24. `on_submit`, `on_change`, `secure` and `multiline` silently do nothing on non-input elements (`search_input`, `form.field`) → forward them to the inner input, or panic in debug.
 - [ ] 25. There is no way to move focus from code (only modals auto-focus) → `.autofocus()` / `focus(test_id)`.
@@ -43,7 +43,7 @@ Agents that fix an item mark it `[x]` and add the commit or a short note. Items 
 - [ ] 30. `dialog` and `sheet` take many positional `&str`s and need `div()` for empty slots → a builder: `Dialog::new(open).title(..).footer(..)`.
 - [ ] 31. `accordion` has no external open state → `accordion_with(open, ..)`.
 - [ ] 32. `line_chart` contains dead code (`let _ = c;`) → clean up.
-- [ ] 33. `ImageFit` is exported but there is no `.fit()` builder, and the image module docs mention `.fit()` → add it.
+- [x] 33. `ImageFit` is exported but there is no `.fit()` builder, and the image module docs mention `.fit()` → add it. — already done (`5e3625b`): `image(..).fit(ImageFit::Cover)`.
 - [ ] 34. Scrolling is vertical only → add `scroll_x()`.
 
 **State, hooks and forms**
