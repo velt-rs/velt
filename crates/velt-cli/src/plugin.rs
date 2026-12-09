@@ -17,6 +17,7 @@ pub fn create(dir: &Path, name: &str, source: &VeltSource) -> Result<String, Str
     let krate = crate_name(name);
     let short = krate.trim_start_matches("velt-").to_string();
     let module = krate.replace('-', "_");
+    let msrv = env!("CARGO_PKG_RUST_VERSION");
     let version = toml_str(&source.version_req());
     let location = match source.location() {
         loc if loc.is_empty() => String::new(),
@@ -29,6 +30,7 @@ pub fn create(dir: &Path, name: &str, source: &VeltSource) -> Result<String, Str
 name = "{krate}"
 version = "0.1.0"
 edition = "2024"
+rust-version = "{msrv}"
 description = "Velt components: {short}"
 license = "MIT OR Apache-2.0"
 readme = "README.md"
@@ -188,6 +190,7 @@ mod tests {
         let cargo = fs::read_to_string(dir.join("Cargo.toml")).unwrap();
         let req = crate::new::default_req();
         assert!(cargo.contains("name = \"velt-kpi\""));
+        assert!(cargo.contains(&format!("rust-version = \"{}\"", env!("CARGO_PKG_RUST_VERSION"))));
         assert!(cargo.contains("\"velt-plugin\""));
         assert!(cargo.contains(&format!(
             "velt = {{ version = \"{req}\", path = \"/x/velt\", default-features = false, features = [\"a11y\"] }}"
