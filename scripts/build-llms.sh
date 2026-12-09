@@ -135,8 +135,13 @@ if [ -f "$TW_RS" ] && [ -n "$ch03" ]; then
   if [ -z "$parser" ]; then
     problem "tw.rs: fn parse_token nicht gefunden – Prüfung in scripts/build-llms.sh anpassen"
   else
-    exact="$(printf '%s\n' "$parser" | grep '=> return Some(' | sed 's/=>.*//' | grep -o '"[^"]*"' | tr -d '"')"
-    prefixes="$(printf '%s\n' "$parser" | grep -o 'strip_prefix("[^"]*")' | sed 's/strip_prefix("//; s/")$//')"
+    # Exakte Klassen stehen in der Tabelle `EXACT` (`("name", Op::…)`), ältere Stände als
+    # `"name" => return Some(…)` direkt im Parser – beides lesen, leere Treffer sind kein Fehler.
+    table="$(awk '/^(pub\(crate\) )?(static|const) EXACT/ { p = 1 } p { print } p && /^\];/ { exit }' "$TW_RS")"
+    exact="$({ printf '%s\n' "$table" | grep -oE '^[[:space:]]*\("[^"]+"' | sed -E 's/^[[:space:]]*\("//; s/"$//'; \
+      printf '%s\n' "$parser" | grep '=> return Some(' | sed 's/=>.*//' | grep -o '"[^"]*"' | tr -d '"'; } || true)"
+    prefixes="$(printf '%s\n' "$parser" | grep -o 'strip_prefix("[^"]*")' | sed 's/strip_prefix("//; s/")$//' || true)"
+    [ -n "$exact" ] || problem "tw.rs: keine exakten Tailwind-Klassen gefunden – Prüfung in scripts/build-llms.sh anpassen"
     for tok in $exact; do
       grep -qF -e "\`$tok\`" "$ch03" || problem "Kapitel 03: Tailwind-Klasse \`$tok\` fehlt in der Klassentabelle"
     done

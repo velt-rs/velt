@@ -9,7 +9,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 
 | Item | Description |
 |---|---|
-| `App` | the application: `App::new(view).title(..).size(w, h).min_size(w, h).locale(..).run()` |
+| `App` | the application: `App::new(view).title(..).size(w, h).min_size(w, h).locale(..).theme_recipe(f).run()`; `.theme(t)` pins one fixed theme |
 | `Cx` | context passed to the view: `viewport()`, `window()`, `time()`, `theme()`, `stats()` |
 | `wake_ui()` | wake the UI thread and rebuild; callable from any thread, windowed and headless |
 | `spawn_bg(f)` | run `f` on a background thread, then `wake_ui()`; no feature needed |
@@ -53,8 +53,9 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `grid(cols)` | grid with `cols` equal columns |
 | `div()` | plain container (vertical); also the empty element |
 | `scroll()` | vertical scroll area with momentum |
+| `scroll_x()` | horizontal scroll area (children in a row) |
 | `virtual_list(count, row_h, build)` | scroll list that builds only visible rows |
-| `ScrollHandle` | scroll a `scroll()` or `virtual_list` from code (`.scroll_handle(h)`): `scroll_to`, `scroll_to_bottom`, `reveal`, `reveal_row`, `offset` … |
+| `ScrollHandle` | scroll a `scroll()`, `scroll_x()` or `virtual_list` from code (`.scroll_handle(h)`): `scroll_to`, `scroll_to_bottom`, `reveal`, `reveal_row`, `offset` … |
 | `use_scroll_handle()` | component-local `ScrollHandle` |
 | `spacer()` | flexible empty space |
 | `vstack![..]`, `hstack![..]`, `zstack![..]` | `col()`, `row()`, `stack()` with children |
@@ -176,10 +177,11 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `slider(value)` | slider for `Signal<f32>` in 0.0–1.0 |
 | `slider_with(value, min, max, step)` | *kit* slider over your own range, snapping to `step` |
 | `slider_range(value, min, max, step)` | *kit* slider with two thumbs (`Signal<(f32, f32)>`) |
-| `select(options, selected)` | dropdown select (`Signal<usize>`) |
+| `select(options, selected)` | dropdown select (`Signal<usize>`, or `Signal<Option<usize>>` to start empty) |
 | `segmented(options, selected)` | segmented control (`Signal<usize>`) |
 | `tabs(options, selected)` | tab bar (`Signal<usize>`) |
-| `combobox(options, selected, placeholder)` | *kit* searchable select (`Signal<Option<usize>>`) |
+| `combobox(options, selected, placeholder)` | *kit* searchable select (`Signal<Option<usize>>`, or `Signal<usize>` that never clears) |
+| `SelectedIndex` | what `select` and `combobox` accept: `Signal<usize>` or `Signal<Option<usize>>` |
 | `number_input(value, min, max, step)` | *kit* number field with − / + (`Signal<f64>`) |
 | `stepper(value, min, max, step)` | *kit* same as `number_input` |
 | `radio_group(options, selected)` | *kit* radio buttons (`Signal<usize>`) |
@@ -206,6 +208,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `color_input(value)` | *kit* text field for a CSS color with preview |
 | `color_swatches(value, colors)` | *kit* clickable color swatches |
 | `color_swatch(color, size)` | *kit* static color square |
+| `.on_change(\|value\| ..)` | after the user changed a text field or a selection widget (`switch`, `checkbox`, `slider`, `select`, `tabs`, `segmented`, `radio_group`, `toggle_group`, `combobox` …); `value` is the text, the chosen label, `"true"`/`"false"` or the number |
 
 ## Display and feedback
 
@@ -255,6 +258,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `card_footer()` | right-aligned action row for a card |
 | `stat_card(label, value, delta, icon)` | KPI card |
 | `accordion(title, content)` | collapsible section |
+| `accordion_with(open, title, content)` | collapsible section with your `Signal<bool>` |
 | `collapsible(open, trigger, content)` | *kit* content shown while `open`; the trigger toggles it |
 | `carousel(slides)` | *kit* slides with snapping, arrows, dots and keyboard |
 | `Carousel` | *kit* builder: `index`, `height`, `per_view`, `gap`, `looping`, `arrows`, `dots`, `label` |
@@ -272,19 +276,17 @@ item pages of the API reference; the chapters linked per group explain how the p
 
 | Item | Description |
 |---|---|
-| `dialog(open, title, description, content, footer)` | modal dialog |
-| `dialog_with_width(open, width, ..)` | modal dialog with a custom width |
+| `Dialog` | modal dialog: `Dialog::new(open).title(..).description(..).child(..).footer(..).width(..)` |
 | `alert_dialog(open, title, description)` | *kit* confirmation dialog that ignores clicks outside |
 | `AlertDialog` | *kit* builder: `action`, `cancel`, `destructive` |
 | `command(items)` | *kit* searchable command list |
 | `command_dialog(open, items)` | *kit* command palette in a modal (bind ⌘K in your app) |
 | `CommandItem` | *kit* command: `new(label, action)`, `group`, `icon`, `shortcut`, `keywords`, `disabled` |
-| `popover(open, trigger, placement, content)` | floating panel next to a trigger |
+| `popover(open, trigger, placement, content)` | floating panel next to a trigger; the trigger toggles it, click outside / Escape close it |
 | `menu_item(icon, label, shortcut)` | row for menus and popovers |
-| `sheet(open, side, title, description, content, footer)` | *kit* panel sliding in from a side |
-| `sheet_with_size(open, side, size, ..)` | *kit* sheet with a custom width/height |
+| `Sheet` | *kit* panel sliding in from a side: `Sheet::new(open).side(..).width(..)` / `.height(..)`, then `title`, `description`, `child`, `footer` |
 | `SheetSide` | *kit* `Right`, `Left`, `Top`, `Bottom` |
-| `drawer(open, title, description, content, footer)` | *kit* bottom sheet with handle |
+| `Sheet::drawer(open)` | *kit* bottom sheet with handle |
 | `hover_card(trigger, content)` | *kit* card shown while hovering the trigger |
 | `dropdown_menu(trigger, entries)` | *kit* menu opening below a trigger, keyboard navigable |
 | `dropdown_menu_with(open, placement, trigger, entries)` | *kit* dropdown menu with your own open state |
@@ -296,14 +298,13 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `anchored_portal(placement, offset, content)` | portal placed next to its parent |
 | `point_portal(pos, content)` | portal at a window position |
 | `viewport_portal(content)` | full-window portal, modal by default |
-| `Placement` | `BottomStart`, `BottomCenter`, `BottomEnd`, `TopStart`, `TopCenter`, `TopEnd`, `RightStart`, `RightCenter`, `LeftStart`, `LeftCenter` |
+| `Placement` | `BottomStart`, `BottomCenter`, `BottomEnd`, `TopStart`, `TopCenter`, `TopEnd`, `RightStart`, `RightCenter`, `RightEnd`, `LeftStart`, `LeftCenter`, `LeftEnd` (flips to the other side when there is no room) |
 | `Anchor` | portal positioning: `Parent`, `Point`, `Viewport` |
 
 ## Toasts *kit*
 
 | Item | Description |
 |---|---|
-| `toaster()` | the toast stack; mount once at the root |
 | `toast(title)` | neutral toast |
 | `toast_success(title)` / `toast_error(title)` / `toast_info(title)` / `toast_warning(title)` | colored toasts |
 | `toast_loading(title)` | toast with spinner that stays until updated |
@@ -402,6 +403,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `Key` | `Char(String)`, `Enter`, `Escape`, arrows, `Tab`, `F(n)` … |
 | `Modifiers` | `shift`, `ctrl`, `alt`, `cmd`; `primary()` = ⌘ on macOS, Ctrl elsewhere; `word()`, `types_text()` |
 | `KeyScheme` | `Mac` / `Pc` keyboard conventions: `current()`, `shortcut_label(shift, key)`, `set_for_thread(..)` |
+| `focus(test_id)` | move keyboard focus to the element with that `.test_id(..)` (or the first focusable one inside it) on the next frame; `.autofocus()` focuses an element when it appears |
 
 ## Accessibility
 
@@ -481,6 +483,8 @@ with the feature `testing` under `[dev-dependencies]`.
 ## Outside the prelude
 
 `velt::paths` (per-OS config/data/state/cache folders, `write_atomic`),
+`velt::ui::ChangeSlot` and `.change_slot(..)` (`.on_change` for your own selection widgets),
+`velt::ui::add_root_layer` (a layer on top of every app, like the toast stack),
 `velt::ui::decode_image` (pixels of an encoded image),
 `velt::ui::set_image_cache_budget` and `velt::ui::image_cache_usage` (image memory),
 `velt::secrets` (feature `secrets`), `velt::update`

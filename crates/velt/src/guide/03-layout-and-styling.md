@@ -371,7 +371,7 @@ needed for palette colors and layout differences.
 | `animate-pulse`, `animate-spin` | pulsing opacity / rotation (icons, canvas) |
 | `cursor-pointer`, `cursor-default`, `cursor-text`, `cursor-not-allowed` | mouse cursor |
 | `group` | hover group for `group-hover:` |
-| `text-xs`, `text-sm`, `text-base`, `text-lg`, `text-xl`, `text-2xl` … `text-6xl` | font size + line height |
+| `text-xs`, `text-sm`, `text-base`, `text-lg`, `text-xl`, `text-2xl`, `text-3xl`, `text-4xl`, `text-5xl`, `text-6xl` | font size + line height |
 | `font-thin`, `font-extralight`, `font-light`, `font-normal`, `font-medium`, `font-semibold`, `font-bold`, `font-extrabold`, `font-black` | weight 100–900 |
 | `font-sans`, `font-serif`, `font-mono` | family |
 | `tracking-tighter`, `tracking-tight`, `tracking-normal`, `tracking-wide`, `tracking-wider`, `tracking-widest` | letter spacing −0.04 … 0.08 em |

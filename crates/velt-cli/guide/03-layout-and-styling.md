@@ -14,6 +14,7 @@ text and widgets are styled the same way.
 | `stack()` | on top of each other (z-stack) | later children are drawn on top |
 | `grid(n)` | `n` equal columns, then wraps | `.col_span(k)` on a child spans `k` columns |
 | `scroll()` | top to bottom, scrolls vertically | needs a bounded height (`.grow(1.0)`, `.h(..)`) |
+| `scroll_x()` | left to right, scrolls horizontally | needs a bounded width (`.w_full()`, `.w(..)`); height comes from the content |
 | `virtual_list(count, row_h, \|i\| ..)` | only the visible rows | fixed row height, millions of rows |
 | `div()` | same as `col()` | |
 | `spacer()` | — | takes all free space along the parent's main axis |
@@ -30,6 +31,19 @@ let page = col()
             col().p(16.0).gap(8.0).children((1..=50).map(|i| text(format!("Message {i}")))),
         ),
     );
+```
+
+`scroll_x()` is the horizontal counterpart — a strip of cards or a wide table. Inside a vertical
+`scroll()` a horizontal swipe scrolls the strip and a vertical one the page; the plain mouse
+wheel scrolls the strip only when nothing around it scrolls vertically (Shift+wheel always does):
+
+```rust
+use velt::prelude::*;
+
+let strip = scroll_x()
+    .w_full()
+    .gap(12.0)
+    .children((1..=20).map(|i| card().w(160.0).child(text(format!("Card {i}")))));
 ```
 
 The macros `vstack![a, b, c]`, `hstack![..]`, `zstack![..]` and `card_box![..]` are shorthands
@@ -248,10 +262,12 @@ let tile = col()
 
 ## Tailwind classes: `.tw("…")`
 
-`.tw()` accepts a subset of Tailwind v4 with shadcn tokens. The string is parsed once per call
-site and cached, then applied like the equivalent builder calls — in order, so later classes
-and later builder calls win. Theme colors are resolved at build time and follow light/dark
-mode. **Unknown classes are ignored silently** — check this table when a class has no effect.
+`.tw()` accepts a subset of Tailwind v4 with shadcn tokens. Each class string is parsed once
+and cached, then applied like the equivalent builder calls — in order, so later classes and
+later builder calls win. Theme colors are resolved at build time and follow light/dark mode.
+Unknown classes are ignored; debug builds log a warning once per class with the call site and
+the closest known class (`velt tw: Klasse `space-y4` … Meinten Sie `space-y-4`?`) — check this
+table when a class has no effect.
 
 ```rust
 use velt::prelude::*;
@@ -262,70 +278,82 @@ let el = row()
     .child(badge_outline("New"));
 ```
 
-`.tw()` needs a `&'static str` (a literal). For classes built at runtime use
-`.tw_dyn(&format!(..))`.
+`.tw()` takes any string — a literal, a `String` or a `&str`, so
+`.tw(format!("gap-{n}"))` works. (`tw_dyn` is a deprecated alias.)
 
 ### Values
 
 - Spacing scale `N` = `N × 4` pt: `p-4` = 16 pt, `gap-2.5` = 10 pt; `px` = 1 pt;
   arbitrary values `[18px]`, `[1.5rem]` (×16) or `[18]`.
 - Lengths (`w-`, `h-`, `size-`): spacing values, `auto`, `full`, `1/2`, `1/3`, `2/3`, `1/4`, `3/4`.
-- Colors (`bg-`, `text-`, `border-`, `ring-`): semantic tokens `background`, `foreground`,
-  `card`, `card-foreground`, `popover`, `popover-foreground`, `primary`, `primary-foreground`,
+- Colors (`bg-`, `text-`, `border-`, `ring-`): every color token of the theme in kebab-case
+  (`Theme::token_names()` lists them in snake_case): `background`, `foreground`, `card`,
+  `card-foreground`, `popover`, `popover-foreground`, `primary`, `primary-foreground`,
   `secondary`, `secondary-foreground`, `muted`, `muted-foreground`, `accent`,
   `accent-foreground`, `destructive`, `destructive-foreground`, `border`, `input`, `ring`,
-  `sidebar`, `sidebar-foreground`, `sidebar-primary`, `sidebar-accent`, `sidebar-border`,
-  `success`, `warning`, `info`, `chart-1` … `chart-5`; the palette `<name>-<shade>` with names
+  `sidebar`, `sidebar-foreground`, `sidebar-primary`, `sidebar-primary-foreground`,
+  `sidebar-accent`, `sidebar-accent-foreground`, `sidebar-border`, `sidebar-ring`, `success`,
+  `success-foreground`, `warning`, `warning-foreground`, `info`, `info-foreground`, `shadow`,
+  `overlay`, `glass`, `chart-1` … `chart-5`; the palette `<name>-<shade>` with names
   `slate gray zinc neutral stone taupe mauve mist olive red orange amber yellow lime green
   emerald teal cyan sky blue indigo violet purple fuchsia pink rose` and shades `50 100 200 …
   900 950`; `white`, `black`, `transparent`; arbitrary CSS colors `[#18181b]`,
-  `[oklch(0.7 0.1 250)]`. Any color takes an opacity suffix: `bg-primary/10`, `text-white/70`.
+  `[oklch(0.7_0.1_250)]` (underscores for spaces, as in Tailwind). Any color takes an opacity
+  suffix: `bg-primary/10`, `text-white/70`.
 
 ### Variants
 
 `hover:`, `active:`, `focus:`, `focus-visible:` (same as `focus:`), `group-hover:` and
-`disabled:` prefix a class. Variants work for visual classes only: `bg-*`, `text-<color>`,
-`border-<color>`, `ring*`, `opacity-*`, `scale-*`, `translate-y-*`, `shadow-*`. There is no
-`dark:` variant — semantic tokens switch automatically.
+`disabled:` prefix a class. These state variants work for visual classes only: `bg-*`,
+`text-<color>`, `border-<color>`, `ring*`, `opacity-*`, `scale-*`, `translate-y-*`, `shadow-*`.
+
+`dark:` applies any class only in dark mode and combines with the others
+(`dark:hover:bg-zinc-800`). As in Tailwind it wins over the same class without `dark:`,
+whatever the order. Semantic tokens switch with the mode on their own, so `dark:` is only
+needed for palette colors and layout differences.
 
 ### Complete class table
 
 | Class | Effect |
 |---|---|
-| `flex`, `flex-row` | direction row |
+| `flex`, `flex-row`, `inline-flex` | direction row (Velt has no inline flow) |
 | `flex-col` | direction column |
 | `grid` | grid direction (combine with `grid-cols-N`) |
 | `grid-cols-N` | N equal columns |
 | `col-span-N` | span N grid columns |
 | `flex-wrap` | wrap children |
 | `flex-1`, `grow` | grow 1 |
+| `grow-0`, `flex-none` | grow 0 (the default) |
 | `hidden` | hidden |
 | `items-start`, `items-center`, `items-end`, `items-stretch` | cross-axis alignment of children |
 | `self-start`, `self-center`, `self-end`, `self-stretch` | own cross-axis alignment |
 | `justify-start`, `justify-center`, `justify-end`, `justify-between`, `justify-around`, `justify-evenly` | main-axis distribution |
 | `absolute` | absolute positioning |
 | `inset-N`, `top-N`, `right-N`, `bottom-N`, `left-N` | offsets (spacing values) |
-| `overflow-hidden` | clip children |
+| `overflow-hidden`, `overflow-clip` | clip children |
 | `w-L`, `h-L`, `size-L` | width, height, both (lengths) |
 | `min-w-N`, `min-h-N`, `max-h-N` | limits (spacing values) |
-| `max-w-N`, `max-w-xs` … `max-w-6xl`, `max-w-full` | max width; `xs` 320, `sm` 384, `md` 448, `lg` 512, `xl` 576, `2xl` 672, `3xl` 768, `4xl` 896, `5xl` 1024, `6xl` 1152 |
+| `max-w-N`, `max-w-xs` … `max-w-7xl`, `max-w-full`, `max-w-none` | max width; `xs` 320, `sm` 384, `md` 448, `lg` 512, `xl` 576, `2xl` 672, `3xl` 768, `4xl` 896, `5xl` 1024, `6xl` 1152, `7xl` 1280 |
 | `aspect-square`, `aspect-video` | aspect ratio 1 or 16/9 |
 | `p-N`, `px-N`, `py-N`, `pt-N`, `pr-N`, `pb-N`, `pl-N` | padding |
 | `m-N`, `mx-N`, `my-N`, `mt-N`, `mr-N`, `mb-N`, `ml-N` | margin |
 | `m-auto`, `mx-auto`, `my-auto`, `mt-auto`, `mr-auto`, `mb-auto`, `ml-auto` | auto margins |
 | `gap-N` | gap |
-| `gap-y-N` | gap between rows only |
+| `gap-x-N`, `gap-y-N` | horizontal / vertical gap: in a column `gap-y` spaces the children; in a row or grid `gap-x` spaces the columns and `gap-y` the wrapped lines / grid rows |
+| `space-x-N`, `space-y-N` | same as `gap-x-N` / `gap-y-N` (Velt spaces children with gaps, not margins) |
 | `bg-C` | background color |
 | `text-C` | text color |
 | `text-[Npx]` | font size N pt |
 | `border` | hairline border (theme `border` color unless a border color was set before) |
-| `border-0`, `border-2` | border width 0 / 2 pt |
-| `border-t`, `border-r`, `border-b`, `border-l` | hairline on one side |
+| `border-N`, `border-[Npx]` | border width N pt (`border-0`, `border-2`, `border-4`, `border-8` …) |
+| `border-t`, `border-r`, `border-b`, `border-l`, `border-x`, `border-y` | hairline on these sides; several combine (`border-t border-b`) |
+| `border-t-N` … `border-y-N` | width N on these sides (one width applies to all bordered sides); `border-t-0` removes a side |
 | `border-C` | border color (also turns on a 1 pt border if there was none) |
-| `ring`, `ring-1`, `ring-2`, `ring-3`, `ring-[3px]`, `ring-0` | ring width (color: theme `ring` at 50 %) |
+| `ring`, `ring-1`, `ring-2`, `ring-3`, `ring-4`, `ring-[3px]`, `ring-0` | ring width (color: theme `ring` at 50 %) |
 | `ring-C` | ring color (2 pt if no width was set) |
 | `rounded-none`, `rounded-sm`, `rounded`, `rounded-md`, `rounded-lg`, `rounded-xl` | radius from the theme (`radius_sm/md/lg/xl`) |
-| `rounded-2xl`, `rounded-3xl`, `rounded-full`, `rounded-N` | 16 pt, 24 pt, pill, spacing value |
+| `rounded-2xl`, `rounded-3xl`, `rounded-full`, `rounded-N`, `rounded-[6px]` | 16 pt, 24 pt, pill, spacing value |
+| `rounded-t-*`, `rounded-b-*`, `rounded-l-*`, `rounded-r-*`, `rounded-tl-*`, `rounded-tr-*`, `rounded-br-*`, `rounded-bl-*` | the same radii on some corners (`rounded-t-lg`, `rounded-br-none`) |
 | `shadow-none`, `shadow-2xs`, `shadow-xs`, `shadow`, `shadow-sm`, `shadow-md`, `shadow-lg`, `shadow-xl`, `shadow-2xl` | theme shadows |
 | `opacity-N` | opacity N % |
 | `scale-N` | scale N % (`scale-95`) |
@@ -334,16 +362,19 @@ let el = row()
 | `animate-pulse`, `animate-spin` | pulsing opacity / rotation (icons, canvas) |
 | `cursor-pointer`, `cursor-default`, `cursor-text`, `cursor-not-allowed` | mouse cursor |
 | `group` | hover group for `group-hover:` |
-| `text-xs`, `text-sm`, `text-base`, `text-lg`, `text-xl`, `text-2xl`, `text-3xl`, `text-4xl` | font size + line height |
-| `font-light`, `font-normal`, `font-medium`, `font-semibold`, `font-bold`, `font-extrabold` | weight 300–800 |
+| `text-xs`, `text-sm`, `text-base`, `text-lg`, `text-xl`, `text-2xl`, `text-3xl`, `text-4xl`, `text-5xl`, `text-6xl` | font size + line height |
+| `font-thin`, `font-extralight`, `font-light`, `font-normal`, `font-medium`, `font-semibold`, `font-bold`, `font-extrabold`, `font-black` | weight 100–900 |
 | `font-sans`, `font-serif`, `font-mono` | family |
 | `tracking-tighter`, `tracking-tight`, `tracking-normal`, `tracking-wide`, `tracking-wider`, `tracking-widest` | letter spacing −0.04 … 0.08 em |
-| `leading-none`, `leading-tight`, `leading-snug`, `leading-normal`, `leading-relaxed` | line height 1.0 … 1.625 |
+| `leading-none`, `leading-tight`, `leading-snug`, `leading-normal`, `leading-relaxed`, `leading-loose` | line height 1.0 … 2.0 |
 | `text-left`, `text-center`, `text-right` | text alignment |
 | `whitespace-nowrap`, `truncate` | no wrap / ellipsis |
 | `tabular-nums`, `italic`, `uppercase`, `lowercase`, `capitalize` | text style |
+| `relative`, `shrink-0`, `flex-shrink-0`, `outline-none`, `outline-hidden`, `select-none` | accepted, nothing to do: absolute children are always placed relative to their parent, children never shrink below their content, there is no browser outline and only inputs select text |
 
-Common Tailwind classes that do **not** exist (they are ignored): `inline-flex` (use `flex`),
-`space-x-*`/`space-y-*` (use `gap-*`), `gap-x-*`, `border-4` and other widths, `rounded-t-*`,
-`w-screen`, `h-screen`, `font-black`, `translate-x-*`, negative margins, `dark:`, `sm:`/`md:`
-breakpoints (read `cx.viewport()` in the view instead).
+Common Tailwind classes that do **not** exist (debug builds say what to use instead): `block`
+and `inline-block` (every element is a flex container), `fixed`/`sticky` (use `absolute` or an
+overlay), `z-*` (later siblings paint on top), `overflow-auto`/`overflow-y-scroll` (use
+`scroll()`), `w-screen`/`h-screen` (use `w-full`/`h-full`), `translate-x-*` and negative margins
+(use `.offset(x, y)`), per-side border colors, `sm:`/`md:` breakpoints (read `cx.viewport()` in
+the view instead) and `data-[…]:`/`aria-…:` variants.
