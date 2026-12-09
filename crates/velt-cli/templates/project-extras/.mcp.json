@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "velt": {
+      "type": "stdio",
+      "command": "velt",
+      "args": ["mcp"],
+      "env": {}
+    }
+  }
+}
