@@ -67,11 +67,13 @@ MCP clients get the same as tools: `.mcp.json` starts `velt mcp` (`velt_build`, 
 8. Put `.key(item.id)` on list rows so focus, scroll and animations follow the item.
 9. Read with `.get()` (clones) or `.with(|v| ..)` (borrows); write with `.set(..)` or
    `.update(|v| ..)`. Never read a signal inside its own `update` closure.
-10. Derive values in the view; for expensive work use `memo(key, || ..)` or compute it in the
-    handler and store it in a signal.
-11. Blocking work (network, disk) runs in `cloud::spawn_bg(..)` and sends its result through a
-    `std::sync::mpsc` channel; the view drains it with `try_recv()`. Signals are not `Send`.
-12. `set_timeout(duration, f)` delays work; it only rebuilds if `f` changes a signal.
+10. Use `use_memo(deps, || ..)` for expensive derived values and `memo(key, || ..)` for
+    expensive subtrees.
+11. Load data from the view with `use_resource(key, work)`. The worker runs in the background,
+    and the view reads `resource.get()` or `resource.with(..)` for loading, success and error.
+    Pass owned data to the worker. Signals live on the UI thread.
+12. `set_timeout(duration, f)` schedules work on the UI thread. Keep state a timer must access
+    after unmounting in a parent component or in `main()`.
 
 **Layout and style**
 

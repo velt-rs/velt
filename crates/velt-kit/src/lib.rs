@@ -1,8 +1,8 @@
 //! # velt-kit – erweiterte Komponenten im shadcn/ui-Look
 //!
-//! Optionales Paket zu [Velt](https://crates.io/crates/velt): im Projekt mit `velt add kit`
-//! (oder `cargo add velt-kit`) installieren; mit dem `velt`-Feature `kit` (Standard) ist alles
-//! direkt im `velt::prelude`.
+//! Optionales Paket zu [Velt](https://crates.io/crates/velt). `velt add kit` aktiviert das
+//! Feature `kit` für `velt`. Damit sind die Komponenten in `velt::prelude` verfügbar.
+//! Bei direkter Abhängigkeit (`cargo add velt-kit`) liegen sie im Modul `velt_kit`.
 //!
 //! Alles, was man aus modernen UI-Kits (shadcn/ui, Radix, Sonner, Fluent) erwartet –
 //! komplett auf Design-Tokens (`theme()`) und denselben Feder-Mikrointeraktionen wie

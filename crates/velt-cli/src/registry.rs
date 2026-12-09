@@ -1230,7 +1230,7 @@ AUFRUF:
   velt add --crate <crate…>
 
   <paket>            eingebautes Paket (Liste: `velt list`) – der Quellcode landet in src/components/
-  kit                Komponenten-Kit aktivieren (Paket velt-kit)
+  kit                Optionales Komponenten-Kit aktivieren (Paket velt-kit)
   <name>             Plugin velt-<name> von crates.io (Suche: `velt search <begriff>`)
   --force, -f        auch selbst geänderte Dateien ersetzen (Sicherung als .bak)
   --crate <crate…>   beliebige Crates per `cargo add`
@@ -1280,7 +1280,7 @@ pub fn cmd_docs_quick(args: &[String]) -> Result<(), String> {
         ),
         (
             "modal",
-            "MODALS, POPOVERS & OVERLAYS:\n  Dialog::new(open).title(\"Titel\").description(\"Beschreibung\").child(body).footer(button_primary(\"OK\"))\n  Dialog::new(open).width(520.0) …   Sheet::new(open).side(SheetSide::Left) …   Sheet::drawer(open) …\n  popover(open, trigger, Placement::BottomEnd, content)\n  markdown(\"# Titel\\nText mit `inline code` und **fett**\\n```rust\\ncode()\\n```\")",
+            "MODALS, POPOVERS & OVERLAYS:\n  Dialog::new(open).title(\"Titel\").description(\"Beschreibung\").child(body).footer(button_primary(\"OK\"))\n  Dialog::new(open).width(520.0) …\n  Sheet::new(open).side(SheetSide::Left) …   Sheet::drawer(open) …  (velt add kit)\n  popover(open, trigger, Placement::BottomEnd, content)\n  markdown(\"# Titel\\nText mit `inline code` und **fett**\\n```rust\\ncode()\\n```\")",
         ),
         (
             "updater",

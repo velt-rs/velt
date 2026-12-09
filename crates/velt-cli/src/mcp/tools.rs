@@ -470,7 +470,7 @@ pub(crate) fn definitions() -> Vec<Value> {
             "Add packages",
             "Add UI packages to the project (runs `velt add`): ready-made components copied into src/components/ \
              (analytics, kanban, data-table, command-palette, updater-ui, ai-chat, settings-panel, auth-modal, \
-             cloud-sync), `kit` (the component kit) or a Velt plugin `velt-<name>` from crates.io. Own changes to \
+             cloud-sync), `kit` (enable the optional component kit) or a Velt plugin `velt-<name>` from crates.io. Own changes to \
              installed files are kept unless force=true.\n\
              Examples: {\"packages\": [\"kit\"]} · {\"packages\": [\"data-table\", \"command-palette\"]}"
                 .into(),
