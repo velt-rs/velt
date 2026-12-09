@@ -156,6 +156,15 @@ thread_local! {
 static PANIC_HOOK: std::sync::Once = std::sync::Once::new();
 static LAST_PANIC_AT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
+/// Diagnosen aus `velt-core` (Signal nach `dispose` gesetzt, `Signal::new` im View) ins Log.
+fn signal_diagnostic(level: velt_core::signal::Diag, msg: &str) {
+    let level = match level {
+        velt_core::signal::Diag::Debug => crate::devtools::Level::Debug,
+        velt_core::signal::Diag::Warn => crate::devtools::Level::Warn,
+    };
+    crate::devtools::log::log(level, "state", msg);
+}
+
 fn install_panic_hook() {
     PANIC_HOOK.call_once(|| {
         let prev = std::panic::take_hook();
@@ -311,6 +320,7 @@ pub struct Ui {
 impl Ui {
     pub fn new(text: TextSystem) -> Self {
         install_panic_hook();
+        velt_core::signal::set_diagnostics(Some(signal_diagnostic));
         let mut stats = FrameStats { fonts: text.font_count() as u32, font_ms: text.load_ms, ..Default::default() };
         stats.idle = true;
         Self {
@@ -478,7 +488,7 @@ impl Ui {
             WINDOW_METRICS.with(|w| w.set(self.window));
             let mut cx = Cx { stats: &self.stats, viewport: self.viewport, window: self.window, time };
             // Eine panische View lässt den letzten guten Baum stehen – die App läuft weiter.
-            if let Some(mut el) = guard("View", || view(&mut cx)) {
+            if let Some(mut el) = guard("View", || velt_core::signal::build_scope(|| view(&mut cx))) {
                 resolve_text(&mut el, &TextProps::default());
                 // Unveränderte Teilbäume behalten ihre Messungen – das Layout misst nur Geändertes.
                 if let Some(mut old) = self.root.take() {

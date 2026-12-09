@@ -45,6 +45,9 @@ impl<R: 'static> Clone for Router<R> {
 impl<R: 'static> Copy for Router<R> {}
 
 impl<R: Clone + PartialEq + 'static> Router<R> {
+    /// Einmal pro App anlegen (in `main()`), nicht in der View – Debug-Builds warnen sonst mit
+    /// dieser Aufrufstelle.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(start: R) -> Self {
         Router { state: Signal::new(History { stack: vec![start], index: 0 }) }
     }

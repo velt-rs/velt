@@ -879,12 +879,15 @@ fn arrange_virtual(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
     el.children.clear();
     let inherited = el.text_props;
     let list_id = el.id;
-    for i in first..last {
-        let mut r = crate::component::with_key((list_id, i as u64), || builder(i));
-        r.key = Some(i as u64);
-        resolve_text(&mut r, &inherited);
-        el.children.push(r);
-    }
+    // Zeilen entstehen hier statt im View-Build – für die Lecksuche (`Signal::new`) zählen sie als Build.
+    velt_core::signal::build_scope(|| {
+        for i in first..last {
+            let mut r = crate::component::with_key((list_id, i as u64), || builder(i));
+            r.key = Some(i as u64);
+            resolve_text(&mut r, &inherited);
+            el.children.push(r);
+        }
+    });
     assign_ids(el);
     for k in 0..el.children.len() {
         let i = first + k;

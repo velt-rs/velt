@@ -1,21 +1,53 @@
-//! Reaktiver Zustand: `Signal<T>` ist ein winziges `Copy`-Handle (4 Byte).
+//! Reaktiver Zustand: `Signal<T>` ist ein winziges `Copy`-Handle (8 Byte: Platz + Generation).
 //!
 //! Man kann es überallhin `move`n – in Click-Handler, in View-Closures – ohne `clone()`
 //! und ohne `Rc<RefCell<…>>`-Salat. Jede Änderung markiert die UI als „dirty“;
 //! die Shell baut dann im nächsten Frame neu (und nur dann – im Leerlauf 0 % CPU).
+//!
+//! Nach `dispose` wird der Platz wiederverwendet. Die Generation im Handle verhindert, dass ein
+//! altes Handle (etwa in einem Timer) das neue Signal auf demselben Platz trifft: Schreiben ist
+//! dann wirkungslos, Lesen bricht mit einer klaren Meldung ab, `try_get`/`try_with` liefern `None`.
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::marker::PhantomData;
+use std::num::NonZeroU32;
+use std::panic::Location;
 use std::rc::Rc;
 
-type Slot = Rc<RefCell<Box<dyn Any>>>;
+/// Ein Wert in der Arena – eine Allokation je Signal.
+type Slot = Rc<RefCell<dyn Any>>;
+
+struct Entry {
+    /// Der Wert; `None` = freigegeben.
+    value: Option<Slot>,
+    /// Änderungszähler für die Abhängigkeiten von `memo`/`use_memo` (steigt auch bei `dispose`).
+    version: u64,
+    /// Steigt bei jedem `dispose`: Handles einer früheren Generation passen nicht mehr.
+    generation: NonZeroU32,
+}
+
+struct Arena {
+    entries: Vec<Entry>,
+    free: Vec<u32>,
+    live: usize,
+}
+
+impl Arena {
+    /// Lebender Eintrag zu einem Handle (gleiche Generation, nicht freigegeben).
+    #[inline]
+    fn live(&self, idx: u32, generation: NonZeroU32) -> Option<(&Slot, u64)> {
+        let e = self.entries.get(idx as usize)?;
+        if e.generation != generation {
+            return None;
+        }
+        Some((e.value.as_ref()?, e.version))
+    }
+}
 
 thread_local! {
-    static SLOTS: RefCell<Vec<Slot>> = const { RefCell::new(Vec::new()) };
-    static VERSIONS: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
-    static FREE: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    static ARENA: RefCell<Arena> = const { RefCell::new(Arena { entries: Vec::new(), free: Vec::new(), live: 0 }) };
     static DIRTY: Cell<bool> = const { Cell::new(false) };
     static TRACK_STACK: RefCell<Vec<Vec<(u32, u64)>>> = const { RefCell::new(Vec::new()) };
 }
@@ -30,35 +62,51 @@ pub fn end_track() -> Vec<(u32, u64)> {
     TRACK_STACK.with(|st| st.borrow_mut().pop().unwrap_or_default())
 }
 
+/// Verwirft offene Tracking-Fenster (vor jedem Build: eine Panik mitten in einem `memo` darf
+/// kein Fenster offen lassen, das danach jeden Lesezugriff mitschreibt).
+#[doc(hidden)]
+pub fn clear_tracking() {
+    TRACK_STACK.with(|st| st.borrow_mut().clear());
+}
+
 /// Prüft in O(k), ob sich mindestens ein gemessenes Signal seit dem letzten `memo`-Build geändert hat.
 pub fn deps_changed(deps: &[(u32, u64)]) -> bool {
     if deps.is_empty() {
         return false;
     }
-    VERSIONS.with(|vs| {
-        let vs = vs.borrow();
-        deps.iter().any(|&(idx, ver)| vs.get(idx as usize).copied() != Some(ver))
+    ARENA.with(|a| {
+        let a = a.borrow();
+        deps.iter().any(|&(idx, ver)| a.entries.get(idx as usize).map(|e| e.version) != Some(ver))
     })
 }
 
-#[inline]
-fn record_read(idx: u32) {
+/// Cache-Treffer eines `memo`/`use_memo`: dessen Abhängigkeiten an umgebende Aufnahmen
+/// weitergeben – sonst merkt ein äußeres `memo` nicht, wenn sich ein inneres ändern müsste.
+pub fn record_deps(deps: &[(u32, u64)]) {
+    if deps.is_empty() {
+        return;
+    }
     TRACK_STACK.with(|st| {
-        let mut st = st.borrow_mut();
-        if st.is_empty() {
-            return;
+        for frame in st.borrow_mut().iter_mut() {
+            for &(idx, ver) in deps {
+                if !frame.iter().any(|&(i, _)| i == idx) {
+                    frame.push((idx, ver));
+                }
+            }
         }
-        let ver = VERSIONS.with(|vs| vs.borrow().get(idx as usize).copied().unwrap_or(1));
-        for frame in st.iter_mut() {
+    });
+}
+
+#[inline]
+fn record_read(idx: u32, ver: u64) {
+    TRACK_STACK.with(|st| {
+        for frame in st.borrow_mut().iter_mut() {
             if !frame.iter().any(|&(i, _)| i == idx) {
                 frame.push((idx, ver));
             }
         }
     });
 }
-
-/// Platzhalter in freigegebenen Slots.
-struct Freed;
 
 /// Markiert die UI als veraltet → nächster Frame baut den View neu.
 #[inline]
@@ -77,9 +125,206 @@ pub fn is_dirty() -> bool {
     DIRTY.with(|d| d.get())
 }
 
+/// Anzahl lebender Signals (Inspector, Tests, Suche nach Lecks).
+pub fn signal_count() -> usize {
+    ARENA.with(|a| a.borrow().live)
+}
+
+// ------------------------------------------------------------------ Diagnosen
+
+/// Gewicht einer Diagnose aus dem Signal-Kern.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Diag {
+    /// Normal, aber gut zu wissen (z. B. Timer setzt ein freigegebenes Signal).
+    Debug,
+    /// Wahrscheinlich ein Fehler im App-Code (z. B. `Signal::new` im View).
+    Warn,
+}
+
+type DiagHook = fn(Diag, &str);
+
+thread_local! {
+    static DIAG_HOOK: Cell<Option<DiagHook>> = const { Cell::new(None) };
+}
+
+/// Wohin Diagnosen dieses Threads gehen (velt-ui leitet sie in sein Log). Ohne Ziel landen
+/// Warnungen auf stderr, Debug-Meldungen nirgends.
+#[doc(hidden)]
+pub fn set_diagnostics(hook: Option<DiagHook>) {
+    DIAG_HOOK.with(|h| h.set(hook));
+}
+
+fn diag(level: Diag, msg: &str) {
+    match DIAG_HOOK.with(Cell::get) {
+        Some(hook) => hook(level, msg),
+        None if level == Diag::Warn => eprintln!("velt: {msg}"),
+        None => {}
+    }
+}
+
+/// Schreiben auf ein freigegebenes Signal: wirkungslos. Einmal je Thread (nur Debug-Build) ein
+/// Hinweis – Timer und Hintergrund-Ergebnisse, die nach ihrer Komponente ankommen, sind normal.
+#[cold]
+#[track_caller]
+fn stale_write(idx: u32) {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    thread_local! {
+        static NOTED: Cell<bool> = const { Cell::new(false) };
+    }
+    if NOTED.with(|n| n.replace(true)) {
+        return;
+    }
+    diag(
+        Diag::Debug,
+        &format!(
+            "Signal#{idx} wurde nach `dispose` geändert ({}) – ignoriert. Normal für Timer und \
+             Hintergrund-Ergebnisse, die erst nach ihrer Komponente ankommen; dieser Hinweis erscheint nur einmal",
+            Location::caller()
+        ),
+    );
+}
+
+#[cold]
+#[track_caller]
+fn stale_read(idx: u32) -> ! {
+    panic!(
+        "Signal#{idx} wurde nach `dispose` gelesen – das Handle ist veraltet (z. B. in einem Timer oder einer \
+         Closure einer Komponente, die nicht mehr gebaut wird; ihr use_state-Zustand wird mit ihr freigegeben). \
+         Hinweis: `try_get()`/`try_with(..)` nehmen (liefern dann `None`) oder den Zustand länger leben lassen \
+         (Signal::new in main() statt use_state)"
+    )
+}
+
+#[cold]
+#[track_caller]
+fn busy_read(idx: u32) -> ! {
+    panic!(
+        "Signal#{idx} wird gerade geändert. Hinweis: innerhalb von signal.update(..) dasselbe Signal nicht \
+         lesen – den neuen Wert über die Closure-Variable nehmen"
+    )
+}
+
+#[cold]
+#[track_caller]
+fn busy_write(idx: u32) -> ! {
+    panic!(
+        "Signal#{idx} wird gerade gelesen oder geändert. Hinweis: innerhalb von signal.with(..)/update(..) \
+         dasselbe Signal nicht erneut setzen – erst den Wert lesen, dann außerhalb der Closure ändern"
+    )
+}
+
+/// Ein Handle passt nur zu Werten seines Typs (Generation + Platz) – alles andere ist ein Fehler in Velt.
+const TYPE_MSG: &str = "Signal: Wert hat nicht den Typ des Handles (Fehler in Velt)";
+
+// ------------------------------------------------------------------ Lecksuche (nur Debug-Build)
+
+/// `Signal::new` im View-Build legt bei jedem Neuaufbau ein neues Signal an – der Wert beginnt von
+/// vorn, der alte Platz bleibt belegt. Gewarnt wird einmal je Aufrufstelle, sobald dieselbe Stelle
+/// in einem *zweiten* Build ein Signal anlegt: Ein einmal (faul) angelegter globaler Zustand – die
+/// Toast-Warteschlange, ein `thread_local!` – ist kein Leck.
+#[cfg(debug_assertions)]
+mod leak {
+    use super::{Cell, Diag, Location, RefCell};
+    use crate::hash::FxHashMap;
+
+    type Site = (&'static str, u32, u32);
+
+    thread_local! {
+        /// Verschachtelungstiefe laufender Builds (0 = außerhalb).
+        static DEPTH: Cell<u32> = const { Cell::new(0) };
+        /// Laufende Nummer des aktuellen Builds.
+        static PASS: Cell<u64> = const { Cell::new(0) };
+        /// Laufende Hook-Initialisierungen (`use_state(|| …)`, `use_memo`): dort ist `Signal::new` richtig.
+        static HOOKS: Cell<u32> = const { Cell::new(0) };
+        /// Aufrufstelle → (Build, in dem sie zuerst ein Signal anlegte; schon gewarnt?).
+        static SITES: RefCell<FxHashMap<Site, (u64, bool)>> = RefCell::new(FxHashMap::default());
+    }
+
+    pub(super) struct BuildGuard;
+
+    impl BuildGuard {
+        pub fn enter() -> BuildGuard {
+            if DEPTH.with(|d| d.replace(d.get() + 1)) == 0 {
+                PASS.with(|p| p.set(p.get() + 1));
+            }
+            BuildGuard
+        }
+    }
+
+    impl Drop for BuildGuard {
+        fn drop(&mut self) {
+            DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+        }
+    }
+
+    pub(super) struct HookGuard;
+
+    impl HookGuard {
+        pub fn enter() -> HookGuard {
+            HOOKS.with(|h| h.set(h.get() + 1));
+            HookGuard
+        }
+    }
+
+    impl Drop for HookGuard {
+        fn drop(&mut self) {
+            HOOKS.with(|h| h.set(h.get().saturating_sub(1)));
+        }
+    }
+
+    pub(super) fn note_new(at: &'static Location<'static>) {
+        if DEPTH.with(Cell::get) == 0 || HOOKS.with(Cell::get) > 0 {
+            return;
+        }
+        let pass = PASS.with(Cell::get);
+        let warn = SITES.with(|s| {
+            let mut s = s.borrow_mut();
+            let e = s.entry((at.file(), at.line(), at.column())).or_insert((pass, false));
+            let warn = e.0 != pass && !e.1;
+            e.1 |= warn;
+            warn
+        });
+        if warn {
+            super::diag(
+                Diag::Warn,
+                &format!(
+                    "Signal::new im View ({at}) legt bei jedem Neuaufbau ein neues Signal an – der Wert beginnt \
+                     von vorn, der alte Platz bleibt belegt. In Komponenten use_state(|| …) nehmen, App-Zustand \
+                     einmal in main() anlegen"
+                ),
+            );
+        }
+    }
+}
+
+/// velt-ui: Ein View-Build (bzw. die Zeilen einer virtuellen Liste) läuft. Im Debug-Build wird darin
+/// `Signal::new` auf Lecks geprüft; im Release-Build ruft das nur `f` auf.
+#[doc(hidden)]
+#[inline]
+pub fn build_scope<R>(f: impl FnOnce() -> R) -> R {
+    #[cfg(debug_assertions)]
+    let _guard = leak::BuildGuard::enter();
+    f()
+}
+
+/// velt-ui: Hook-Initialisierung (`use_state(|| …)`, `use_memo`, `use_resource`) – `Signal::new`
+/// ist darin richtig und wird nicht gemeldet. Im Release-Build ruft das nur `f` auf.
+#[doc(hidden)]
+#[inline]
+pub fn hook_scope<R>(f: impl FnOnce() -> R) -> R {
+    #[cfg(debug_assertions)]
+    let _guard = leak::HookGuard::enter();
+    f()
+}
+
+// ------------------------------------------------------------------ Signal
+
 /// Reaktiver Wert. `Copy`, lebt auf dem UI-Thread.
 pub struct Signal<T: 'static> {
     idx: u32,
+    generation: NonZeroU32,
     _marker: PhantomData<*const T>,
 }
 
@@ -96,21 +341,17 @@ impl<T: 'static> fmt::Debug for Signal<T> {
     }
 }
 
-/// Meldung, wenn ein Signal nach `dispose` (oder mit falschem Typ) benutzt wird.
-const FREED_MSG: &str = "Signal: falscher Typ oder bereits freigegeben. Hinweis: Signals aus use_state gehören \
-                         ihrer Komponente und werden freigegeben, sobald sie nicht mehr gebaut wird – für \
-                         langlebigen Zustand Signal::new außerhalb der View-Funktion anlegen";
-
 /// Ruft `f` für jedes lebende Signal mit Index und Wert auf (Devtools-Zustandsabbild, nur UI-Thread).
 /// Gerade ausgeliehene Werte werden übersprungen.
 #[doc(hidden)]
 pub fn debug_each_signal(f: &mut dyn FnMut(u32, &dyn Any)) {
-    let slots: Vec<Slot> = SLOTS.with(|s| s.borrow().clone());
-    for (i, slot) in slots.iter().enumerate() {
-        if let Ok(b) = slot.try_borrow()
-            && !b.is::<Freed>()
-        {
-            f(i as u32, &**b);
+    let slots: Vec<(u32, Slot)> = ARENA.with(|a| {
+        let a = a.borrow();
+        a.entries.iter().enumerate().filter_map(|(i, e)| Some((i as u32, e.value.clone()?))).collect()
+    });
+    for (i, slot) in &slots {
+        if let Ok(b) = slot.try_borrow() {
+            f(*i, &*b);
         }
     }
 }
@@ -121,111 +362,145 @@ impl<T: 'static> Signal<T> {
     pub fn debug_index(&self) -> u32 {
         self.idx
     }
-}
 
-impl<T: 'static> Signal<T> {
+    /// Neues Signal. Im View oder in einer Komponente stattdessen `use_state(|| …)` nehmen –
+    /// sonst entsteht bei jedem Neuaufbau ein neues (Debug-Builds warnen einmal je Aufrufstelle).
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn new(value: T) -> Self {
-        let boxed: Box<dyn Any> = Box::new(value);
-        let reuse = FREE.with(|f| f.borrow_mut().pop());
-        let idx = SLOTS.with(|s| {
-            let mut s = s.borrow_mut();
-            match reuse {
-                Some(i) => {
-                    s[i as usize] = Rc::new(RefCell::new(boxed));
-                    VERSIONS.with(|vs| {
-                        let mut vs = vs.borrow_mut();
-                        if let Some(v) = vs.get_mut(i as usize) {
-                            *v = v.wrapping_add(1).max(1);
-                        }
-                    });
-                    i as usize
-                }
-                None => {
-                    s.push(Rc::new(RefCell::new(boxed)));
-                    VERSIONS.with(|vs| vs.borrow_mut().push(1));
-                    s.len() - 1
-                }
+        #[cfg(debug_assertions)]
+        leak::note_new(Location::caller());
+        let slot: Slot = Rc::new(RefCell::new(value));
+        ARENA.with(|a| {
+            let mut a = a.borrow_mut();
+            a.live += 1;
+            if let Some(idx) = a.free.pop() {
+                let e = &mut a.entries[idx as usize];
+                e.value = Some(slot);
+                e.version = e.version.wrapping_add(1).max(1);
+                Signal { idx, generation: e.generation, _marker: PhantomData }
+            } else {
+                let idx = u32::try_from(a.entries.len()).expect("mehr als 4 Milliarden Signals");
+                a.entries.push(Entry { value: Some(slot), version: 1, generation: NonZeroU32::MIN });
+                Signal { idx, generation: NonZeroU32::MIN, _marker: PhantomData }
             }
-        });
-        Signal { idx: idx as u32, _marker: PhantomData }
+        })
     }
 
-    /// Gibt den Speicher frei (Komponenten-Zustand, der nicht mehr gebraucht wird).
-    /// Danach darf das Signal nicht mehr benutzt werden.
+    /// Gibt den Speicher frei (Komponenten-Zustand, der nicht mehr gebraucht wird). Danach ist das
+    /// Handle veraltet: Setzen wird ignoriert, Lesen bricht ab (`try_get` liefert `None`).
+    /// Zweimal freigeben schadet nicht.
     pub fn dispose(self) {
-        SLOTS.with(|s| {
-            let mut s = s.borrow_mut();
-            if let Some(slot) = s.get_mut(self.idx as usize) {
-                *slot = Rc::new(RefCell::new(Box::new(Freed)));
+        let old = ARENA.with(|a| {
+            let mut a = a.borrow_mut();
+            let Arena { entries, free, live } = &mut *a;
+            let e = entries.get_mut(self.idx as usize)?;
+            if e.generation != self.generation {
+                return None;
             }
+            let old = e.value.take()?;
+            e.version = e.version.wrapping_add(1).max(1);
+            *live -= 1;
+            // Generation erschöpft (4 Milliarden Wiederverwendungen): der Platz wird nie wieder vergeben.
+            if let Some(next) = e.generation.checked_add(1) {
+                e.generation = next;
+                free.push(self.idx);
+            }
+            Some(old)
         });
-        FREE.with(|f| f.borrow_mut().push(self.idx));
+        // Erst nach dem Ausleihen freigeben: ein `Drop` des Werts darf selbst Signals anfassen.
+        drop(old);
     }
 
     /// Anzahl belegter Signals (für Inspector/Tests).
+    #[deprecated(since = "0.2.0", note = "`velt_core::signal_count()` nehmen – ohne Typparameter")]
     pub fn live_count() -> usize {
-        let total = SLOTS.with(|s| s.borrow().len());
-        total - FREE.with(|f| f.borrow().len())
+        signal_count()
     }
 
+    /// Lebt das Signal noch (nicht freigegeben)?
     #[inline]
-    fn slot(&self) -> Slot {
-        SLOTS.with(|s| s.borrow()[self.idx as usize].clone())
+    fn slot(&self) -> Option<(Slot, u64)> {
+        ARENA.with(|a| a.borrow().live(self.idx, self.generation).map(|(s, v)| (s.clone(), v)))
+    }
+
+    /// Lesen per Referenz, `None` nach `dispose` – für Timer, Hintergrund-Ergebnisse und alles,
+    /// was seine Komponente überleben kann. Registriert den Lesezugriff bei aktivem `memo(...)`.
+    #[inline]
+    #[track_caller]
+    pub fn try_with<R>(&self, f: impl FnOnce(&T) -> R) -> Option<R> {
+        let (slot, ver) = self.slot()?;
+        record_read(self.idx, ver);
+        let Ok(b) = slot.try_borrow() else { busy_read(self.idx) };
+        Some(f(b.downcast_ref::<T>().expect(TYPE_MSG)))
+    }
+
+    /// Wert klonen, `None` nach `dispose`.
+    #[inline]
+    #[track_caller]
+    pub fn try_get(&self) -> Option<T>
+    where
+        T: Clone,
+    {
+        self.try_with(T::clone)
     }
 
     /// Lesen per Referenz (kein Clone nötig) – registriert Lesezugriff bei aktivem `memo(...)`.
+    /// Bricht nach `dispose` mit einer Erklärung ab; wer das erwarten muss, nimmt [`Self::try_with`].
     #[inline]
+    #[track_caller]
     pub fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
-        record_read(self.idx);
-        let slot = self.slot();
-        let Ok(b) = slot.try_borrow() else {
-            panic!(
-                "Signal#{} wird gerade geändert. Hinweis: innerhalb von signal.update(..) dasselbe Signal nicht \
-                 lesen – den neuen Wert über die Closure-Variable nehmen",
-                self.idx
-            );
-        };
-        f(b.downcast_ref::<T>().expect(FREED_MSG))
+        match self.try_with(f) {
+            Some(r) => r,
+            None => stale_read(self.idx),
+        }
     }
 
+    /// Wert klonen. Bricht nach `dispose` ab – siehe [`Self::try_get`].
     #[inline]
+    #[track_caller]
     pub fn get(&self) -> T
     where
         T: Clone,
     {
-        self.with(|v| v.clone())
+        self.with(T::clone)
     }
 
+    /// Ersetzt den Wert. Nach `dispose` wirkungslos.
     #[inline]
+    #[track_caller]
     pub fn set(&self, value: T) {
         self.update(|v| *v = value);
     }
 
-    /// Setzt nur, wenn sich der Wert wirklich ändert (spart Rebuilds).
+    /// Setzt nur, wenn sich der Wert wirklich ändert (spart Rebuilds). Nach `dispose` wirkungslos.
+    #[track_caller]
     pub fn set_if_changed(&self, value: T)
     where
         T: PartialEq,
     {
-        if self.with(|v| *v != value) {
-            self.set(value);
+        match self.try_with(|v| *v != value) {
+            Some(true) => self.set(value),
+            Some(false) => {}
+            None => stale_write(self.idx),
         }
     }
 
+    /// Ändert den Wert an Ort und Stelle und markiert die UI als veraltet. Nach `dispose` wirkungslos.
+    #[track_caller]
     pub fn update(&self, f: impl FnOnce(&mut T)) {
-        let slot = self.slot();
+        let Some((slot, _)) = self.slot() else {
+            stale_write(self.idx);
+            return;
+        };
         {
-            let Ok(mut b) = slot.try_borrow_mut() else {
-                panic!(
-                    "Signal#{} wird gerade gelesen oder geändert. Hinweis: innerhalb von signal.with(..)/update(..) \
-                     dasselbe Signal nicht erneut setzen – erst den Wert lesen, dann außerhalb der Closure ändern",
-                    self.idx
-                );
-            };
-            f(b.downcast_mut::<T>().expect(FREED_MSG));
+            let Ok(mut b) = slot.try_borrow_mut() else { busy_write(self.idx) };
+            f(b.downcast_mut::<T>().expect(TYPE_MSG));
         }
-        VERSIONS.with(|vs| {
-            if let Some(v) = vs.borrow_mut().get_mut(self.idx as usize) {
-                *v = v.wrapping_add(1);
+        ARENA.with(|a| {
+            if let Some(e) = a.borrow_mut().entries.get_mut(self.idx as usize)
+                && e.generation == self.generation
+            {
+                e.version = e.version.wrapping_add(1);
             }
         });
         mark_dirty();
@@ -254,6 +529,7 @@ impl<T: fmt::Display + 'static> fmt::Display for Signal<T> {
 }
 
 impl Signal<bool> {
+    #[track_caller]
     pub fn toggle(&self) {
         self.update(|v| *v = !*v);
     }
@@ -305,5 +581,165 @@ mod tests {
         assert_eq!(s.get(), 42);
         let name = Signal::new(String::from("velt"));
         assert_eq!(name.with(|n| n.len()), 4);
+    }
+
+    /// Das Handle bleibt klein (wird in jede Closure kopiert) – und `Option<Signal>` kostet nichts extra.
+    #[test]
+    fn handle_stays_small() {
+        assert_eq!(std::mem::size_of::<Signal<u32>>(), 8);
+        assert!(std::mem::size_of::<Signal<String>>() <= 16);
+        assert_eq!(std::mem::size_of::<Option<Signal<u32>>>(), std::mem::size_of::<Signal<u32>>());
+    }
+
+    #[test]
+    fn stale_set_is_a_no_op_and_try_get_is_none() {
+        let s = Signal::new(5_i32);
+        s.dispose();
+        take_dirty();
+        s.set(6);
+        s.update(|v| *v += 1);
+        s.set_if_changed(9);
+        (s.set_to::<()>(3))(&());
+        (s.inc::<()>())(&());
+        assert!(!take_dirty(), "Schreiben auf ein freigegebenes Signal darf nichts neu bauen");
+        assert_eq!(s.try_get(), None);
+        assert_eq!(s.try_with(|v| *v), None);
+        // Zweimal freigeben schadet nicht (sonst bekämen zwei neue Signals denselben Platz).
+        s.dispose();
+        let a = Signal::new(1);
+        let b = Signal::new(2);
+        assert_ne!(a.debug_index(), b.debug_index());
+        assert_eq!((a.get(), b.get()), (1, 2));
+    }
+
+    #[test]
+    #[should_panic(expected = "nach `dispose` gelesen")]
+    fn stale_get_panics_with_explanation() {
+        let s = Signal::new(String::from("weg"));
+        s.dispose();
+        let _ = s.get();
+    }
+
+    #[test]
+    fn stale_read_message_names_the_fix() {
+        let s = Signal::new(1u8);
+        s.dispose();
+        let err = std::panic::catch_unwind(|| s.with(|v| *v)).expect_err("Lesen muss abbrechen");
+        let msg = err.downcast_ref::<String>().cloned().unwrap_or_default();
+        assert!(msg.contains("try_get()") && msg.contains("use_state"), "{msg}");
+    }
+
+    #[test]
+    fn reused_slot_is_not_reachable_through_an_old_handle() {
+        let old = Signal::new(10_i32);
+        old.dispose();
+        let new = Signal::new(20_i32);
+        assert_eq!(old.debug_index(), new.debug_index(), "Platz wird wiederverwendet");
+        old.set(99);
+        old.update(|v| *v = -1);
+        assert_eq!(new.get(), 20, "altes Handle darf das neue Signal nicht ändern");
+        assert_eq!(old.try_get(), None);
+        // Auch über mehrere Runden hinweg (Generationen zählen weiter).
+        new.dispose();
+        let newer = Signal::new(30_i32);
+        assert_eq!(new.debug_index(), newer.debug_index());
+        assert_eq!((old.try_get(), new.try_get(), newer.get()), (None, None, 30));
+    }
+
+    #[test]
+    fn memo_dependencies_see_dispose_and_reuse() {
+        let s = Signal::new(1);
+        begin_track();
+        let _ = s.get();
+        let deps = end_track();
+        assert!(!deps_changed(&deps));
+        s.dispose();
+        assert!(deps_changed(&deps), "freigegebenes Signal: abhängige memos bauen neu");
+        let reused = Signal::new(1);
+        assert_eq!(reused.debug_index(), s.debug_index());
+        assert!(deps_changed(&deps), "neues Signal auf demselben Platz ist eine andere Abhängigkeit");
+    }
+
+    #[test]
+    fn signal_count_is_a_free_function() {
+        let before = signal_count();
+        let a = Signal::new(());
+        let b = Signal::new("x");
+        assert_eq!(signal_count(), before + 2);
+        a.dispose();
+        a.dispose();
+        assert_eq!(signal_count(), before + 1);
+        b.dispose();
+        assert_eq!(signal_count(), before);
+        #[allow(deprecated)]
+        let old_api = Signal::<u8>::live_count();
+        assert_eq!(old_api, before);
+    }
+
+    thread_local! {
+        static SEEN: RefCell<Vec<(Diag, String)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    fn capture(level: Diag, msg: &str) {
+        SEEN.with(|s| s.borrow_mut().push((level, msg.to_string())));
+    }
+
+    fn take_seen() -> Vec<(Diag, String)> {
+        SEEN.with(|s| std::mem::take(&mut *s.borrow_mut()))
+    }
+
+    #[test]
+    fn stale_write_notes_once_in_debug_builds() {
+        set_diagnostics(Some(capture));
+        let s = Signal::new(0);
+        s.dispose();
+        s.set(1);
+        s.set(2);
+        let seen = take_seen();
+        set_diagnostics(None);
+        if cfg!(debug_assertions) {
+            assert_eq!(seen.len(), 1, "{seen:?}");
+            assert_eq!(seen[0].0, Diag::Debug);
+            assert!(seen[0].1.contains("nach `dispose` geändert") && seen[0].1.contains("signal.rs"), "{seen:?}");
+        } else {
+            assert!(seen.is_empty());
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    fn view_with_leak() -> Signal<i32> {
+        Signal::new(0)
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn signal_new_in_builds_warns_once_per_call_site() {
+        set_diagnostics(Some(capture));
+        // Außerhalb eines Builds: normal (main(), Handler, Timer).
+        let _app = Signal::new(1);
+        // Hook-Initialisierung im Build: richtig, keine Warnung – auch über viele Builds.
+        for _ in 0..3 {
+            build_scope(|| hook_scope(|| Signal::new(2)));
+        }
+        // Einmal faul angelegter Zustand im ersten Build (thread_local, Toast-Warteschlange): kein Leck.
+        thread_local! {
+            static LAZY: Signal<u8> = Signal::new(7);
+        }
+        for _ in 0..3 {
+            build_scope(|| LAZY.with(|s| s.get()));
+        }
+        assert!(take_seen().is_empty(), "keine Warnung außerhalb von Builds, in Hooks oder für einmal Angelegtes");
+        // Dieselbe Stelle in zwei Builds: genau eine Warnung, auch nach vielen weiteren Builds.
+        for _ in 0..5 {
+            build_scope(|| {
+                view_with_leak();
+                view_with_leak();
+            });
+        }
+        let seen = take_seen();
+        set_diagnostics(None);
+        assert_eq!(seen.len(), 1, "{seen:?}");
+        assert_eq!(seen[0].0, Diag::Warn);
+        assert!(seen[0].1.contains("signal.rs") && seen[0].1.contains("use_state"), "{seen:?}");
     }
 }

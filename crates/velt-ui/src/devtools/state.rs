@@ -42,8 +42,11 @@ pub fn expose<T: Debug + 'static>(name: &str, signal: Signal<T>) {
             return;
         }
         e.retain(|x| x.name != name);
+        // Freigegebene Signals (veraltetes Handle) zeigen nichts statt abzubrechen.
         let read: Reader = Box::new(move || {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| signal.with(|v| format!("{v:?}")))).ok()
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| signal.try_with(|v| format!("{v:?}"))))
+                .ok()
+                .flatten()
         });
         e.push(Exposed { name: name.to_string(), signal: idx, type_name: std::any::type_name::<T>(), read });
     });
@@ -65,10 +68,12 @@ pub(crate) fn note_hook<T: 'static>(key: u64, site: &'static Location<'static>, 
 /// Leser für einen `use_state`-Slot vom Typ `Signal<T>`.
 pub(crate) fn inspect_hook<T: 'static>(v: &dyn Any) -> Option<(u32, &'static str, Option<String>)> {
     let s = v.downcast_ref::<Signal<T>>()?;
-    let value = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.with(|x| describe_value(x as &dyn Any))))
-        .ok()
-        .flatten()
-        .map(|(_, v)| v);
+    let value =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.try_with(|x| describe_value(x as &dyn Any))))
+            .ok()
+            .flatten()
+            .flatten()
+            .map(|(_, v)| v);
     Some((s.debug_index(), std::any::type_name::<T>(), value))
 }
 
