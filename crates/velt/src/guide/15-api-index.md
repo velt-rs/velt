@@ -1,6 +1,6 @@
 # API index
 
-> Every item in `velt::prelude` with a one-line description, grouped by topic. Items marked *kit* need the default `kit` feature, *updater* the `updater` feature.
+> Every item in `velt::prelude` with a one-line description, grouped by topic. Items marked *kit* need the default `kit` feature, *updater* the `updater` feature, *testing* the `testing` feature (`velt::testing`, outside the prelude).
 
 `use velt::prelude::*;` brings all of these into scope. Signatures and details are on the
 item pages of the API reference; the chapters linked per group explain how the pieces fit.
@@ -329,6 +329,26 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `set_auto_download(bool)` / `auto_download_enabled()` | download updates without asking |
 | `update_configured()` | is an updater configured? |
 | `update_current_version()` | the configured running version |
+
+## UI tests *testing*
+
+Not in the prelude: `use velt::testing::{TestApp, assert_snapshot, assert_tree_snapshot};`
+with the feature `testing` under `[dev-dependencies]`.
+
+| Item | Description |
+|---|---|
+| `TestApp` | a headless app for `cargo test`: `new(view)`, `from_main(main)`, `from_app(app)`; builders `size`, `scale`, `light`, `dark`, `locale`, `title`, `font_dir` |
+| `TestApp` actions | `click`, `double_click`, `right_click`, `hover`, `focus`, `type_text`, `type_into`, `fill`, `press("CmdOrCtrl+S")`, `scroll`, `scroll_by`, `drag`, `resize`, `set_dark`, `set_locale`, `run_script` |
+| `TestApp` waiting | `settle`, `wait_frames`, `wait_ms` (virtual time), `wait_for`, `wait_gone`, `wait_until`, `try_wait_until` |
+| `TestApp` queries | `find`, `try_find`, `exists`, `find_all`, `text`, `focused`, `tree`, `tree_text`, `state`, `inspect`, `errors`, `screenshot`, `viewport`, `closed` |
+| `TestApp` assertions | `assert_text`, `assert_text_contains`, `assert_visible`, `assert_gone`, `assert_focused`, `assert_no_errors` |
+| `assert_snapshot!(app, "name", ..)` | PNG golden in `tests/snapshots/` with a perceptual diff and tolerance |
+| `assert_tree_snapshot!(app, "name")` | the semantic tree as a text golden, the same on every system |
+| `SnapshotOptions` | `threshold`, `max_diff_ratio`, `count_antialiasing`, `per_os`, `skip_without_gpu`, `same_renderer_only` |
+| `Node` | a found element: `role`, `name`, `text`, `test_id`, `value`, `bounds`, `focused`, `disabled`, `checked` … |
+| `Image` | RGBA screenshot: `width`, `height`, `pixel`, `save_png`, `load_png` |
+| `gpu_available()`, `renderer_info()` | is there a GPU or software renderer for pictures, and which |
+| `DevTree`, `DevNode`, `Json` | the `velt devtools` tree and JSON values returned by `tree()`, `state()`, `inspect()` |
 
 ## Outside the prelude
 

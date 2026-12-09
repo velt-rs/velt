@@ -1,6 +1,270 @@
 # Testing and headless
 
-> Every Velt app binary can run without a window: render a screenshot, click through a script with assertions, and dump the UI tree as JSON. Exit codes make it a UI test runner for CI and for coding agents.
+> UI tests with plain `cargo test` (`velt::testing`: clicks, typing, assertions, tree and image snapshots, no window), and every app binary runs headless too: screenshots, scripts with assertions and the UI tree as JSON, with exit codes for CI and coding agents.
+
+## UI tests with `cargo test`
+
+`velt::testing` starts your UI inside an ordinary Rust test — no window, no event loop, no GPU
+unless you take a picture — and drives it like a user: click, type, press shortcuts, scroll,
+drag, wait, then check what is on screen. Think Flutter's widget and golden tests or
+Playwright, in-process and in Rust. Targets and commands are the ones of `velt devtools` and
+`--script`; it is the same executor.
+
+Turn it on for tests only:
+
+```toml
+[dev-dependencies]
+velt = { version = "0.2", features = ["testing"] }
+```
+
+`velt new` writes this line and a `tests/ui.rs` that clicks the counter of the starter app.
+The feature only adds the small `velt-testing` crate, so `cargo test` after `cargo build`
+does not rebuild the rest of Velt.
+
+```rust
+# velt::__doc_testing! {
+use velt::prelude::*;
+use velt::testing::TestApp;
+
+// The body of a `#[test] fn counter() { … }` in tests/ui.rs:
+let count = Signal::new(0);
+let mut app = TestApp::new(move |_cx| {
+    col()
+        .child(text(format!("Clicks: {}", count.get())).test_id("count"))
+        .child(button_primary("+1").test_id("inc").on_click(move |_| count.update(|n| *n += 1)))
+});
+app.click("#inc").click("+1");
+app.assert_text("#count", "Clicks: 2");
+assert_eq!(count.get(), 2);
+# }
+```
+
+Every action waits until animations have settled, so the next line sees the finished state.
+Velt's state (signals, theme, language) lives per thread and the test runner gives every test
+its own thread: tests run in parallel without seeing each other. Use one `TestApp` per test.
+
+### Testing the real app
+
+`TestApp::from_main(main)` calls your `main()` and takes over the `App` it would `.run()` —
+without a window and without reading the command line. Whatever `main` sets up before (signals,
+translations, timers) is there as in a real start. The generated `tests/ui.rs` works like this:
+
+```rust,ignore
+// tests/ui.rs
+include!("../src/main.rs"); // main() and its modules (`mod …;` and crate paths keep working)
+
+use velt::testing::{TestApp, assert_tree_snapshot};
+
+#[test]
+fn counter_counts() {
+    let mut app = TestApp::from_main(main);
+    app.click("#inc-btn").click("+1");
+    app.assert_text("Clicks:", "Clicks: 2");
+    assert_tree_snapshot!(app, "two-clicks");
+}
+```
+
+`include!` cannot take a file that starts with `//!` docs or `#![…]` attributes. Then make it
+`pub fn main()`, write `#[path = "../src/main.rs"] mod app;` in the test and call
+`TestApp::from_main(app::main)`. Bigger apps can move the UI into `src/lib.rs`
+(`pub fn app() -> App`) and test `TestApp::from_app(my_app::app())`.
+
+Everything that could differ between machines is fixed. Builders pick other values:
+
+| Builder | Default |
+|---|---|
+| `.size(w, h)` | the app's size, else 800 × 600 pt |
+| `.scale(s)` | `1.0` pixel per pt (`2.0` = Retina; matters for pictures only) |
+| `.light()` / `.dark()` | the app's theme; "follow the system" is light in tests |
+| `.locale("de-DE")` | the app's locale, else `en-US` — never the machine's |
+| `.title("…")` | the app's title, else `Velt` |
+| `.font_dir("tests/fonts")` | system fonts; with a folder only its fonts (see image snapshots) |
+
+### Targets
+
+Targets are strings, written as for `velt devtools`:
+
+| Target | Finds |
+|---|---|
+| `"#save"` | the element with `.test_id("save")` |
+| `"Save"`, `"text:Save"` | visible text, accessible name, value or placeholder: exact match first, then ignoring case, then "contains" |
+| `"role:button"`, `"role:button:Save"` | by accessibility role (and name) |
+| `"120,48"` | the topmost element at a point in pt |
+| `"node:42"` | an element id from `tree()` |
+
+Only painted elements count: scroll an element into view before you use it. `find` and the
+assertions also see elements behind an open dialog.
+
+### Actions
+
+| Method | Does |
+|---|---|
+| `click(t)`, `double_click(t)`, `right_click(t)` | press and release at the center of the target's visible part |
+| `hover(t)` | move the pointer there (hover styles; tooltips after `wait_ms`) |
+| `focus(t)` | give the target keyboard focus |
+| `type_text("…")` | type into the focused field; fails when no field has focus |
+| `type_into(t, "…")`, `fill(t, "…")` | focus a field, then append / replace its content |
+| `press("CmdOrCtrl+S")` | a key with modifiers |
+| `scroll(t, dy)`, `scroll_by(dx, dy)` | trackpad scroll over the target / the window center; positive = down |
+| `drag(from, to)` | press, move in 10 steps, release (targets may be points: `"400,300"`) |
+| `resize(w, h)`, `set_dark(bool)`, `set_locale("de-DE")` | change window size, theme or language |
+| `run_script("click-id inc; wait 10; assert-text 2")` | run steps of the [script language](#script-language) |
+
+Keys: `Enter`, `Escape`, `Tab`, `Backspace`, `Delete`, `Space`, `Left`, `Right`, `Up`, `Down`,
+`Home`, `End`, `PageUp`, `PageDown`, `F1`–`F12` or one character. Modifiers: `Shift`, `Ctrl`,
+`Alt`, `Cmd` and `CmdOrCtrl` — ⌘ on macOS, Ctrl elsewhere, so shortcut tests pass on every
+system. Actions return `&mut TestApp` and chain: `app.fill("#email", "ada@example.org").press("Tab")`.
+
+### Time and waiting
+
+A virtual clock drives the app: every frame advances it by exactly 1/60 s, so springs,
+transitions, timers, tooltips, toasts and the double-click window behave the same on a fast
+laptop and on a busy CI runner. The wall clock is frozen too: `velt::core::clock::system_now()`
+(and with it "today" in date pickers) is 2026-01-15, 12:00 UTC.
+
+| Method | Does |
+|---|---|
+| `wait_ms(ms)` | let virtual time pass — a 10 s `set_timeout` fires without the test waiting 10 s |
+| `wait_frames(n)` | render `n` frames |
+| `settle()` | render until nothing animates (actions do this by themselves) |
+| `wait_for(t)`, `wait_gone(t)` | until the target appears / disappears (at most 5 s) |
+| `wait_until(\|app\| …, frames)` | until a condition holds (60 frames = 1 s) |
+
+Work on background threads (`cloud::spawn_bg`, `wake_ui()`) needs real time. The waits give it
+that: when the virtual time is used up, they keep waiting in real time for the same span, but
+only while nothing happens.
+
+### Queries and assertions
+
+```rust
+# velt::__doc_testing! {
+use velt::prelude::*;
+use velt::testing::TestApp;
+
+let email = Signal::new(String::new());
+let mut app = TestApp::new(move |_cx| {
+    col()
+        .child(input(email, "Email").test_id("email"))
+        .child(button_primary("Save").test_id("save"))
+});
+let save = app.find("#save"); // role, name, text, test_id, value, bounds, focused, disabled …
+assert_eq!(save.role, "button");
+app.fill("#email", "ada@example.org");
+app.assert_focused("#email").assert_text("#email", "ada@example.org");
+assert_eq!(app.find_all("role:button").len(), 1);
+# }
+```
+
+| Assertion | Fails unless |
+|---|---|
+| `assert_text(t, "…")` | the target shows exactly this text (trimmed) |
+| `assert_text_contains(t, "…")` | the target's text contains it |
+| `assert_visible(t)`, `assert_gone(t)` | the target is painted / not painted |
+| `assert_focused(t)` | the target has keyboard focus |
+| `assert_no_errors()` | no panic was caught and no error reported since the start |
+
+More queries: `text(t)`, `exists(t)`, `try_find(t)`, `focused()`, `tree()` (the `velt devtools`
+tree), `tree_text()`, `state()` (as `velt devtools state`), `inspect(t)` (layout, colors,
+handlers), `errors()` and `screenshot()`.
+
+A failure names the line of your test and says what was looked for, what is similar and what
+is visible (messages are German for now, like Velt's other diagnostics):
+
+```text
+click("+2") fehlgeschlagen: kein sichtbares Element mit Text '+2'
+  Ähnlich: "+1"
+  Tipp: app.tree_text() zeigt alles Sichtbare mit Rolle, Name und #test_id. …
+  Sichtbar (app.tree_text()):
+    window "demo" 860x580
+      heading "demo"
+      label "Klicks: 0"
+      button "Reset" #reset-btn
+      button "+1" #inc-btn
+```
+
+### Tree snapshots
+
+`assert_tree_snapshot!(app, "name")` compares the semantic tree with
+`tests/snapshots/<name>.tree.txt` next to the test file: roles, names, test ids, values and
+states, no coordinates. It needs no GPU, and fonts or pixels do not show up in it, so one file
+serves every system. Like all queries it lists only what is painted — make the window large
+enough for what the snapshot should cover. The starter app after two clicks:
+
+```text
+window "demo" 860x580
+  heading "demo"
+  button "Auto"
+  button "Light"
+  button "Dark"
+  label "Gebaut mit Velt – GPU-native, 120 FPS & shadcn/ui."
+  label "Klicks: 2"
+  button "Reset" #reset-btn
+  button "+1" #inc-btn
+```
+
+On a mismatch the test fails with a line diff and writes `<name>.tree.actual.txt`.
+
+### Image snapshots
+
+```rust,no_run
+# velt::__doc_testing! {
+# use velt::prelude::*;
+use velt::testing::{TestApp, assert_snapshot};
+
+# let mut app = TestApp::new(|_cx| text("Hello"));
+assert_snapshot!(app, "start"); // tests/snapshots/start.macos.png (.linux, .windows)
+assert_snapshot!(app, "dialog", threshold = 0.2, max_diff_ratio = 0.0002);
+# }
+```
+
+`assert_snapshot!` lets the app settle, renders it and compares the picture with the golden
+the way pixelmatch does: color distance in YIQ space, anti-aliased edge pixels are detected
+and ignored. On a mismatch the test fails and leaves `<name>.<os>.actual.png` and
+`<name>.<os>.diff.png` next to the golden (red = different, yellow = anti-aliasing only), with
+a `.gitignore` that keeps them out of the repository. Options are written as `name = value`:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `threshold` | `0.1` | color distance (0–1) from which a pixel counts as different |
+| `max_diff_ratio` | `0.0` | share of pixels that may differ |
+| `count_antialiasing` | `false` | also count pixels that differ only in edge smoothing |
+| `per_os` | `true` | one golden per operating system (`name.macos.png`, `name.linux.png` …) |
+| `skip_without_gpu` | `false` | skip instead of failing when there is no GPU and no software renderer |
+| `same_renderer_only` | `false` | compare only with a golden made by the same GPU, driver and OS version, otherwise skip |
+
+What to expect from goldens:
+
+- **Same machine:** renders are bit-identical run after run (checked on Apple M1 with Metal
+  and on Mesa's llvmpipe), so `max_diff_ratio` can stay at 0.
+- **Other systems:** system fonts differ between macOS, Windows and Linux, hence one golden per
+  OS by default.
+- **One golden everywhere:** put the fonts next to the tests and use
+  `.font_dir("tests/fonts")` with `per_os = false`. With the same fonts, a golden rendered on
+  macOS (Metal) matched Mesa's software renderer on Linux without a single pixel over the
+  default threshold.
+- **Tolerances:** a changed digit in 64 pt text is about 280 pixels, 0.06 % of an
+  800 × 600 window at scale 1. `max_diff_ratio = 0.001` would let it through, `0.0002` would
+  not — stay below the smallest change you want to catch.
+
+Snapshots of both kinds follow `VELT_UPDATE_SNAPSHOTS`:
+
+| `VELT_UPDATE_SNAPSHOTS` | Missing golden | Mismatch |
+|---|---|---|
+| not set | written, the test passes | the test fails, `.actual` files next to the golden |
+| `1` | written | the golden is overwritten, the test passes |
+| `no` | the test fails | the test fails |
+
+Commit `tests/snapshots/`. In CI set `VELT_UPDATE_SNAPSHOTS=no`, so a forgotten golden fails
+instead of being created on the runner. When a change is intended, run
+`VELT_UPDATE_SNAPSHOTS=1 cargo test` and review the new files in the diff.
+
+### GPU and CI
+
+Clicks, text and trees run on the CPU. Only `screenshot()` and `assert_snapshot!` open a GPU
+device: a real GPU or a software renderer (Mesa's lavapipe on Linux, package
+`mesa-vulkan-drivers`; `VELT_GPU=software` forces it). One device serves all tests of a
+process. `velt::testing::gpu_available()` tells whether pictures are possible, and
+`skip_without_gpu = true` turns a missing GPU into a skipped check.
 
 ## The command-line flags
 
@@ -148,11 +412,17 @@ Use the rectangles to compute `click <x> <y>` targets for elements without a tes
 4. Assert what matters with `assert-text` / `assert-id`, so the check can run again in CI.
 5. When something is not where you expect it, read `--dump-tree` instead of guessing
    coordinates.
+6. Keep the check: write it as a `cargo test` in `tests/ui.rs` with `velt::testing`, so it
+   runs again on every change.
 
 ## In CI
 
 ```yaml
 # .github/workflows/ui.yml (excerpt)
+- name: UI tests (velt::testing)
+  run: cargo test
+  env:
+    VELT_UPDATE_SNAPSHOTS: "no"
 - run: cargo build --release
 - name: UI smoke test
   run: |
@@ -165,8 +435,10 @@ Use the rectangles to compute `click <x> <y>` targets for elements without a tes
     path: shots/
 ```
 
-The step fails with exit code 1 when an assertion fails, and the uploaded screenshot shows
-the state at the failure.
+The smoke test fails with exit code 1 when an assertion fails, and the uploaded screenshot
+shows the state at the failure. On Linux runners without a GPU, install Mesa
+(`mesa-vulkan-drivers`) for image snapshots and screenshots; tree snapshots and all other
+checks need no GPU.
 
 ## Testing logic without rendering
 
@@ -188,3 +460,6 @@ let items = Signal::new(vec![("Coffee".to_string(), 3.5), ("Cake".to_string(), 4
 assert_eq!(items.with(|v| total(v)), 7.75);
 let _el = cart_footer(items); // builds without a window
 ```
+
+As soon as layout, focus or clicks matter, put the component into a `TestApp` (see
+[UI tests with `cargo test`](#ui-tests-with-cargo-test)).
