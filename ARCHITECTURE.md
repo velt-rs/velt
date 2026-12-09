@@ -154,5 +154,5 @@ Event-Loop schläft mit `ControlFlow::Wait`/`WaitUntil`; gerendert wird nur bei 
   Fine-grained Updates nur der betroffenen Teilbäume sind der nächste Schritt.
 - Blur läuft über das ganze Fenster, auch für kleine Glasflächen.
 - Keine Austritts-Animationen (Elemente verschwinden sofort), keine Bilder/SVG, kein IME-Composing.
-- Zwischenablage über `pbcopy`/`pbpaste` (macOS); native APIs folgen.
+- Zwischenablage nur für Text (`arboard`: NSPasteboard, Win32, Wayland/X11); keine Bilder.
 - Getestet auf macOS (Metal). Windows/Linux sind vorgesehen, aber noch nicht geprüft.

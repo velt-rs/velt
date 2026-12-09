@@ -275,6 +275,11 @@ let pasted: Option<String> = velt::ui::clipboard::get();
 # let _ = (open_button, save_button, reveal, pasted);
 ```
 
+The clipboard holds plain text on macOS, Windows and Linux (Wayland or X11). Without a display
+(headless runs, CI, SSH) `clipboard::get()` returns `None` and `clipboard::set` does nothing. On
+Linux the app itself serves the copied text, so copy from the UI thread rather than from a
+short-lived background thread.
+
 `os::pick_file`, `os::pick_folder` and `os::save_file` show native dialogs on macOS and return
 `None` on other platforms for now. `os::open_path` opens files, folders and URLs with the
 default app; `os::haptic()` gives trackpad feedback on macOS.
