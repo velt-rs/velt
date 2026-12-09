@@ -60,7 +60,7 @@ struct Inner<T, E> {
     value: Option<T>,
     /// Fehler des letzten Laufs (fällt beim nächsten Erfolg weg).
     error: Option<E>,
-    /// Gewünschter Lauf: steigt bei Schlüsselwechsel und `refetch`.
+    /// Gewünschter Lauf: steigt bei Schlüsselwechsel und `refetch`. Nur sein Ergebnis zählt.
     wanted: u64,
     /// Lauf, dessen Ergebnis zuletzt übernommen wurde.
     done: u64,
@@ -139,7 +139,7 @@ impl<T: 'static, E: 'static> Clone for Hook<T, E> {
 struct Run {
     /// Schlüssel (Hash) des zuletzt gestarteten Laufs.
     key: u64,
-    /// Zuletzt gestarteter Lauf; nur dessen Ergebnis wird übernommen.
+    /// Zuletzt gestarteter Lauf; liegt er hinter `wanted`, startet der Build den nächsten.
     started: u64,
 }
 
@@ -192,24 +192,22 @@ where
     let wanted = hook.state.with(|s| s.wanted);
     if run.started != wanted {
         run.started = wanted;
-        start(hook.state, hook.run.clone(), wanted, work);
+        start(hook.state, wanted, work);
     }
     hook.run.set(run);
     Resource { state: hook.state }
 }
 
-fn start<T, E>(
-    state: Signal<Inner<T, E>>,
-    run: Rc<Cell<Run>>,
-    generation: u64,
-    work: impl FnOnce() -> Result<T, E> + Send + 'static,
-) where
+fn start<T, E>(state: Signal<Inner<T, E>>, generation: u64, work: impl FnOnce() -> Result<T, E> + Send + 'static)
+where
     T: Send + 'static,
     E: Send + 'static,
 {
     let ticket = velt_core::wake::deferred(move |outcome: Outcome<T, E>| {
-        // Überholt (neuer Schlüssel, refetch) oder Komponente verschwunden: verwerfen.
-        if run.get().started != generation || state.try_with(|_| ()).is_none() {
+        // Überholt (neuer Schlüssel, refetch) oder Komponente verschwunden: verwerfen. Verglichen
+        // wird mit dem gewünschten Lauf, nicht mit dem zuletzt gestarteten: nach `refetch` startet
+        // der neue Lauf erst im nächsten Build, das Ergebnis des alten kann vorher ankommen.
+        if state.try_with(|s| s.wanted) != Some(generation) {
             return;
         }
         match outcome {
