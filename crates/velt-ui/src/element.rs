@@ -861,6 +861,12 @@ impl Element {
     pub fn border_r(self, width: f32, color: Color) -> Self {
         self.border_sides(width, color, sides::RIGHT)
     }
+    /// Vorhandenen Rahmen (Breite, Farbe) nur noch an diesen Seiten zeichnen – z. B. für
+    /// aneinanderstoßende Buttons einer Gruppe: `.border_only(sides::ALL & !sides::LEFT)`.
+    pub fn border_only(mut self, which: u8) -> Self {
+        self.visual.border_sides = which;
+        self
+    }
     /// Echte 1-Pixel-Linie (auch auf Retina).
     pub fn hairline(self, color: Color) -> Self {
         self.border(HAIRLINE, color)
