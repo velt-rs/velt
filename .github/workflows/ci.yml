@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  check:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux-Systempakete (Fenster, Tastatur, Screenreader)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libdbus-1-dev pkg-config
+      - name: Format
+        if: runner.os == 'macOS'
+        run: cargo fmt --all --check
+      - name: Clippy (Standard-Features)
+        run: cargo clippy --workspace --all-targets --locked
+      - name: Clippy (alle Features – cloud, updater, secrets)
+        run: cargo clippy --workspace --all-targets --all-features --locked
+      - name: Clippy (ohne Screenreader – default-features = false)
+        run: cargo clippy -p velt -p velt-shell --no-default-features --locked
+      - name: Tests
+        run: cargo test --workspace --all-features --locked
+      - name: crates.io-Paket (Trockenlauf)
+        if: runner.os == 'macOS'
+        run: cargo package --workspace --locked --allow-dirty --exclude velt-bench-app --exclude good-harness --exclude showcase --exclude hello --exclude velt-bench
+
+  headless-screens:
+    name: Headless-Screenshots (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p showcase -p hello
+      - name: Seiten rendern
+        run: |
+          mkdir -p shots
+          for page in overview components motion lists typography glass kit; do
+            ./target/release/showcase --screenshot shots/$page.png --page $page
+          done
+          ./target/release/hello --screenshot shots/hello-dialog.png --open-dialog
+      - name: UI-Klicktest (Exit-Code ≠ 0 lässt die CI scheitern)
+        run: |
+          ./target/release/hello --screenshot shots/hello-flow.png --size 900x600 \
+            --script "click-text +1; click-text +1; wait 10; assert-text 2; click-text Dialog testen; wait 20; assert-text Live-Patch Testdialog; type Ada; key escape; wait 20"
+          # Kontextmenü per echtem Rechtsklick
+          ./target/release/showcase --screenshot shots/kit-context.png --page kit --size 1320x900 \
+            --script "right-click-text Rechtsklick hier; wait 300ms; assert-text Kopieren"
+          # Combobox in einem Sheet (Portal im Portal)
+          ./target/release/showcase --screenshot shots/kit-sheet-combobox.png --page kit --size 1320x900 --kit-open sheet \
+            --script "wait 20; click-id sheet-combobox; wait 300ms; type Ta; wait 200ms; assert-text Tauri"
+          # Formular-Prüfung und Sprachwechsel
+          ./target/release/showcase --screenshot shots/kit-form.png --page kit --size 1320x2300 --scale 1 \
+            --script "wait 10; click-id form-send; wait 300ms; assert-text Bitte ausfüllen.; click-text English; wait 200ms; assert-text Required."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots/

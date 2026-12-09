@@ -4,28 +4,44 @@ description = "Velt shell: native window, event loop, frame pacing, headless sna
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 
 [features]
-default = []
+# Barrierefreiheit ist Standard: VoiceOver / Narrator / Orca über AccessKit.
+default = ["a11y"]
+a11y = ["dep:accesskit", "dep:accesskit_macos", "dep:accesskit_winit"]
 # HTTP-Client (ureq + rustls) & JSON-Preferences (`cloud::http_*`, `cloud::prefs_*`).
 cloud = ["dep:ureq", "dep:rustls", "dep:serde_json"]
 # Eingebauter Ed25519 + bsdiff Delta-Updater (`App::updater`, `update_status`, …).
 updater = ["dep:velt-update"]
+# Geheimnisse im System-Schlüsselbund (`secrets::set/get/delete`): Keychain, Credential Manager, Secret Service.
+secrets = ["dep:keyring"]
 
 [dependencies]
 velt-core.workspace = true
 velt-render.workspace = true
 velt-text.workspace = true
 velt-ui.workspace = true
-velt-update = { path = "../velt-update", optional = true }
+velt-update = { path = "../velt-update", version = "0.1.0", optional = true }
 winit.workspace = true
 pollster.workspace = true
 png.workspace = true
+accesskit = { version = "0.25", optional = true }
 serde_json = { version = "1", optional = true }
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier"], optional = true }
+keyring = { version = "3.6", optional = true, default-features = false, features = ["apple-native", "windows-native", "async-secret-service", "async-io", "crypto-rust"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+accesskit_winit = { version = "0.34", optional = true, default-features = false, features = ["rwh_06", "accesskit_unix", "async-io"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
+accesskit_macos = { version = "0.27", optional = true }
 objc2 = "0.5"
 objc2-foundation = { version = "0.2", features = ["NSArray", "NSGeometry", "NSObjCRuntime", "NSString", "NSURL"] }
 objc2-app-kit = { version = "0.2", features = [
@@ -45,3 +61,7 @@ objc2-app-kit = { version = "0.2", features = [
     "NSView",
     "NSWindow",
 ] }
+
+[dev-dependencies]
+# Prüft im Test, dass der gesendete Baum für echte Screenreader gültig ist.
+accesskit_consumer = "0.39"

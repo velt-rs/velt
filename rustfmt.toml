@@ -1,0 +1,3 @@
+# Velt-Stil: breite Zeilen (120), kurze Ausdrücke bleiben einzeilig.
+max_width = 120
+use_small_heuristics = "Max"

@@ -8,14 +8,18 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.88"
 repository = "https://github.com/velt-rs/velt"
+homepage = "https://github.com/velt-rs/velt"
+readme = "README.md"
+keywords = ["gui", "ui", "gpu", "desktop", "wgpu"]
+categories = ["gui", "graphics"]
 
 [workspace.dependencies]
-velt-core = { path = "crates/velt-core" }
-velt-render = { path = "crates/velt-render" }
-velt-text = { path = "crates/velt-text" }
-velt-ui = { path = "crates/velt-ui" }
-velt-shell = { path = "crates/velt-shell" }
-velt = { path = "crates/velt" }
+velt-core = { path = "crates/velt-core", version = "0.1.0" }
+velt-render = { path = "crates/velt-render", version = "0.1.0" }
+velt-text = { path = "crates/velt-text", version = "0.1.0" }
+velt-ui = { path = "crates/velt-ui", version = "0.1.0" }
+velt-shell = { path = "crates/velt-shell", version = "0.1.0", default-features = false }
+velt = { path = "crates/velt", version = "0.1.0" }
 
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
 winit = "0.30.13"
@@ -37,4 +41,5 @@ opt-level = 1
 lto = "thin"
 codegen-units = 4
 strip = true
-panic = "abort"
+# "unwind": Panics in Handlern werden abgefangen (Fehlerhinweis statt Absturz).
+panic = "unwind"

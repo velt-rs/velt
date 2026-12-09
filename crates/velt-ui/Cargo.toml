@@ -4,8 +4,21 @@ description = "Velt UI: element tree, flex layout, springs, events, widgets, the
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 
 [dependencies]
 velt-core.workspace = true
 velt-render.workspace = true
 velt-text.workspace = true
+png.workspace = true
+zune-jpeg = { version = "0.4", optional = true }
+
+[features]
+default = ["jpeg"]
+# JPEG-Dekodierung für `image_file` / `image_bytes` (PNG ist immer dabei).
+jpeg = ["dep:zune-jpeg"]

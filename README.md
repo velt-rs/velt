@@ -31,12 +31,23 @@ fn main() {
 ## Schnellstart
 
 ```bash
-cargo run --release -p showcase          # die große Demo (6 Seiten)
+cargo run --release -p showcase          # die große Demo (7 Seiten inkl. Komponenten-Kit)
 cargo run --release -p hello             # das Minimal-Beispiel von oben
 ```
 
 In der App: **⌘⇧I** öffnet den Inspector (FPS, Frame-Zeiten, Instanzen, Draw-Calls),
-**⌘⇧B** zeigt die Layout-Rahmen, **⌘1–6** wechselt die Seiten.
+**⌘⇧B** zeigt die Layout-Rahmen, **⌘1–7** wechselt die Seiten.
+
+Eigenes Projekt mit der CLI:
+
+```bash
+cargo install --path crates/velt-cli     # installiert `velt`
+velt doctor                              # prüft Rust & Werkzeuge (Exit-Code ≠ 0, wenn etwas fehlt)
+velt new meine-app --template dashboard  # minimal | dashboard | ai-chat
+cd meine-app && velt dev                 # Hot-Reload: Abstände, Farben, Texte ohne Neustart
+velt add command-palette auth-modal      # fertige Bausteine; eigene Änderungen werden nie überschrieben
+velt bundle --dmg --sign "Developer ID Application: …" --notarize mein-profil
+```
 
 ## Was schon drin ist (v0.1)
 
@@ -44,17 +55,26 @@ In der App: **⌘⇧I** öffnet den Inspector (FPS, Frame-Zeiten, Instanzen, Dra
 |---|---|
 | **Renderer** (`velt-render`) | wgpu (Metal/DX12/Vulkan) · SDF-Flächen mit **Squircles** (Apple „continuous corners“) · 1-px-Haarlinien · **OKLab-Verläufe** mit Dithering · **analytische Gauß-Schatten** (O(1), kein Blur-Pass) · **Milchglas** per gebündeltem Scissor-Dual-Kawase-Blur (lazy Pipelines) · Glyphen-Atlas (Maske + Farbe/Emoji) · Clipping mit runden Ecken · Headless-Capture |
 | **Text** (`velt-text`) | Shaping, Kerning, Ligaturen, Bidi, Emoji, Fallback (Arabisch, Japanisch …) · SF Pro / Rounded / New York / SF Mono · variable Gewichte 100–900 · tabellarische Ziffern · Layout-Cache (≈ 0,1 µs pro Treffer) · Schnellstart mit 6 Kernschriften in ~1 ms, voller Fallback im Hintergrund |
-| **Layout** (`velt-ui`) | Eigenes Flex- & **Grid-Modell**: Spalte/Zeile/Stack/`grid(N)`, `flex-wrap`, `gap`, Padding, Margin (`ml-auto`/`mx-auto`), `grow`, Prozent, Min/Max, Aspect-Ratio, absolute Positionierung · Scroll-Container · **virtuelle Listen** (1.000.000 Zeilen, f64-genau) · **Portale** (Dialog, Popover, ⌘K-Palette) · Measure-Cache & gecachtes Layout |
+| **Layout** (`velt-ui`) | Eigenes Flex- & **Grid-Modell**: Spalte/Zeile/Stack/`grid(N)`, `flex-wrap`, `gap`, Padding, Margin (`ml-auto`/`mx-auto`), `grow`, Prozent, Min/Max, Aspect-Ratio, absolute Positionierung · Scroll-Container · **virtuelle Listen** (1.000.000 Zeilen, f64-genau) · **Portale** (Dialog, Popover, ⌘K-Palette – auch verschachtelt, z. B. Combobox im Dialog; `.modal(bool)`) · Measure-Cache & gecachtes Layout |
 | **Zustand** | `Signal<T>` (Copy, 4 Byte) · `use_state` / `with_key` Hooks · Rebuild nur bei Änderung · **0 % CPU im Leerlauf** (kein Event → kein Frame) |
 | **Motion** | Analytische **Federn** (exakt bei jeder Bildrate, unterbrechbar) · `.transition()` animiert Farbe/Deckkraft/Skalierung/Versatz · **Layout-Animationen** (FLIP) mit `key` · Erscheinen-Animationen · Theme-Überblendung in OKLab |
-| **Interaktion** | Hover/Press/Fokus/Group-Hover/Disabled-Varianten · Klick, Rechtsklick, Drag, Doppelklick · Tab-Fokusnavigation · Tooltips · Trackpad-Scroll mit Momentum & **Gummiband** · Textfelder (Cursor, Auswahl, Passwort, ⌘A/C/X/V, ⌥-Wortsprünge) · Tastatur-Handler |
+| **Interaktion** | Hover/Press/Fokus/Group-Hover/Disabled-Varianten · Klick, Rechtsklick, Drag, Doppelklick · Tab-Fokusnavigation mit **Fokusfalle in Dialogen** (Fokus kommt nach dem Schließen zurück) · Tooltips · Trackpad-Scroll mit Momentum & **Gummiband** · Tastatur-Handler |
+| **Text-Eingabe** | Einzeilig & **mehrzeilig** (`textarea`, wächst mit dem Inhalt) · Cursor, Auswahl, ⌘A/C/X/V, ⌥-Wortsprünge, ↑/↓ nach sichtbaren Zeilen · **Undo/Redo** (⌘Z / ⇧⌘Z, Tippen wird gebündelt) · **IME** für Chinesisch/Japanisch/Koreanisch (Vorschautext unterstrichen am Cursor) · Passwortfelder geben ihren Inhalt nirgends preis – nicht beim Kopieren, nicht im Tree-Dump, nicht an Screenreader |
+| **Barrierefreiheit** | **AccessKit** standardmäßig an: VoiceOver (macOS), Narrator (Windows), Orca (Linux) · Rollen, Namen, Zustände (an/aus, ausgewählt, aufgeklappt, Wertebereich) werden aus den Widgets abgeleitet, eigene per `.role()` / `.aria_label()` · Dialoge sind modal · kostet nichts, solange kein Screenreader läuft |
+| **Bilder** | `image_file("~/foto.jpg")`, `image_bytes(include_bytes!(…))`, `image_rgba(…)` · PNG & JPEG, dekodiert einmal und gecacht · `ImageFit` (cover/contain/fill) |
+| **Robustheit** | Ein `panic!` in einem Klick-Handler, Timer oder View **beendet die App nicht**: Velt fängt ihn ab, zeigt einen Fehlerhinweis und läuft mit dem letzten guten Zustand weiter · `set_error_hook` für eigenes Crash-Reporting · `report_error` für eigene Fehler |
+| **Sicherheit** | `velt::secrets` (Feature `secrets`): API-Keys & Tokens im **System-Schlüsselbund** (Keychain / Credential Manager / Secret Service) statt in Dateien · Updates: Ed25519-Signatur wird **vor** jedem Schreibzugriff geprüft, Pfad-Traversal & Symlink-Tricks werden abgewiesen, kein Downgrade, öffentlicher Schlüssel im Release nicht per Umgebung austauschbar |
 | **Design-System** | **shadcn/ui (Zinc/Neutral/Slate/Stone) als Standard** · semantische OKLCH-Tokens (`background`, `card`, `primary`, `muted`, `border`, `ring` …) · **Tailwind-Klassen `.tw("…")`** (gecacht) · 1:1 Import von shadcn-CSS-Themes (`Theme::from_css`) inkl. Live-Reload (`VELT_THEME_FILE`) |
-| **Widgets & Icons** | shadcn-Buttons (6 Varianten), Card, Stat-Card, Alert, Switch, Checkbox, Slider, Tabs, Input/Search, Progress, Skeleton, Spinner, Badges (5 Varianten), Avatar, Kbd, Separator, Dialog, Popover/Menü, ⌘K Command-Palette, Sparkline, Canvas & 30+ scharfe GPU-Vektor-Icons |
-| **Dev & Ops** | Inspector-Overlay (`⌘⇧I`) · `--screenshot` headless mit `--script` · `VELT_BENCH` · `VELT_TRACE` · `velt-update` (Ed25519-signierte bsdiff-Delta-Updates mit Auto-Rollback) |
+| **Widgets & Icons** | shadcn-Buttons (6 Varianten), Card, Stat-Card, Alert, Switch, Checkbox, Slider, Tabs, Input/Search/Textarea, Progress, Skeleton, Spinner, Badges (5 Varianten), Avatar, Kbd, Separator, Dialog, Popover/Menü, ⌘K Command-Palette, Sparkline, Canvas & 30+ scharfe GPU-Vektor-Icons |
+| **Komponenten-Kit** | Toasts (Erfolg/Fehler/Laden/Update) · Kontext- & Dropdown-Menüs · Combobox · Datepicker & Kalender · Sheet/Drawer · Hover-Card · Baumansicht · Breadcrumb · Pagination · Stepper · Radio-Gruppe & Radio-Karten · Toggle-Gruppe · Tag-Eingabe & Chips · Zahlenfeld · Bewertung · Empty-State – alle mit Tastatur & Screenreader-Rollen |
+| **Apps bauen** | **Router** mit Verlauf (`Router::new(Seite::Start)`, `push`/`back`/`forward`, ⌘[ ⌘] bzw. Alt+←/→) · **Formulare** mit Prüfregeln (`Rule::Required`, `MinLen`, `Email`, `Number`, `Range`, eigene) – Fehler erst nach Bearbeiten oder Absenden, rot markiert & für Screenreader angesagt · **i18n**: Kataloge (`schlüssel = Text`), `t!("hallo", name = …)`, Plural (`tr_n`), Zahlen im Landesformat (`1.234,50` / `1,234.50`), Systemsprache, Sprachwechsel zur Laufzeit |
+| **Dev & Ops** | Inspector-Overlay (`⌘⇧I`) · `--screenshot` headless mit `--script` und Exit-Codes (für CI) · `--dump-tree` (UI-Baum als JSON für KI-Agents) · `VELT_BENCH` · `VELT_TRACE` · `velt-update` (Ed25519-signierte bsdiff-Delta-Updates mit Auto-Rollback, macOS/Windows/Linux) · `velt bundle` mit Developer-ID-Signatur & Notarisierung |
+| **Plattformen** | macOS (Metal) im täglichen Einsatz · Windows (DX12) & Linux (Vulkan) bauen in der CI ohne Warnungen – auf echten Windows-/Linux-Rechnern noch wenig erprobt |
 
 ## Gemessen (MacBook Air M1, Retina 2640×1680, Release)
 
-CPU-Zeit pro Frame – Build + Layout + Paint + GPU-Submit (Median, echtes Fenster):
+Eigene Messung auf einem Gerät – keine Vergleichszahlen gegen andere Frameworks. Nachmessen
+geht mit den Befehlen unten. CPU-Zeit pro Frame – Build + Layout + Paint + GPU-Submit (Median, echtes Fenster):
 
 | Szene | Elemente | GPU-Instanzen | CPU/Frame |
 |---|---:|---:|---:|
@@ -84,8 +104,20 @@ Jede Velt-App kann ohne Fenster in ein PNG rendern – inklusive abgespielter Ei
 showcase --screenshot out.png --size 1320x840 --scale 2 --page motion --script "click 1231 100; wait 30"
 ```
 
-Schritte: `click x y`, `move x y`, `drag x1 y1 x2 y2`, `scroll x y dy`, `wheel x y dy`,
-`type TEXT`, `key NAME [cmd|shift|alt|ctrl]`, `wait N` (Frames). Optionen: `--inspector`, `--frames N`.
+Schritte (mit `;` oder Zeilenumbruch getrennt, `#` = Kommentar, `--script @datei.txt` liest aus Datei):
+`click x y`, `click-id ID`, `click-text TEXT`, `right-click x y` / `right-click-id` / `right-click-text`,
+`move x y`, `drag x1 y1 x2 y2`, `scroll x y dy`, `wheel x y dy`, `type TEXT`,
+`key NAME [cmd+shift+alt+ctrl]`, `wait N` (Frames) bzw. `wait 400ms` / `wait 1.5s` (Echtzeit), `resize B H`,
+`theme light|dark|system`, `assert-id ID`, `assert-text TEXT`. Optionen: `--inspector`, `--frames N`,
+`--dump-tree baum.json`.
+
+Das Script wird vor dem ersten Frame komplett geprüft (Tippfehler → Vorschlag). Exit-Codes:
+**0** alles bestanden, **1** eine Prüfung ist fehlgeschlagen, **2** Script-Fehler – so laufen
+UI-Tests direkt in der CI:
+
+```bash
+hello --screenshot flow.png --script "click-text +1; wait 10; assert-text 1; click-text Dialog testen; assert-text Live-Patch Testdialog"
+```
 
 ## Struktur
 
@@ -98,24 +130,36 @@ crates/
   velt-shell    Fenster & Event-Loop (winit), Frame-Pacing, Headless, Bench
   velt-update   Signierte Delta-Updates (Ed25519 + bsdiff) mit Auto-Rollback
   velt          Fassade: `use velt::prelude::*;`
+  velt-cli      `velt` – new, dev, add, bundle, install, keygen, release, doctor
 examples/
   showcase      Die Demo-App
   hello         Minimal-Beispiel
+  good-harness  Größere Beispiel-App (Editor-Layout, Diff, Updater)
+  bench-app     Mess-App für die eigenen Frame-Zeiten
 ```
 
 Mehr zum Innenleben: [ARCHITECTURE.md](ARCHITECTURE.md).
 
-## Roadmap
+## Feature-Flags (`velt`)
 
-- **GPU-Feinschliff:** Blur nur im Bereich der Glasflächen, Blur-Wiederverwendung bei nicht
-  überlappenden Glasflächen, kompakteres Instanzformat, Timestamp-Queries im Inspector
-- **Kaltstart < 100 ms:** Pipeline-Cache auf Platte, Fensteraufbau parallelisieren
-- **Ops:** `velt` CLI (`new`, `dev` mit Hot-Reload, `bundle`, `sign`, `release`) · signierte
-  Delta-Updates (Ed25519) mit Auto-Rollback · Crash-Reports
-- **Plattformen:** Windows (DX12) & Linux (Vulkan) – die Architektur ist bereits plattformneutral
-- **Mehr UI:** Bilder/SVG, Menüs & Kontextmenüs, Tooltips, Popover, Command Palette,
-  Tabellen mit Spalten-Resize, mehrzeiliger Editor, IME, Barrierefreiheit (AccessKit)
-- **Fine-grained Reaktivität:** nur betroffene Teilbäume neu bauen (heute: ganzer View bei Änderung)
+| Feature | Standard | Inhalt |
+|---|---|---|
+| `a11y` | an | Screenreader über AccessKit |
+| `cloud` | aus | HTTP-Client (rustls) & JSON-Preferences |
+| `updater` | aus | Eingebauter Delta-Updater |
+| `secrets` | aus | System-Schlüsselbund |
+| `full` | aus | `cloud` + `updater` + `secrets` |
+
+## Roadmap (ehrlich: was noch fehlt)
+
+- **Mehrere Fenster**, Tray-Icon, System-Benachrichtigungen, native Menüs über die App-Leiste hinaus
+- Popover-Inhalt mit `w_full()`/`grow` misst sich heute an der Fensterbreite statt am Auslöser
+  (Kit-Menüs umgehen das); Scroll-into-view für Listen; gestrichelte Rahmen
+- **SVG** und große Bilder (heute bis 1000 px Kantenlänge über den gemeinsamen Atlas)
+- **Feinere Reaktivität:** nur betroffene Teilbäume neu bauen (heute: ganzer View, mit Memo & Layout-Cache)
+- **Windows & Linux** auf echter Hardware durchtesten (baut bereits in der CI)
+- **Kaltstart < 100 ms**, Blur nur im Bereich der Glasflächen, Timestamp-Queries im Inspector
+- VoiceOver/Narrator mit echten Nutzern prüfen (der Baum wird in Tests gegen AccessKit validiert)
 
 ## Lizenz
 

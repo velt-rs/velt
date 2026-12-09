@@ -4,17 +4,26 @@ description = "Velt – a GPU-native desktop UI framework in pure Rust. No WebVi
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
 keywords = ["gui", "ui", "gpu", "desktop", "wgpu"]
 categories = ["gui", "graphics"]
 
 [features]
-default = []
+# Screenreader-Unterstützung (AccessKit) ist standardmäßig an – abschaltbar mit
+# `default-features = false` für reine Tools ohne Endnutzer.
+default = ["a11y"]
+a11y = ["velt-shell/a11y"]
 # HTTP-Client & JSON-Preferences (`velt::cloud::http_*`, `prefs_*`).
 cloud = ["velt-shell/cloud"]
 # Eingebauter Ed25519 + bsdiff Delta-Updater (`App::updater`, `velt::update`).
 updater = ["velt-shell/updater", "dep:velt-update"]
-# Alles zusammen (Cloud + Auto-Updater).
-full = ["cloud", "updater"]
+# API-Keys & Tokens im System-Schlüsselbund (`velt::secrets`).
+secrets = ["velt-shell/secrets"]
+# Alles zusammen (Cloud + Auto-Updater + Schlüsselbund).
+full = ["cloud", "updater", "secrets"]
 
 [dependencies]
 velt-core.workspace = true
@@ -22,4 +31,4 @@ velt-render.workspace = true
 velt-text.workspace = true
 velt-ui.workspace = true
 velt-shell.workspace = true
-velt-update = { path = "../velt-update", optional = true }
+velt-update = { path = "../velt-update", version = "0.1.0", optional = true }
