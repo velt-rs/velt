@@ -1101,8 +1101,9 @@ impl ApplicationHandler<UserEvent> for Runner {
                     el.exit();
                     return;
                 }
+                // ⌃⌘F (macOS); Windows/Linux: F11 in `Ui::key`, sofern die App die Taste nicht nutzt.
+                #[cfg(target_os = "macos")]
                 if self.modifiers.cmd && self.modifiers.ctrl && ke.is_char("f") {
-                    #[cfg(target_os = "macos")]
                     if let Some(w) = &self.window {
                         macos::toggle_fullscreen(w);
                     }

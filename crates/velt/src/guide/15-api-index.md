@@ -305,7 +305,8 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `DragPhase` | `Start`, `Move`, `End` |
 | `KeyEvent` | key press: `key`, `text`, `modifiers`, `repeat`, `is_char(..)` |
 | `Key` | `Char(String)`, `Enter`, `Escape`, arrows, `Tab`, `F(n)` … |
-| `Modifiers` | `shift`, `ctrl`, `alt`, `cmd`; `primary()` = ⌘ on macOS, Ctrl elsewhere |
+| `Modifiers` | `shift`, `ctrl`, `alt`, `cmd`; `primary()` = ⌘ on macOS, Ctrl elsewhere; `word()`, `types_text()` |
+| `KeyScheme` | `Mac` / `Pc` keyboard conventions: `current()`, `shortcut_label(shift, key)`, `set_for_thread(..)` |
 
 ## Accessibility
 

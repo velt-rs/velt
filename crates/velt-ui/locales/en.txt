@@ -36,4 +36,4 @@ inspector.fullscreen = Fullscreen
 inspector.windowed = Windowed
 inspector.focused = Focused
 inspector.inactive = Inactive
-inspector.hint = ⌘⇧B: layout bounds · ^⌘F: fullscreen
+inspector.hint = {bounds}: layout bounds · {fullscreen}: fullscreen

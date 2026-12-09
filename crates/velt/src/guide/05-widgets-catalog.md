@@ -78,7 +78,7 @@ Labels are `&str`; for computed labels pass `&format!(..)`. Icon-only buttons ne
 | Function | Purpose |
 |---|---|
 | `input(value, placeholder)` / `text_input(..)` | single-line field bound to a `Signal<String>` |
-| `textarea(value, placeholder)` | multi-line, grows with content; ⌘Enter submits |
+| `textarea(value, placeholder)` | multi-line, grows with content; ⌘Enter / Ctrl+Enter submits |
 | `search_input(value, placeholder)` | field with a leading search icon |
 | `raw_input(value, placeholder: String)` (`velt::ui::raw_input`) | unstyled field for your own input widgets |
 

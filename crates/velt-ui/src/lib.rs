@@ -47,7 +47,8 @@ pub use i18n::{format_number, locale, set_locale, tr, tr_n};
 pub use icons::{Icon, IconSpec, icon};
 pub use image::{DecodedImage, ImageFit, ImageSpec, MAX_IMAGE_PX, decode_image, image_bytes, image_file, image_rgba};
 pub use input::{
-    ControlsSide, DragPhase, EventCx, Key, KeyEvent, Modifiers, MouseButton, ScrollPhase, WindowAction, WindowMetrics,
+    ControlsSide, DragPhase, EventCx, Key, KeyEvent, KeyScheme, Modifiers, MouseButton, ScrollPhase, WindowAction,
+    WindowMetrics,
 };
 pub use overlay::{Anchor, Placement, PortalSpec, anchored_portal, point_portal, portal, viewport_portal};
 pub use paint::CanvasCx;

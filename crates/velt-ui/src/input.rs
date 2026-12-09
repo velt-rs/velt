@@ -1,5 +1,6 @@
 //! Eingabe-Typen (plattformneutral – die Shell übersetzt winit hierher).
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 use velt_core::{Color, Point, Rect, Signal};
@@ -18,9 +19,69 @@ pub struct Modifiers {
 }
 
 impl Modifiers {
-    /// Plattform-Kurzbefehl-Taste (⌘ auf macOS, Strg sonst).
+    /// Plattform-Kurzbefehl-Taste: ⌘ auf macOS, Strg unter Windows/Linux – dort aber nicht
+    /// zusammen mit Alt, denn Strg+Alt ist unter Windows AltGr (`@`, `€`, `ł` …).
     pub fn primary(&self) -> bool {
-        if cfg!(target_os = "macos") { self.cmd } else { self.ctrl }
+        match KeyScheme::current() {
+            KeyScheme::Mac => self.cmd,
+            KeyScheme::Pc => self.ctrl && !self.alt,
+        }
+    }
+
+    /// Taste für Wortsprünge und wortweises Löschen: ⌥ auf macOS, Strg unter Windows/Linux.
+    pub fn word(&self) -> bool {
+        match KeyScheme::current() {
+            KeyScheme::Mac => self.alt,
+            KeyScheme::Pc => self.ctrl && !self.alt,
+        }
+    }
+
+    /// Tippt ein Tastendruck mit diesen Modifiern Text? Nicht mit ⌘/Strg (Kurzbefehl) oder dem
+    /// macOS-Ctrl; wohl aber mit Shift, ⌥ (macOS) und AltGr (Windows meldet es als Strg+Alt).
+    pub fn types_text(&self) -> bool {
+        match KeyScheme::current() {
+            KeyScheme::Mac => !self.cmd && !self.ctrl,
+            KeyScheme::Pc => !self.cmd && (!self.ctrl || self.alt),
+        }
+    }
+}
+
+/// Tastatur-Konventionen: macOS oder Windows/Linux. Bestimmt, welche Taste Kurzbefehle,
+/// Wortsprünge und Zeilensprünge auslöst (siehe [`Modifiers::primary`], [`Modifiers::word`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum KeyScheme {
+    /// ⌘ für Kurzbefehle und Zeilenanfang/-ende (⌘←/⌘→), ⌥ für Wörter, ⌃⌘F Vollbild.
+    Mac,
+    /// Strg für Kurzbefehle und Wörter (Strg+←/→, Strg+Rück), Pos1/Ende für Zeilen,
+    /// Strg+Pos1/Ende für den ganzen Text, F11 Vollbild, Alt+←/→ bleibt der App (Zurück/Vor).
+    Pc,
+}
+
+thread_local! {
+    static KEY_SCHEME: Cell<Option<KeyScheme>> = const { Cell::new(None) };
+}
+
+impl KeyScheme {
+    /// Konventionen dieses Systems – oder die mit [`KeyScheme::set_for_thread`] gesetzten.
+    pub fn current() -> Self {
+        KEY_SCHEME.with(Cell::get).unwrap_or(if cfg!(target_os = "macos") { Self::Mac } else { Self::Pc })
+    }
+
+    /// Konventionen für den aktuellen Thread festlegen (`None` = die des Systems). Für Tests,
+    /// die das Verhalten unter macOS und Windows/Linux auf einer Maschine prüfen.
+    pub fn set_for_thread(scheme: Option<Self>) {
+        KEY_SCHEME.with(|s| s.set(scheme));
+    }
+
+    /// Kurzbefehl mit der Plattform-Taste in der Schreibweise des Systems:
+    /// `shortcut_label(true, "I")` → `⇧⌘I` bzw. `Ctrl+Shift+I`.
+    pub fn shortcut_label(self, shift: bool, key: &str) -> String {
+        match (self, shift) {
+            (Self::Mac, false) => format!("⌘{key}"),
+            (Self::Mac, true) => format!("⇧⌘{key}"),
+            (Self::Pc, false) => format!("Ctrl+{key}"),
+            (Self::Pc, true) => format!("Ctrl+Shift+{key}"),
+        }
     }
 }
 

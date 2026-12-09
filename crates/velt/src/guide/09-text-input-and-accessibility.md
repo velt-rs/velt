@@ -44,10 +44,22 @@ let composer = row()
   `raw_input`). Wrappers like `search_input` and `form.field` return containers — react to
   the signal there.
 
-Editing works like native fields: selection with mouse and Shift+arrows, double-click selects
-all, ⌘A / ⌘C / ⌘X / ⌘V (Ctrl on Windows/Linux), undo ⌘Z, redo ⇧⌘Z or ⌘Y, Alt+Backspace deletes a
-word, ⌘Backspace to the line start, Home/End, and IME composition (Japanese, Chinese, Korean)
-with the candidate window at the cursor.
+Editing follows the platform's conventions: selection with mouse and Shift+arrows, double-click
+selects all, and IME composition (Japanese, Chinese, Korean) with the candidate window at the
+cursor.
+
+| Action | macOS | Windows / Linux |
+|---|---|---|
+| select all, copy, cut, paste | ⌘A, ⌘C, ⌘X, ⌘V | Ctrl+A, Ctrl+C, Ctrl+X (or Shift+Delete), Ctrl+V |
+| undo, redo | ⌘Z, ⇧⌘Z or ⌘Y | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z |
+| word left / right | ⌥← / ⌥→ | Ctrl+← / Ctrl+→ |
+| delete word before / after | ⌥⌫ / ⌥⌦ | Ctrl+Backspace / Ctrl+Delete |
+| line start / end | ⌘← / ⌘→, Home / End | Home / End |
+| delete to line start | ⌘⌫ | — |
+| start / end of the text | ⌘↑ / ⌘↓, ⌘Home / ⌘End | Ctrl+Home / Ctrl+End |
+
+AltGr characters on Windows (`@`, `€`, `ł` … which Windows reports as Ctrl+Alt) are typed, not
+treated as shortcuts. Alt+←/→ is left to the app on Windows/Linux (the router's back/forward).
 
 Build your own input widgets on `velt::ui::raw_input(value, placeholder)`, an unstyled field
 without border, height or focus ring.
@@ -104,8 +116,14 @@ let root = col().full().on_key(move |k| {
   `Backspace`, `Delete`, `Tab`, `Left`, `Right`, `Up`, `Down`, `Home`, `End`, `PageUp`,
   `PageDown`, `Space`, `F(n)` or `Other`.
 - `k.is_char("k")` compares letters case-insensitively.
-- `Modifiers { shift, ctrl, alt, cmd }`; `m.primary()` is ⌘ on macOS and Ctrl elsewhere.
-- Reserved by Velt: ⌘⇧I / Ctrl+Shift+I / F12 (inspector) and ⌘⇧B (layout bounds).
+- `Modifiers { shift, ctrl, alt, cmd }`; `m.primary()` is ⌘ on macOS and Ctrl elsewhere (but not
+  Ctrl+Alt, which is AltGr on Windows); `m.word()` is the word-jump key (⌥ on macOS, Ctrl
+  elsewhere); `m.types_text()` tells whether the key press types text rather than a shortcut.
+- `KeyScheme::current()` says which conventions apply; `shortcut_label(shift, "K")` gives `⌘K` /
+  `⇧⌘K` on macOS and `Ctrl+K` / `Ctrl+Shift+K` elsewhere, for menu and button hints.
+  `KeyScheme::set_for_thread(Some(KeyScheme::Pc))` lets a test check the other platform.
+- Reserved by Velt: ⇧⌘I / Ctrl+Shift+I / F12 (inspector), ⇧⌘B / Ctrl+Shift+B (layout bounds),
+  ⌃⌘F (macOS) or F11 (Windows/Linux, unless an `on_key` handler takes it) for fullscreen.
 
 ## Pointer events
 

@@ -467,7 +467,8 @@ fn styled_input(value: Signal<String>, placeholder: &str) -> Element {
 }
 
 /// shadcn Textarea: mehrzeilig, Umbruch, wächst mit dem Inhalt (mind. `rows` Zeilen).
-/// Enter = neue Zeile, ⌘Enter = absenden (`on_submit`), ⌘Z/⇧⌘Z = Rückgängig/Wiederholen.
+/// Enter = neue Zeile, ⌘Enter bzw. Strg+Enter = absenden (`on_submit`), ⌘Z/⇧⌘Z bzw. Strg+Z/Strg+Y =
+/// Rückgängig/Wiederholen.
 #[track_caller]
 pub fn textarea(value: Signal<String>, placeholder: &str) -> Element {
     let p = hot::str_at(Location::caller(), "textarea", 1);

@@ -137,8 +137,8 @@ pub mod prelude {
     pub use velt_ui::widgets::*;
     pub use velt_ui::{
         Align, Anchor, Background, BaseColor, CanvasCx, ControlsSide, Cursor, Cx, Direction, DragPhase, Effect,
-        Element, Enter, EventCx, FrameStats, HAIRLINE, Icon, ImageFit, IntoText, Justify, Key, KeyEvent, Length,
-        Modifiers, Placement, Shadow, Theme, ThemeMode, Visual, WindowAction, WindowMetrics, anchored_portal,
+        Element, Enter, EventCx, FrameStats, HAIRLINE, Icon, ImageFit, IntoText, Justify, Key, KeyEvent, KeyScheme,
+        Length, Modifiers, Placement, Shadow, Theme, ThemeMode, Visual, WindowAction, WindowMetrics, anchored_portal,
         base_color, canvas, col, div, grid, icon, image_rgba, is_dark, memo, palette, point_portal, portal,
         request_frame, request_rebuild, row, scroll, set_base_color, set_dark, set_system_dark, set_theme,
         set_theme_instant, set_theme_mode, set_theme_recipe, set_timeout, sides, spacer, stack, target_theme, text,

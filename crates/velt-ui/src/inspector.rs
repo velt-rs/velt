@@ -1,17 +1,18 @@
-//! Eingebauter Inspector (⌘⇧I / F12) – selbst mit Velt gebaut (Dogfooding).
+//! Eingebauter Inspector (⇧⌘I bzw. Strg+Umschalt+I / F12) – selbst mit Velt gebaut (Dogfooding).
 
 use std::collections::VecDeque;
 use velt_core::{Color, Rect};
 
 use crate::element::*;
 use crate::i18n::{fill, format_number, tr_or};
-use crate::input::WindowMetrics;
+use crate::input::{KeyScheme, WindowMetrics};
 use crate::theme::theme;
 use crate::ui::FrameStats;
 use crate::widgets::kbd;
 
 pub(crate) fn view(s: &FrameStats, history: &VecDeque<f32>, win: WindowMetrics) -> Element {
     let t = theme();
+    let keys = KeyScheme::current();
     let hist: Vec<f32> = history.iter().copied().collect();
     let budget = 1000.0 / 120.0;
     let max_fps = if s.cpu_ms > 0.0 { (1000.0 / s.cpu_ms).min(9999.0) } else { 0.0 };
@@ -36,7 +37,12 @@ pub(crate) fn view(s: &FrameStats, history: &VecDeque<f32>, win: WindowMetrics) 
         .shadows(t.shadow_lg())
         .opaque()
         .color(t.foreground)
-        .child(row().justify_between().child(text("Velt Inspector").font_size(12.5).semibold()).child(kbd("⌘⇧I")))
+        .child(
+            row()
+                .justify_between()
+                .child(text("Velt Inspector").font_size(12.5).semibold())
+                .child(kbd(&keys.shortcut_label(true, "I"))),
+        )
         .child(
             row()
                 .gap(6.0)
@@ -141,9 +147,15 @@ pub(crate) fn view(s: &FrameStats, history: &VecDeque<f32>, win: WindowMetrics) 
             ),
         ))
         .child(
-            text(tr_or("inspector.hint", "⌘⇧B: Layout-Rahmen · ^⌘F: Vollbild"))
-                .font_size(10.5)
-                .color(t.muted_foreground),
+            text(fill(
+                &tr_or("inspector.hint", "{bounds}: Layout-Rahmen · {fullscreen}: Vollbild"),
+                &[
+                    ("bounds", keys.shortcut_label(true, "B")),
+                    ("fullscreen", if keys == KeyScheme::Mac { "⌃⌘F" } else { "F11" }.to_string()),
+                ],
+            ))
+            .font_size(10.5)
+            .color(t.muted_foreground),
         );
     stack().full().child(panel)
 }
