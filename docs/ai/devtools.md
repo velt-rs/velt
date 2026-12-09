@@ -119,12 +119,28 @@ same name. While a **modal dialog** is open, clicks, typing, hovering and focus 
 dialog (the error says so); `assert`, `wait`, `inspect`, screenshot crops and scroll/drop targets
 also see what is visible behind it.
 
+### Windows
+
+An app can have several windows (`velt::open_window`). Every command works on one of them:
+
+| Field | Matches |
+| --- | --- |
+| `window` | `"main"`, the number (`1` or `"#1"`, as listed by `info`), the `Window::id` (`"settings"`) or the title (exact, else a unique part; case-insensitive) |
+
+Without `window` a command goes to the **focused** window: the one brought to the front last –
+a newly opened window counts, so after a click that opens a window, the next command already
+works on it. Windows are numbered in the order they opened (`0` = main window); numbers are never
+reused. An unknown window fails with `not_found` and lists the open windows in `suggestions`; an
+ambiguous title fails with `bad_request`. When an action opens or closes a window, its result
+contains `"windows"` (same objects as in `info`). Inside a `script`, the step `window <name>`
+switches for the following steps and waits up to 5 s for a window that is still opening.
+
 ### Commands
 
 | Command | Fields | Result |
 | --- | --- | --- |
 | `ping` | – | `{"pong": true}` |
-| `info` | – | `app`, `pid`, `velt`, `protocol`, `headless`, `viewport`, `scale`, `dark`, `locale`, `frame`, `commands` |
+| `info` | – | `app` (title of the main window), `window` (number of the target window), `windows` (`handle`, `title`, `id`, `main`, `focused`, `visible`, `selected`, `size`), `pid`, `velt`, `protocol`, `headless`, `viewport`, `scale`, `dark`, `locale`, `frame`, `commands` – `viewport`, `scale` and `frame` are those of the target window |
 | `tree` | `format`: `text` (default) or `json`; `max_nodes` (400) | `{"text", "count"}` or the JSON tree |
 | `screenshot` | `path`, `max_width`, `max_height`, selector (crop), `pad` (8 pt) | `width`, `height`, `px_per_pt`, `bytes`, `origin` (crop), `path` or `png_base64` |
 | `click`, `double_click`, `right_click` | selector, `button` (`left`/`right`/`middle`), `count` (1–3) | `{"target"}` |
@@ -239,7 +255,9 @@ Steps: `move x y`, `click x y`, `click-id`, `click-text`, `double-click[-id|-tex
 `right-click[-id|-text]`, `hover[-id|-text]`, `focus-id`, `assert-id`, `assert-text`, `wait-id`,
 `wait-text`, `wait-gone-id`, `wait-gone-text` (each up to 5 s), `resize w h`,
 `theme light|dark|system`, `locale <tag>`, `drag x1 y1 x2 y2`, `scroll x y dy`, `wheel x y dy`,
-`key <key> [mods]`, `type <text>`, `wait <frames>|<n>ms|<n>s`, `screenshot <file>`.
+`key <key> [mods]`, `type <text>`, `wait <frames>|<n>ms|<n>s`, `screenshot <file>`,
+`window main|<number>|<id>|<title>` (following steps go to that window; waits up to 5 s for it).
+With several windows, `--screenshot` and `--dump-tree` show the window the script ended in.
 
 The whole script is validated before the first frame. Exit codes: `0` passed, `1` a check failed
 (`assert-*`, `click-*`/`wait-*` without a match), `2` invalid script or arguments (nothing ran).
@@ -249,9 +267,9 @@ as in CI (one frame per step), and the answer comes once the UI has settled afte
 ## `velt devtools`
 
 ```text
-velt devtools [--pid <pid> | --app <name>] [--json] [--no-settle] <command> …
+velt devtools [--pid <pid> | --app <name>] [--window <window>] [--json] [--no-settle] <command> …
 
-list                                running apps with devtools
+list                                running apps with devtools and their windows
 info | ping
 tree [--json] [--max <n>]
 screenshot [file.png] [--max-width <px>] [--of <target>]
@@ -267,7 +285,16 @@ script <steps | @file>              raw '<json>'
 Targets: `#save` (test_id), `Speichern` (text), `120,300` (point in pt), `node:42`,
 `role:button`, `role:button:OK`, `text:#1` (literal text that would otherwise look like a target).
 Without `--pid`/`--app` an app started from the current directory is preferred, else the newest
-one. Exit codes: `0` done, `1` the command failed (not found, timeout, assertion), `2` usage or
+one. `--window settings` sends the command to another window of the app (see
+[Windows](#windows)); `list` prints each app's windows below it:
+
+```text
+  41207  Velt Desktop             Fenster              /Users/ada/desktop
+         #0 „Velt Desktop“ 720×640 pt · Hauptfenster
+         #1 „Einstellungen“ 440×330 pt · Kennung settings · fokussiert · Ziel ohne --window
+```
+
+Exit codes: `0` done, `1` the command failed (not found, timeout, assertion), `2` usage or
 connection error.
 
 ## Security

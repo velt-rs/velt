@@ -74,15 +74,31 @@ fn schema(props: Value, required: &[&str], with_selector: bool) -> Value {
 /// Was ein Werkzeug außer dem Selektor an die App weiterreicht. Jeder Schlüssel muss im
 /// Eingabe-Schema stehen (`additionalProperties: false`) – `forwarded_keys_are_declared` prüft das.
 const FORWARD: &[(&str, &[&str])] = &[
-    ("velt_screenshot", &["max_height", "pad"]),
-    ("velt_tree", &["format", "max_nodes"]),
-    ("velt_click", &["button", "count", "settle"]),
-    ("velt_type", &["id", "node", "clear", "submit", "settle"]),
-    ("velt_press", &["key", "mods", "repeat", "settle"]),
-    ("velt_scroll", &["dx", "dy", "settle"]),
-    ("velt_wait", &["gone", "timeout_ms", "ms", "frames"]),
+    ("velt_screenshot", &["max_height", "pad", "window"]),
+    ("velt_tree", &["format", "max_nodes", "window"]),
+    ("velt_click", &["button", "count", "settle", "window"]),
+    ("velt_type", &["id", "node", "clear", "submit", "settle", "window"]),
+    ("velt_press", &["key", "mods", "repeat", "settle", "window"]),
+    ("velt_scroll", &["dx", "dy", "settle", "window"]),
+    ("velt_wait", &["gone", "timeout_ms", "ms", "frames", "window"]),
     ("velt_logs", &["since", "level", "limit"]),
-    ("velt_perf", &["reset", "ms"]),
+    ("velt_perf", &["reset", "ms", "window"]),
+];
+
+/// Werkzeuge, die mit einem Fenster der App arbeiten (Parameter `window`; geprüft im Test).
+#[cfg(test)]
+const WINDOWED: &[&str] = &[
+    "velt_screenshot",
+    "velt_tree",
+    "velt_click",
+    "velt_type",
+    "velt_press",
+    "velt_scroll",
+    "velt_wait",
+    "velt_inspect",
+    "velt_perf",
+    "velt_run_script",
+    "velt_command",
 ];
 
 fn forwarded(tool: &str) -> &'static [&'static str] {
@@ -110,12 +126,14 @@ pub(crate) fn definitions() -> Vec<Value> {
     let project =
         json!({"type": "string", "description": "Project directory (default: the directory velt mcp was started in)"});
     let settle = json!({"type": "boolean", "description": "Wait until animations and scrolling settled before returning (default true)"});
+    let window = json!({"type": "string", "description": "Target window if the app has several: \"main\", its Window::id, its title or number (\"#1\"). Default: the focused window. velt_command {\"cmd\": \"info\"} lists the open windows"});
     let action_props = |extra: Value| -> Value {
         let mut m = match screenshot_flag.clone() {
             Value::Object(m) => m,
             _ => Map::new(),
         };
         m.insert("settle".into(), settle.clone());
+        m.insert("window".into(), window.clone());
         if let Value::Object(e) = extra {
             m.extend(e);
         }
@@ -192,7 +210,8 @@ pub(crate) fn definitions() -> Vec<Value> {
                     "max_width": {"type": "integer", "description": "Maximum image width in px (default 1280)"},
                     "max_height": {"type": "integer", "description": "Maximum image height in px"},
                     "pad": {"type": "number", "description": "Margin around a cropped element in pt (default 8)"},
-                    "path": {"type": "string", "description": "Also save the PNG here (relative to the project)"}
+                    "path": {"type": "string", "description": "Also save the PNG here (relative to the project)"},
+                    "window": window
                 }),
                 &[],
                 true,
@@ -205,13 +224,16 @@ pub(crate) fn definitions() -> Vec<Value> {
             "The visible UI as a compact semantic tree: one line per element with role, name, #test_id, value, \
              state flags and bounds in pt (\"@x,y wxh\"). Cheapest way to understand the screen and find selectors \
              – prefer it over screenshots for navigation, use screenshots to judge visuals. While a modal dialog is \
-             open only the dialog is listed (nothing else is clickable). Password fields are masked.\n\
-             Examples: {} · {\"format\": \"json\"} · {\"max_nodes\": 1000}"
+             open only the dialog is listed (nothing else is clickable). Password fields are masked. With several \
+             windows every tool works on the focused one (a newly opened window comes to the front) unless \
+             `window` names another; action results list the windows when one opened or closed.\n\
+             Examples: {} · {\"format\": \"json\"} · {\"max_nodes\": 1000} · {\"window\": \"settings\"}"
                 .into(),
             schema(
                 json!({
                     "format": {"type": "string", "enum": ["text", "json"], "description": "text (default, compact) or json"},
-                    "max_nodes": {"type": "integer", "description": "Limit (default 400)"}
+                    "max_nodes": {"type": "integer", "description": "Limit (default 400)"},
+                    "window": window
                 }),
                 &[],
                 false,
@@ -317,7 +339,8 @@ pub(crate) fn definitions() -> Vec<Value> {
                     "gone": {"type": "boolean", "description": "Wait until the element is gone"},
                     "timeout_ms": {"type": "integer", "minimum": 1, "maximum": 120000, "description": "Give up after this many ms (default 5000)"},
                     "ms": {"type": "integer", "minimum": 0, "description": "Just wait this long (takes precedence over frames and a selector)"},
-                    "frames": {"type": "integer", "minimum": 0, "description": "Just wait this many frames (takes precedence over a selector)"}
+                    "frames": {"type": "integer", "minimum": 0, "description": "Just wait this many frames (takes precedence over a selector)"},
+                    "window": window
                 }),
                 &[],
                 true,
@@ -333,7 +356,7 @@ pub(crate) fn definitions() -> Vec<Value> {
                  layout and \"my click does nothing\" (no handler? disabled? covered?). {SELECTOR_HELP}\n\
                  Examples: {{\"id\": \"save\"}} · {{\"text\": \"Settings\", \"role\": \"button\"}}"
             ),
-            schema(json!({}), &[], true),
+            schema(json!({"window": window}), &[], true),
             true,
         ),
         tool(
@@ -366,7 +389,8 @@ pub(crate) fn definitions() -> Vec<Value> {
             schema(
                 json!({
                     "reset": {"type": "boolean", "description": "Reset the counters"},
-                    "ms": {"type": "integer", "description": "Sample for this long before answering"}
+                    "ms": {"type": "integer", "description": "Sample for this long before answering"},
+                    "window": window
                 }),
                 &[],
                 false,
@@ -380,7 +404,8 @@ pub(crate) fn definitions() -> Vec<Value> {
              newlines: click <x> <y>, click-id, click-text, double-click-*, right-click-*, hover-*, move <x> <y>, \
              focus-id, type <text>, key <key> [mods], scroll <x> <y> <dy>, drag <x1> <y1> <x2> <y2>, wait \
              <frames|300ms|2s>, wait-id, wait-text, wait-gone-id, wait-gone-text (up to 5 s), assert-id, \
-             assert-text, resize <w> <h>, theme light|dark|system, locale <tag>, screenshot <file>. Stops at the \
+             assert-text, resize <w> <h>, theme light|dark|system, locale <tag>, screenshot <file>, window \
+             <main|id|title|#n> (following steps go to that window; waits up to 5 s for it to open). Stops at the \
              first failing step and says which.\n\
              mode \"live\" (default) runs in the running app; \"fresh\" starts a clean headless instance (like CI) and \
              returns its final screenshot.\n\
@@ -394,7 +419,8 @@ pub(crate) fn definitions() -> Vec<Value> {
                     "screenshot": {"type": "boolean", "description": "Return a screenshot at the end (always on in fresh mode)"},
                     "bin": {"type": "string", "description": "fresh mode: binary to run"},
                     "size": {"type": "string", "description": "fresh mode: window size in pt, e.g. \"1280x820\""},
-                    "args": {"type": "array", "items": {"type": "string"}, "description": "fresh mode: extra app arguments"}
+                    "args": {"type": "array", "items": {"type": "string"}, "description": "fresh mode: extra app arguments"},
+                    "window": window
                 }),
                 &["script"],
                 false,
@@ -495,7 +521,7 @@ pub(crate) fn definitions() -> Vec<Value> {
              drag {from, to}, assert {selector, gone}, resize {w, h} (pt), theme {mode: light|dark|system}, locale \
              {locale}, state (signal and hook values – name your own with velt::ui::devtools::expose), reload \
              (re-apply hot-patched values and rebuild the view; changed Rust code needs velt_run {\"restart\": \
-             true}), info (app, window, version and all commands).\n\
+             true}), info (app, open windows, version and all commands).\n\
              Examples: {\"cmd\": \"theme\", \"args\": {\"mode\": \"dark\"}} · {\"cmd\": \"hover\", \"args\": {\"id\": \
              \"help\"}} · {\"cmd\": \"drag\", \"args\": {\"from\": {\"id\": \"card-1\"}, \"to\": {\"x\": 600, \"y\": \
              200}}} · {\"cmd\": \"state\"}"
@@ -504,7 +530,8 @@ pub(crate) fn definitions() -> Vec<Value> {
                 json!({
                     "cmd": {"type": "string", "description": "Command name"},
                     "args": {"type": "object", "description": "Command arguments (selectors are top-level fields like id/text/x/y)"},
-                    "screenshot": {"type": "boolean", "description": "Also return a screenshot afterwards"}
+                    "screenshot": {"type": "boolean", "description": "Also return a screenshot afterwards"},
+                    "window": window
                 }),
                 &["cmd"],
                 false,
@@ -699,11 +726,15 @@ impl Tools {
     /// Aktion ausführen, Ergebnis als kompaktes JSON (+ Screenshot auf Wunsch).
     fn act(&mut self, cmd: &str, mut req: Map<String, Value>, a: &Args) -> Output {
         req.insert("cmd".into(), cmd.into());
+        if let Some(w) = a.get("window") {
+            req.entry("window").or_insert_with(|| w.clone());
+        }
+        let window = req.get("window").cloned();
         match self.send(Value::Object(req)) {
             Ok(r) => {
                 let mut out = Output::text(compact(&r));
                 if flag(a, "screenshot") {
-                    self.append_screenshot(&mut out, 1280);
+                    self.append_screenshot(&mut out, 1280, window);
                 }
                 out
             }
@@ -711,8 +742,13 @@ impl Tools {
         }
     }
 
-    fn append_screenshot(&mut self, out: &mut Output, max_width: u64) {
-        match self.send(json!({"cmd": "screenshot", "max_width": max_width})) {
+    /// Bild anhängen – vom selben Fenster wie die Aktion (ohne `window`: das jetzt fokussierte).
+    fn append_screenshot(&mut self, out: &mut Output, max_width: u64, window: Option<Value>) {
+        let mut req = json!({"cmd": "screenshot", "max_width": max_width});
+        if let Some(w) = window {
+            req["window"] = w;
+        }
+        match self.send(req) {
             Ok(r) => {
                 if let Some(b64) = r.get("png_base64").and_then(Value::as_str) {
                     out.push_image(b64);
@@ -982,7 +1018,11 @@ impl Tools {
         if s(a, "mode") == Some("fresh") {
             return self.script_fresh(a, src);
         }
-        let r = match self.send(json!({"cmd": "script", "script": src})) {
+        let mut req = json!({"cmd": "script", "script": src});
+        if let Some(w) = a.get("window") {
+            req["window"] = w.clone();
+        }
+        let r = match self.send(req) {
             Ok(r) => r,
             Err(o) => return o,
         };
@@ -990,7 +1030,7 @@ impl Tools {
         let mut out = Output::text(compact(&r));
         out.is_error = !ok;
         if flag(a, "screenshot") || !ok {
-            self.append_screenshot(&mut out, 1280);
+            self.append_screenshot(&mut out, 1280, a.get("window").cloned());
         }
         out
     }
@@ -1301,6 +1341,18 @@ mod tests {
         }
         let wait = defs.iter().find(|d| d["name"] == "velt_wait").unwrap();
         assert!(wait["description"].as_str().unwrap().contains("frames"));
+    }
+
+    /// Jedes Werkzeug, das mit der laufenden App spricht, nimmt ein Zielfenster.
+    #[test]
+    fn windowed_tools_take_a_window() {
+        let defs = definitions();
+        for name in WINDOWED {
+            let def = defs.iter().find(|d| d["name"] == *name).unwrap_or_else(|| panic!("{name} fehlt"));
+            assert!(def["inputSchema"]["properties"].get("window").is_some(), "{name}: `window` fehlt im Schema");
+        }
+        let script = defs.iter().find(|d| d["name"] == "velt_run_script").unwrap();
+        assert!(script["description"].as_str().unwrap().contains("window <main|id|title|#n>"));
     }
 
     #[test]

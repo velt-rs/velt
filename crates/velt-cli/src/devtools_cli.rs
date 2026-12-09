@@ -318,11 +318,11 @@ Die App braucht Devtools: `velt dev` (automatisch), `VELT_DEVTOOLS=1 cargo run` 
 `VELT_HEADLESS=1 cargo run` (ohne Fenster). Nur lokal, mit Token aus der Entdeckungsdatei.
 
 AUFRUF:
-  velt devtools [--pid <pid> | --app <name>] [--json] [--no-settle] <befehl> …
+  velt devtools [--pid <pid> | --app <name>] [--window <fenster>] [--json] [--no-settle] <befehl> …
 
 BEFEHLE:
-  list                              Laufende Apps mit Devtools
-  info | ping                       App, Version, Fenstergröße, Sprache
+  list                              Laufende Apps mit Devtools und ihren Fenstern
+  info | ping                       App, Version, Fenster, Fenstergröße, Sprache
   tree [--json] [--max <n>]         Sichtbarer UI-Baum (Rollen, Namen, #test_id, Koordinaten in pt)
   screenshot [datei.png] [--max-width <px>] [--of <ziel>]
                                     Bildschirmfoto (Vorgabe: ./velt-screenshot.png)
@@ -350,6 +350,11 @@ ZIELE:
   #save            test_id (am stabilsten)       "Speichern"     sichtbarer Text / Name
   120,300          Punkt in pt                   node:42         Knoten-ID aus `tree`
   role:button      Rolle                         role:button:OK  Rolle + Name
+
+FENSTER (Apps mit mehreren Fenstern, `list` zeigt sie):
+  --window settings                 Kennung aus `Window::id(..)`, Titel (oder ein eindeutiger
+                                    Teil davon), Nummer (`#1`) oder `main`. Ohne: das zuletzt
+                                    fokussierte Fenster. In Scripts: Schritt `window settings`.
 
 Exit-Codes: 0 erledigt · 1 Befehl fehlgeschlagen · 2 Aufruf-/Verbindungsfehler"#
     );
@@ -393,6 +398,7 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     let mut a = Args { rest: args.to_vec() };
     let pid = a.take("--pid");
     let app_name = a.take("--app");
+    let window = a.take("--window");
     let raw_json = a.flag("--json");
     let no_settle = a.flag("--no-settle");
     if a.rest.is_empty() {
@@ -420,8 +426,14 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
         Err(e) => return usage(e),
     };
     let mut req = req;
-    if no_settle && let Some(o) = req.as_object_mut() {
-        o.insert("settle".into(), false.into());
+    if let Some(o) = req.as_object_mut() {
+        if no_settle {
+            o.insert("settle".into(), false.into());
+        }
+        // Zielfenster; bei `raw` gilt ein eigenes "window" im JSON.
+        if let Some(w) = window.filter(|w| !w.trim().is_empty()) {
+            o.entry("window").or_insert_with(|| w.trim().into());
+        }
     }
     if cmd == "logs" && a.flag("--follow") {
         return follow_logs(&mut client, req);
@@ -434,8 +446,21 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
 }
 
 fn list(apps: &[AppInfo], raw_json: bool) -> ExitCode {
+    // Fenster je App über `info` (kurze Frist: eine hängende App hält die Liste nicht auf).
+    let windows: Vec<Result<Vec<Value>, String>> = apps.iter().map(app_windows).collect();
     if raw_json {
-        println!("{}", Value::Array(apps.iter().map(AppInfo::to_json).collect()));
+        let all = apps
+            .iter()
+            .zip(&windows)
+            .map(|(a, w)| {
+                let mut j = a.to_json();
+                if let (Some(o), Ok(w)) = (j.as_object_mut(), w) {
+                    o.insert("windows".into(), Value::Array(w.clone()));
+                }
+                j
+            })
+            .collect();
+        println!("{}", Value::Array(all));
         return ExitCode::SUCCESS;
     }
     if apps.is_empty() {
@@ -444,15 +469,68 @@ fn list(apps: &[AppInfo], raw_json: bool) -> ExitCode {
         );
         return ExitCode::SUCCESS;
     }
-    for a in apps {
+    for (a, w) in apps.iter().zip(&windows) {
         let mode = match (a.headless, a.dev) {
             (true, _) => "headless",
             (false, true) => "Fenster (velt dev)",
             (false, false) => "Fenster",
         };
         println!("{:>7}  {:<24} {:<20} {}", a.pid, a.app, mode, a.cwd);
+        match w {
+            Ok(w) => {
+                for line in w.iter().map(window_line) {
+                    println!("{:>9}{line}", "");
+                }
+            }
+            Err(e) => println!("{:>9}(Fenster unbekannt: {e})", ""),
+        }
     }
     ExitCode::SUCCESS
+}
+
+/// Die offenen Fenster einer App (`info` → `windows`).
+fn app_windows(app: &AppInfo) -> Result<Vec<Value>, String> {
+    let mut client = Client::connect(app.clone())?;
+    let resp = client.call(json!({"cmd": "info"}), Some(Duration::from_millis(1500)))?;
+    if resp.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Err(describe_error(&resp));
+    }
+    // Ältere Apps kennen nur ein Fenster: aus `app` und `viewport` zusammensetzen.
+    Ok(match resp.pointer("/result/windows").and_then(Value::as_array) {
+        Some(w) => w.clone(),
+        None => vec![json!({
+            "handle": 0, "title": app.app, "main": true, "selected": true,
+            "size": resp.pointer("/result/viewport").cloned().unwrap_or(Value::Null),
+        })],
+    })
+}
+
+/// `#1 „Einstellungen“ 480×360 pt · Kennung settings · fokussiert · Ziel`
+fn window_line(w: &Value) -> String {
+    let n = w.get("handle").and_then(Value::as_u64).unwrap_or(0);
+    let title = w.get("title").and_then(Value::as_str).unwrap_or("");
+    let mut line = format!("#{n} „{title}“");
+    if let Some([w, h]) = w.get("size").and_then(Value::as_array).map(Vec::as_slice) {
+        let pt = |v: &Value| v.as_f64().unwrap_or(0.0).round();
+        line.push_str(&format!(" {}×{} pt", pt(w), pt(h)));
+    }
+    let flag = |k: &str| w.get(k).and_then(Value::as_bool).unwrap_or(false);
+    if flag("main") {
+        line.push_str(" · Hauptfenster");
+    }
+    if let Some(id) = w.get("id").and_then(Value::as_str) {
+        line.push_str(&format!(" · Kennung {id}"));
+    }
+    if flag("focused") {
+        line.push_str(" · fokussiert");
+    }
+    if w.get("visible").and_then(Value::as_bool) == Some(false) {
+        line.push_str(" · versteckt");
+    }
+    if flag("selected") {
+        line.push_str(" · Ziel ohne --window");
+    }
+    line
 }
 
 /// Welche App? `--pid`, `--app` (Teil des Namens), sonst die des aktuellen Ordners bzw. die neueste.
@@ -856,6 +934,18 @@ mod tests {
         assert!(req(&["raw", "[1]"]).is_err());
         let shot = req(&["screenshot", "x.png"]).unwrap();
         assert!(Path::new(shot["path"].as_str().unwrap()).is_absolute());
+    }
+
+    #[test]
+    fn window_lines() {
+        let w = json!({"handle": 1, "id": "settings", "title": "Einstellungen", "main": false, "focused": true,
+                       "visible": true, "selected": true, "size": [480.0, 360.4]});
+        assert_eq!(
+            window_line(&w),
+            "#1 „Einstellungen“ 480×360 pt · Kennung settings · fokussiert · Ziel ohne --window"
+        );
+        let main = json!({"handle": 0, "title": "Notizen", "main": true, "visible": false, "size": [960, 640]});
+        assert_eq!(window_line(&main), "#0 „Notizen“ 960×640 pt · Hauptfenster · versteckt");
     }
 
     #[test]
