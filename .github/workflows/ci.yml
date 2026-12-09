@@ -52,7 +52,7 @@ jobs:
       - name: Seiten rendern
         run: |
           mkdir -p shots
-          for page in overview components motion lists typography glass kit; do
+          for page in overview components motion lists typography glass media kit; do
             ./target/release/showcase --screenshot shots/$page.png --page $page
           done
           ./target/release/hello --screenshot shots/hello-dialog.png --open-dialog
@@ -92,7 +92,7 @@ jobs:
       - name: Seiten rendern
         run: |
           mkdir -p shots
-          for page in overview components motion lists typography glass kit; do
+          for page in overview components motion lists typography glass media kit; do
             ./target/release/showcase --screenshot shots/$page.png --page $page --locale de-DE
           done
           ./target/release/hello --screenshot shots/hello-dialog.png --open-dialog

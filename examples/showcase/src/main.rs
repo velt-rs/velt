@@ -1,12 +1,13 @@
 //! Velt Showcase – modernes shadcn/ui-Designsystem direkt auf der GPU.
 //!
 //! cargo run --release -p showcase
-//! Headless:  cargo run --release -p showcase -- --screenshot out.png [--page components] [--light] [--modal]
+//! Headless:  cargo run --release -p showcase -- --screenshot out.png [--page components|media|…] [--light] [--modal]
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use velt::prelude::*;
 
 mod kit_page;
+mod media_page;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Page {
@@ -16,12 +17,21 @@ enum Page {
     Lists,
     Typography,
     Glass,
+    Media,
     Kit,
 }
 
 impl Page {
-    const ALL: [Page; 7] =
-        [Page::Overview, Page::Components, Page::Motion, Page::Lists, Page::Typography, Page::Glass, Page::Kit];
+    const ALL: [Page; 8] = [
+        Page::Overview,
+        Page::Components,
+        Page::Motion,
+        Page::Lists,
+        Page::Typography,
+        Page::Glass,
+        Page::Media,
+        Page::Kit,
+    ];
 
     fn title(self) -> String {
         match self {
@@ -31,6 +41,7 @@ impl Page {
             Page::Lists => t!("nav.lists"),
             Page::Typography => t!("nav.typography"),
             Page::Glass => t!("nav.glass"),
+            Page::Media => t!("nav.media"),
             Page::Kit => t!("nav.kit"),
         }
     }
@@ -43,6 +54,7 @@ impl Page {
             Page::Lists => t!("nav.lists_sub"),
             Page::Typography => t!("nav.typography_sub"),
             Page::Glass => t!("nav.glass_sub"),
+            Page::Media => t!("nav.media_sub"),
             Page::Kit => t!("nav.kit_sub"),
         }
     }
@@ -55,6 +67,7 @@ impl Page {
             Page::Lists => Icon::List,
             Page::Typography => Icon::Type,
             Page::Glass => Icon::Sparkles,
+            Page::Media => lucide::image(),
             Page::Kit => Icon::Palette,
         }
     }
@@ -494,6 +507,7 @@ fn content(s: S, cx: &mut Cx) -> Element {
         Page::Motion => motion(s, cx),
         Page::Typography => typography(),
         Page::Glass => glass_page(s),
+        Page::Media => media_page::media_page(),
         Page::Kit => kit_page::kit_page(),
         Page::Lists => unreachable!(),
     };
