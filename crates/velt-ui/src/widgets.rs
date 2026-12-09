@@ -1424,13 +1424,73 @@ pub fn split_v(bottom_height: Signal<f32>, min_bottom: f32, max_bottom: f32, top
     col().full().items_stretch().child(top.grow(1.0).w_full()).child(handle).child(bottom.h(bh).w_full())
 }
 
-/// Eigenständiges shadcn Select-Dropdown (Zustand per `use_state`, Portal-Overlay).
+mod sealed {
+    pub trait Sealed {}
+    impl Sealed for velt_core::Signal<usize> {}
+    impl Sealed for velt_core::Signal<Option<usize>> {}
+}
+
+/// Die Auswahl von [`select`] und `combobox` (velt-kit): ein `Signal<usize>` hat immer eine
+/// Option gewählt, ein `Signal<Option<usize>>` darf leer sein (`None` zeigt den Platzhalter,
+/// in `combobox` hebt erneutes Wählen die Auswahl auf). Nur für diese beiden Typen.
+pub trait SelectedIndex: Copy + 'static + sealed::Sealed {
+    /// Gewählter Index wie gespeichert; `None` = nichts gewählt.
+    fn selected_index(&self) -> Option<usize>;
+    /// Wählt `index`; `None` leert ein `Signal<Option<usize>>`, ein `Signal<usize>` bleibt dann,
+    /// wie es ist.
+    fn set_selected_index(&self, index: Option<usize>);
+    /// `true` für `Signal<Option<usize>>`: die Auswahl darf leer sein.
+    fn can_clear(&self) -> bool;
+    /// Gewählter Index unter `len` Optionen: ein `Signal<usize>` außerhalb zeigt die letzte
+    /// Option, eine leere oder zu große `Option`-Auswahl nichts.
+    fn index_among(&self, len: usize) -> Option<usize> {
+        match self.selected_index() {
+            Some(i) if i < len => Some(i),
+            Some(_) if !self.can_clear() => len.checked_sub(1),
+            _ => None,
+        }
+    }
+}
+
+impl SelectedIndex for Signal<usize> {
+    fn selected_index(&self) -> Option<usize> {
+        Some(self.get())
+    }
+    fn set_selected_index(&self, index: Option<usize>) {
+        if let Some(i) = index {
+            self.set(i);
+        }
+    }
+    fn can_clear(&self) -> bool {
+        false
+    }
+}
+
+impl SelectedIndex for Signal<Option<usize>> {
+    fn selected_index(&self) -> Option<usize> {
+        self.get()
+    }
+    fn set_selected_index(&self, index: Option<usize>) {
+        self.set(index);
+    }
+    fn can_clear(&self) -> bool {
+        true
+    }
+}
+
+/// Eigenständiges shadcn Select-Dropdown (Offen-Zustand per `use_state`, Portal-Overlay).
+/// `selected`: `Signal<usize>` (immer eine Option gewählt) oder `Signal<Option<usize>>` (startet
+/// leer, `None` zeigt gedämpft „Auswählen …“) – siehe [`SelectedIndex`]. `.on_change(|label| ..)`
+/// bekommt die Beschriftung der gewählten Option.
 #[track_caller]
-pub fn select(options: &[&str], selected: Signal<usize>) -> Element {
+pub fn select(options: &[&str], selected: impl SelectedIndex) -> Element {
     let open = crate::component::use_state(|| false);
     let t = theme();
-    let cur = selected.get().min(options.len().saturating_sub(1));
-    let current_label = options.get(cur).copied().unwrap_or("");
+    let cur = selected.index_among(options.len());
+    let current = match cur.and_then(|i| options.get(i)) {
+        Some(label) => text(*label),
+        None => text(crate::i18n::tr_or("widget.select", "Auswählen …")).color(t.muted_foreground),
+    };
     let bg = t.surface_control();
     let hover = t.accent;
 
@@ -1449,13 +1509,13 @@ pub fn select(options: &[&str], selected: Signal<usize>) -> Element {
         .transition(Spring::SNAPPY)
         .hover(move |v| v.bg(hover))
         .on_click(move |_| open.toggle())
-        .child(text(current_label).font_size(13.0).nowrap())
+        .child(current.font_size(13.0).nowrap())
         .child(icon(Icon::ChevronDown).icon_size(13.5).color(t.muted_foreground));
 
     let changed = ChangeSlot::new();
     let items: Vec<String> = options.iter().map(|s| (*s).to_string()).collect();
     let list = col().min_w(160.0).children(items.into_iter().enumerate().map(|(i, lbl)| {
-        let is_sel = i == cur;
+        let is_sel = cur == Some(i);
         let h_bg = t.accent;
         let (ch, label) = (changed.clone(), lbl.clone());
         row()
@@ -1470,8 +1530,8 @@ pub fn select(options: &[&str], selected: Signal<usize>) -> Element {
             .cursor(Cursor::Pointer)
             .on_click(move |_| {
                 open.set(false);
-                if selected.get() != i {
-                    selected.set(i);
+                if selected.selected_index() != Some(i) {
+                    selected.set_selected_index(Some(i));
                     ch.emit(&label);
                 }
             })

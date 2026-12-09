@@ -22,7 +22,7 @@
 //!   [`navigation_menu`], [`sidebar`]
 //! - **Layout:** [`resizable_h`] / [`resizable_v`], [`carousel`], [`collapsible`], [`item`],
 //!   [`toolbar`], [`status_bar`]
-//! - **Overlays:** [`sheet`], [`drawer`], [`hover_card`], [`alert_dialog`]
+//! - **Overlays:** [`Sheet`] (auch als [`Sheet::drawer`]), [`hover_card`], [`alert_dialog`]
 //!
 //! ```ignore
 //! use velt::prelude::*;

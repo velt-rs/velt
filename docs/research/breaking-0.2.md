@@ -47,6 +47,10 @@ appends a bullet under its area: what changed, the migration in one line, and th
   `Sheet::new(open).side(..).width(..)`/`.height(..)…`, `Sheet::drawer(open)…`; leave out empty
   parts instead of passing `div()`. A builder is not an `Element`: `.child(dialog)` takes it,
   as a return value add `.into()`. (api-1)
+- `select(..)` and kit `combobox(..)` take `impl SelectedIndex` (`Signal<usize>` or
+  `Signal<Option<usize>>`) instead of one concrete signal type. Only a signal whose type came
+  from the call alone (`Signal::new(Default::default())`) needs a type now: `Signal::new(0_usize)`.
+  (api-1)
 - Toasts appear without `toaster()`; `toaster()` is deprecated and returns an empty element
   (remove `.child(toaster())`). The stack is always the topmost layer. (api-1)
 - Event handlers (`on_click`, `on_press`, `on_drag`, `on_hover`, `on_pointer_move`,

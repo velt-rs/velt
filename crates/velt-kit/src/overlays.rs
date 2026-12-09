@@ -1,4 +1,4 @@
-//! Overlays: seitliches [`sheet`] / [`drawer`] (modal, mit Ein- **und** Ausfahr-Animation)
+//! Overlays: seitliches [`Sheet`] / [`Sheet::drawer`] (modal, mit Ein- **und** Ausfahr-Animation)
 //! und [`hover_card`] (Popover beim Verweilen mit der Maus).
 
 use std::cell::RefCell;
@@ -74,7 +74,7 @@ fn presence(id: u64, open: bool, exit: Duration) -> (bool, bool) {
 
 // ------------------------------------------------------------------ Sheet / Drawer
 
-/// Seite, an der ein [`sheet`] andockt.
+/// Seite, an der ein [`Sheet`] andockt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum SheetSide {
     #[default]

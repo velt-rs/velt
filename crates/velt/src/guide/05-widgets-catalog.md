@@ -189,19 +189,24 @@ let controls = col()
 | `checkbox(Signal<bool>, label)` | checked | label is clickable |
 | `slider(Signal<f32>)` | `0.0..=1.0` | map to your range yourself |
 | `segmented(&[&str], Signal<usize>)` / `tabs(..)` | selected index | sliding pill; render the page yourself |
-| `select(&[&str], Signal<usize>)` | selected index | dropdown in a portal |
+| `select(&[&str], Signal<usize>)` | selected index | dropdown in a portal; `Signal<Option<usize>>` starts empty |
 | `radio_group(&[&str], Signal<usize>)` *kit* | selected index | vertical; `.direction(Direction::Row)` for horizontal |
 | `radio_cards(&[(&str, &str)], Signal<usize>)` *kit* | selected index | title + description cards |
 | `toggle_group(&[&str], Signal<usize>)` *kit* | selected index | joined toggle buttons |
 | `toggle_group_icons(&[Icon], Signal<usize>)` *kit* | selected index | icon-only |
 | `toggle_group_multi(&[&str], Signal<Vec<usize>>)` *kit* | selected indices | multi-select |
-| `combobox(&[&str], Signal<Option<usize>>, placeholder)` *kit* | selected index | searchable select |
+| `combobox(&[&str], Signal<Option<usize>>, placeholder)` *kit* | selected index | searchable select; `Signal<usize>` works too |
 | `number_input(Signal<f64>, min, max, step)` / `stepper(..)` *kit* | number | −/+ buttons, arrow keys |
 | `rating(Signal<u8>, max)` *kit* | stars | `rating_display(4.5, 5)` is read-only |
 | `tag_input(Signal<Vec<String>>, placeholder)` *kit* | tags | Enter adds, × removes |
 | `slider_with(Signal<f32>, min, max, step)` *kit* | value in `min..=max` | snaps to `step` (`0.0` = continuous) |
 | `slider_range(Signal<(f32, f32)>, min, max, step)` *kit* | `(from, to)` | two thumbs |
 | `toggle_button(Signal<bool>, label)` *kit* | pressed | see Buttons above |
+
+`select` and `combobox` take either signal type. A `Signal<usize>` always has an option chosen.
+A `Signal<Option<usize>>` starts empty (`Signal::new(None)`) and shows a placeholder until the
+user picks something: `select` shows "Select …" (translated), `combobox` its `placeholder`;
+choosing the current option of a `combobox` again clears it back to `None`.
 
 ```rust
 use velt::prelude::*;
@@ -570,7 +575,7 @@ let ui = col().child(button_destructive("Delete").on_click(move |_| open.set(tru
 # let _ = ui;
 ```
 
-`alert_dialog(open, title, description)` asks for a confirmation. Unlike `dialog` it does not
+`alert_dialog(open, title, description)` asks for a confirmation. Unlike `Dialog` it does not
 close on a click outside — only through its buttons or Escape. `.action(label, f)` sets the main
 button (runs `f`, then closes), `.cancel(label)` renames the cancel button and `.destructive()`
 makes the main button red.

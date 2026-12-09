@@ -1,4 +1,5 @@
-//! Widget-API im Zusammenspiel: `.on_change(..)` an Auswahl-Widgets, Toasts ohne `toaster()`.
+//! Widget-API im Zusammenspiel: `.on_change(..)` an Auswahl-Widgets, beide Signaltypen an
+//! `select`/`combobox`, Toasts ohne `toaster()`, `Dialog`- und `Sheet`-Builder.
 #![cfg(all(feature = "testing", feature = "kit"))]
 
 use velt::prelude::*;
@@ -143,5 +144,44 @@ fn dialog_und_sheet_builder() {
     assert!(filters.x < 100.0, "Sheet dockt links an: {filters:?}");
     app.press("Escape").wait_ms(400);
     app.assert_gone("Only open");
+    app.assert_no_errors();
+}
+
+/// `select` und `combobox` nehmen beide `Signal<usize>` (immer eine Option gewählt) und
+/// `Signal<Option<usize>>` (startet leer mit Platzhalter); `Signal::new(None)` und
+/// `Signal::new(1)` brauchen keine Typangabe.
+#[test]
+fn select_und_combobox_mit_beiden_signaltypen() {
+    let size = Signal::new(None);
+    let fruit = Signal::new(1);
+    let seen = Signal::new(Vec::<String>::new());
+    let note = move |name: &'static str| move |v: &str| seen.update(|s| s.push(format!("{name}={v}")));
+    let mut app = TestApp::new(move |_| {
+        col()
+            .p(16.0)
+            .gap(10.0)
+            .child(select(&["Small", "Medium", "Large"], size).on_change(note("size")))
+            .child(combobox(&["Apple", "Pear"], fruit, "Pick a fruit").on_change(note("fruit")))
+    })
+    .size(600.0, 600.0);
+
+    app.assert_visible("Select …");
+    app.click("Select …").click("Large");
+    assert_eq!(size.get(), Some(2));
+    assert_eq!(last(seen), "size=Large");
+    app.assert_gone("Select …");
+
+    // Signal<usize>: zeigt gleich „Pear“, erneutes Wählen hebt nichts auf.
+    app.assert_gone("Pick a fruit");
+    app.click("Pear");
+    let n = seen.with(|s| s.len());
+    let item = app.find_all("role:button:Pear").pop().unwrap().center();
+    app.click(&format!("{},{}", item.x, item.y));
+    assert_eq!(fruit.get(), 1, "bleibt gewählt");
+    assert_eq!(seen.with(|s| s.len()), n, "keine Änderung, kein on_change");
+    app.assert_gone("Apple");
+    app.click("Pear").click("Apple");
+    assert_eq!(fruit.get(), 0);
+    assert_eq!(last(seen), "fruit=Apple");
     app.assert_no_errors();
 }

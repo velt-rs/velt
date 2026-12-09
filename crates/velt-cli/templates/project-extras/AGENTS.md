@@ -92,7 +92,7 @@ MCP clients get the same as tools: `.mcp.json` starts `velt mcp` (`velt_build`, 
 **Widgets**
 
 19. Use the built-in widgets before writing your own: `button_primary`, `input`, `select`,
-    `switch`, `dialog`, `sheet`, `dropdown_menu`, `combobox`, `date_picker`, `toast_success` …
+    `switch`, `Dialog`, `Sheet`, `dropdown_menu`, `combobox`, `date_picker`, `toast_success` …
     Ready-made screens and components: `velt list`, then `velt add <package>`.
 20. Widget labels take `&str` (`button(&label)`); text helpers take `String`, `&str` or a
     signal (`text(count)`).

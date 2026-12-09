@@ -174,10 +174,11 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `slider(value)` | slider for `Signal<f32>` in 0.0–1.0 |
 | `slider_with(value, min, max, step)` | *kit* slider over your own range, snapping to `step` |
 | `slider_range(value, min, max, step)` | *kit* slider with two thumbs (`Signal<(f32, f32)>`) |
-| `select(options, selected)` | dropdown select (`Signal<usize>`) |
+| `select(options, selected)` | dropdown select (`Signal<usize>`, or `Signal<Option<usize>>` to start empty) |
 | `segmented(options, selected)` | segmented control (`Signal<usize>`) |
 | `tabs(options, selected)` | tab bar (`Signal<usize>`) |
-| `combobox(options, selected, placeholder)` | *kit* searchable select (`Signal<Option<usize>>`) |
+| `combobox(options, selected, placeholder)` | *kit* searchable select (`Signal<Option<usize>>`, or `Signal<usize>` that never clears) |
+| `SelectedIndex` | what `select` and `combobox` accept: `Signal<usize>` or `Signal<Option<usize>>` |
 | `number_input(value, min, max, step)` | *kit* number field with − / + (`Signal<f64>`) |
 | `stepper(value, min, max, step)` | *kit* same as `number_input` |
 | `radio_group(options, selected)` | *kit* radio buttons (`Signal<usize>`) |
