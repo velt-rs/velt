@@ -12,6 +12,10 @@ appends a bullet under its area: what changed, the migration in one line, and th
   `try_get`/`try_with` where a signal may already be gone (timers). `size_of::<Signal<T>>()` is 8
   bytes (was 4). (state)
 - `Signal::live_count()` is deprecated; use `velt::core::signal_count()`. (state)
+- New `resource_cancelled()` (prelude): inside `use_resource` work it turns `true` once the run is
+  overtaken (new key, `refetch()`) or its component is gone, so long work can stop early instead
+  of running to the end. `refetch()` now also drops a result of the old run that arrives before
+  the next build (it used to show up as the previous value). (core-review)
 
 ## Theme
 - `App::theme(t)` now really keeps `t` in windowed mode (before, the start-up light/dark sync

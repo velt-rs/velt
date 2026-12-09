@@ -289,7 +289,7 @@ let ui = profile(user_id);
 
 - A new key starts a new run. Results of runs that were overtaken — by a newer key or
   `refetch()` — are dropped, so a slow old response never overwrites a newer one. The old
-  thread still runs to the end; debounce the key of expensive work (recipe "Search as you type").
+  thread keeps running until `work` returns; long work can stop early (see below).
 - `Resource` is `Copy` like a signal: move it into handlers. It is a hook — same identity
   rules as `use_state` — and goes away with its component; a result that arrives afterwards
   is ignored.
@@ -318,6 +318,45 @@ fn greeting(name: Signal<String>) -> Element {
 Libraries that need a Tokio runtime: keep one runtime for the app (for example in a
 `static OnceLock<tokio::runtime::Runtime>`) and call `runtime.block_on(..)` in the closure, or
 use the library's blocking API (`reqwest::blocking`, …).
+
+### Stopping overtaken work early
+
+Inside `work`, `resource_cancelled()` turns `true` as soon as the run is overtaken (new key,
+`refetch()`) or its component goes away. The result would be dropped anyway, so long work checks
+it now and then and returns whatever is cheapest:
+
+```rust
+use velt::prelude::*;
+
+fn count_matches(files: &[String], query: &str) -> Result<usize, String> {
+    let mut hits = 0;
+    for file in files {
+        if resource_cancelled() {
+            return Err("cancelled".into()); // nobody sees this: the result is dropped
+        }
+        hits += std::fs::read_to_string(file).map_or(0, |content| content.matches(query).count());
+    }
+    Ok(hits)
+}
+
+#[track_caller]
+fn match_count(query: Signal<String>, files: Vec<String>) -> Element {
+    let q = query.get();
+    // Every keystroke starts a new run and cancels the one before.
+    let hits = use_resource(q.clone(), move || count_matches(&files, &q));
+    text(match hits.get() {
+        ResourceState::Ready(n) => format!("{n} matches"),
+        ResourceState::Loading(_) => "Searching …".to_string(),
+        ResourceState::Error(e) => e,
+    })
+}
+# let _ = match_count(Signal::new("velt".into()), Vec::new());
+```
+
+The check is one atomic load, cheap enough for tight loops. It answers on the thread that runs
+`work`; anywhere else (the UI thread, threads you spawn yourself) it is `false`. Work that can't
+stop halfway, such as one slow request, is better started less often: debounce the key (recipe
+"Search as you type").
 
 ## Background threads and channels
 

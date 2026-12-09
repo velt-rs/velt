@@ -12,12 +12,16 @@
 //! Die Arbeit läuft auf einem eigenen Thread (keine Async-Laufzeit nötig). Das Ergebnis kommt über
 //! `velt_core::wake` zurück: es weckt den UI-Thread (Fenster und headless) und steht vor dem
 //! nächsten Build im Signal der Resource. Neuer Schlüssel oder `refetch()` starten einen neuen
-//! Lauf; Ergebnisse überholter Läufe werden verworfen (Generation).
+//! Lauf; Ergebnisse überholter Läufe werden verworfen (Generation). Die Arbeit eines überholten
+//! Laufs kann mit [`resource_cancelled`] früh aufhören: der gewünschte Lauf steht zusätzlich in
+//! einem Atomic, das der Hintergrund-Thread mit seiner eigenen Nummer vergleicht.
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::hash::Hash;
 use std::panic::{AssertUnwindSafe, Location};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use velt_core::{Signal, hash_of};
 
@@ -64,9 +68,30 @@ struct Inner<T, E> {
     wanted: u64,
     /// Lauf, dessen Ergebnis zuletzt übernommen wurde.
     done: u64,
+    /// `wanted` für die Hintergrund-Threads ([`resource_cancelled`]).
+    shared: Wanted,
+}
+
+/// Der gewünschte Lauf, lesbar aus jedem Thread; [`GONE`], sobald die Komponente verschwunden ist
+/// (oder der UI-Thread endet) – dann ist jeder Lauf überholt.
+struct Wanted(Arc<AtomicU64>);
+
+/// Kein Lauf ist mehr gewünscht (Läufe zählen ab 1).
+const GONE: u64 = 0;
+
+impl Drop for Wanted {
+    fn drop(&mut self) {
+        self.0.store(GONE, Ordering::Release);
+    }
 }
 
 impl<T, E> Inner<T, E> {
+    /// Nächster Lauf gewünscht (Schlüsselwechsel, `refetch`): der laufende ist ab sofort überholt.
+    fn want_next(&mut self) {
+        self.wanted += 1;
+        self.shared.0.store(self.wanted, Ordering::Release);
+    }
+
     fn view(&self) -> ResourceState<&T, &E> {
         if self.done != self.wanted {
             return ResourceState::Loading(self.value.as_ref());
@@ -117,9 +142,10 @@ impl<T: 'static, E: 'static> Resource<T, E> {
 
     /// Neu laden (z. B. ein „Aktualisieren“-Knopf). Der vorige Wert bleibt bis zum Ergebnis
     /// sichtbar ([`ResourceState::Loading`] mit `Some`). Gestartet wird im nächsten Build – mit der
-    /// Closure, die `use_resource` dort bekommt. Nach dem Verschwinden der Komponente wirkungslos.
+    /// Closure, die `use_resource` dort bekommt; ein noch laufender Lauf ist sofort überholt
+    /// ([`resource_cancelled`]). Nach dem Verschwinden der Komponente wirkungslos.
     pub fn refetch(&self) {
-        self.state.update(|s| s.wanted += 1);
+        self.state.update(Inner::want_next);
     }
 }
 
@@ -158,9 +184,10 @@ type Outcome<T, E> = Result<Result<T, E>, String>;
 /// UI auf und baut neu (im Fenster wie headless).
 ///
 /// Ändert sich `key` (Hash), startet ein neuer Lauf; der vorige Wert bleibt bis dahin sichtbar.
-/// Ergebnisse überholter Läufe werden verworfen – überholte Threads laufen aber zu Ende (für
-/// teure Arbeit den Schlüssel entprellen). `work` jedes Builds wird nur genutzt, wenn ein Lauf
-/// startet. Identität wie `use_state`: Aufrufstelle + Reihenfolge + `with_key`.
+/// Ergebnisse überholter Läufe werden verworfen; ihr Thread läuft weiter, bis `work` endet – lange
+/// Arbeit fragt zwischendurch [`resource_cancelled`] und hört früh auf. `work` jedes Builds wird
+/// nur genutzt, wenn ein Lauf startet. Identität wie `use_state`: Aufrufstelle + Reihenfolge +
+/// `with_key`.
 ///
 /// Async-Bibliotheken: den Future in der Closure blockierend ausführen, z. B.
 /// `move || pollster::block_on(client.fetch(id))`, oder die blockierende API der Bibliothek nehmen.
@@ -177,7 +204,13 @@ where
         slot_key,
         epoch,
         || Hook {
-            state: Signal::new(Inner { value: None, error: None, wanted: 1, done: 0 }),
+            state: Signal::new(Inner {
+                value: None,
+                error: None,
+                wanted: 1,
+                done: 0,
+                shared: Wanted(Arc::new(AtomicU64::new(1))),
+            }),
             run: Rc::new(Cell::new(Run { key, started: 0 })),
         },
         dispose_hook::<T, E>,
@@ -186,23 +219,46 @@ where
     if run.key != key {
         // Neuer Schlüssel → neuer Lauf. (Schreiben im Build: ein Frame baut ein weiteres Mal.)
         run.key = key;
-        hook.state.update(|s| s.wanted += 1);
+        hook.state.update(Inner::want_next);
     }
     // Gelesen wird auch für ein umgebendes `memo`: `refetch` muss es neu bauen lassen.
     let wanted = hook.state.with(|s| s.wanted);
     if run.started != wanted {
         run.started = wanted;
-        start(hook.state, wanted, work);
+        let shared = hook.state.with(|s| s.shared.0.clone());
+        start(hook.state, Running { wanted: shared, generation: wanted }, work);
     }
     hook.run.set(run);
     Resource { state: hook.state }
 }
 
-fn start<T, E>(state: Signal<Inner<T, E>>, generation: u64, work: impl FnOnce() -> Result<T, E> + Send + 'static)
+/// Lauf, den ein Hintergrund-Thread ausführt: seine Nummer und der gewünschte Lauf.
+struct Running {
+    wanted: Arc<AtomicU64>,
+    generation: u64,
+}
+
+thread_local! {
+    /// Nur auf den Threads von `use_resource` gesetzt (je Lauf ein eigener Thread).
+    static RUNNING: OnceCell<Running> = const { OnceCell::new() };
+}
+
+/// In der Arbeit von [`use_resource`]: Wird ihr Ergebnis noch gebraucht? `true`, sobald der Lauf
+/// überholt ist (neuer Schlüssel, [`Resource::refetch`]) oder die Komponente verschwunden ist –
+/// sein Ergebnis wird dann ohnehin verworfen. Lange Arbeit fragt zwischendurch und hört früh auf;
+/// was sie dann liefert (z. B. einen Fehler), sieht niemand. Kostet einen atomaren Lesezugriff,
+/// darf also in engen Schleifen stehen. Gilt auf dem Thread, der `work` ausführt; überall sonst
+/// (UI-Thread, eigene Threads) `false`.
+pub fn resource_cancelled() -> bool {
+    RUNNING.try_with(|r| r.get().is_some_and(|r| r.wanted.load(Ordering::Acquire) != r.generation)).unwrap_or(false)
+}
+
+fn start<T, E>(state: Signal<Inner<T, E>>, run: Running, work: impl FnOnce() -> Result<T, E> + Send + 'static)
 where
     T: Send + 'static,
     E: Send + 'static,
 {
+    let generation = run.generation;
     let ticket = velt_core::wake::deferred(move |outcome: Outcome<T, E>| {
         // Überholt (neuer Schlüssel, refetch) oder Komponente verschwunden: verwerfen. Verglichen
         // wird mit dem gewünschten Lauf, nicht mit dem zuletzt gestarteten: nach `refetch` startet
@@ -224,6 +280,9 @@ where
         }
     });
     let spawned = std::thread::Builder::new().name("velt-resource".into()).spawn(move || {
+        RUNNING.with(|r| {
+            let _ = r.set(run);
+        });
         let outcome = std::panic::catch_unwind(AssertUnwindSafe(work)).map_err(|p| {
             p.downcast_ref::<&str>()
                 .map(|s| s.to_string())
