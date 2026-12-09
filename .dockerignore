@@ -1,0 +1,20 @@
+# Build-Kontext für docker/dev/Dockerfile (`docker build -f docker/dev/Dockerfile .`):
+# nur Quelltext. Build-Ausgaben, Screenshots, Website und Agent-Arbeitsordner bleiben draußen –
+# das hält den Kontext klein und den Layer-Cache stabil.
+**/target/
+/dist/
+/website/
+/docs/screenshots/
+**/*.png
+!crates/**/*.png
+!examples/**/*.png
+**/*.key
+/keys/
+.git
+.github/
+.devcontainer/
+.claude/
+.auro-logo/
+**/node_modules/
+**/.DS_Store
+docker/**/*.log
