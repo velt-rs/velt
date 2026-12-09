@@ -12,7 +12,9 @@
 //!   bevor das neue Bundle bereitsteht. Optional zusätzlich `codesign --verify`.
 //! - **Atomar:** Das neue Bundle entsteht neben dem alten (`Demo.app.velt-new`) und wird per
 //!   `renamex_np(…, RENAME_SWAP)` in einem Schritt getauscht. Die alte Version bleibt als
-//!   Backup (`Demo.app.velt-old`).
+//!   Backup (`Demo.app.velt-old`). Kann das Dateisystem nicht atomar tauschen (z. B. exFAT),
+//!   geht es über drei Umbenennungen mit Journal, das ein unterbrochener Tausch beim nächsten
+//!   Start repariert.
 //! - **Rollback:** Die neue Version ist auf Probe, bis [`mark_healthy`] sie bestätigt.
 //!   Startet sie zweimal, ohne gesund zu werden, tauscht [`startup_guard`] das Backup zurück.
 //!
@@ -664,19 +666,19 @@ impl Staged {
             boots: 0,
         });
         save_state(&self.cfg, &st)?;
-        if let Err(e) = swap(&self.staging, &self.bundle) {
+        // Neue Version erst unter den Backup-Namen, dann tauschen: danach liegt sie am Platz des
+        // Bundles und die alte unter `.velt-old` – ohne einen Schritt danach, nach dem eine
+        // Unterbrechung oder ein Fehler das Backup unter einem anderen Namen liegen ließe.
+        let swapped = fs::rename(&self.staging, &backup)
+            .ctx("Update bereitlegen", &self.staging)
+            .and_then(|()| swap(&backup, &self.bundle));
+        if let Err(e) = swapped {
             st.pending = None;
             let _ = save_state(&self.cfg, &st);
+            // Nicht getauscht: die neue Version liegt noch unter `staging` oder `backup`.
             let _ = remove_tree(&self.staging);
+            let _ = remove_tree(&backup);
             return Err(e);
-        }
-        // Unter `staging` liegt jetzt die alte Version → zum Backup machen.
-        if let Err(e) = fs::rename(&self.staging, &backup) {
-            eprintln!("velt-update: Backup bleibt unter {} ({e})", self.staging.display());
-            if let Some(p) = &mut st.pending {
-                p.backup = self.staging.clone();
-            }
-            save_state(&self.cfg, &st)?;
         }
         touch(&self.bundle);
         Ok(self.bundle)
@@ -882,6 +884,68 @@ mod tests {
         staged.install().unwrap();
         assert_eq!(fs::read(fx.bundle.join("Contents/MacOS/demo")).unwrap(), b"programm v2");
         assert!(sibling(&fx.bundle, ".velt-old").join("Contents").is_dir(), "Backup fehlt");
+        assert!(!fx.staging().exists());
+        // Erster Start der neuen Version auf Probe, dann gesund: das Backup verschwindet.
+        let v2 = fx.cfg("1.1.0");
+        assert_eq!(startup_guard(&v2), Startup::Probation { boot: 1, max: 2 });
+        mark_healthy(&v2).unwrap();
+        assert!(!sibling(&fx.bundle, ".velt-old").exists());
+        assert_eq!(load_state(&v2).healthy_version.as_deref(), Some("1.1.0"));
+    }
+
+    /// Fixture mit installierter v1.1.0 auf Probe; Backup v1.0.0 unter `.velt-old`.
+    fn installed_v2(name: &str) -> Fixture {
+        let fx = Fixture::new(name);
+        fx.publish(&fx.manifest(
+            "1.1.0",
+            &[("Contents/MacOS/demo", b"programm v2"), ("Contents/Info.plist", b"<plist>v2</plist>")],
+        ));
+        let up = Updater::new(fx.cfg("1.0.0"));
+        let info = up.check().unwrap().expect("Update erwartet");
+        up.download(&info, |_| {}).unwrap().install().unwrap();
+        fx
+    }
+
+    #[test]
+    fn unhealthy_update_rolls_back() {
+        let fx = installed_v2("rollback");
+        let v2 = fx.cfg("1.1.0");
+        assert_eq!(startup_guard(&v2), Startup::Probation { boot: 1, max: 2 });
+        assert_eq!(startup_guard(&v2), Startup::Probation { boot: 2, max: 2 });
+        // Zweimal ohne mark_healthy gestartet: beim dritten Start kommt die alte Version zurück.
+        assert_eq!(startup_guard(&v2), Startup::RolledBack { from: "1.1.0".into(), to: "1.0.0".into() });
+        assert_eq!(fs::read(fx.bundle.join("Contents/MacOS/demo")).unwrap(), b"programm v1");
+        assert!(!sibling(&fx.bundle, ".velt-old").exists(), "kaputte Version gelöscht");
+        let st = load_state(&v2);
+        assert_eq!((st.pending, st.skipped_versions), (None, vec!["1.1.0".to_string()]));
+    }
+
+    /// Tausch ohne Systemunterstützung, Prozess endet nach dem zweiten von drei Schritten: die
+    /// neue Version liegt schon am Platz, die alte unter dem Zwischennamen. Der nächste Start
+    /// bringt sie als Backup an ihren Platz – Rollback bleibt möglich.
+    #[test]
+    fn interrupted_install_is_repaired_at_next_start() {
+        let fx = installed_v2("cut");
+        let backup = sibling(&fx.bundle, ".velt-old");
+        // Zurück auf den Stand direkt vor dem Tausch (neu unter `.velt-old`, alt am Platz) …
+        bundle::swap(&backup, &fx.bundle).unwrap();
+        // … und ohne atomaren Tausch noch einmal, mit „Absturz“ nach dem zweiten Schritt.
+        let mut n = 0;
+        let cut = bundle::swap_journaled(&backup, &fx.bundle, &mut |from, to| {
+            n += 1;
+            if n <= 2 { fs::rename(from, to) } else { Err(std::io::Error::other("Prozess beendet")) }
+        });
+        assert!(cut.is_err());
+        assert!(!backup.exists(), "Backup liegt unter dem Zwischennamen");
+        let v2 = fx.cfg("1.1.0");
+        assert_eq!(startup_guard(&v2), Startup::Probation { boot: 1, max: 2 });
+        assert_eq!(fs::read(backup.join("Contents/MacOS/demo")).unwrap(), b"programm v1");
+        assert_eq!(fs::read(fx.bundle.join("Contents/MacOS/demo")).unwrap(), b"programm v2");
+        let names: Vec<String> = fs::read_dir(fx.bundle.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(names.iter().all(|n| n == "Demo.app" || n == "Demo.app.velt-old"), "{names:?}");
     }
 
     #[test]
