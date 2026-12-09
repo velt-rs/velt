@@ -33,6 +33,7 @@ use winit::window::{CursorIcon, Window, WindowId};
 mod a11y;
 pub mod cloud;
 mod headless;
+mod locale;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod os;
@@ -79,6 +80,7 @@ pub struct App {
     size: (f32, f32),
     min_size: (f32, f32),
     theme: Option<Theme>,
+    locale: Option<String>,
     #[cfg(feature = "updater")]
     updater_cfg: Option<updater::UpdaterConfig>,
     view: View,
@@ -91,6 +93,7 @@ impl App {
             size: (1100.0, 720.0),
             min_size: (480.0, 360.0),
             theme: None,
+            locale: None,
             #[cfg(feature = "updater")]
             updater_cfg: None,
             view: Box::new(view),
@@ -156,6 +159,13 @@ impl App {
         self
     }
 
+    /// Feste Sprache, z. B. `"de-DE"` oder `"en"`. Ohne Angabe gilt die Systemsprache;
+    /// headless lässt sie sich mit `--locale <tag>` festnageln (reproduzierbare Screenshots).
+    pub fn locale(mut self, tag: impl Into<String>) -> Self {
+        self.locale = Some(tag.into());
+        self
+    }
+
     /// Startet die App. Mit `--screenshot <datei.png>` läuft sie headless (ohne Fenster).
     pub fn run(self) {
         let start = Instant::now();
@@ -176,10 +186,22 @@ impl App {
         if let Some(t) = self.theme {
             velt_ui::set_theme_instant(t);
         }
-        if let Some(opts) = headless::Options::from_args() {
+        let headless_opts = headless::Options::from_args();
+        // Sprache: fest (App::locale / --locale) oder vom System – letzteres fragt das OS
+        // (macOS ~15 ms beim ersten Zugriff), darum im Fenster-Modus parallel zum Start.
+        let fixed_locale = headless_opts.as_ref().and_then(|o| o.locale.clone()).or(self.locale);
+        if let Some(opts) = headless_opts {
+            velt_ui::i18n::set_locale(&fixed_locale.unwrap_or_else(locale::system_locale));
             headless::run(self.view, opts);
             return;
         }
+        let locale_probe: Option<JoinHandle<String>> = match fixed_locale {
+            Some(tag) => {
+                velt_ui::i18n::set_locale(&tag);
+                None
+            }
+            None => Some(std::thread::spawn(locale::system_locale)),
+        };
         #[cfg(feature = "updater")]
         {
             if let Some(ucfg) = self.updater_cfg {
@@ -255,6 +277,7 @@ impl App {
             view: self.view,
             start,
             fonts: Some(fonts),
+            locale_probe,
             pre_gpu: Some(pre_gpu),
             full_fonts: None,
             window: None,
@@ -523,6 +546,7 @@ struct Runner {
     view: View,
     start: Instant,
     fonts: Option<JoinHandle<TextSystem>>,
+    locale_probe: Option<JoinHandle<String>>,
     pre_gpu: Option<JoinHandle<Option<PreGpu>>>,
     full_fonts: Option<Receiver<fontdb::Database>>,
     window: Option<Arc<Window>>,
@@ -582,6 +606,9 @@ impl Runner {
         step("Gpu::new (surface)");
         let text = self.fonts.take().map(|h| h.join().expect("Schriften")).unwrap_or_else(TextSystem::new_fast);
         step("fonts.join");
+        if let Some(tag) = self.locale_probe.take().and_then(|h| h.join().ok()) {
+            velt_ui::i18n::set_locale(&tag);
+        }
         let needs_full = !text.has_full_fonts();
         self.ui = Some(Ui::new(text));
         self.gpu = Some(gpu);

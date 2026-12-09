@@ -1,0 +1,17 @@
+[package]
+name = "velt-kit"
+description = "Velt Kit – optionale shadcn/ui-Komponenten: Toasts, Menüs, Combobox, Datepicker, Sheets, Tree, Pagination u. v. m."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords = ["gui", "ui", "components", "shadcn", "velt"]
+categories = ["gui"]
+
+[dependencies]
+velt-core.workspace = true
+velt-ui.workspace = true
+

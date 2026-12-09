@@ -1,14 +1,14 @@
 //! Zusätzliche Vektor-Symbole im Lucide-Stil (24×24-Raster), direkt per Canvas gezeichnet.
 //!
-//! Ergänzen die eingebauten [`crate::Icon`]s um alles, was das Kit braucht (Stern, Kalender,
+//! Ergänzen die eingebauten [`velt_ui::Icon`]s um alles, was das Kit braucht (Stern, Kalender,
 //! Ordner, Datei, Papierkorb …). Farbe wird explizit übergeben (Canvas erbt keine Textfarbe).
 
 use velt_core::{Color, Point, Rect};
 
-use crate::element::{Element, canvas};
-use crate::paint::CanvasCx;
+use velt_ui::CanvasCx;
+use velt_ui::{Element, canvas};
 
-/// Kit-Symbol (ergänzt [`crate::Icon`]).
+/// Kit-Symbol (ergänzt [`velt_ui::Icon`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Glyph {
     Star,
@@ -60,7 +60,7 @@ fn fill_polygon(c: &mut CanvasCx, pts: &[Point], split_x: f32, left: Color, righ
     if pts.len() < 3 {
         return;
     }
-    let scale = c.scale.max(1.0);
+    let scale = c.scale().max(1.0);
     let row = 1.0 / scale;
     let min_y = pts.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
     let max_y = pts.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max);
@@ -97,7 +97,7 @@ fn paint_glyph(c: &mut CanvasCx, g: Glyph, color: Color) {
     let s = size / 24.0;
     let ox = (c.width() - size) * 0.5;
     let oy = (c.height() - size) * 0.5;
-    let sw = (1.75 * s).max(1.2 / c.scale.max(1.0));
+    let sw = (1.75 * s).max(1.2 / c.scale().max(1.0));
     let p = |x: f32, y: f32| Point::new(ox + x * s, oy + y * s);
     let poly = |c: &mut CanvasCx, pts: &[(f32, f32)]| {
         let v: Vec<Point> = pts.iter().map(|&(x, y)| p(x, y)).collect();

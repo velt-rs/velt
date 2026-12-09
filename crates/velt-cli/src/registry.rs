@@ -513,8 +513,85 @@ pub fn cmd_list() -> Result<(), String> {
     println!("  minimal            Minimaler Counter + Dark/Light-Theme");
     println!("  dashboard          Analytics-Dashboard mit GPU-Area-Spline, Donut & Theme-Switcher");
     println!("  ai-chat            Chat-Workspace mit Markdown, Composer & Cloud-Sync");
-    println!("\nBeliebige Cargo-Crates installieren: `velt add --crate reqwest serde`");
+    println!("\nPlugins (eigene Pakete, wie npm-Pakete):");
+    println!("  kit                Komponenten-Kit: Toasts, Menüs, Combobox, Datepicker, Sheets, Tree …");
+    println!("                     (Paket `velt-kit`, bei neuen Projekten schon aktiv)");
+    println!("  velt-<name>        Komponenten-Pakete von crates.io: `velt add <name>` installiert `velt-<name>`");
+    println!("\nSuchen: `velt search <begriff>` · Beliebige Crates: `velt add --crate reqwest serde`");
     Ok(())
+}
+
+/// `velt search <begriff>`: Velt-Pakete (`velt-*`) auf crates.io finden.
+pub fn cmd_search(args: &[String]) -> Result<(), String> {
+    let query = args.iter().filter(|a| !a.starts_with('-')).cloned().collect::<Vec<_>>().join(" ");
+    let out = Command::new("cargo")
+        .args(["search", "--limit", "50", format!("velt {query}").trim()])
+        .output()
+        .map_err(|e| format!("cargo search: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("cargo search fehlgeschlagen: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    let hits = velt_search_hits(&String::from_utf8_lossy(&out.stdout));
+    if hits.is_empty() {
+        println!("Keine Velt-Pakete zu „{}“ gefunden.", query.trim());
+    } else {
+        println!("Velt-Pakete auf crates.io (installieren mit `velt add <name>`):\n");
+        for (name, version, about) in hits {
+            let short = name.strip_prefix("velt-").unwrap_or(&name);
+            println!("  {short:<18} {version:<9} {about}");
+        }
+    }
+    Ok(())
+}
+
+/// Zeilen von `cargo search` (`name = "1.2.3"    # Beschreibung`) → nur `velt-*`-Pakete.
+fn velt_search_hits(stdout: &str) -> Vec<(String, String, String)> {
+    stdout
+        .lines()
+        .filter_map(|l| {
+            let (name, rest) = l.split_once(" = ")?;
+            let name = name.trim();
+            if !name.starts_with("velt-") {
+                return None;
+            }
+            let (ver, about) = rest.split_once('#').unwrap_or((rest, ""));
+            Some((name.to_string(), ver.trim().trim_matches('"').to_string(), about.trim().to_string()))
+        })
+        .collect()
+}
+
+/// Gibt es das Paket auf crates.io (bzw. im lokalen Index)?
+fn crate_exists(name: &str) -> bool {
+    Command::new("cargo")
+        .args(["info", "--quiet", name])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// Ähnlichster bekannter Paketname (für „meintest du …?“).
+fn closest_package(name: &str) -> Option<&'static str> {
+    fn dist(a: &str, b: &str) -> usize {
+        let b: Vec<char> = b.chars().collect();
+        let mut prev: Vec<usize> = (0..=b.len()).collect();
+        for (i, ca) in a.chars().enumerate() {
+            let mut cur = vec![i + 1];
+            for (j, cb) in b.iter().enumerate() {
+                cur.push((prev[j] + usize::from(ca != *cb)).min(prev[j + 1] + 1).min(cur[j] + 1));
+            }
+            prev = cur;
+        }
+        prev[b.len()]
+    }
+    PACKAGES
+        .iter()
+        .map(|p| p.id)
+        .chain(["kit"])
+        .map(|id| (dist(name, id), id))
+        .filter(|(d, _)| *d <= 2)
+        .min()
+        .map(|(_, id)| id)
 }
 
 pub fn cmd_add(args: &[String]) -> Result<(), String> {
@@ -549,26 +626,64 @@ pub fn cmd_add(args: &[String]) -> Result<(), String> {
     }
     // Erst alle Namen prüfen – bei einem Tippfehler wird gar nichts geschrieben.
     let mut pkgs: Vec<&'static PackageSpec> = Vec::new();
+    let mut want_kit = false;
+    let mut plugins: Vec<String> = Vec::new();
     for name in &names {
-        let pkg = find_package(name).ok_or_else(|| {
-            format!(
-                "Unbekanntes Paket '{name}'. Alle Pakete: `velt list` oder Cargo-Crate mit `velt add --crate {name}`."
-            )
-        })?;
-        if !pkgs.iter().any(|p| p.id == pkg.id) {
-            pkgs.push(pkg);
+        if *name == "kit" || *name == "velt-kit" {
+            want_kit = true;
+            continue;
         }
+        if let Some(pkg) = find_package(name) {
+            if !pkgs.iter().any(|p| p.id == pkg.id) {
+                pkgs.push(pkg);
+            }
+            continue;
+        }
+        // Tippfehler nie still als fremdes Paket installieren.
+        if let Some(near) = closest_package(name) {
+            return Err(format!("Unbekanntes Paket '{name}' – meintest du `{near}`? (Liste: `velt list`)"));
+        }
+        // Wie npm: `velt add charts-pro` holt das Plugin `velt-charts-pro` von crates.io.
+        // Nur der `velt-`-Namensraum wird automatisch aufgelöst; alles andere braucht `--crate`.
+        let krate = if name.starts_with("velt-") { name.to_string() } else { format!("velt-{name}") };
+        if !crate_exists(&krate) {
+            return Err(format!(
+                "Unbekanntes Paket '{name}': weder eingebaut (`velt list`) noch `{krate}` auf crates.io \
+                 (`velt search {name}`). Andere Crates: `velt add --crate {name}`."
+            ));
+        }
+        plugins.push(krate);
     }
 
     let root = Path::new(".");
-    let report = add_packages(root, &pkgs, force)?;
-    print_add_report(&report, &pkgs);
+    if !pkgs.is_empty() {
+        let report = add_packages(root, &pkgs, force)?;
+        print_add_report(&report, &pkgs);
+    }
+    if want_kit {
+        ensure_velt_features(root, &["kit"]);
+        println!("  ✓ Kit bereit: toast_success(..), combobox(..), date_picker(..) … direkt aus `velt::prelude`");
+    }
+    if !plugins.is_empty() {
+        let status = Command::new("cargo").arg("add").args(&plugins).status().map_err(|e| format!("cargo add: {e}"))?;
+        if !status.success() {
+            return Err(format!("cargo add {} fehlgeschlagen", plugins.join(" ")));
+        }
+        for p in &plugins {
+            println!("  ✓ Plugin `{p}` von crates.io installiert – Nutzung: `use {}::*;`", p.replace('-', "_"));
+        }
+    }
 
     let need_cloud = pkgs.iter().any(|p| matches!(p.id, "ai-chat" | "cloud-sync"));
     let need_updater = pkgs.iter().any(|p| p.id == "updater-ui");
     let need_secrets = pkgs.iter().any(|p| p.id == "auth-modal");
-    if need_cloud || need_updater || need_secrets {
-        ensure_velt_features(root, need_cloud, need_updater, need_secrets);
+    let feats: Vec<&str> = [("cloud", need_cloud), ("updater", need_updater), ("secrets", need_secrets)]
+        .into_iter()
+        .filter(|(_, on)| *on)
+        .map(|(f, _)| f)
+        .collect();
+    if !feats.is_empty() {
+        ensure_velt_features(root, &feats);
     }
     Ok(())
 }
@@ -1029,11 +1144,14 @@ fn edit_features_array(s: &str, feats: &[&str]) -> Option<Option<String>> {
     let inner = &s[open + 1..close];
     let present: Vec<String> =
         inner.split(',').map(|x| x.trim().trim_matches(['"', '\'']).to_string()).filter(|x| !x.is_empty()).collect();
-    if present.iter().any(|p| p == "full") {
-        return Some(None);
-    }
-    let missing: Vec<String> =
-        feats.iter().filter(|f| !present.iter().any(|p| p == *f)).map(|f| format!("\"{f}\"")).collect();
+    // `full` enthält cloud, updater und secrets – nicht aber z. B. `kit`.
+    let has_full = present.iter().any(|p| p == "full");
+    let missing: Vec<String> = feats
+        .iter()
+        .filter(|f| !present.iter().any(|p| p == *f))
+        .filter(|f| !(has_full && matches!(**f, "cloud" | "updater" | "secrets")))
+        .map(|f| format!("\"{f}\""))
+        .collect();
     if missing.is_empty() {
         return Some(None);
     }
@@ -1074,20 +1192,10 @@ fn edit_velt_table(lines: &[&str], header: usize, feats: &[&str]) -> Option<Feat
     Some(FeatureEdit::Changed(out))
 }
 
-fn ensure_velt_features(root: &Path, need_cloud: bool, need_updater: bool, need_secrets: bool) {
+fn ensure_velt_features(root: &Path, feats: &[&str]) {
     let cargo_path = root.join("Cargo.toml");
     let Ok(src) = fs::read_to_string(&cargo_path) else { return };
-    let mut feats: Vec<&str> = Vec::new();
-    if need_cloud {
-        feats.push("cloud");
-    }
-    if need_updater {
-        feats.push("updater");
-    }
-    if need_secrets {
-        feats.push("secrets");
-    }
-    match add_velt_features(&src, &feats) {
+    match add_velt_features(&src, feats) {
         FeatureEdit::Unchanged => {}
         FeatureEdit::Changed(new_src) => match write_file(&cargo_path, new_src.as_bytes()) {
             Ok(()) => println!("  ✓ Cargo.toml: velt-Features ({}) aktiviert", feats.join(", ")),

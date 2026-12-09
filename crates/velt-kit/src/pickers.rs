@@ -7,13 +7,12 @@ use velt_core::{Color, Signal, Spring};
 use super::date::{Date, month_name, weekday_short};
 use super::glyphs::{Glyph, glyph};
 use super::{Action, POP_IN, claim_keys, dismiss_layer, focus_ring, ghost_square, modal_anchored, owns_keys, surface};
-use crate::component::{use_id, use_state};
-use crate::element::*;
-use crate::icons::{Icon, icon};
-use crate::input::{Key, KeyEvent};
-use crate::overlay::Placement;
-use crate::style::*;
-use crate::theme::{Theme, theme};
+use velt_ui::Placement;
+use velt_ui::*;
+use velt_ui::{Icon, icon};
+use velt_ui::{Key, KeyEvent};
+use velt_ui::{Theme, theme};
+use velt_ui::{use_id, use_state};
 
 const FIELD_W: f32 = 240.0;
 
@@ -218,7 +217,7 @@ fn combobox_key(
             hi.set(0);
         }
         Key::Char(c) if m.primary() && c.eq_ignore_ascii_case("v") => {
-            if let Some(p) = crate::clipboard::get() {
+            if let Some(p) = velt_ui::clipboard::get() {
                 query.update(|s| s.push_str(&p.replace(['\n', '\r'], " ")));
                 hi.set(0);
             }

@@ -19,10 +19,10 @@ use velt_core::{Color, Point, Signal, Spring};
 
 use super::glyphs::{Glyph, glyph};
 use super::{Action, focus_ring, no_tab, passive_layer};
-use crate::element::*;
-use crate::icons::{Icon, icon};
-use crate::theme::{Theme, theme};
-use crate::ui::set_timeout;
+use velt_ui::set_timeout;
+use velt_ui::*;
+use velt_ui::{Icon, icon};
+use velt_ui::{Theme, theme};
 
 /// Kennung eines Toasts (für [`dismiss_toast`] / [`update_toast`]).
 pub type ToastId = u64;
@@ -402,7 +402,7 @@ fn kind_icon(kind: ToastKind, t: Theme) -> Option<Element> {
         ToastKind::Error => glyph(Glyph::CircleX, 16.0, t.destructive),
         ToastKind::Info => icon(Icon::Info).icon_size(16.0).color(t.info),
         ToastKind::Warning => icon(Icon::AlertTriangle).icon_size(16.0).color(t.warning),
-        ToastKind::Loading => crate::widgets::spinner(16.0),
+        ToastKind::Loading => velt_ui::widgets::spinner(16.0),
     })
 }
 

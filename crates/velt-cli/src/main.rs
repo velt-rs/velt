@@ -24,6 +24,7 @@ use velt_update::{
     rfc3339, scan_bundle, sha256_hex,
 };
 
+mod plugin;
 mod registry;
 
 fn main() -> ExitCode {
@@ -41,6 +42,7 @@ fn main() -> ExitCode {
         "new" => cmd_new(&args[1..]),
         "add" => registry::cmd_add(&args[1..]),
         "list" => registry::cmd_list(),
+        "search" => registry::cmd_search(&args[1..]),
         "docs" => registry::cmd_docs(&args[1..]),
         "dev" => cmd_dev(&args[1..]),
         "bundle" => cmd_bundle(&args[1..], false),
@@ -64,10 +66,14 @@ fn print_help() {
         r#"velt – GPU-native Desktop-Apps in Rust (shadcn/ui, 120 FPS, Delta-Updates)
 
 BEFEHLE:
-  velt new <name> [--template minimal|dashboard|ai-chat]
+  velt new <name> [--template minimal|dashboard|ai-chat|plugin]
                                         Neues Velt-Projekt + AGENTS.md anlegen
+                                        (plugin = eigenes UI-Paket `velt-<name>` zum Veröffentlichen)
   velt add <paket…> [--force]           Fertige UI-Pakete installieren/aktualisieren (eigene Änderungen
                                         bleiben erhalten; --force sichert sie als .bak und überschreibt)
+  velt add kit                          Komponenten-Kit (Paket velt-kit) aktivieren
+  velt add <name>                       Plugin `velt-<name>` von crates.io installieren (wie npm install)
+  velt search <begriff>                 Velt-Plugins auf crates.io suchen
   velt add --crate <crate…>             Beliebige Cargo-Crates hinzufügen (cargo add)
   velt list                             Alle installierbaren Velt-Pakete & Templates
   velt docs [thema]                     Kompakte API-Referenz (auch für KI-Agents)
@@ -91,7 +97,7 @@ fn print_command_help(cmd: &str) {
             r#"velt {cmd} – Release bauen und als macOS .app-Bundle verpacken{install}
 
 OPTIONEN:
-  --bin <name>             Binary/Paket (Vorgabe: good-harness)
+  --bin <name>             Binary/Paket (Vorgabe: `[package] name` aus ./Cargo.toml)
   --name <Titel>           App-Name (Vorgabe: aus --bin)
   --version <0.1.0>        CFBundleShortVersionString
   --id <bundle.id>         CFBundleIdentifier (Vorgabe: dev.velt.<bin>)
@@ -129,12 +135,42 @@ fn cmd_new(args: &[String]) -> Result<(), String> {
     let name =
         args.first().filter(|a| !a.starts_with("--")).ok_or("Bitte Projektnamen angeben: `velt new meine-app`")?;
     let template = flag_val(args, "--template").unwrap_or_else(|| "minimal".to_string());
+    const TEMPLATES: [&str; 4] = ["minimal", "dashboard", "ai-chat", "plugin"];
+    if !TEMPLATES.contains(&template.as_str()) {
+        return Err(format!("Unbekanntes Template '{template}' (verfügbar: {})", TEMPLATES.join(", ")));
+    }
     let dir = PathBuf::from(name);
     if dir.exists() {
         return Err(format!("Ordner '{}' existiert bereits", dir.display()));
     }
     let proj_name = dir.file_name().and_then(|n| n.to_str()).unwrap_or(name.as_str());
+    // Cargo-Regeln: Kleinbuchstaben, Ziffern, `-`/`_`, beginnt mit einem Buchstaben.
+    let valid = proj_name.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+        && proj_name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
+    if !valid {
+        let hint: String = proj_name
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect::<String>()
+            .trim_matches('-')
+            .to_string();
+        return Err(format!(
+            "Ungültiger Projektname '{proj_name}': nur Kleinbuchstaben, Ziffern, - und _, beginnend mit einem Buchstaben{}",
+            if hint.is_empty() { String::new() } else { format!(" – z. B. `velt new {hint}`") }
+        ));
+    }
     let velt_path = find_velt_crate_dir();
+    if template == "plugin" {
+        let krate = plugin::create(&dir, proj_name, velt_path)?;
+        println!("✓ UI-Paket '{krate}' erstellt in {}", dir.display());
+        println!("  cd {name} && cargo run --example demo     # Komponente ansehen");
+        println!(
+            "  cargo publish                            # veröffentlichen → `velt add {}`",
+            krate.trim_start_matches("velt-")
+        );
+        return Ok(());
+    }
     fs::create_dir_all(dir.join("src")).map_err(|e| e.to_string())?;
     let velt_dep = match velt_path {
         Some(p) => format!("velt = {{ path = \"{}\" }}", p.display()),
@@ -160,7 +196,8 @@ opt-level = 1
 lto = "thin"
 codegen-units = 4
 strip = true
-panic = "abort"
+# "unwind": Velt fängt Panics in Handlern ab (Fehlerhinweis statt Absturz).
+panic = "unwind"
 "#
     );
     let main_rs = registry::template_main_rs(proj_name, &template);
@@ -168,9 +205,10 @@ panic = "abort"
     fs::write(dir.join("Cargo.toml"), cargo).map_err(|e| e.to_string())?;
     fs::write(dir.join("src/main.rs"), main_rs).map_err(|e| e.to_string())?;
     fs::write(dir.join("AGENTS.md"), agents).map_err(|e| e.to_string())?;
+    fs::write(dir.join(".gitignore"), "/target\n/dist\n").map_err(|e| e.to_string())?;
     println!("✓ Projekt '{proj_name}' (Template: {template}) erstellt in {}", dir.display());
     println!("  ✓ AGENTS.md für KI-Agents erzeugt");
-    println!("  cd {name} && cargo run");
+    println!("  cd {name} && velt dev        # starten, Änderungen erscheinen live");
     Ok(())
 }
 
@@ -532,12 +570,48 @@ fn check_bundle_flags(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Name und Version aus `[package]` der Cargo.toml im aktuellen Ordner.
+fn project_package() -> Option<(String, Option<String>)> {
+    let src = std::fs::read_to_string("Cargo.toml").ok()?;
+    let mut in_pkg = false;
+    let (mut name, mut version) = (None, None);
+    for line in src.lines() {
+        let l = line.trim();
+        if l.starts_with('[') {
+            in_pkg = l == "[package]";
+            continue;
+        }
+        if !in_pkg {
+            continue;
+        }
+        let val = |key: &str| {
+            let rest = l.strip_prefix(key)?.trim_start().strip_prefix('=')?.trim();
+            rest.strip_prefix('"').and_then(|r| r.split('"').next()).map(String::from)
+        };
+        if let Some(v) = val("name") {
+            name = Some(v);
+        } else if let Some(v) = val("version") {
+            version = Some(v);
+        }
+    }
+    name.map(|n| (n, version))
+}
+
 fn cmd_bundle(args: &[String], install: bool) -> Result<(), String> {
     check_bundle_flags(args)?;
     let sign = SignPlan::resolve(args, |k| env::var(k).ok())?;
-    let bin = flag_val(args, "--bin").unwrap_or_else(|| "good-harness".to_string());
+    let pkg = project_package();
+    let bin = match flag_val(args, "--bin").or_else(|| pkg.as_ref().map(|p| p.0.clone())) {
+        Some(b) => b,
+        None => return Err(
+            "Kein `[package]` in ./Cargo.toml gefunden – bitte im Projektordner starten oder `--bin <name>` angeben"
+                .into(),
+        ),
+    };
     let app_name = flag_val(args, "--name").unwrap_or_else(|| title_case(&bin));
-    let version = flag_val(args, "--version").unwrap_or_else(|| "0.1.0".to_string());
+    let version = flag_val(args, "--version")
+        .or_else(|| pkg.as_ref().and_then(|p| p.1.clone()))
+        .unwrap_or_else(|| "0.1.0".to_string());
     let bundle_id = flag_val(args, "--id").unwrap_or_else(|| format!("dev.velt.{}", bin.replace('_', "-")));
     let make_dmg = has_flag(args, "--dmg");
 
@@ -550,7 +624,8 @@ fn cmd_bundle(args: &[String], install: bool) -> Result<(), String> {
         return Err("Release-Build fehlgeschlagen".into());
     }
 
-    let bin_path = PathBuf::from("target/release").join(&bin);
+    let target_dir = env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into());
+    let bin_path = PathBuf::from(target_dir).join("release").join(&bin);
     if !bin_path.exists() {
         return Err(format!("Binary nicht gefunden: {}", bin_path.display()));
     }

@@ -6,12 +6,11 @@ use velt_core::{Color, Signal, Spring};
 
 use super::glyphs::{Glyph, glyph};
 use super::{claim_keys, focus_ring, owns_keys};
-use crate::component::{use_id, use_state};
-use crate::element::*;
-use crate::icons::{Icon, icon};
-use crate::input::Key;
-use crate::style::*;
-use crate::theme::{Theme, theme};
+use velt_ui::Key;
+use velt_ui::*;
+use velt_ui::{Icon, icon};
+use velt_ui::{Theme, theme};
+use velt_ui::{use_id, use_state};
 
 // ------------------------------------------------------------------ Breadcrumb
 

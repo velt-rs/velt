@@ -1,8 +1,12 @@
-//! # Kit – erweiterte Komponenten im shadcn/ui-Look
+//! # velt-kit – erweiterte Komponenten im shadcn/ui-Look
+//!
+//! Optionales Paket zu [Velt](https://crates.io/crates/velt): im Projekt mit `velt add kit`
+//! (oder `cargo add velt-kit`) installieren; mit dem `velt`-Feature `kit` (Standard) ist alles
+//! direkt im `velt::prelude`.
 //!
 //! Alles, was man aus modernen UI-Kits (shadcn/ui, Radix, Sonner, Fluent) erwartet –
 //! komplett auf Design-Tokens (`theme()`) und denselben Feder-Mikrointeraktionen wie
-//! das Basis-Kit in [`crate::widgets`]:
+//! das Basis-Kit in [`velt_ui::widgets`]:
 //!
 //! - **Feedback:** [`toast`] / [`toaster`] (Sonner-Stapel), [`empty_state`]
 //! - **Menüs:** [`context_menu`], [`dropdown_menu`] mit Tastatur-Navigation
@@ -24,11 +28,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use velt_core::{Color, Point, Rect};
 
-use crate::element::*;
-use crate::input::EventCx;
-use crate::overlay::{Anchor, Placement, PortalSpec};
-use crate::style::*;
-use crate::theme::Theme;
+use velt_ui::*;
 
 mod date;
 mod display;
@@ -85,9 +85,8 @@ pub(crate) fn focus_ring(e: Element, t: Theme) -> Element {
 }
 
 /// Element nicht per Tab erreichbar machen (z. B. unsichtbare Klickflächen).
-pub(crate) fn no_tab(mut e: Element) -> Element {
-    e.focusable = false;
-    e
+pub(crate) fn no_tab(e: Element) -> Element {
+    e.no_focus()
 }
 
 /// Schwebende Fläche für Menüs, Listen & Popover (`bg-popover border shadow-lg rounded-lg`).
@@ -109,9 +108,12 @@ pub(crate) const POP_IN: Enter = Enter { opacity: 0.0, scale: 0.96, offset: Poin
 /// a11y-Baum zeigt nur dieses Portal) – richtig für Sheets, falsch für den Toaster und die
 /// Klick-außen-Ebene. Menüs & Listen sind dagegen modal, obwohl sie verankert sind.
 fn portal_spec(anchor: Anchor, placement: Placement, offset: f32, modal: bool, content: Element) -> Element {
-    let mut e = Element::new(Kind::Portal(Box::new(PortalSpec { anchor, placement, offset, modal })));
-    e.children.push(content);
-    e
+    match anchor {
+        Anchor::Viewport => viewport_portal(content),
+        Anchor::Point(p) => point_portal(p, content),
+        _ => anchored_portal(placement, offset, content),
+    }
+    .modal(modal)
 }
 
 /// Fenster-füllende Ebene **ohne** Fokus-Falle (Toaster, Klick-außen-Fläche).

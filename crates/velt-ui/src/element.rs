@@ -348,7 +348,9 @@ pub fn canvas(paint: impl Fn(&mut CanvasCx) + 'static) -> Element {
     Element::new(Kind::Canvas(Rc::new(paint)))
 }
 
-pub(crate) fn raw_input(value: Signal<String>, placeholder: String) -> Element {
+/// Ungestyltes Textfeld (ohne Rahmen, Höhe, Fokusring) – Grundlage für eigene Eingabe-Widgets.
+/// Für normale Formulare `input`/`textarea` aus den Widgets nehmen.
+pub fn raw_input(value: Signal<String>, placeholder: String) -> Element {
     let mut e = Element::new(Kind::TextInput(InputSpec {
         value,
         placeholder,

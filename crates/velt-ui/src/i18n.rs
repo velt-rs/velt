@@ -3,7 +3,9 @@
 //! ```ignore
 //! i18n::load_translations("en", include_str!("../locales/en.txt"))?;
 //! i18n::load_translations("de", include_str!("../locales/de.txt"))?;
-//! i18n::set_locale(&i18n::system_locale());        // z. B. "de-DE"
+//! // Die Sprache ist beim Start schon die des Systems (z. B. "de-DE"); fest einstellen mit
+//! // `App::new(..).locale("en")`, headless mit `--locale en`, zur Laufzeit mit:
+//! i18n::set_locale("en");
 //!
 //! text(t!("welcome", name = user))                   // "Willkommen, {name}!"
 //! text(tr_n("files", count))                         // files.one / files.other

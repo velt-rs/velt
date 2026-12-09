@@ -9,7 +9,8 @@
 
 pub mod a11y;
 pub mod charts;
-mod clipboard;
+/// Zwischenablage (Text) – `clipboard::get()` / `clipboard::set(..)`.
+pub mod clipboard;
 mod component;
 mod element;
 pub mod form;
@@ -18,7 +19,6 @@ mod icons;
 mod image;
 mod input;
 mod inspector;
-pub mod kit;
 mod layout;
 #[macro_use]
 mod macros;
@@ -35,18 +35,11 @@ pub mod widgets;
 
 pub use a11y::{A11yAction, A11yNode, A11yTree, Role};
 pub use charts::{area_chart, bar_chart, donut_chart, line_chart, ring_gauge, sparkline_curve};
-pub use kit::{
-    Date, Glyph, MenuEntry, SheetSide, Toast, ToastId, ToastKind, TreeNode, breadcrumb, calendar, chip, chip_list,
-    chip_removable, combobox, context_menu, context_menu_at, date_picker, dismiss_all_toasts, dismiss_toast, drawer,
-    dropdown_menu, dropdown_menu_with, empty_state, glyph, hover_card, number_input, pagination, radio_cards,
-    radio_group, rating, rating_display, sheet, sheet_with_size, star, stepper, steps, steps_detailed, tag_input,
-    toast, toast_error, toast_info, toast_loading, toast_success, toast_warning, toaster, toggle_group,
-    toggle_group_icons, toggle_group_multi, tree_view, update_toast,
-};
 
 pub use component::{memo, state_count, use_id, use_state, with_key};
 pub use element::{
-    Element, Enter, Handlers, IntoText, canvas, col, div, grid, row, scroll, spacer, stack, text, virtual_list,
+    Element, Enter, Handlers, IntoText, canvas, col, div, grid, raw_input, row, scroll, spacer, stack, text,
+    virtual_list,
 };
 pub use form::{Form, Rule, form_valid, use_form, validate};
 pub use i18n::{format_number, locale, set_locale, tr, tr_n};

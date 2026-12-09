@@ -34,6 +34,8 @@ pub(crate) struct Options {
     pub script: String,
     pub inspector: bool,
     pub fullscreen: bool,
+    /// `--locale de-DE`: Sprache festnageln (sonst Systemsprache).
+    pub locale: Option<String>,
 }
 
 /// Aufruffehler im Headless-Modus: melden und mit Exit-Code 2 beenden.
@@ -105,6 +107,7 @@ impl Options {
             script,
             inspector: args.iter().any(|a| a == "--inspector"),
             fullscreen: args.iter().any(|a| a == "--fullscreen"),
+            locale: get("--locale"),
         }))
     }
 }

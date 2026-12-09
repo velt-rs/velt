@@ -29,6 +29,10 @@ pub struct CanvasCx<'a> {
 }
 
 impl CanvasCx<'_> {
+    /// Pixel pro Punkt (2.0 auf Retina) – für haarfeine Linien: `1.0 / c.scale()`.
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
     fn px(&self, r: Rect) -> Rect {
         Rect::new(self.rect.x + r.x, self.rect.y + r.y, r.w, r.h).scale(self.scale)
     }

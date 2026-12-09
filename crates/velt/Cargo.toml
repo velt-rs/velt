@@ -14,8 +14,11 @@ categories = ["gui", "graphics"]
 [features]
 # Screenreader-Unterstützung (AccessKit) ist standardmäßig an – abschaltbar mit
 # `default-features = false` für reine Tools ohne Endnutzer.
-default = ["a11y"]
+default = ["a11y", "kit"]
 a11y = ["velt-shell/a11y"]
+# Komponenten-Kit (Toasts, Menüs, Combobox, Datepicker, Sheets …) – eigenes Paket `velt-kit`.
+# Abschalten mit `default-features = false, features = ["a11y"]`, nachrüsten mit `velt add kit`.
+kit = ["dep:velt-kit"]
 # HTTP-Client & JSON-Preferences (`velt::cloud::http_*`, `prefs_*`).
 cloud = ["velt-shell/cloud"]
 # Eingebauter Ed25519 + bsdiff Delta-Updater (`App::updater`, `velt::update`).
@@ -30,5 +33,6 @@ velt-core.workspace = true
 velt-render.workspace = true
 velt-text.workspace = true
 velt-ui.workspace = true
+velt-kit = { workspace = true, optional = true }
 velt-shell.workspace = true
 velt-update = { path = "../velt-update", version = "0.1.0", optional = true }

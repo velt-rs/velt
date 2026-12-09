@@ -4,10 +4,10 @@
 use velt_core::{Color, Signal, Spring};
 
 use super::focus_ring;
-use crate::component::use_state;
-use crate::element::*;
-use crate::icons::{Icon, icon};
-use crate::theme::{Theme, theme};
+use velt_ui::use_state;
+use velt_ui::*;
+use velt_ui::{Icon, icon};
+use velt_ui::{Theme, theme};
 
 /// Leerer Zustand (shadcn Empty): Symbol-Kachel, Titel, Beschreibung.
 /// Aktionen einfach anhängen: `empty_state(…).child(button_primary("Neu"))`.

@@ -3463,6 +3463,7 @@ name = "velt"
 version = "0.1.0"
 dependencies = [
  "velt-core",
+ "velt-kit",
  "velt-render",
  "velt-shell",
  "velt-text",
@@ -3504,6 +3505,14 @@ name = "velt-core"
 version = "0.1.0"
 
 [[package]]
+name = "velt-kit"
+version = "0.1.0"
+dependencies = [
+ "velt-core",
+ "velt-ui",
+]
+
+[[package]]
 name = "velt-render"
 version = "0.1.0"
 dependencies = [
@@ -3537,6 +3546,7 @@ dependencies = [
  "velt-text",
  "velt-ui",
  "velt-update",
+ "windows-sys 0.52.0",
  "winit",
 ]
 

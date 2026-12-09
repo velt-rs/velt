@@ -5,12 +5,11 @@ use velt_core::{Color, Signal, Spring};
 
 use super::glyphs::star;
 use super::{claim_keys, focus_ring, owns_keys, solid_mix};
-use crate::component::{use_id, use_state};
-use crate::element::*;
-use crate::icons::{Icon, icon};
-use crate::input::{Key, KeyEvent};
-use crate::style::*;
-use crate::theme::{Theme, theme};
+use velt_ui::*;
+use velt_ui::{Icon, icon};
+use velt_ui::{Key, KeyEvent};
+use velt_ui::{Theme, theme};
+use velt_ui::{use_id, use_state};
 
 /// Pfeiltasten für Einfach-Auswahl (←/↑ zurück, →/↓ vor, mit Umlauf).
 fn cycle_key(k: &KeyEvent, n: usize, sel: Signal<usize>) -> bool {

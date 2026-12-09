@@ -6,14 +6,13 @@ use std::time::Duration;
 use velt_core::{FxHashMap, Point, Signal, Spring};
 
 use super::{POP_IN, ghost_square, no_tab};
-use crate::component::use_id;
-use crate::element::*;
-use crate::icons::{Icon, icon};
-use crate::input::Key;
-use crate::overlay::{Placement, anchored_portal, viewport_portal};
-use crate::style::*;
-use crate::theme::theme;
-use crate::ui::{request_rebuild, set_timeout};
+use velt_ui::Key;
+use velt_ui::theme;
+use velt_ui::use_id;
+use velt_ui::*;
+use velt_ui::{Icon, icon};
+use velt_ui::{Placement, anchored_portal, viewport_portal};
+use velt_ui::{request_rebuild, set_timeout};
 
 // ------------------------------------------------------------------ Präsenz (Ausfahr-Animation)
 

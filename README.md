@@ -43,10 +43,33 @@ Eigenes Projekt mit der CLI:
 ```bash
 cargo install --path crates/velt-cli     # installiert `velt`
 velt doctor                              # prüft Rust & Werkzeuge (Exit-Code ≠ 0, wenn etwas fehlt)
-velt new meine-app --template dashboard  # minimal | dashboard | ai-chat
+velt new meine-app --template dashboard  # minimal | dashboard | ai-chat | plugin
 cd meine-app && velt dev                 # Hot-Reload: Abstände, Farben, Texte ohne Neustart
 velt add command-palette auth-modal      # fertige Bausteine; eigene Änderungen werden nie überschrieben
 velt bundle --dmg --sign "Developer ID Application: …" --notarize mein-profil
+```
+
+## Pakete – wie npm, nur für Velt
+
+Velt ist schlank, alles Weitere ist ein Paket:
+
+```bash
+velt search charts       # Velt-Pakete auf crates.io finden (Keyword `velt-plugin`)
+velt add kit             # das Komponenten-Kit (Standard bei neuen Projekten – abwählbar)
+velt add charts          # installiert `velt-charts` per cargo add
+velt add command-palette # Vorlage: Quelltext landet in deinem Projekt (wie shadcn)
+velt list                # alles, was es gibt
+```
+
+Ohne Kit: `velt = { version = "0.1", default-features = false, features = ["a11y"] }` – dann
+gibt es nur die Grundbausteine und du baust dein eigenes Design-System darauf.
+
+**Eigenes UI-Paket bauen und veröffentlichen:**
+
+```bash
+velt new kpi --template plugin   # legt `velt-kpi` an: Komponente, Demo, Test, README
+cd kpi && cargo run --example demo
+cargo publish                    # ab jetzt: `velt add kpi` für alle
 ```
 
 ## Was schon drin ist (v0.1)
@@ -66,7 +89,7 @@ velt bundle --dmg --sign "Developer ID Application: …" --notarize mein-profil
 | **Sicherheit** | `velt::secrets` (Feature `secrets`): API-Keys & Tokens im **System-Schlüsselbund** (Keychain / Credential Manager / Secret Service) statt in Dateien · Updates: Ed25519-Signatur wird **vor** jedem Schreibzugriff geprüft, Pfad-Traversal & Symlink-Tricks werden abgewiesen, kein Downgrade, öffentlicher Schlüssel im Release nicht per Umgebung austauschbar |
 | **Design-System** | **shadcn/ui (Zinc/Neutral/Slate/Stone) als Standard** · semantische OKLCH-Tokens (`background`, `card`, `primary`, `muted`, `border`, `ring` …) · **Tailwind-Klassen `.tw("…")`** (gecacht) · 1:1 Import von shadcn-CSS-Themes (`Theme::from_css`) inkl. Live-Reload (`VELT_THEME_FILE`) |
 | **Widgets & Icons** | shadcn-Buttons (6 Varianten), Card, Stat-Card, Alert, Switch, Checkbox, Slider, Tabs, Input/Search/Textarea, Progress, Skeleton, Spinner, Badges (5 Varianten), Avatar, Kbd, Separator, Dialog, Popover/Menü, ⌘K Command-Palette, Sparkline, Canvas & 30+ scharfe GPU-Vektor-Icons |
-| **Komponenten-Kit** | Toasts (Erfolg/Fehler/Laden/Update) · Kontext- & Dropdown-Menüs · Combobox · Datepicker & Kalender · Sheet/Drawer · Hover-Card · Baumansicht · Breadcrumb · Pagination · Stepper · Radio-Gruppe & Radio-Karten · Toggle-Gruppe · Tag-Eingabe & Chips · Zahlenfeld · Bewertung · Empty-State – alle mit Tastatur & Screenreader-Rollen |
+| **Komponenten-Kit** (`velt-kit`, optional) | Toasts (Erfolg/Fehler/Laden/Update) · Kontext- & Dropdown-Menüs · Combobox · Datepicker & Kalender · Sheet/Drawer · Hover-Card · Baumansicht · Breadcrumb · Pagination · Stepper · Radio-Gruppe & Radio-Karten · Toggle-Gruppe · Tag-Eingabe & Chips · Zahlenfeld · Bewertung · Empty-State – alle mit Tastatur & Screenreader-Rollen |
 | **Apps bauen** | **Router** mit Verlauf (`Router::new(Seite::Start)`, `push`/`back`/`forward`, ⌘[ ⌘] bzw. Alt+←/→) · **Formulare** mit Prüfregeln (`Rule::Required`, `MinLen`, `Email`, `Number`, `Range`, eigene) – Fehler erst nach Bearbeiten oder Absenden, rot markiert & für Screenreader angesagt · **i18n**: Kataloge (`schlüssel = Text`), `t!("hallo", name = …)`, Plural (`tr_n`), Zahlen im Landesformat (`1.234,50` / `1,234.50`), Systemsprache, Sprachwechsel zur Laufzeit |
 | **Dev & Ops** | Inspector-Overlay (`⌘⇧I`) · `--screenshot` headless mit `--script` und Exit-Codes (für CI) · `--dump-tree` (UI-Baum als JSON für KI-Agents) · `VELT_BENCH` · `VELT_TRACE` · `velt-update` (Ed25519-signierte bsdiff-Delta-Updates mit Auto-Rollback, macOS/Windows/Linux) · `velt bundle` mit Developer-ID-Signatur & Notarisierung |
 | **Plattformen** | macOS (Metal) im täglichen Einsatz · Windows (DX12) & Linux (Vulkan) bauen in der CI ohne Warnungen – auf echten Windows-/Linux-Rechnern noch wenig erprobt |
@@ -109,7 +132,8 @@ Schritte (mit `;` oder Zeilenumbruch getrennt, `#` = Kommentar, `--script @datei
 `move x y`, `drag x1 y1 x2 y2`, `scroll x y dy`, `wheel x y dy`, `type TEXT`,
 `key NAME [cmd+shift+alt+ctrl]`, `wait N` (Frames) bzw. `wait 400ms` / `wait 1.5s` (Echtzeit), `resize B H`,
 `theme light|dark|system`, `assert-id ID`, `assert-text TEXT`. Optionen: `--inspector`, `--frames N`,
-`--dump-tree baum.json`.
+`--dump-tree baum.json`, `--locale de-DE` (Sprache festnageln – sonst gilt wie im Fenster die
+Systemsprache).
 
 Das Script wird vor dem ersten Frame komplett geprüft (Tippfehler → Vorschlag). Exit-Codes:
 **0** alles bestanden, **1** eine Prüfung ist fehlgeschlagen, **2** Script-Fehler – so laufen
@@ -126,11 +150,13 @@ crates/
   velt-core     Geometrie, OKLCH-Farben, Signals, Feder-Physik – 0 Dependencies
   velt-render   wgpu-Renderer, WGSL-Shader, Glyphen-Atlas, Blur, Capture
   velt-text     Schriften, Shaping, Layout-Cache (cosmic-text)
-  velt-ui       Elemente, Layout, Paint, Events, Animationen, Widgets, Theme, Inspector
+  velt-ui       Elemente, Layout, Paint, Events, Animationen, Widgets, Theme, Inspector,
+                Router, Formulare, i18n
+  velt-kit      Komponenten-Kit (Toasts, Menüs, Combobox, Datepicker …) – optional
   velt-shell    Fenster & Event-Loop (winit), Frame-Pacing, Headless, Bench
   velt-update   Signierte Delta-Updates (Ed25519 + bsdiff) mit Auto-Rollback
   velt          Fassade: `use velt::prelude::*;`
-  velt-cli      `velt` – new, dev, add, bundle, install, keygen, release, doctor
+  velt-cli      `velt` – new, dev, add, search, bundle, install, keygen, release, doctor
 examples/
   showcase      Die Demo-App
   hello         Minimal-Beispiel
@@ -145,6 +171,7 @@ Mehr zum Innenleben: [ARCHITECTURE.md](ARCHITECTURE.md).
 | Feature | Standard | Inhalt |
 |---|---|---|
 | `a11y` | an | Screenreader über AccessKit |
+| `kit` | an | Komponenten-Kit (`velt-kit`) – mit `default-features = false` abwählbar |
 | `cloud` | aus | HTTP-Client (rustls) & JSON-Preferences |
 | `updater` | aus | Eingebauter Delta-Updater |
 | `secrets` | aus | System-Schlüsselbund |

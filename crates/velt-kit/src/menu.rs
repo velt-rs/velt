@@ -18,13 +18,12 @@ use velt_core::{Color, Point, Rect, Signal, Spring};
 
 use super::glyphs::Glyph;
 use super::{Action, POP_IN, dismiss_layer, modal_anchored, modal_point, rect_has, surface};
-use crate::component::use_state;
-use crate::element::*;
-use crate::icons::{Icon, icon};
-use crate::input::{Key, KeyEvent};
-use crate::overlay::Placement;
-use crate::style::*;
-use crate::theme::{Theme, theme};
+use velt_ui::Placement;
+use velt_ui::use_state;
+use velt_ui::*;
+use velt_ui::{Icon, icon};
+use velt_ui::{Key, KeyEvent};
+use velt_ui::{Theme, theme};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum EntryKind {

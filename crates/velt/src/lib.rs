@@ -20,6 +20,8 @@
 //! ```
 
 pub use velt_core as core;
+#[cfg(feature = "kit")]
+pub use velt_kit as kit;
 pub use velt_render as render;
 #[cfg(feature = "secrets")]
 pub use velt_shell::secrets;
@@ -62,8 +64,9 @@ pub mod prelude {
         Form, Router, Rule, form_valid, format_number, locale, set_locale, tr, tr_n, use_form, validate,
     };
     pub use velt_ui::{card_box, hstack, vstack, zstack};
-    // Erweitertes Komponenten-Kit (explizit, damit gleichnamige Widgets nie mehrdeutig werden).
-    pub use velt_ui::kit::{
+    // Komponenten-Kit (Feature `kit`, Paket `velt-kit`) – explizit, damit nichts mehrdeutig wird.
+    #[cfg(feature = "kit")]
+    pub use velt_kit::{
         Date, Glyph, MenuEntry, SheetSide, Toast, ToastId, ToastKind, TreeNode, breadcrumb, calendar, chip, chip_list,
         chip_removable, combobox, context_menu, context_menu_at, date_picker, dismiss_all_toasts, dismiss_toast,
         drawer, dropdown_menu, dropdown_menu_with, empty_state, glyph, hover_card, number_input, pagination,
