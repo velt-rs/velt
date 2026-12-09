@@ -341,6 +341,28 @@ impl<T: 'static> fmt::Debug for Signal<T> {
     }
 }
 
+/// Meldet eine Änderung, sobald `update` den Wert ausgeliehen hat: neue Version für die memos, UI
+/// veraltet. Läuft im `Drop` – also auch, wenn die Änderung mit einer Panik endet.
+struct Changed {
+    idx: u32,
+    generation: NonZeroU32,
+}
+
+impl Drop for Changed {
+    fn drop(&mut self) {
+        // Kann beim Abwickeln einer Panik laufen: hier darf nichts mehr abbrechen.
+        let _ = ARENA.try_with(|a| {
+            if let Ok(mut a) = a.try_borrow_mut()
+                && let Some(e) = a.entries.get_mut(self.idx as usize)
+                && e.generation == self.generation
+            {
+                e.version = e.version.wrapping_add(1);
+            }
+        });
+        mark_dirty();
+    }
+}
+
 /// Ruft `f` für jedes lebende Signal mit Index und Wert auf (Devtools-Zustandsabbild, nur UI-Thread).
 /// Gerade ausgeliehene Werte werden übersprungen.
 #[doc(hidden)]
@@ -469,7 +491,10 @@ impl<T: 'static> Signal<T> {
     #[inline]
     #[track_caller]
     pub fn set(&self, value: T) {
-        self.update(|v| *v = value);
+        let mut old = None;
+        self.update(|v| old = Some(std::mem::replace(v, value)));
+        // Erst nach dem Ausleihen freigeben: ein `Drop` des alten Werts darf das Signal lesen.
+        drop(old);
     }
 
     /// Setzt nur, wenn sich der Wert wirklich ändert (spart Rebuilds). Nach `dispose` wirkungslos.
@@ -492,18 +517,12 @@ impl<T: 'static> Signal<T> {
             stale_write(self.idx);
             return;
         };
-        {
-            let Ok(mut b) = slot.try_borrow_mut() else { busy_write(self.idx) };
-            f(b.downcast_mut::<T>().expect(TYPE_MSG));
-        }
-        ARENA.with(|a| {
-            if let Some(e) = a.borrow_mut().entries.get_mut(self.idx as usize)
-                && e.generation == self.generation
-            {
-                e.version = e.version.wrapping_add(1);
-            }
-        });
-        mark_dirty();
+        let Ok(mut b) = slot.try_borrow_mut() else { busy_write(self.idx) };
+        let value = b.downcast_mut::<T>().expect(TYPE_MSG);
+        // Ab hier zählt der Wert als geändert – auch wenn `f` mittendrin abbricht (velt-ui fängt
+        // Panics in Handlern ab und macht weiter): memos und UI müssen den Stand danach sehen.
+        let _changed = Changed { idx: self.idx, generation: self.generation };
+        f(value);
     }
 
     /// Liefert einen Event-Handler, der das Signal auf `value` setzt (ohne explizite Closure).
@@ -658,6 +677,59 @@ mod tests {
         let reused = Signal::new(1);
         assert_eq!(reused.debug_index(), s.debug_index());
         assert!(deps_changed(&deps), "neues Signal auf demselben Platz ist eine andere Abhängigkeit");
+    }
+
+    /// velt-ui fängt Panics in Handlern ab und macht weiter: Was `update` schon geändert hatte,
+    /// muss trotzdem als Änderung zählen – sonst zeigen `memo`s und die UI den alten Stand.
+    #[test]
+    fn update_that_panics_midway_still_counts_as_a_change() {
+        let s = Signal::new(1);
+        begin_track();
+        let _ = s.get();
+        let deps = end_track();
+        take_dirty();
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            s.update(|v| {
+                *v = 2;
+                panic!("Abbruch mitten im Ändern");
+            })
+        }));
+        assert!(r.is_err());
+        assert_eq!(s.get(), 2, "die Änderung vor dem Abbruch ist geschehen");
+        assert!(deps_changed(&deps), "abhängige memos müssen neu rechnen");
+        assert!(take_dirty(), "die UI muss neu bauen");
+    }
+
+    /// Ein Wert, dessen `Drop` das eigene Signal liest (z. B. um sich abzumelden).
+    struct ReadsOwnSignal {
+        id: u32,
+        own: Rc<Cell<Option<Signal<ReadsOwnSignal>>>>,
+        seen: Rc<Cell<Option<u32>>>,
+    }
+
+    impl Drop for ReadsOwnSignal {
+        fn drop(&mut self) {
+            if let Some(s) = self.own.get() {
+                self.seen.set(s.try_with(|v| v.id));
+            }
+        }
+    }
+
+    #[test]
+    fn set_drops_the_old_value_after_releasing_the_signal() {
+        let own = Rc::new(Cell::new(None));
+        let seen = Rc::new(Cell::new(None));
+        let s = Signal::new(ReadsOwnSignal { id: 1, own: own.clone(), seen: seen.clone() });
+        own.set(Some(s));
+        let set = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            s.set(ReadsOwnSignal { id: 2, own: own.clone(), seen: seen.clone() })
+        }));
+        let seen_on_set = seen.take();
+        // Aufräumen auch im Fehlerfall: kein Wert bleibt bis zum Thread-Ende in der Arena.
+        s.dispose();
+        assert!(set.is_ok(), "`Drop` des alten Werts darf das Signal lesen");
+        assert_eq!(seen_on_set, Some(2), "der alte Wert sieht beim Freigeben schon den neuen");
+        assert_eq!(seen.get(), None, "nach dispose liest `try_with` nichts mehr");
     }
 
     #[test]
