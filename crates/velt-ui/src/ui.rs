@@ -2067,7 +2067,7 @@ mod tests {
     use crate::component::{memo, use_state};
     use crate::element::{col, div, grid, row, scroll, text};
     use crate::overlay::anchored_portal;
-    use crate::widgets::{button_ghost, button_outline, button_primary, dialog, input, progress};
+    use crate::widgets::{Dialog, button_ghost, button_outline, button_primary, input, progress};
     use std::cell::Cell;
     use std::rc::Rc;
     use std::sync::Mutex;
@@ -2137,16 +2137,18 @@ mod tests {
                     btn_l.set(line!() + 1);
                     button_primary("Speichern").test_id("btn-save")
                 });
-            col().full().child(dialog(
-                dialog_open,
-                "Test-Dialog",
-                "Beschreibung",
-                col()
-                    .gap(8.0)
-                    .child(input(name, "Name eingeben").test_id("dlg-name"))
-                    .child(input(email, "E-Mail").test_id("dlg-email")),
-                footer_row,
-            ))
+            col().full().child(
+                Dialog::new(dialog_open)
+                    .title("Test-Dialog")
+                    .description("Beschreibung")
+                    .child(
+                        col()
+                            .gap(8.0)
+                            .child(input(name, "Name eingeben").test_id("dlg-name"))
+                            .child(input(email, "E-Mail").test_id("dlg-email")),
+                    )
+                    .footer(footer_row),
+            )
         };
 
         for _ in 0..8 {
@@ -2247,13 +2249,14 @@ mod tests {
                         .test_id("behind")
                         .on_click(move |_| behind_clicks.update(|n| *n += 1)),
                 )
-                .child(dialog(
-                    open,
-                    "Dialog",
-                    "",
-                    col().child(input(name, "Name").test_id("name")).child(input(mail, "Mail").test_id("mail")),
-                    row().child(button_primary("OK").test_id("ok")),
-                ))
+                .child(
+                    Dialog::new(open)
+                        .title("Dialog")
+                        .child(
+                            col().child(input(name, "Name").test_id("name")).child(input(mail, "Mail").test_id("mail")),
+                        )
+                        .footer(row().child(button_primary("OK").test_id("ok"))),
+                )
         };
         for _ in 0..3 {
             ui.frame(&mut view, &mut scene, &mut atlas);
@@ -2308,7 +2311,7 @@ mod tests {
             col()
                 .full()
                 .child(button_primary("Zählen").test_id("count").on_click(move |_| clicks.update(|n| *n += 1)))
-                .child(dialog(open, "Dialog", "", col().child(input(name, "Name")), row()))
+                .child(Dialog::new(open).title("Dialog").child(col().child(input(name, "Name"))))
         };
         for _ in 0..3 {
             ui.frame(&mut view, &mut scene, &mut atlas);
@@ -2554,7 +2557,7 @@ mod tests {
                 4.0,
                 col().p(6.0).child(button_ghost("Option B").test_id("opt-b").on_click(move |_| picked.set(2))),
             ));
-            col().full().child(dialog(open, "Dialog", "", trigger, row()))
+            col().full().child(Dialog::new(open).title("Dialog").child(trigger))
         };
         for _ in 0..4 {
             ui.frame(&mut view, &mut scene, &mut atlas);
@@ -2888,13 +2891,12 @@ mod tests {
                 .child(icon_button_vec(crate::icons::Icon::X).aria_label("Leeren").on_click(count.set_to(0)))
                 .child(checkbox(agree, "AGB akzeptiert"))
                 .child(input(pw, "Passwort").secure())
-                .child(dialog(
-                    open,
-                    "Einstellungen",
-                    "",
-                    col().child(text("Inhalt")),
-                    row().child(button_primary("OK")),
-                ))
+                .child(
+                    Dialog::new(open)
+                        .title("Einstellungen")
+                        .child(col().child(text("Inhalt")))
+                        .footer(row().child(button_primary("OK"))),
+                )
         };
         for _ in 0..3 {
             ui.frame(&mut view, &mut scene, &mut atlas);

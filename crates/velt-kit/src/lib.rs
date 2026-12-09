@@ -83,7 +83,9 @@ pub use inputs::{
 pub use menu::{MenuEntry, context_menu, context_menu_at, dropdown_menu, dropdown_menu_with};
 pub use nav::{TreeNode, breadcrumb, pagination, steps, steps_detailed, tree_view};
 pub use otp::{InputOtp, input_otp};
-pub use overlays::{SheetSide, drawer, hover_card, sheet, sheet_with_size};
+pub use overlays::{Sheet, SheetSide, hover_card};
+#[allow(deprecated)]
+pub use overlays::{drawer, sheet, sheet_with_size};
 pub use pickers::{calendar, combobox, date_picker};
 pub use property_grid::PropertyGrid;
 pub use resizable::{Pane, Resizable, resizable_h, resizable_v};

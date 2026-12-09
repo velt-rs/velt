@@ -1237,7 +1237,12 @@ fn share_dialog(s: S) -> Element {
             toast(s, t!("dialog.sent"));
         }));
 
-    dialog(s.modal, &t!("overview.share"), &t!("dialog.desc"), body_el, footer_el)
+    Dialog::new(s.modal)
+        .title(&t!("overview.share"))
+        .description(&t!("dialog.desc"))
+        .child(body_el)
+        .footer(footer_el)
+        .into()
 }
 
 fn command_dialog(s: S) -> Element {

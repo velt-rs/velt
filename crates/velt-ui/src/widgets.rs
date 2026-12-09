@@ -913,8 +913,171 @@ pub(crate) fn dismiss_layer(open: Signal<bool>) -> Element {
     .modal(false)
 }
 
-/// shadcn Dialog mit konfigurierbarer Breite – sanfter Backdrop-Scrim, erhabene Fläche,
-/// seidiger Hell/Dunkel-Wechsel, ESC- & Klick-Schließen.
+/// shadcn Dialog: zentriert über einem Scrim, schließt mit Esc, Klick daneben und ×.
+/// Fehlende Teile (Beschreibung, Inhalt, Fußzeile) bleiben einfach weg.
+///
+/// ```ignore
+/// Dialog::new(open)
+///     .title("Neues Projekt")
+///     .description("Gib ihm einen Namen.")
+///     .child(input(name, "Name"))
+///     .footer(button_outline("Abbrechen").on_click(move |_| open.set(false)))
+///     .footer(button_primary("Anlegen").on_click(move |_| create()))
+/// ```
+#[must_use = "ein Dialog erscheint erst als Kind: `.child(Dialog::new(open)…)`"]
+pub struct Dialog {
+    open: Signal<bool>,
+    width: f32,
+    title: String,
+    description: String,
+    content: Vec<Element>,
+    footer: Vec<Element>,
+    /// Alte Funktionen `dialog(..)`: Fußzeile genau so, wie übergeben.
+    footer_raw: Option<Element>,
+}
+
+impl Dialog {
+    /// Dialog, der zu sehen ist, solange `open` wahr ist.
+    pub fn new(open: Signal<bool>) -> Dialog {
+        Dialog {
+            open,
+            width: 460.0,
+            title: String::new(),
+            description: String::new(),
+            content: Vec::new(),
+            footer: Vec::new(),
+            footer_raw: None,
+        }
+    }
+
+    /// Überschrift (mit `velt dev` live änderbar).
+    #[track_caller]
+    pub fn title(mut self, title: &str) -> Self {
+        let p = hot::str_at(Location::caller(), "title", 0);
+        self.title = p.as_deref().unwrap_or(title).to_string();
+        self
+    }
+
+    /// Gedämpfte Zeile unter der Überschrift.
+    pub fn description(mut self, description: &str) -> Self {
+        self.description = description.to_string();
+        self
+    }
+
+    /// Breite in pt (Standard 460).
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// Inhalt unter der Überschrift; mehrfach aufrufen für mehrere Elemente untereinander.
+    pub fn child(mut self, el: impl Into<Element>) -> Self {
+        self.content.push(el.into());
+        self
+    }
+
+    /// Mehrere Inhalts-Elemente auf einmal.
+    pub fn children<I, E>(mut self, iter: I) -> Self
+    where
+        I: IntoIterator<Item = E>,
+        E: Into<Element>,
+    {
+        self.content.extend(iter.into_iter().map(Into::into));
+        self
+    }
+
+    /// Unten rechts, meist Buttons; mehrfach aufrufen für mehrere nebeneinander.
+    pub fn footer(mut self, el: impl Into<Element>) -> Self {
+        self.footer.push(el.into());
+        self
+    }
+
+    /// Für die alten Funktionen: Teile genau so übernehmen wie bisher.
+    fn legacy(
+        open: Signal<bool>,
+        width: f32,
+        title: &str,
+        description: &str,
+        content: Element,
+        footer: Element,
+    ) -> Self {
+        let mut d = Dialog::new(open).width(width).description(description).child(content);
+        d.title = title.to_string();
+        d.footer_raw = Some(footer);
+        d
+    }
+}
+
+impl From<Dialog> for Element {
+    fn from(d: Dialog) -> Element {
+        let open = d.open;
+        if !open.get() {
+            return div().hidden(true);
+        }
+        let t = theme();
+        let header = col()
+            .gap(3.0)
+            .grow(1.0)
+            .child(text(d.title.as_str()).font_size(15.0).semibold().tracking(-0.015).color(t.card_foreground))
+            .child_if(!d.description.is_empty(), || {
+                text(d.description.as_str()).font_size(12.5).line_height(1.45).color(t.muted_foreground)
+            });
+        let footer = match d.footer_raw {
+            Some(f) => Some(f),
+            None if d.footer.is_empty() => None,
+            None => Some(row().w_full().justify_end().gap(8.0).children(d.footer)),
+        };
+        let box_el = col()
+            .w(d.width)
+            .p(22.0)
+            .gap(16.0)
+            .bg(t.popover)
+            .color(t.popover_foreground)
+            .squircle(t.radius_xl() + 2.0)
+            .hairline(t.elevated_border())
+            .shadows(t.shadow_2xl())
+            .opaque()
+            .role(crate::a11y::Role::Dialog)
+            .aria_label(d.title.as_str())
+            .aria_description(d.description.as_str())
+            .enter(Enter { opacity: 0.0, scale: 0.96, offset: Point::new(0.0, 10.0) })
+            .child(
+                row().justify_between().items_start().gap(12.0).child(header).child(
+                    icon_button_vec(Icon::X)
+                        .size(28.0, 28.0)
+                        .aria_label(crate::i18n::tr_or("widget.close", "Schließen"))
+                        .on_click(move |_| open.set(false)),
+                ),
+            )
+            .children(d.content)
+            .child_opt(footer);
+
+        viewport_portal(
+            stack()
+                .full()
+                .glass(t.overlay)
+                .center()
+                .opaque()
+                .on_click(move |_| open.set(false))
+                .no_focus()
+                .on_key(move |k| {
+                    if k.key == Key::Escape {
+                        open.set(false);
+                        return true;
+                    }
+                    false
+                })
+                .enter(Enter::FADE)
+                .child(box_el),
+        )
+    }
+}
+
+/// Alter Dialog mit Breite und festen Teilen.
+#[deprecated(
+    since = "0.2.0",
+    note = "Dialog::new(open).width(..).title(..).description(..).child(..).footer(..) – leere Teile einfach weglassen"
+)]
 #[track_caller]
 pub fn dialog_with_width(
     open: Signal<bool>,
@@ -928,69 +1091,28 @@ pub fn dialog_with_width(
     let width = hot::f32_at(loc, "dialog_with_width", 1, width);
     let pt = hot::str_at(loc, "dialog_with_width", 2);
     let pd = hot::str_at(loc, "dialog_with_width", 3);
-    let title_text = pt.as_deref().unwrap_or(title_text);
-    let description = pd.as_deref().unwrap_or(description);
-    if !open.get() {
-        return div().hidden(true);
-    }
-    let t = theme();
-    let box_el = col()
-        .w(width)
-        .p(22.0)
-        .gap(16.0)
-        .bg(t.popover)
-        .color(t.popover_foreground)
-        .squircle(t.radius_xl() + 2.0)
-        .hairline(t.elevated_border())
-        .shadows(t.shadow_2xl())
-        .opaque()
-        .role(crate::a11y::Role::Dialog)
-        .aria_label(title_text)
-        .aria_description(description)
-        .enter(Enter { opacity: 0.0, scale: 0.96, offset: Point::new(0.0, 10.0) })
-        .child(
-            row()
-                .justify_between()
-                .items_start()
-                .gap(12.0)
-                .child(card_header(title_text, description).grow(1.0))
-                .child(
-                    icon_button_vec(Icon::X)
-                        .size(28.0, 28.0)
-                        .aria_label(crate::i18n::tr_or("widget.close", "Schließen"))
-                        .on_click(move |_| open.set(false)),
-                ),
-        )
-        .child(content)
-        .child(footer);
-
-    viewport_portal(
-        stack()
-            .full()
-            .glass(t.overlay)
-            .center()
-            .opaque()
-            .on_click(move |_| open.set(false))
-            .no_focus()
-            .on_key(move |k| {
-                if k.key == Key::Escape {
-                    open.set(false);
-                    return true;
-                }
-                false
-            })
-            .enter(Enter::FADE)
-            .child(box_el),
+    Dialog::legacy(
+        open,
+        width,
+        pt.as_deref().unwrap_or(title_text),
+        pd.as_deref().unwrap_or(description),
+        content,
+        footer,
     )
+    .into()
 }
 
-/// shadcn Dialog über `viewport_portal` (zentriert, Backdrop, ESC- & Klick-Schließen).
+/// Alter Dialog mit festen Teilen.
+#[deprecated(
+    since = "0.2.0",
+    note = "Dialog::new(open).title(..).description(..).child(..).footer(..) – leere Teile einfach weglassen"
+)]
 #[track_caller]
 pub fn dialog(open: Signal<bool>, title_text: &str, description: &str, content: Element, footer: Element) -> Element {
     let loc = Location::caller();
     let pt = hot::str_at(loc, "dialog", 1);
     let pd = hot::str_at(loc, "dialog", 2);
-    dialog_with_width(
+    Dialog::legacy(
         open,
         460.0,
         pt.as_deref().unwrap_or(title_text),
@@ -998,6 +1120,7 @@ pub fn dialog(open: Signal<bool>, title_text: &str, description: &str, content: 
         content,
         footer,
     )
+    .into()
 }
 
 /// 3-Wege-Umschalter für natives Hell / Dunkel / System (`Auto | Hell | Dunkel`)

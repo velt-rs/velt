@@ -42,6 +42,11 @@ appends a bullet under its area: what changed, the migration in one line, and th
 - New `scroll_x()`. Shift+mouse wheel now scrolls horizontally on every platform (macOS already
   did); on Windows/Linux it no longer scrolls a vertical `scroll()`. A trackpad gesture stays
   with the scroll area it started in. (api-1)
+- `dialog(..)`, `dialog_with_width(..)` and kit `sheet(..)`, `sheet_with_size(..)`, `drawer(..)`
+  are deprecated: `Dialog::new(open).title(..).description(..).child(..).footer(..)` (`.width(..)`),
+  `Sheet::new(open).side(..).width(..)`/`.height(..)…`, `Sheet::drawer(open)…`; leave out empty
+  parts instead of passing `div()`. A builder is not an `Element`: `.child(dialog)` takes it,
+  as a return value add `.into()`. (api-1)
 - Toasts appear without `toaster()`; `toaster()` is deprecated and returns an empty element
   (remove `.child(toaster())`). The stack is always the topmost layer. (api-1)
 - Event handlers (`on_click`, `on_press`, `on_drag`, `on_hover`, `on_pointer_move`,

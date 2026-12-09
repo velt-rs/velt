@@ -540,21 +540,22 @@ use velt::prelude::*;
 let open = Signal::new(false);
 let ui = col()
     .child(button_primary("Delete project").on_click(move |_| open.set(true)))
-    .child(dialog(
-        open,
-        "Delete project?",
-        "This cannot be undone.",
-        body("All files will be removed."),
-        row().gap(8.0).justify_end()
-            .child(button("Cancel").on_click(move |_| open.set(false)))
-            .child(button_destructive("Delete").on_click(move |_| open.set(false))),
-    ));
+    .child(
+        Dialog::new(open)
+            .title("Delete project?")
+            .description("This cannot be undone.")
+            .child(body("All files will be removed."))
+            .footer(button("Cancel").on_click(move |_| open.set(false)))
+            .footer(button_destructive("Delete").on_click(move |_| open.set(false))),
+    );
 # let _ = ui;
 ```
 
-`dialog(open, title, description, content, footer)` is modal, centered, closes on Escape and on
-a click outside, and keeps Tab inside. Pass `div()` for an empty content or footer.
-`dialog_with_width(open, width, ..)` sets the width (default 460).
+`Dialog::new(open)` is modal, centered, closes on Escape, on a click outside and with its ×
+button, and keeps Tab inside. Add what you need: `.title(..)`, `.description(..)`, content with
+`.child(..)` (several stack up), buttons with `.footer(..)` (bottom right, side by side) and
+`.width(..)` (default 460); leave out the rest. It is not an `Element` itself: pass it to
+`.child(..)`, or end a function that returns `Element` with `.into()`.
 
 ### Alert dialog *kit*
 
@@ -603,18 +604,31 @@ when there is no room. For menus with keyboard navigation use `dropdown_menu` (b
 use velt::prelude::*;
 
 let open = Signal::new(false);
+let filters_open = Signal::new(false);
 let drawer_open = Signal::new(false);
 let ui = col()
     .child(button("Edit profile").on_click(move |_| open.set(true)))
-    .child(sheet(open, SheetSide::Right, "Edit profile", "Changes are saved automatically.", col().child(text("…")), div()))
-    .child(sheet_with_size(Signal::new(false), SheetSide::Left, 280.0, "Filters", "", div(), div()))
-    .child(drawer(drawer_open, "Move goal", "Set your daily activity goal.", div(), button_primary("Submit")))
+    .child(
+        Sheet::new(open)
+            .title("Edit profile")
+            .description("Changes are saved automatically.")
+            .child(text("…")),
+    )
+    .child(Sheet::new(filters_open).side(SheetSide::Left).width(280.0).title("Filters"))
+    .child(
+        Sheet::drawer(drawer_open)
+            .title("Move goal")
+            .description("Set your daily activity goal.")
+            .footer(button_primary("Submit")),
+    )
     .child(hover_card(button_link("@velt"), col().gap(4.0).child(text("Velt")).child(muted("GPU-native UI in Rust"))));
 # let _ = ui;
 ```
 
-`sheet(open, side, title, description, content, footer)` slides in from `SheetSide::Right`
-(default), `Left`, `Top` or `Bottom`; `drawer(..)` is a bottom sheet with a handle;
+`Sheet::new(open)` slides in from `SheetSide::Right` (default); `.side(..)` picks `Left`, `Top`
+or `Bottom`, `.width(..)` sets the width of a side panel (default 400) and `.height(..)` the
+height of a top or bottom one (default: its content). `Sheet::drawer(open)` is a bottom sheet
+with a handle. Title, description, `.child(..)` and `.footer(..)` work as on `Dialog`.
 `hover_card(trigger, content)` opens after hovering briefly. All close on Escape and backdrop
 clicks and animate out.
 

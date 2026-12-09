@@ -8,11 +8,11 @@ use velt_core::{FxHashMap, Point, Signal, Spring};
 use super::{POP_IN, ghost_square, no_tab};
 use velt_ui::Key;
 use velt_ui::theme;
-use velt_ui::use_id;
 use velt_ui::*;
 use velt_ui::{Icon, icon};
 use velt_ui::{Placement, anchored_portal, viewport_portal};
 use velt_ui::{request_rebuild, set_timeout};
+use velt_ui::{use_id, use_id_at};
 
 // ------------------------------------------------------------------ Präsenz (Ausfahr-Animation)
 
@@ -86,7 +86,132 @@ pub enum SheetSide {
 
 const SHEET_EXIT: Duration = Duration::from_millis(300);
 
-/// Modales Seitenpanel (shadcn Sheet): Backdrop, Esc & Klick daneben schließen, fährt weich ein und aus.
+/// Modales Seitenpanel (shadcn Sheet): Backdrop, Esc & Klick daneben schließen, fährt weich ein
+/// und aus. Fehlende Teile (Beschreibung, Inhalt, Fußzeile) bleiben einfach weg.
+///
+/// ```ignore
+/// Sheet::new(open)
+///     .side(SheetSide::Left)
+///     .title("Filter")
+///     .child(checkbox(only_open, "Nur offene"))
+///     .footer(button_primary("Anwenden").on_click(move |_| open.set(false)))
+/// ```
+#[must_use = "ein Sheet erscheint erst als Kind: `.child(Sheet::new(open)…)`"]
+pub struct Sheet {
+    open: Signal<bool>,
+    side: SheetSide,
+    width: Option<f32>,
+    height: Option<f32>,
+    handle: bool,
+    title: String,
+    description: String,
+    content: Vec<Element>,
+    footer: Vec<Element>,
+    at: &'static std::panic::Location<'static>,
+}
+
+impl Sheet {
+    /// Panel von rechts, zu sehen, solange `open` wahr ist.
+    #[track_caller]
+    pub fn new(open: Signal<bool>) -> Sheet {
+        Sheet {
+            open,
+            side: SheetSide::Right,
+            width: None,
+            height: None,
+            handle: false,
+            title: String::new(),
+            description: String::new(),
+            content: Vec::new(),
+            footer: Vec::new(),
+            at: std::panic::Location::caller(),
+        }
+    }
+
+    /// Schublade von unten (vaul-Stil): runde obere Ecken, Griff, Inhalt zentriert.
+    #[track_caller]
+    pub fn drawer(open: Signal<bool>) -> Sheet {
+        let mut s = Sheet::new(open);
+        s.side = SheetSide::Bottom;
+        s.handle = true;
+        s
+    }
+
+    /// Seite, an der das Panel andockt (Standard: rechts).
+    pub fn side(mut self, side: SheetSide) -> Self {
+        self.side = side;
+        self
+    }
+
+    /// Breite eines Panels links oder rechts (Standard 400).
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = Some(width);
+        self
+    }
+
+    /// Höhe eines Panels oben oder unten (Standard: so hoch wie der Inhalt).
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = Some(height);
+        self
+    }
+
+    /// Überschrift (mit `velt dev` live änderbar).
+    #[track_caller]
+    pub fn title(mut self, title: &str) -> Self {
+        let p = velt_core::hot::str_at(std::panic::Location::caller(), "title", 0);
+        self.title = p.as_deref().unwrap_or(title).to_string();
+        self
+    }
+
+    /// Gedämpfte Zeile unter der Überschrift.
+    pub fn description(mut self, description: &str) -> Self {
+        self.description = description.to_string();
+        self
+    }
+
+    /// Inhalt; mehrfach aufrufen für mehrere Elemente untereinander.
+    pub fn child(mut self, el: impl Into<Element>) -> Self {
+        self.content.push(el.into());
+        self
+    }
+
+    /// Mehrere Inhalts-Elemente auf einmal.
+    pub fn children<I, E>(mut self, iter: I) -> Self
+    where
+        I: IntoIterator<Item = E>,
+        E: Into<Element>,
+    {
+        self.content.extend(iter.into_iter().map(Into::into));
+        self
+    }
+
+    /// Unten rechts, meist Buttons; mehrfach aufrufen für mehrere nebeneinander.
+    pub fn footer(mut self, el: impl Into<Element>) -> Self {
+        self.footer.push(el.into());
+        self
+    }
+}
+
+impl From<Sheet> for Element {
+    fn from(s: Sheet) -> Element {
+        let horizontal = matches!(s.side, SheetSide::Left | SheetSide::Right);
+        let size = if horizontal { s.width.unwrap_or(400.0) } else { s.height.unwrap_or(0.0) };
+        let mut content = s.content;
+        let content = match content.len() {
+            0 => div(),
+            1 => content.pop().unwrap_or_else(div),
+            _ => col().w_full().gap(12.0).children(content),
+        };
+        let footer = if s.footer.is_empty() { div() } else { row().w_full().justify_end().gap(8.0).children(s.footer) };
+        sheet_impl(s.open, s.side, size, s.handle, &s.title, &s.description, content, footer, s.at)
+    }
+}
+
+/// Altes Seitenpanel mit festen Teilen.
+#[deprecated(
+    since = "0.2.0",
+    note = "Sheet::new(open).side(..).title(..).description(..).child(..).footer(..) – leere Teile einfach weglassen"
+)]
 #[track_caller]
 pub fn sheet(
     open: Signal<bool>,
@@ -97,10 +222,15 @@ pub fn sheet(
     footer: Element,
 ) -> Element {
     let size = if matches!(side, SheetSide::Left | SheetSide::Right) { 400.0 } else { 0.0 };
-    sheet_impl(open, side, size, false, title_text, description, content, footer)
+    let at = std::panic::Location::caller();
+    sheet_impl(open, side, size, false, title_text, description, content, footer, at)
 }
 
-/// Wie [`sheet`] mit eigener Breite (links/rechts) bzw. Höhe (oben/unten; 0 = Inhaltshöhe).
+/// Altes Seitenpanel mit eigener Breite bzw. Höhe.
+#[deprecated(
+    since = "0.2.0",
+    note = "Sheet::new(open).side(..).width(..) bzw. .height(..), dann .title(..).child(..).footer(..)"
+)]
 #[track_caller]
 pub fn sheet_with_size(
     open: Signal<bool>,
@@ -111,16 +241,20 @@ pub fn sheet_with_size(
     content: Element,
     footer: Element,
 ) -> Element {
-    sheet_impl(open, side, size, false, title_text, description, content, footer)
+    let at = std::panic::Location::caller();
+    sheet_impl(open, side, size, false, title_text, description, content, footer, at)
 }
 
-/// Schublade von unten (vaul-Stil): runde obere Ecken, Griff, Inhalt zentriert.
+/// Alte Schublade von unten mit festen Teilen.
+#[deprecated(since = "0.2.0", note = "Sheet::drawer(open).title(..).description(..).child(..).footer(..)")]
 #[track_caller]
 pub fn drawer(open: Signal<bool>, title_text: &str, description: &str, content: Element, footer: Element) -> Element {
-    sheet_impl(open, SheetSide::Bottom, 0.0, true, title_text, description, content, footer)
+    let at = std::panic::Location::caller();
+    sheet_impl(open, SheetSide::Bottom, 0.0, true, title_text, description, content, footer, at)
 }
 
-#[track_caller]
+/// `at`: Aufrufstelle in der App – sie hält den Ausfahr-Zustand, auch wenn das Sheet über den
+/// Builder entsteht (`From<Sheet>` ist kein `#[track_caller]`).
 #[allow(clippy::too_many_arguments)]
 fn sheet_impl(
     open: Signal<bool>,
@@ -131,8 +265,9 @@ fn sheet_impl(
     description: &str,
     content: Element,
     footer: Element,
+    at: &'static std::panic::Location<'static>,
 ) -> Element {
-    let id = use_id();
+    let id = use_id_at(at);
     let (render, leaving) = presence(id, open.get(), SHEET_EXIT);
     if !render {
         return div().hidden(true);

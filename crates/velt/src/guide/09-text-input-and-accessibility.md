@@ -186,6 +186,6 @@ let help = input(Signal::new(String::new()), "Email").aria_description("We never
 | `.tooltip(s)` | hover tooltip |
 
 Checklist: every icon-only control has an `aria_label`; custom toggles set `aria_checked`;
-dialogs use `dialog(..)` or a modal portal; nothing important is conveyed by color alone;
+dialogs use `Dialog` or a modal portal; nothing important is conveyed by color alone;
 everything clickable is reachable with Tab. Roles, labels and checked/selected states also
 appear in `--dump-tree`, so agents can verify them headless.

@@ -97,9 +97,8 @@ fn on_change_an_auswahl_widgets() {
 /// `toaster()` noch einhängt.
 #[test]
 fn toasts_ohne_toaster() {
-    let mut app = TestApp::new(|_| {
-        col().p(16.0).child(button_primary("Save").on_click(|_| toast_success("Saved to disk")))
-    });
+    let mut app =
+        TestApp::new(|_| col().p(16.0).child(button_primary("Save").on_click(|_| toast_success("Saved to disk"))));
     app.click("Save");
     app.assert_visible("Saved to disk");
 
@@ -109,5 +108,40 @@ fn toasts_ohne_toaster() {
     });
     old.click("Save");
     assert_eq!(old.find_all("Saved again").len(), 1, "genau ein Stapel");
+    app.assert_no_errors();
+}
+
+/// `Dialog` und `Sheet` als Builder: weggelassene Teile fehlen, Fußzeile rechts, Esc schließt.
+#[test]
+fn dialog_und_sheet_builder() {
+    let dialog_open = Signal::new(true);
+    let sheet_open = Signal::new(false);
+    let mut app = TestApp::new(move |_| {
+        col()
+            .p(16.0)
+            .child(button("Open sheet").on_click(move |_| sheet_open.set(true)))
+            .child(
+                Dialog::new(dialog_open)
+                    .title("Delete project?")
+                    .footer(button("Cancel").on_click(move |_| dialog_open.set(false)))
+                    .footer(button_destructive("Delete")),
+            )
+            .child(Sheet::new(sheet_open).side(SheetSide::Left).width(300.0).title("Filters").child(text("Only open")))
+    })
+    .size(900.0, 600.0);
+    let cancel = app.find("Cancel").bounds;
+    let delete = app.find("Delete").bounds;
+    assert!(delete.x > cancel.x, "Fußzeile nebeneinander");
+    let dialog = app.find("role:dialog").bounds;
+    assert!((dialog.x + dialog.w - (delete.x + delete.w)) < 30.0, "rechtsbündig: {dialog:?} / {delete:?}");
+    app.press("Escape");
+    app.assert_gone("Delete project?");
+
+    app.click("Open sheet");
+    app.assert_visible("Only open");
+    let filters = app.find("Filters").bounds;
+    assert!(filters.x < 100.0, "Sheet dockt links an: {filters:?}");
+    app.press("Escape").wait_ms(400);
+    app.assert_gone("Only open");
     app.assert_no_errors();
 }

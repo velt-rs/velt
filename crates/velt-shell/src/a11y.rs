@@ -255,7 +255,7 @@ mod tests {
     use velt_core::{Signal, Size};
     use velt_render::{GlyphAtlas, Scene};
     use velt_text::TextSystem;
-    use velt_ui::widgets::{button_primary, checkbox, dialog, input, title};
+    use velt_ui::widgets::{Dialog, button_primary, checkbox, input, title};
     use velt_ui::{Cx, Element, col, row, text};
 
     /// Der Baum muss von AccessKit (wie von VoiceOver/Narrator) ohne Fehler übernommen werden.
@@ -279,7 +279,7 @@ mod tests {
                 .child(button_primary("Erhöhen").on_click(n.inc()))
                 .child(checkbox(ok, "Newsletter"))
                 .child(input(name, "Name"))
-                .child(dialog(open, "Dialog", "", col(), row().child(button_primary("OK"))))
+                .child(Dialog::new(open).title("Dialog").footer(row().child(button_primary("OK"))))
         };
         for _ in 0..3 {
             ui.frame(&mut view, &mut scene, &mut atlas);

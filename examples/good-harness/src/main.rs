@@ -1288,7 +1288,13 @@ fn update_modal_view(s: AppState) -> Element {
                 .on_click(move |_| trigger_update_install(s))
         });
 
-    dialog_with_width(s.update_modal, 550.0, &heading_str, &desc_str, content, footer)
+    Dialog::new(s.update_modal)
+        .width(550.0)
+        .title(&heading_str)
+        .description(&desc_str)
+        .child(content)
+        .footer(footer)
+        .into()
 }
 
 fn kv_line(k: &str, v: String) -> Element {

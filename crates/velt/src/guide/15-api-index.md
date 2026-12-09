@@ -272,8 +272,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 
 | Item | Description |
 |---|---|
-| `dialog(open, title, description, content, footer)` | modal dialog |
-| `dialog_with_width(open, width, ..)` | modal dialog with a custom width |
+| `Dialog` | modal dialog: `Dialog::new(open).title(..).description(..).child(..).footer(..).width(..)` |
 | `alert_dialog(open, title, description)` | *kit* confirmation dialog that ignores clicks outside |
 | `AlertDialog` | *kit* builder: `action`, `cancel`, `destructive` |
 | `command(items)` | *kit* searchable command list |
@@ -281,10 +280,9 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `CommandItem` | *kit* command: `new(label, action)`, `group`, `icon`, `shortcut`, `keywords`, `disabled` |
 | `popover(open, trigger, placement, content)` | floating panel next to a trigger; the trigger toggles it, click outside / Escape close it |
 | `menu_item(icon, label, shortcut)` | row for menus and popovers |
-| `sheet(open, side, title, description, content, footer)` | *kit* panel sliding in from a side |
-| `sheet_with_size(open, side, size, ..)` | *kit* sheet with a custom width/height |
+| `Sheet` | *kit* panel sliding in from a side: `Sheet::new(open).side(..).width(..)` / `.height(..)`, then `title`, `description`, `child`, `footer` |
 | `SheetSide` | *kit* `Right`, `Left`, `Top`, `Bottom` |
-| `drawer(open, title, description, content, footer)` | *kit* bottom sheet with handle |
+| `Sheet::drawer(open)` | *kit* bottom sheet with handle |
 | `hover_card(trigger, content)` | *kit* card shown while hovering the trigger |
 | `dropdown_menu(trigger, entries)` | *kit* menu opening below a trigger, keyboard navigable |
 | `dropdown_menu_with(open, placement, trigger, entries)` | *kit* dropdown menu with your own open state |
