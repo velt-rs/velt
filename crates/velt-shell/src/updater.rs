@@ -5,6 +5,12 @@
 //! - Prüft nach Wunsch automatisch im Hintergrund auf signierte Ed25519-Releases
 //!   und lädt auf Wunsch bsdiff-Deltas direkt im Hintergrund (`auto_download`).
 //! - Atomarer Bundle-Tausch (`renamex_np`) + Ein-Klick-Neustart (`relaunch_app()`).
+//!
+//! Konfiguration: `App::updater(..)`, sonst die Info.plist des `.app`-Bundles, sonst die Werte,
+//! die `velt bundle --update-url … --update-key …` beim Bauen einbettet (alle Systeme).
+//! Installieren geht nur im macOS-`.app`-Bundle; unter Windows und Linux meldet der Updater neue
+//! Versionen nur (`UpdateStatus::Available`), `install_update()` endet dort mit einem Fehler,
+//! der das sagt.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -95,7 +101,7 @@ pub fn update_status() -> UpdateStatus {
     state().status.lock().map(|g| g.clone()).unwrap_or_default()
 }
 
-/// Ist ein Updater (via `App::updater`, `Info.plist` oder `VELT_UPDATE_URL`) konfiguriert?
+/// Ist ein Updater konfiguriert (`App::updater`, Info.plist oder beim Bauen eingebettet)?
 pub fn update_configured() -> bool {
     state().cfg.lock().map(|g| g.is_some()).unwrap_or(false)
 }
@@ -160,13 +166,13 @@ pub(crate) fn configure(mut cfg: UpdaterConfig) {
     }
 }
 
-/// Versucht automatisch aus der `Info.plist` des laufenden `.app`-Bundles zu konfigurieren,
-/// falls `App::updater(...)` nicht explizit aufgerufen wurde.
+/// Konfiguriert aus der `Info.plist` des laufenden `.app`-Bundles oder aus den Werten, die
+/// `velt bundle` beim Bauen eingebettet hat – falls `App::updater(...)` nicht aufgerufen wurde.
 pub(crate) fn configure_from_bundle_if_needed() {
     if update_configured() {
         return;
     }
-    if let Some(vcfg) = velt_update::Config::from_bundle() {
+    if let Some(vcfg) = velt_update::Config::from_bundle().or_else(velt_update::Config::embedded) {
         configure(UpdaterConfig {
             app_id: vcfg.app_id,
             current_version: vcfg.current_version,
@@ -281,7 +287,9 @@ pub fn check_for_updates() {
         let updater = velt_update::Updater::new(vcfg.clone());
         match updater.check() {
             Ok(Some(info)) => {
-                if auto_download_enabled() {
+                // Automatisch laden nur, wo installiert werden kann (macOS-.app). Unter Windows,
+                // Linux und ohne Bundle bleibt es bei `Available` statt eines Fehlers.
+                if auto_download_enabled() && vcfg.bundle().is_ok() {
                     run_download_and_install(vcfg, info);
                 } else {
                     let (bundle_bytes, delta_bytes) = estimate_sizes(&vcfg, &info);

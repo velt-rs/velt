@@ -16,14 +16,30 @@
 //! - **Rollback:** Die neue Version ist auf Probe, bis [`mark_healthy`] sie bestätigt.
 //!   Startet sie zweimal, ohne gesund zu werden, tauscht [`startup_guard`] das Backup zurück.
 //!
+//! ## Systeme
+//!
+//! | | macOS (`.app`-Bundle) | Windows, Linux |
+//! |---|---|---|
+//! | Prüfen ([`Updater::check`]): signiertes Manifest, Version, Notes | ja | ja |
+//! | Laden, Installieren, Rollback ([`Updater::download`], [`Staged::install`]) | ja | nein |
+//!
+//! Installiert wird nur in ein `.app`-Bundle. Unter Windows und Linux meldet der Updater neue
+//! Versionen (zum Beispiel mit einem Download-Link in der App); eingespielt werden sie dort mit
+//! dem Installer bzw. Paket aus `velt bundle`. [`Updater::download`] endet dort mit
+//! [`Error::Config`], bevor etwas geladen wird.
+//!
+//! Konfiguration: [`Config::from_bundle`] liest die Info.plist (macOS), [`Config::embedded`] die
+//! Werte, die `velt bundle --update-url … --update-key …` beim Bauen ins Programm einbettet
+//! (alle Systeme), [`Config::new`] nimmt sie direkt.
+//!
 //! ## In der App
 //!
 //! ```ignore
 //! use velt::prelude::*;
 //!
 //! fn main() {
-//!     // URL, Schlüssel, Bundle-ID und Version stehen in der Info.plist (von `velt bundle`).
-//!     let update = velt_update::Config::from_bundle();
+//!     // URL, Schlüssel, Bundle-ID und Version: Info.plist bzw. beim Bauen eingebettet (`velt bundle`).
+//!     let update = velt_update::Config::from_bundle().or_else(velt_update::Config::embedded);
 //!     if let Some(cfg) = &update {
 //!         velt_update::startup_guard(cfg); // ganz am Anfang: ggf. Rollback + Neustart
 //!     }
@@ -144,14 +160,36 @@ impl Config {
     }
 
     /// Liest alles aus der Info.plist des laufenden Bundles (`CFBundleIdentifier`,
-    /// `CFBundleShortVersionString`, `VeltUpdateURL`, `VeltUpdatePublicKey` – schreibt
-    /// `velt bundle` aus `Velt.toml`). `None`, wenn die App nicht als Bundle läuft
-    /// (z. B. `cargo run`) oder keine Updates konfiguriert sind.
+    /// `CFBundleShortVersionString`, `VeltUpdateURL`, `VeltUpdatePublicKey` – die letzten beiden
+    /// schreibt `velt bundle --update-url … --update-key …`). `None`, wenn die App nicht als
+    /// Bundle läuft (z. B. `cargo run`) oder keine Updates konfiguriert sind.
     pub fn from_bundle() -> Option<Config> {
         let exe = std::env::current_exe().ok()?;
         let exe = fs::canonicalize(&exe).unwrap_or(exe);
         let bundle = bundle_of_exe(&exe)?;
         Config::from_bundle_path(&bundle).ok()
+    }
+
+    /// Beim Bauen eingebettet: `velt bundle --update-url … --update-key …` setzt
+    /// `VELT_BUNDLE_APP_ID`, `VELT_BUNDLE_VERSION`, `VELT_BUNDLE_UPDATE_URL` und
+    /// `VELT_BUNDLE_UPDATE_KEY` für den Release-Build. Gibt es auf allen Systemen – unter Windows
+    /// und Linux ist das der Platz der Info.plist. `None`, wenn nicht alle vier gesetzt waren
+    /// (z. B. `cargo build`) oder der Schlüssel ungültig ist.
+    pub fn embedded() -> Option<Config> {
+        Config::from_parts(
+            option_env!("VELT_EMBEDDED_APP_ID"),
+            option_env!("VELT_EMBEDDED_VERSION"),
+            option_env!("VELT_EMBEDDED_UPDATE_URL"),
+            option_env!("VELT_EMBEDDED_UPDATE_KEY"),
+        )
+    }
+
+    fn from_parts(app_id: Option<&str>, version: Option<&str>, url: Option<&str>, key: Option<&str>) -> Option<Config> {
+        fn some(v: Option<&str>) -> Option<&str> {
+            v.map(str::trim).filter(|v| !v.is_empty())
+        }
+        let key = PublicKey::from_base64(some(key)?).ok()?;
+        Some(Config::new(some(app_id)?, some(version)?, some(url)?, key))
     }
 
     /// Wie [`Config::from_bundle`], aber für ein beliebiges Bundle (Werkzeuge, Tests).
@@ -178,12 +216,7 @@ impl Config {
         let exe =
             std::env::current_exe().map_err(|e| Error::Config(format!("eigenes Programm nicht gefunden: {e}")))?;
         let exe = fs::canonicalize(&exe).unwrap_or(exe);
-        bundle_of_exe(&exe).ok_or_else(|| {
-            Error::Config(format!(
-                "{} liegt in keinem .app-Bundle – Updates gehen nur für gebündelte Apps",
-                exe.display()
-            ))
-        })
+        bundle_of_exe(&exe).ok_or_else(|| Error::Config(not_installable(&exe)))
     }
 
     /// Ordner mit dem Update-Zustand dieser App (gerätebezogen, wandert nicht mit dem Profil):
@@ -204,6 +237,21 @@ impl Config {
             Error::Config("kein Benutzerordner für den Update-Zustand (HOME/USERPROFILE fehlt)".into())
         })?;
         Ok(base.join(&self.app_id))
+    }
+}
+
+/// Warum hier nichts installiert wird – ehrlich je System.
+fn not_installable(exe: &Path) -> String {
+    if cfg!(target_os = "macos") {
+        format!(
+            "{} liegt in keinem .app-Bundle – Updates installiert der Updater nur in gebündelte Apps \
+             (`velt bundle`)",
+            exe.display()
+        )
+    } else {
+        "Updates installiert Velt 0.2 nur in macOS-.app-Bundles – unter Windows und Linux die neue \
+         Version mit dem Installer bzw. Paket einspielen (der Updater meldet sie nur)"
+            .to_string()
     }
 }
 
@@ -951,6 +999,45 @@ mod tests {
         let key = SigningKey::from_seed([1; 32]).public_key();
         for id in ["../evil", "a/b", "..", "", "C:\\x"] {
             assert!(Config::new(id, "1.0.0", "file:///x", key).state_dir().is_err(), "{id:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod embedded_tests {
+    use super::*;
+
+    #[test]
+    fn embedded_config_needs_all_four_values() {
+        let key = SigningKey::from_seed([7; 32]).public_key().to_base64();
+        let cfg = Config::from_parts(
+            Some("com.example.notes"),
+            Some("1.2.0"),
+            Some("https://u.example/manifest.json"),
+            Some(&format!(" {key}\n")),
+        )
+        .unwrap();
+        assert_eq!((cfg.app_id.as_str(), cfg.current_version.as_str()), ("com.example.notes", "1.2.0"));
+        assert_eq!(cfg.manifest_url, "https://u.example/manifest.json");
+        assert_eq!(cfg.public_key.to_base64(), key);
+        assert!(Config::from_parts(None, Some("1"), Some("u"), Some(&key)).is_none());
+        assert!(Config::from_parts(Some("a"), Some(" "), Some("u"), Some(&key)).is_none());
+        assert!(Config::from_parts(Some("a"), Some("1"), Some("u"), Some("kein-schlüssel")).is_none());
+        // Ohne `velt bundle --update-url …` ist nichts eingebettet.
+        if option_env!("VELT_EMBEDDED_UPDATE_URL").is_none() {
+            assert!(Config::embedded().is_none());
+        }
+    }
+
+    #[test]
+    fn plain_binaries_get_an_honest_error() {
+        let key = SigningKey::from_seed([7; 32]).public_key();
+        let e = Config::new("a", "1", "u", key).bundle().expect_err("Testprogramm liegt in keinem .app-Bundle");
+        let text = e.to_string();
+        if cfg!(target_os = "macos") {
+            assert!(text.contains(".app-Bundle"), "{text}");
+        } else {
+            assert!(text.contains("nur in macOS") && text.contains("Installer"), "{text}");
         }
     }
 }
