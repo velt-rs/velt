@@ -12,6 +12,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `App` | the application: `App::new(view).title(..).size(w, h).min_size(w, h).locale(..).run()` |
 | `Cx` | context passed to the view: `viewport()`, `window()`, `time()`, `theme()`, `stats()` |
 | `wake_ui()` | wake the UI thread and rebuild; callable from any thread |
+| `spawn_bg(f)` | run `f` on a background thread, then `wake_ui()`; no feature needed |
 | `request_rebuild()` | rebuild the view on the next frame |
 | `request_frame()` | repaint the next frame without rebuilding |
 | `set_timeout(after, f)` | run `f` once on the UI thread after a delay (does not rebuild by itself) |
@@ -24,8 +25,9 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `FrameStats` | timings of the last frame (build, layout, paint, fps) |
 | `report_error(msg)` | show an error banner and pass the message to the error hook |
 | `set_error_hook(f)` | receive every caught panic and reported error (logging) |
-| `cloud` | module: `spawn_bg`, and with feature `cloud`: `http_get`, `http_post_json`, `pref_*`, `prefs_*` |
+| `cloud` | module: `spawn_bg` (same as above), and with feature `cloud`: `http_get`, `http_post_json`, `pref_*`, `prefs_*` |
 | `os` | module: native file dialogs, `open_path`, dropped files, `haptic` |
+| `clipboard` | module: `set(text)`, `get()` → `Option<String>`; plain text, `None` without a display |
 
 ## State and hooks
 
@@ -150,6 +152,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `text_input(value, placeholder)` | same as `input` |
 | `textarea(value, placeholder)` | multi-line text field |
 | `search_input(value, placeholder)` | text field with a search icon |
+| `raw_input(value, placeholder: String)` | unstyled text field, the base for your own input widgets |
 | `checkbox(checked, label)` | checkbox with label (`Signal<bool>`) |
 | `switch(on)` | on/off switch (`Signal<bool>`) |
 | `toggle(on)` | same as `switch` |
@@ -285,6 +288,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `Rule` | `Required`, `MinLen`, `MaxLen`, `Email`, `Number`, `Range`, `Custom` |
 | `validate(value, rules)` | check one value: `Ok(())` or the error message |
 | `form_valid(fields)` | `true` if all fields pass, without showing errors |
+| `parse_number(text)` | number from user input: `1.234,5`, `1234.5`, `1 234,5` → `Some(1234.5)` |
 
 ## Translations
 
@@ -333,8 +337,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 
 ## Outside the prelude
 
-`velt::ui::clipboard` (`set`, `get`), `velt::ui::raw_input` (unstyled text field),
-`velt::ui::form::parse_number`, `velt::paths` (per-OS config/data/state/cache folders,
-`write_atomic`), `velt::secrets` (feature `secrets`), `velt::update`
-(feature `updater`: the low-level update crate), `velt::kit` (the whole component kit),
-and the engine crates `velt::core`, `velt::ui`, `velt::render`, `velt::text_engine`.
+`velt::paths` (per-OS config/data/state/cache folders, `write_atomic`), `velt::secrets`
+(feature `secrets`), `velt::update` (feature `updater`: the low-level update crate), `velt::kit`
+(the whole component kit), and the engine crates `velt::core`, `velt::ui`, `velt::render`,
+`velt::text_engine`.

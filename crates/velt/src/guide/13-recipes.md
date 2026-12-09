@@ -461,7 +461,7 @@ fn main() {
         let load = move |_: &EventCx| {
             users.set(Load::Loading);
             let tx = tx.clone();
-            cloud::spawn_bg(move || {
+            spawn_bg(move || {
                 let _ = tx.send(fetch_users());
             });
         };
@@ -706,7 +706,7 @@ fn file_row(name: String, files: Signal<Vec<String>>) -> Element {
     let entries = |name: &str| {
         let (copy_name, delete_name) = (name.to_string(), name.to_string());
         vec![
-            MenuEntry::item("Copy name").icon(Icon::Copy).on_select(move || velt::ui::clipboard::set(&copy_name)),
+            MenuEntry::item("Copy name").icon(Icon::Copy).on_select(move || clipboard::set(&copy_name)),
             MenuEntry::separator(),
             MenuEntry::item("Delete").glyph(Glyph::Trash).destructive().on_select(move || {
                 files.update(|v| v.retain(|f| *f != delete_name));
@@ -876,7 +876,7 @@ fn api_key_field(key: &str) -> Element {
         .child(code_inline(key))
         .child(
             icon_button_vec(Icon::Copy).aria_label("Copy API key").tooltip("Copy").on_click(move |_| {
-                velt::ui::clipboard::set(&value);
+                clipboard::set(&value);
                 toast_success("Copied to clipboard");
             }),
         )

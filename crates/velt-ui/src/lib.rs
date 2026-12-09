@@ -42,7 +42,7 @@ pub use element::{
     Element, Enter, Handlers, IntoText, canvas, col, div, grid, raw_input, row, scroll, spacer, stack, text,
     virtual_list,
 };
-pub use form::{Form, Rule, form_valid, use_form, validate};
+pub use form::{Form, Rule, form_valid, parse_number, use_form, validate};
 pub use i18n::{format_number, locale, set_locale, tr, tr_n};
 pub use icons::{Icon, IconSpec, icon};
 pub use image::{DecodedImage, ImageFit, ImageSpec, MAX_IMAGE_PX, decode_image, image_bytes, image_file, image_rgba};

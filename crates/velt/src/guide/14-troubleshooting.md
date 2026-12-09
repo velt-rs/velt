@@ -83,7 +83,7 @@ with `.tw_dyn(&format!("p-{n}"))`.
 
 ### "`*const …` cannot be sent between threads safely" (E0277)
 
-`Signal` is `!Send`: it cannot move into `std::thread::spawn` or `cloud::spawn_bg`. Send the
+`Signal` is `!Send`: it cannot move into `std::thread::spawn` or `spawn_bg`. Send the
 result back through a channel and set the signal on the UI thread
 ([State and data](crate::guide::state_and_data)).
 
@@ -127,7 +127,7 @@ dependency.
 | Toasts never appear | no `toaster()` in the tree | add `toaster()` once at the root (`stack().child(content).child(toaster())`) |
 | Focus, animations or input text jump between list rows | elements identified by position | `.key(item.id)` on rows; wrap rows that call `use_state` in `with_key(id, \|\| ..)` |
 | Component state belongs to the wrong item after a condition changes | `use_state` identity is the call site plus call order | call hooks unconditionally, or wrap in `with_key` |
-| Background result never shows | UI not woken | use `cloud::spawn_bg` (wakes automatically) or call `wake_ui()` after sending |
+| Background result never shows | UI not woken | use `spawn_bg` (wakes automatically) or call `wake_ui()` after sending |
 | `set_timeout` callback seems to do nothing | timers don't rebuild by themselves | set a signal or call `request_rebuild()` inside |
 | `.w_pct(50.0)` is huge | percent helpers take fractions | `.w_pct(0.5)` |
 | `.rounded()` didn't round the corners | `rounded()` selects the rounded font family | `.radius(8.0)`, `.squircle(12.0)`, `.rounded_full()` |

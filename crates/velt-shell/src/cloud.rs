@@ -29,13 +29,8 @@ fn agent() -> &'static ureq::Agent {
     })
 }
 
-/// Führt eine Arbeit im Hintergrund-Thread aus und weckt anschließend das UI-Fenster auf.
-pub fn spawn_bg(f: impl FnOnce() + Send + 'static) {
-    std::thread::spawn(move || {
-        f();
-        crate::wake_ui();
-    });
-}
+/// Hintergrund-Arbeit, die danach die UI weckt – siehe [`crate::spawn_bg`] (dort auch ohne `cloud::`).
+pub use crate::spawn_bg;
 
 /// Synchrones HTTP GET (aus `spawn_bg` aufrufen) mit optionalen Headern.
 #[cfg(feature = "cloud")]

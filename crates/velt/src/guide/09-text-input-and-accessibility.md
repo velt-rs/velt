@@ -61,8 +61,20 @@ cursor.
 AltGr characters on Windows (`@`, `€`, `ł` … which Windows reports as Ctrl+Alt) are typed, not
 treated as shortcuts. Alt+←/→ is left to the app on Windows/Linux (the router's back/forward).
 
-Build your own input widgets on `velt::ui::raw_input(value, placeholder)`, an unstyled field
-without border, height or focus ring.
+Build your own input widgets on `raw_input(value, placeholder)`, an unstyled field
+without border, height or focus ring:
+
+```rust
+use velt::prelude::*;
+
+let query = Signal::new(String::new());
+let filter = row()
+    .gap(6.0)
+    .items_center()
+    .child(icon(Icon::Search))
+    .child(raw_input(query, "Filter …".into()).grow(1.0));
+# let _ = filter;
+```
 
 ## Focus and Tab order
 

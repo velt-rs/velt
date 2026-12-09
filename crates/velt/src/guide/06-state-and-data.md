@@ -110,7 +110,7 @@ The view function must not have side effects. Put them where the change happens:
 |---|---|
 | react to a user action | the event handler (`on_click`, `on_change`, `on_submit`, `on_select`) |
 | run something later or repeatedly | `set_timeout(duration, ..)` |
-| do blocking work (network, disk, CPU) | a background thread (`cloud::spawn_bg`) + channel |
+| do blocking work (network, disk, CPU) | a background thread (`spawn_bg`) + channel |
 | run once when a component first appears | the `use_state` initializer: `use_state(\|\| start_loading())` |
 | keep two signals in sync | one function that sets both, used by every handler |
 
@@ -174,7 +174,7 @@ fn main() {
                 status.set("loading …".into());
                 let tx = tx.clone();
                 // 2. Blocking work off the UI thread; spawn_bg calls wake_ui() when it returns.
-                cloud::spawn_bg(move || {
+                spawn_bg(move || {
                     std::thread::sleep(Duration::from_millis(500)); // e.g. an HTTP request
                     let _ = tx.send("done".into());
                 });
@@ -184,8 +184,8 @@ fn main() {
 }
 ```
 
-- `cloud::spawn_bg(f)` is `std::thread::spawn` plus `wake_ui()` at the end; it is always
-  available (no feature needed).
+- `spawn_bg(f)` is `std::thread::spawn` plus `wake_ui()` at the end; it needs no feature
+  (`cloud::spawn_bg` is the same function).
 - `wake_ui()` can be called from any thread at any time (e.g. for every chunk of a stream).
 - Use your own threads or thread pools the same way: send, then `wake_ui()`.
 - Async runtimes (Tokio …) work the same: run them on their own threads, send results through
@@ -199,7 +199,7 @@ A complete loading state with a spinner is in [Recipes](crate::guide::recipes).
 # velt::__doc_cloud! {
 use velt::prelude::*;
 
-cloud::spawn_bg(|| {
+spawn_bg(|| {
     match cloud::http_get("https://api.github.com/repos/rust-lang/rust", &[("User-Agent", "velt-app")]) {
         Ok(body) => println!("{} bytes", body.len()),
         Err(e) => eprintln!("request failed: {e}"),
@@ -261,7 +261,7 @@ secrets::delete("dev.example.notes", "openai").expect("keychain");
 ```
 
 Calls can block briefly or show a system prompt the first time — move them to
-`cloud::spawn_bg` if needed.
+`spawn_bg` if needed.
 
 ## Files, drag and drop, clipboard
 
@@ -282,8 +282,8 @@ for dropped in os::take_dropped_files() {
     println!("dropped {}", dropped.display());
 }
 
-velt::ui::clipboard::set("copied text");
-let pasted: Option<String> = velt::ui::clipboard::get();
+clipboard::set("copied text");
+let pasted: Option<String> = clipboard::get();
 # let _ = (open_button, save_button, reveal, pasted);
 ```
 

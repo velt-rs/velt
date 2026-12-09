@@ -70,6 +70,15 @@ pub fn wake_ui() {
     }
 }
 
+/// Führt eine Arbeit im Hintergrund-Thread aus und weckt anschließend das UI-Fenster auf.
+/// Braucht kein Feature (früher nur als `cloud::spawn_bg` erreichbar, dort weiter vorhanden).
+pub fn spawn_bg(f: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(move || {
+        f();
+        wake_ui();
+    });
+}
+
 type View = Box<dyn FnMut(&mut Cx) -> Element>;
 
 /// Eine Velt-App.
