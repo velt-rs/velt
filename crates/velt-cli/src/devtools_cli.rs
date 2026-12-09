@@ -774,18 +774,46 @@ fn follow_logs(client: &mut Client, mut req: Value) -> ExitCode {
         }
         let result = resp.get("result").cloned().unwrap_or(Value::Null);
         print_logs(&result);
-        let last = result.get("last").and_then(Value::as_u64).unwrap_or(0);
         if let Some(o) = req.as_object_mut() {
-            o.insert("since".into(), (last + 1).into());
+            o.insert("since".into(), next_since(&result).into());
         }
         let _ = io::stdout().flush();
         std::thread::sleep(Duration::from_millis(400));
     }
 }
 
+/// `since` für die nächste Abfrage beim Mitlesen. `since` ist exklusiv (die App liefert Einträge
+/// mit `seq > since`), also genau die letzte gesehene Nummer – nicht +1, sonst fehlt jeweils der
+/// nächste Eintrag. Hat `limit` gekappt, geht es nach dem letzten gezeigten Eintrag weiter.
+pub(crate) fn next_since(result: &Value) -> u64 {
+    let last = result.get("last").and_then(Value::as_u64).unwrap_or(0);
+    let shown = result
+        .get("entries")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.get("seq").and_then(Value::as_u64))
+        .max();
+    match shown {
+        Some(seq) if seq < last => seq,
+        _ => last,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn following_logs_misses_nothing() {
+        // Einträge 5 und 6 gezeigt, 6 ist der letzte: weiter ab „nach 6“ – Eintrag 7 kommt als Nächstes.
+        let r = json!({"entries": [{"seq": 5}, {"seq": 6}], "last": 6});
+        assert_eq!(next_since(&r), 6);
+        // Nichts Passendes (Level-Filter), aber neue Nummern: weiter hinter der letzten.
+        assert_eq!(next_since(&json!({"entries": [], "last": 9})), 9);
+        // `limit` hat gekappt (bis 8 gezeigt, 12 vergeben): ab 8 weiterlesen, nichts überspringen.
+        assert_eq!(next_since(&json!({"entries": [{"seq": 7}, {"seq": 8}], "last": 12})), 8);
+    }
 
     fn req(args: &[&str]) -> Result<Value, String> {
         let mut a = Args { rest: args.iter().map(|s| s.to_string()).collect() };

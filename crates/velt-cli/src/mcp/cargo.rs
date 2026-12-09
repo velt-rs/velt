@@ -268,8 +268,25 @@ pub(crate) fn parse_tests(lines: &[String]) -> TestSummary {
     t
 }
 
-/// Pakete mit Binaries im Projekt (`cargo metadata`): (Paket, Binary).
-pub(crate) fn binaries(dir: &Path) -> Result<Vec<(String, String)>, String> {
+/// Ein startbares Ziel: ein Binary – oder bei UI-Paketen ohne Binary (`velt new --template
+/// plugin`) ein Beispiel wie `examples/demo.rs`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Runnable {
+    pub package: String,
+    pub name: String,
+    pub example: bool,
+}
+
+impl Runnable {
+    /// `-p <paket> --bin <name>` bzw. `-p <paket> --example <name>`.
+    pub fn cargo_args(&self) -> [String; 4] {
+        let kind = if self.example { "--example" } else { "--bin" };
+        ["-p".into(), self.package.clone(), kind.into(), self.name.clone()]
+    }
+}
+
+/// Binaries und Beispiele des Projekts (`cargo metadata`).
+pub(crate) fn runnables(dir: &Path) -> Result<Vec<Runnable>, String> {
     let out = Command::new(cargo_bin())
         .args(["metadata", "--no-deps", "--format-version", "1"])
         .current_dir(dir)
@@ -281,40 +298,61 @@ pub(crate) fn binaries(dir: &Path) -> Result<Vec<(String, String)>, String> {
         return Err(format!("cargo metadata in {} fehlgeschlagen: {}", dir.display(), err.trim()));
     }
     let v: Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("cargo metadata: {e}"))?;
-    let mut bins = Vec::new();
-    for p in v.get("packages").and_then(Value::as_array).into_iter().flatten() {
+    Ok(runnables_in(&v))
+}
+
+fn runnables_in(metadata: &Value) -> Vec<Runnable> {
+    let mut out = Vec::new();
+    for p in metadata.get("packages").and_then(Value::as_array).into_iter().flatten() {
         let pkg = p.get("name").and_then(Value::as_str).unwrap_or("");
         for t in p.get("targets").and_then(Value::as_array).into_iter().flatten() {
-            let is_bin = t.get("kind").and_then(Value::as_array).is_some_and(|k| k.iter().any(|x| x == "bin"));
-            if is_bin && let Some(name) = t.get("name").and_then(Value::as_str) {
-                bins.push((pkg.to_string(), name.to_string()));
+            let kind = |k: &str| t.get("kind").and_then(Value::as_array).is_some_and(|ks| ks.iter().any(|x| x == k));
+            let (bin, example) = (kind("bin"), kind("example"));
+            if (bin || example)
+                && let Some(name) = t.get("name").and_then(Value::as_str)
+            {
+                out.push(Runnable { package: pkg.to_string(), name: name.to_string(), example: !bin });
             }
         }
     }
-    Ok(bins)
+    out
 }
 
-/// Welches Binary? `want` (Paket- oder Binary-Name), sonst das Paket im Ordner, sonst das einzige.
-pub(crate) fn pick_binary(dir: &Path, want: Option<&str>) -> Result<(String, String), String> {
-    let bins = binaries(dir)?;
-    let names = || bins.iter().map(|(_, b)| b.as_str()).collect::<Vec<_>>().join(", ");
+/// Welches Ziel? `want` (Binary-, Paket- oder Beispielname), sonst das Binary des Pakets im
+/// Ordner, sonst das einzige Binary – und ohne jedes Binary die Demo (`examples/demo.rs`).
+pub(crate) fn pick_binary(dir: &Path, want: Option<&str>) -> Result<Runnable, String> {
+    choose(&runnables(dir)?, package_name(dir).as_deref(), want, dir)
+}
+
+fn choose(all: &[Runnable], pkg: Option<&str>, want: Option<&str>, dir: &Path) -> Result<Runnable, String> {
+    let (bins, examples): (Vec<&Runnable>, Vec<&Runnable>) = all.iter().partition(|r| !r.example);
+    let names = || bins.iter().map(|r| r.name.as_str()).collect::<Vec<_>>().join(", ");
     if let Some(w) = want {
         return bins
             .iter()
-            .find(|(_, b)| b == w)
-            .or_else(|| bins.iter().find(|(p, _)| p == w))
-            .cloned()
+            .find(|r| r.name == w)
+            .or_else(|| bins.iter().find(|r| r.package == w))
+            .or_else(|| examples.iter().find(|r| r.name == w))
+            .map(|r| (*r).clone())
             .ok_or_else(|| format!("no binary '{w}' in {} – available: {}", dir.display(), names()));
     }
-    if let Some(pkg) = package_name(dir)
+    if let Some(pkg) = pkg
         && let Some(found) =
-            bins.iter().find(|(p, b)| *p == pkg && *b == pkg).or_else(|| bins.iter().find(|(p, _)| *p == pkg))
+            bins.iter().find(|r| r.package == pkg && r.name == pkg).or_else(|| bins.iter().find(|r| r.package == pkg))
     {
-        return Ok(found.clone());
+        return Ok((*found).clone());
     }
     match bins.as_slice() {
-        [one] => Ok(one.clone()),
-        [] => Err(format!("no binary target in {} – is this a Velt app?", dir.display())),
+        [one] => Ok((*one).clone()),
+        [] => {
+            // UI-Paket ohne Binary: die Demo, sonst das einzige Beispiel.
+            let demo = examples.iter().find(|r| r.name == "demo").or(match examples.as_slice() {
+                [one] => Some(one),
+                _ => None,
+            });
+            demo.map(|r| (*r).clone())
+                .ok_or_else(|| format!("no binary target in {} – is this a Velt app?", dir.display()))
+        }
         _ => Err(format!("several apps in {} – choose one with \"bin\": {}", dir.display(), names())),
     }
 }
@@ -388,5 +426,30 @@ mod tests {
     fn clipping_respects_char_boundaries() {
         assert_eq!(clip("äöü", 3), "ä…");
         assert_eq!(clip("abc", 10), "abc");
+    }
+
+    #[test]
+    fn apps_first_then_the_demo_of_a_ui_package() {
+        let meta = |targets: Value| json!({"packages": [{"name": "velt-kpi", "targets": targets}]});
+        let dir = Path::new("/p");
+        // UI-Paket (`velt new --template plugin`): nur lib + examples/demo.rs.
+        let plugin = runnables_in(&meta(json!([
+            {"name": "velt_kpi", "kind": ["lib"]},
+            {"name": "demo", "kind": ["example"]},
+            {"name": "other", "kind": ["example"]}
+        ])));
+        let demo = choose(&plugin, Some("velt-kpi"), None, dir).unwrap();
+        assert_eq!(demo, Runnable { package: "velt-kpi".into(), name: "demo".into(), example: true });
+        assert_eq!(demo.cargo_args(), ["-p", "velt-kpi", "--example", "demo"]);
+        assert_eq!(choose(&plugin, None, Some("other"), dir).unwrap().name, "other");
+        // Mit Binary gewinnt das Binary; Beispiele nur auf ausdrücklichen Wunsch.
+        let app = runnables_in(&meta(json!([
+            {"name": "velt-kpi", "kind": ["bin"]},
+            {"name": "demo", "kind": ["example"]}
+        ])));
+        let bin = choose(&app, Some("velt-kpi"), None, dir).unwrap();
+        assert!(!bin.example && bin.cargo_args()[2] == "--bin");
+        assert!(choose(&app, None, Some("demo"), dir).unwrap().example);
+        assert!(choose(&[], None, None, dir).unwrap_err().contains("no binary target"));
     }
 }

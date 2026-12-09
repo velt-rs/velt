@@ -1208,7 +1208,8 @@ fn ensure_velt_features(root: &Path, feats: &[&str]) {
     }
 }
 
-pub fn cmd_docs(args: &[String]) -> Result<(), String> {
+/// `velt docs --quick [thema]`: kurze deutsche Spickzettel (der Guide selbst: `velt docs`).
+pub fn cmd_docs_quick(args: &[String]) -> Result<(), String> {
     let q = args.first().map(|s| s.to_lowercase());
     let sections: [(&str, &str); 7] = [
         (
@@ -1241,7 +1242,7 @@ pub fn cmd_docs(args: &[String]) -> Result<(), String> {
         ),
     ];
 
-    println!("velt docs – KI- & Entwickler-Referenz\n");
+    println!("velt docs --quick – Spickzettel (ausführlich und mit Beispielen: velt docs --search <begriffe>)\n");
     let mut matched = 0;
     for (k, body) in sections {
         if q.as_ref().is_none_or(|needle| k.contains(needle.as_str()) || body.to_lowercase().contains(needle.as_str()))
@@ -1252,8 +1253,10 @@ pub fn cmd_docs(args: &[String]) -> Result<(), String> {
     }
     if matched == 0 {
         println!(
-            "Kein Treffer für '{}'. Themen: layout, theme, chart, modal, updater, cloud, ai",
-            q.unwrap_or_default()
+            "Kein Treffer für '{}'. Themen: layout, theme, chart, modal, updater, cloud, ai – \
+             im Guide suchen: velt docs --search {}",
+            q.as_deref().unwrap_or_default(),
+            q.as_deref().unwrap_or_default()
         );
     }
     Ok(())

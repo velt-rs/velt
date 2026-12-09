@@ -41,7 +41,8 @@ const INSTRUCTIONS: &str = "Velt builds GPU-rendered desktop apps in Rust. These
     velt_logs for errors. Select elements by test_id (`id`) where possible, otherwise by visible `text`; coordinates are \
     logical points as shown in velt_tree. Actions wait until the UI settled. A panic in an event handler does not \
     crash the app: it is reported with the element path and a hint in the action result and in velt_logs. \
-    velt_run_script runs many steps in one call; velt_test runs cargo test.";
+    velt_run_script runs many steps in one call; velt_test runs cargo test. Before guessing a Velt API, search the \
+    guide with velt_docs – it returns the matching sections with working code.";
 
 pub(crate) fn print_help() {
     println!(
@@ -53,13 +54,16 @@ AUFRUF:
   --project <ordner>   Projektordner (Vorgabe: aktueller Ordner)
   --headless           Apps immer ohne Fenster starten (Vorgabe: Fenster, wenn ein Bildschirm da ist)
 
-Einbinden, z. B. in .mcp.json des Projekts:
+Einbinden, z. B. in .mcp.json des Projekts (legt `velt new` schon an):
   {{ "mcpServers": {{ "velt": {{ "type": "stdio", "command": "velt", "args": ["mcp"] }} }} }}
+Claude Code ohne .mcp.json: claude mcp add velt -- velt mcp
 
 Werkzeuge: velt_build, velt_run, velt_stop, velt_screenshot, velt_tree, velt_click, velt_type,
 velt_press, velt_scroll, velt_wait, velt_inspect, velt_logs, velt_perf, velt_run_script,
-velt_test, velt_new, velt_add, velt_doctor, velt_command.
-Läuft schon ein `velt dev`-Fenster des Projekts, dockt der Server daran an."#
+velt_test, velt_new, velt_add, velt_doctor, velt_docs, velt_command.
+Läuft schon ein `velt dev`-Fenster des Projekts, dockt der Server daran an. Ohne Binary
+(UI-Paket aus `velt new --template plugin`) starten die Werkzeuge examples/demo.rs.
+Doku: docs/ai/mcp.md im Velt-Repository."#
     );
 }
 

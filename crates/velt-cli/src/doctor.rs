@@ -869,8 +869,9 @@ mod tests {
         assert_eq!(find(&c, "rustup").level, Level::Warn, "Rust ohne rustup ist ein Hinweis");
     }
 
-    /// Installer, Cloud-Setup und Doku nennen dieselbe MSRV wie `rust-version` in Cargo.toml.
-    /// (Im veröffentlichten Paket fehlen die Dateien – dort gibt es nichts zu vergleichen.)
+    /// Installer, Cloud-Setup und Doku nennen dieselbe MSRV wie `rust-version` in Cargo.toml
+    /// (den Guide prüft `docs::tests::quickstart_names_the_msrv`). Im veröffentlichten Paket
+    /// fehlen die Dateien – dort gibt es nichts zu vergleichen.
     #[test]
     fn msrv_is_the_same_everywhere() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -881,7 +882,6 @@ mod tests {
             ("install.sh", format!("MSRV=\"{MSRV}\"")),
             ("install.ps1", format!("$msrv = '{MSRV}'")),
             ("scripts/cloud-setup.sh", format!("MSRV=\"{MSRV}\"")),
-            ("crates/velt/src/guide/01-quickstart.md", format!("Rust {MSRV} or newer")),
             ("AGENTS.md", format!("MSRV {MSRV}")),
             ("docs/ai/cloud-agents.md", format!("stable ≥ {MSRV}")),
         ];

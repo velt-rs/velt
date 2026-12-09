@@ -16,8 +16,8 @@ agent ⇄ stdio (JSON-RPC 2.0) ⇄ velt mcp ─┬─ cargo build / test (compac
 
 ## Setup
 
-Put a `.mcp.json` next to the project's `Cargo.toml` (template:
-`crates/velt-cli/templates/project-extras/.mcp.json`):
+`velt new` puts this `.mcp.json` next to the project's `Cargo.toml` (template:
+`crates/velt-cli/templates/project-extras/.mcp.json`); add it by hand to older projects:
 
 ```json
 {
@@ -32,9 +32,10 @@ Put a `.mcp.json` next to the project's `Cargo.toml` (template:
 }
 ```
 
-Clients that read a project `.mcp.json` pick it up automatically; for other clients register a
-stdio server with the command `velt` and the argument `mcp`. The server works in the directory it
-is started in.
+Clients that read a project `.mcp.json` (Claude Code, Cursor, …) pick it up automatically; for
+other clients register a stdio server with the command `velt` and the argument `mcp` (Claude Code
+without the file: `claude mcp add velt -- velt mcp`). The server works in the directory it is
+started in.
 
 ```text
 velt mcp [--project <dir>] [--headless]
@@ -60,7 +61,8 @@ Every app tool works on one app session:
    `{"size": "1280x800"}`, `{"bin": "showcase"}`, `{"args": ["--page", "kit"]}`.
 3. **Auto-start.** Any app tool (`velt_tree`, `velt_click`, …) attaches or starts the app if no
    session exists, so `velt_run` is only needed to pick options. In a workspace with several apps
-   the error lists them – then call `velt_run {"bin": "…"}`.
+   the error lists them – then call `velt_run {"bin": "…"}`. A UI package without a binary
+   (`velt new --template plugin`) runs its demo, `examples/demo.rs`.
 
 An app started by the server has its stdout/stderr captured (last 2000 lines); `velt_logs` shows
 new lines together with the app's log, and a crash report includes the last lines of output. After
@@ -93,15 +95,16 @@ result in the same call.
 | `velt_type` | type into the focused field or `id`/`node`/`into`; `clear`, `submit` | `{"text": "Ada", "id": "name"}` · `{"text": "velt", "into": {"text": "Search"}, "submit": true}` |
 | `velt_press` | key or shortcut; `primary` = ⌘ on macOS, Ctrl elsewhere | `{"key": "escape"}` · `{"key": "primary+s"}` · `{"key": "tab", "repeat": 3}` |
 | `velt_scroll` | scroll over an element/point (positive `dy` = down) | `{"id": "message-list", "dy": 600}` |
-| `velt_wait` | wait for an element to appear/disappear, or a fixed time | `{"text": "Saved"}` · `{"id": "spinner", "gone": true, "timeout_ms": 15000}` |
+| `velt_wait` | wait for an element to appear/disappear (`timeout_ms`, default 5000), or a fixed time (`ms`) or number of frames (`frames`) | `{"text": "Saved"}` · `{"id": "spinner", "gone": true, "timeout_ms": 15000}` · `{"frames": 30}` |
 | `velt_inspect` | layout rect, padding/gap, colors, handlers, role, states, path of one element | `{"id": "save"}` |
 | `velt_logs` | log entries (errors with element path + hint) and new process output; incremental via `since` | `{}` · `{"level": "error"}` · `{"since": 42}` |
 | `velt_perf` | CPU frame times p50/p95/max, fps, rebuilds vs. relayouts, element/GPU counts, hints | `{"reset": true}` → act → `{}` |
 | `velt_run_script` | many steps in one call; `mode: "fresh"` runs a clean headless instance like CI and returns its final screenshot | `{"script": "click-text +1; click-text +1; assert-text 2"}` |
 | `velt_test` | `cargo test` summary: counts, failing tests with their panic messages, or compile errors | `{}` · `{"filter": "login"}` · `{"package": "my-app"}` |
-| `velt_new` | new project (`minimal`, `dashboard`, `ai-chat`, `plugin`) incl. AGENTS.md | `{"name": "notes"}` · `{"name": "crm", "template": "dashboard"}` |
-| `velt_add` | `velt add` packages (`kit`, components, plugins) | `{"packages": ["kit"]}` |
-| `velt_doctor` | toolchain and platform check | `{}` |
+| `velt_new` | new project (`minimal`, `dashboard`, `ai-chat`, `plugin`) incl. AGENTS.md, CLAUDE.md, `.mcp.json`, CI workflow and dev container | `{"name": "notes"}` · `{"name": "crm", "template": "dashboard"}` |
+| `velt_add` | `velt add` packages (`kit`, components, plugins) | `{"packages": ["kit"]}` · `{"packages": ["data-table", "command-palette"]}` |
+| `velt_doctor` | `velt doctor`: Rust vs. minimum version, C toolchain, system libraries, GPU, PATH | `{}` |
+| `velt_docs` | search the Velt guide (same search as `velt docs --search`), read a chapter, or list the chapters | `{"query": "modal form"}` · `{"chapter": "recipes"}` · `{}` |
 | `velt_command` | any other devtools command: `hover`, `focus`, `drag`, `assert`, `resize`, `theme`, `locale`, `state`, `reload`, `info`, … | `{"cmd": "theme", "args": {"mode": "dark"}}` · `{"cmd": "state"}` |
 
 Each tool description in `tools/list` repeats this with examples, so the model learns the usage
@@ -196,6 +199,6 @@ so the model sees and fixes them.
   with `path` writes a PNG relative to the project. Give the agent the same trust you would give
   it for `cargo run`, and use the client's approval settings for these tools. Read-only tools are
   marked with `readOnlyHint` (`velt_screenshot`, `velt_tree`, `velt_wait`, `velt_inspect`,
-  `velt_logs`, `velt_perf`, `velt_doctor`).
+  `velt_logs`, `velt_perf`, `velt_doctor`, `velt_docs`).
 - Password fields are masked in trees, inspections, typing results and state; the agent cannot
   read a secret that is already in the UI.

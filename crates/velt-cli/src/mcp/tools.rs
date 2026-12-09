@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 
 use super::cargo;
 use super::session::{self, Session};
-use crate::devtools_cli::{describe_error, log_line};
+use crate::devtools_cli::{describe_error, log_line, next_since};
 
 type Args = Map<String, Value>;
 
@@ -69,6 +69,24 @@ fn schema(props: Value, required: &[&str], with_selector: bool) -> Value {
         s["required"] = json!(required);
     }
     s
+}
+
+/// Was ein Werkzeug außer dem Selektor an die App weiterreicht. Jeder Schlüssel muss im
+/// Eingabe-Schema stehen (`additionalProperties: false`) – `forwarded_keys_are_declared` prüft das.
+const FORWARD: &[(&str, &[&str])] = &[
+    ("velt_screenshot", &["max_height", "pad"]),
+    ("velt_tree", &["format", "max_nodes"]),
+    ("velt_click", &["button", "count", "settle"]),
+    ("velt_type", &["id", "node", "clear", "submit", "settle"]),
+    ("velt_press", &["key", "mods", "repeat", "settle"]),
+    ("velt_scroll", &["dx", "dy", "settle"]),
+    ("velt_wait", &["gone", "timeout_ms", "ms", "frames"]),
+    ("velt_logs", &["since", "level", "limit"]),
+    ("velt_perf", &["reset", "ms"]),
+];
+
+fn forwarded(tool: &str) -> &'static [&'static str] {
+    FORWARD.iter().find(|(t, _)| *t == tool).map_or(&[], |(_, keys)| keys)
 }
 
 fn tool(name: &str, title: &str, description: String, input: Value, read_only: bool) -> Value {
@@ -288,16 +306,18 @@ pub(crate) fn definitions() -> Vec<Value> {
             "velt_wait",
             "Wait",
             format!(
-                "Wait until an element appears (or disappears with gone=true), up to timeout_ms (default 5000), or \
-                 wait a fixed time with ms. Prefer waiting for an element over fixed delays. {SELECTOR_HELP}\n\
+                "Wait until an element appears (or disappears with gone=true), up to timeout_ms (default 5000, max \
+                 120000) – or wait a fixed time with ms, or a number of rendered frames with frames. Prefer waiting \
+                 for an element over fixed delays. {SELECTOR_HELP}\n\
                  Examples: {{\"text\": \"Saved\"}} · {{\"id\": \"spinner\", \"gone\": true, \"timeout_ms\": 15000}} · \
-                 {{\"ms\": 300}}"
+                 {{\"ms\": 300}} · {{\"frames\": 30}}"
             ),
             schema(
                 json!({
                     "gone": {"type": "boolean", "description": "Wait until the element is gone"},
-                    "timeout_ms": {"type": "integer", "description": "Give up after this many ms (default 5000)"},
-                    "ms": {"type": "integer", "description": "Just wait this long"}
+                    "timeout_ms": {"type": "integer", "minimum": 1, "maximum": 120000, "description": "Give up after this many ms (default 5000)"},
+                    "ms": {"type": "integer", "minimum": 0, "description": "Just wait this long (takes precedence over frames and a selector)"},
+                    "frames": {"type": "integer", "minimum": 0, "description": "Just wait this many frames (takes precedence over a selector)"}
                 }),
                 &[],
                 true,
@@ -357,10 +377,11 @@ pub(crate) fn definitions() -> Vec<Value> {
             "velt_run_script",
             "Run a UI script",
             "Run several UI steps in one call – fast for flows and regression checks. Steps separated by `;` or \
-             newlines: click <x> <y>, click-id, click-text, double-click-*, right-click-*, hover-*, focus-id, type \
-             <text>, key <key> [mods], scroll <x> <y> <dy>, drag <x1> <y1> <x2> <y2>, wait <frames|300ms|2s>, \
-             wait-id, wait-text, wait-gone-id, wait-gone-text, assert-id, assert-text, resize <w> <h>, theme \
-             light|dark, locale <tag>, screenshot <file>. Stops at the first failing step and says which.\n\
+             newlines: click <x> <y>, click-id, click-text, double-click-*, right-click-*, hover-*, move <x> <y>, \
+             focus-id, type <text>, key <key> [mods], scroll <x> <y> <dy>, drag <x1> <y1> <x2> <y2>, wait \
+             <frames|300ms|2s>, wait-id, wait-text, wait-gone-id, wait-gone-text (up to 5 s), assert-id, \
+             assert-text, resize <w> <h>, theme light|dark|system, locale <tag>, screenshot <file>. Stops at the \
+             first failing step and says which.\n\
              mode \"live\" (default) runs in the running app; \"fresh\" starts a clean headless instance (like CI) and \
              returns its final screenshot.\n\
              Examples: {\"script\": \"click-text +1; click-text +1; assert-text 2\"} · {\"script\": \"click-id \
@@ -401,9 +422,11 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "velt_new",
             "New project",
-            "Create a new Velt app (Cargo.toml, src/main.rs, AGENTS.md with the API cheat sheet). Templates: \
-             minimal, dashboard, ai-chat, plugin (a reusable UI package). Then build and run it with \
-             {\"project\": \"<name>\"}.\nExamples: {\"name\": \"notes\"} · {\"name\": \"crm\", \"template\": \"dashboard\"}"
+            "Create a new Velt project (runs `velt new`): Cargo.toml, src/main.rs, README, AGENTS.md and CLAUDE.md \
+             with the rules for Velt code, .mcp.json, a CI workflow with headless screenshots and a dev container. \
+             Templates: minimal, dashboard, ai-chat, plugin (a reusable UI package; its demo is examples/demo.rs). \
+             Then build and run it with {\"project\": \"<name>\"}.\n\
+             Examples: {\"name\": \"notes\"} · {\"name\": \"crm\", \"template\": \"dashboard\"}"
                 .into(),
             schema(
                 json!({
@@ -419,9 +442,11 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "velt_add",
             "Add packages",
-            "Add UI packages to the project (runs `velt add`): component packages, `kit` (the component kit) or \
-             Velt plugins from crates.io. Own changes to installed files are kept unless force=true.\n\
-             Examples: {\"packages\": [\"kit\"]} · {\"packages\": [\"data-table\", \"charts\"]}"
+            "Add UI packages to the project (runs `velt add`): ready-made components copied into src/components/ \
+             (analytics, kanban, data-table, command-palette, updater-ui, ai-chat, settings-panel, auth-modal, \
+             cloud-sync), `kit` (the component kit) or a Velt plugin `velt-<name>` from crates.io. Own changes to \
+             installed files are kept unless force=true.\n\
+             Examples: {\"packages\": [\"kit\"]} · {\"packages\": [\"data-table\", \"command-palette\"]}"
                 .into(),
             schema(
                 json!({
@@ -437,10 +462,30 @@ pub(crate) fn definitions() -> Vec<Value> {
         tool(
             "velt_doctor",
             "Check the environment",
-            "Check toolchain and environment (Rust, cargo, platform tools). Use it when builds or app startup fail \
-             for reasons outside the code.\nExample: {}"
+            "Check toolchain and environment (runs `velt doctor`): Rust version against the minimum, C toolchain and \
+             linker, system libraries, GPU or software rendering, git, disk space, PATH. Use it when builds or app \
+             startup fail for reasons outside the code.\nExample: {}"
                 .into(),
             schema(json!({}), &[], false),
+            true,
+        ),
+        tool(
+            "velt_docs",
+            "Search the Velt guide",
+            "Search the Velt guide (offline, matching this CLI version) before guessing an API: returns the \
+             best-matching sections with working code. Velt names are close to shadcn/ui and Tailwind, but not \
+             identical. `chapter` returns one whole chapter by number or name (recipes, widgets, layout, testing, \
+             troubleshooting, api …); without arguments you get the list of chapters.\n\
+             Examples: {\"query\": \"modal form\"} · {\"query\": \"virtual_list\"} · {\"chapter\": \"recipes\"} · {}"
+                .into(),
+            schema(
+                json!({
+                    "query": {"type": "string", "description": "Search terms, e.g. \"date picker\" or \"on_submit\""},
+                    "chapter": {"type": "string", "description": "Chapter number or name, e.g. \"13\" or \"recipes\" (wins over query)"}
+                }),
+                &[],
+                false,
+            ),
             true,
         ),
         tool(
@@ -449,7 +494,8 @@ pub(crate) fn definitions() -> Vec<Value> {
             "Send any other devtools command to the running app. Commands: hover, focus, double_click, right_click, \
              drag {from, to}, assert {selector, gone}, resize {w, h} (pt), theme {mode: light|dark|system}, locale \
              {locale}, state (signal and hook values – name your own with velt::ui::devtools::expose), reload \
-             (rebuild the view), info.\n\
+             (re-apply hot-patched values and rebuild the view; changed Rust code needs velt_run {\"restart\": \
+             true}), info (app, window, version and all commands).\n\
              Examples: {\"cmd\": \"theme\", \"args\": {\"mode\": \"dark\"}} · {\"cmd\": \"hover\", \"args\": {\"id\": \
              \"help\"}} · {\"cmd\": \"drag\", \"args\": {\"from\": {\"id\": \"card-1\"}, \"to\": {\"x\": 600, \"y\": \
              200}}} · {\"cmd\": \"state\"}"
@@ -529,29 +575,29 @@ impl Tools {
             "velt_tree" => self.tree(a),
             "velt_click" => {
                 let mut req = selector(a);
-                copy(&mut req, a, &["button", "count", "settle"]);
+                copy(&mut req, a, forwarded(name));
                 self.act("click", req, a)
             }
             "velt_type" => self.type_text(a),
             "velt_press" => {
                 let mut req = Map::new();
-                copy(&mut req, a, &["key", "mods", "repeat", "settle"]);
+                copy(&mut req, a, forwarded(name));
                 self.act("press", req, a)
             }
             "velt_scroll" => {
                 let mut req = selector(a);
-                copy(&mut req, a, &["dx", "dy", "settle"]);
+                copy(&mut req, a, forwarded(name));
                 self.act("scroll", req, a)
             }
             "velt_wait" => {
                 let mut req = selector(a);
-                copy(&mut req, a, &["gone", "timeout_ms", "ms", "frames"]);
+                copy(&mut req, a, forwarded(name));
                 self.act("wait", req, a)
             }
             "velt_inspect" => self.act("inspect", selector(a), a),
             "velt_perf" => {
                 let mut req = Map::new();
-                copy(&mut req, a, &["reset", "ms"]);
+                copy(&mut req, a, forwarded(name));
                 self.act("perf", req, a)
             }
             "velt_logs" => self.logs(a),
@@ -560,6 +606,7 @@ impl Tools {
             "velt_new" => self.new_project(a),
             "velt_add" => self.add(a),
             "velt_doctor" => velt_subcommand(&self.project, &["doctor".to_string()]),
+            "velt_docs" => docs(a),
             "velt_command" => self.command(a),
             _ => return None,
         })
@@ -587,17 +634,11 @@ impl Tools {
         self.force_headless || !session::display_available()
     }
 
-    /// Bauen und die ausführbare Datei liefern.
+    /// Bauen und die ausführbare Datei liefern (Binary bzw. bei UI-Paketen die Demo).
     fn build_exe(&self, bin: Option<&str>, release: bool) -> Result<(String, PathBuf, cargo::Report), String> {
-        let (pkg, bin) = cargo::pick_binary(&self.project, bin)?;
-        let mut args: Vec<String> = vec![
-            "build".into(),
-            "--message-format=json-render-diagnostics".into(),
-            "-p".into(),
-            pkg,
-            "--bin".into(),
-            bin.clone(),
-        ];
+        let target = cargo::pick_binary(&self.project, bin)?;
+        let mut args: Vec<String> = vec!["build".into(), "--message-format=json-render-diagnostics".into()];
+        args.extend(target.cargo_args());
         if release {
             args.push("--release".into());
         }
@@ -605,13 +646,14 @@ impl Tools {
         if !r.ok {
             return Err(build_failure(&r));
         }
+        let name = target.name;
         let exe = r
             .executables
             .iter()
-            .find(|(n, _)| *n == bin)
+            .find(|(n, _)| *n == name)
             .map(|(_, p)| p.clone())
-            .ok_or_else(|| format!("build succeeded, but cargo reported no executable for '{bin}'"))?;
-        Ok((bin, exe, r))
+            .ok_or_else(|| format!("build succeeded, but cargo reported no executable for '{name}'"))?;
+        Ok((name, exe, r))
     }
 
     /// Laufende App holen: vorhandene Sitzung, sonst andocken, sonst mit Vorgaben starten.
@@ -690,14 +732,15 @@ impl Tools {
         let mut args: Vec<String> = vec!["build".into(), "--message-format=json-render-diagnostics".into()];
         match s(a, "bin") {
             Some(b) => match cargo::pick_binary(&self.project, Some(b)) {
-                Ok((pkg, bin)) => args.extend(["-p".into(), pkg, "--bin".into(), bin]),
+                Ok(target) => args.extend(target.cargo_args()),
                 Err(e) => return Output::error(e),
             },
-            None => {
-                if let Ok((pkg, _)) = cargo::pick_binary(&self.project, None) {
-                    args.extend(["-p".into(), pkg]);
-                }
-            }
+            None => match cargo::pick_binary(&self.project, None) {
+                // UI-Paket: Bibliothek samt Demo bauen, sonst nur das Paket (alle Binaries).
+                Ok(target) if target.example => args.extend(target.cargo_args()),
+                Ok(target) => args.extend(["-p".into(), target.package]),
+                Err(_) => {}
+            },
         }
         if flag(a, "release") {
             args.push("--release".into());
@@ -826,7 +869,7 @@ impl Tools {
         let mut req = selector(a);
         req.insert("cmd".into(), "screenshot".into());
         req.insert("max_width".into(), uint(a, "max_width").unwrap_or(1280).into());
-        copy(&mut req, a, &["max_height", "pad"]);
+        copy(&mut req, a, forwarded("velt_screenshot"));
         let r = match self.send(Value::Object(req)) {
             Ok(r) => r,
             Err(o) => return o,
@@ -857,7 +900,7 @@ impl Tools {
     fn tree(&mut self, a: &Args) -> Output {
         let mut req = Map::new();
         req.insert("cmd".into(), "tree".into());
-        copy(&mut req, a, &["format", "max_nodes"]);
+        copy(&mut req, a, forwarded("velt_tree"));
         match self.send(Value::Object(req)) {
             Ok(r) => match r.get("text").and_then(Value::as_str) {
                 Some(t) => Output::text(t),
@@ -873,7 +916,7 @@ impl Tools {
         };
         let mut req = Map::new();
         req.insert("text".into(), text.into());
-        copy(&mut req, a, &["id", "node", "clear", "submit", "settle"]);
+        copy(&mut req, a, forwarded("velt_type"));
         if let Some(into) = a.get("into") {
             req.insert("target".into(), into.clone());
         }
@@ -883,7 +926,7 @@ impl Tools {
     fn logs(&mut self, a: &Args) -> Output {
         let mut req = Map::new();
         req.insert("cmd".into(), "logs".into());
-        copy(&mut req, a, &["since", "level", "limit"]);
+        copy(&mut req, a, forwarded("velt_logs"));
         let r = match self.send(Value::Object(req)) {
             Ok(r) => r,
             Err(o) => return o,
@@ -897,7 +940,7 @@ impl Tools {
         if entries.is_empty() {
             text.push_str("(no log entries)\n");
         }
-        text.push_str(&format!("last: {}", r.get("last").and_then(Value::as_u64).unwrap_or(0)));
+        text.push_str(&format!("last: {}", next_since(&r)));
         if let Some(d) = r.get("dropped").and_then(Value::as_u64).filter(|d| *d > 0) {
             text.push_str(&format!(" (dropped {d} old entries)"));
         }
@@ -1111,6 +1154,21 @@ fn now_ms() -> u128 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
 }
 
+/// `velt_docs`: Kapitel (Vorrang), Suche oder Kapitelliste – dieselbe Suche wie `velt docs`.
+fn docs(a: &Args) -> Output {
+    use crate::docs::{Via, chapter_text, index_text, search_text};
+    if let Some(ch) = s(a, "chapter") {
+        return match chapter_text(ch) {
+            Some(text) => Output::text(text),
+            None => Output::error(format!("No chapter \"{ch}\".\n\n{}", index_text(Via::Mcp))),
+        };
+    }
+    Output::text(match s(a, "query") {
+        Some(q) => search_text(q, Via::Mcp),
+        None => index_text(Via::Mcp),
+    })
+}
+
 /// `velt <args>` (dieselbe Binary) im Ordner `dir` ausführen und die Ausgabe zurückgeben.
 fn velt_subcommand(dir: &Path, args: &[String]) -> Output {
     let exe = match std::env::current_exe() {
@@ -1217,6 +1275,7 @@ mod tests {
             "velt_new",
             "velt_add",
             "velt_doctor",
+            "velt_docs",
             "velt_command",
         ] {
             assert!(names.contains(&want), "{want} fehlt");
@@ -1226,6 +1285,35 @@ mod tests {
             assert!(desc.contains("Example"), "{}: Beschreibung ohne Beispiel", d["name"]);
             assert_eq!(d["inputSchema"]["type"], "object");
         }
+    }
+
+    /// Was ein Werkzeug weiterreicht, muss im Schema stehen – sonst lehnen strenge Clients es ab
+    /// (`additionalProperties: false`), z. B. `frames` bei velt_wait.
+    #[test]
+    fn forwarded_keys_are_declared() {
+        let defs = definitions();
+        for (name, keys) in FORWARD {
+            let def = defs.iter().find(|d| d["name"] == *name).unwrap_or_else(|| panic!("{name} fehlt"));
+            assert_eq!(def["inputSchema"]["additionalProperties"], false, "{name}");
+            for k in *keys {
+                assert!(def["inputSchema"]["properties"].get(*k).is_some(), "{name}: `{k}` fehlt im Schema");
+            }
+        }
+        let wait = defs.iter().find(|d| d["name"] == "velt_wait").unwrap();
+        assert!(wait["description"].as_str().unwrap().contains("frames"));
+    }
+
+    #[test]
+    fn docs_tool_searches_lists_and_reads_chapters() {
+        let text = |o: Output| o.content[0]["text"].as_str().unwrap_or_default().to_string();
+        let args = |v: Value| -> Args { serde_json::from_value(v).unwrap() };
+        let hit = text(docs(&args(json!({"query": "modal form"}))));
+        assert!(hit.contains("velt_docs {\"chapter\"") && hit.contains("```"), "{hit}");
+        let list = text(docs(&args(json!({}))));
+        assert!(list.contains("recipes") && list.contains("velt_docs {\"query\""), "{list}");
+        assert!(text(docs(&args(json!({"chapter": "13"})))).starts_with("# Recipes"));
+        let bad = docs(&args(json!({"chapter": "gibt-es-nicht"})));
+        assert!(bad.is_error && text(bad).contains("recipes"));
     }
 
     #[test]
