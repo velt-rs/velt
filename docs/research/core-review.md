@@ -62,3 +62,8 @@ signal handles are `!Send` and slots retire before generation wrap.
 
 `crates/velt-core/src/clock.rs` (thread-local clock), `crates/velt-core/src/lib.rs` (module layout and
 re-exports); ordinary check-to-park wake path; ticket delivery.
+
+## Follow-ups
+
+- [x] **Cancelling overtaken `use_resource` work** (related to 3): an overtaken run (new key, `refetch()`, unmount)
+  kept its thread busy to the end. **Done** in `decdc45`: `resource_cancelled()` (prelude) lets `work` poll and stop early.
