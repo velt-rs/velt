@@ -25,6 +25,7 @@ mod macros;
 mod overlay;
 mod paint;
 pub mod router;
+mod scroll_handle;
 mod state;
 mod style;
 mod theme;
@@ -51,6 +52,7 @@ pub use input::{
 pub use overlay::{Anchor, Placement, PortalSpec, anchored_portal, point_portal, portal, viewport_portal};
 pub use paint::CanvasCx;
 pub use router::Router;
+pub use scroll_handle::{ScrollHandle, use_scroll_handle};
 pub use style::{
     Align, Background, Cursor, Direction, Effect, Glass, HAIRLINE, Inset, Justify, LayoutStyle, Length, Shadow,
     TextProps, TextTransform, Visual, sides,

@@ -164,6 +164,15 @@ fn role(r: VRole) -> Role {
         VRole::TreeItem => Role::TreeItem,
         VRole::Grid => Role::Grid,
         VRole::Cell => Role::Cell,
+        VRole::Row => Role::Row,
+        VRole::ColumnHeader => Role::ColumnHeader,
+        VRole::MenuBar => Role::MenuBar,
+        VRole::Toolbar => Role::Toolbar,
+        VRole::Splitter => Role::Splitter,
+        VRole::Status => Role::Status,
+        VRole::Navigation => Role::Navigation,
+        VRole::SpinButton => Role::SpinButton,
+        VRole::ColorWell => Role::ColorWell,
     }
 }
 

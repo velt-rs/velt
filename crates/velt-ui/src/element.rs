@@ -66,6 +66,8 @@ pub(crate) struct ElementExtra {
     pub test_id: Option<Rc<str>>,
     /// Semantik für Screenreader (`.role()`, `.aria_*()`).
     pub a11y: Option<Box<crate::a11y::A11ySpec>>,
+    /// Programmgesteuertes Scrollen (`.scroll_handle(..)` an `scroll()`/`virtual_list`).
+    pub scroll_handle: Option<crate::scroll_handle::ScrollHandle>,
 }
 
 /// Erscheinungs-Animation: Startwerte, von denen aus das Element einfedert.
@@ -1032,6 +1034,11 @@ impl Element {
     /// Rein dekorativ: für Screenreader unsichtbar.
     pub fn aria_hidden(mut self) -> Self {
         self.a11y_mut().hidden = true;
+        self
+    }
+    /// Griff zum programmgesteuerten Scrollen (wirkt an `scroll()` und `virtual_list(..)`).
+    pub fn scroll_handle(mut self, h: crate::scroll_handle::ScrollHandle) -> Self {
+        self.extra_mut().scroll_handle = Some(h);
         self
     }
     /// Tooltip nach kurzem Verweilen mit der Maus.

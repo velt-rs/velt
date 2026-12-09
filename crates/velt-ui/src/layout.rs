@@ -762,6 +762,7 @@ fn arrange_scroll(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
         _ => arrange_children(el, area, cx),
     }
     el.layout.direction = dir;
+    let handle = el.extra.as_ref().and_then(|e| e.scroll_handle);
     let st = cx.store.scroll(el.id);
     st.is_virtual = false;
     st.max = (content.h - inner.h).max(0.0) as f64;
@@ -781,6 +782,9 @@ fn arrange_scroll(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
             *t = t.clamp(0.0, st.max);
         }
     }
+    if let Some(h) = handle {
+        crate::scroll_handle::sync(h, st, None);
+    }
 }
 
 fn arrange_virtual(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
@@ -789,6 +793,7 @@ fn arrange_virtual(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
         _ => return,
     };
     let total = count as f64 * row_h as f64;
+    let handle = el.extra.as_ref().and_then(|e| e.scroll_handle);
     let st = cx.store.scroll(el.id);
     st.is_virtual = true;
     st.max = (total - inner.h as f64).max(0.0);
@@ -807,6 +812,9 @@ fn arrange_virtual(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
         if let Some(t) = st.target.as_mut() {
             *t = t.clamp(0.0, st.max);
         }
+    }
+    if let Some(h) = handle {
+        crate::scroll_handle::sync(h, st, Some(row_h));
     }
     let offset = st.offset;
     let first = ((offset / row_h as f64).floor() as i64 - 2).max(0) as usize;
