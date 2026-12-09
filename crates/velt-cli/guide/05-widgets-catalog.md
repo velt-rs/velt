@@ -5,7 +5,8 @@
 All widgets are functions in `velt::prelude` that return an `Element`, so you can keep styling
 them (`.w_full()`, `.tw("…")`, `.test_id("…")`, `.tooltip("…")`). Stateful widgets take a
 `Signal` that holds their value — create it once in `main()` or with `use_state` in a
-component. Kit components (marked *kit*) need the default `kit` feature.
+component. For components marked *kit*, run `velt add kit` or enable `features = ["kit"]`
+on your `velt` dependency.
 
 ## Text
 
