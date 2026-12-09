@@ -100,8 +100,8 @@ pub use patch::{apply as apply_patch_bytes, diff as diff_patch_bytes};
 pub use util::{compare_versions, format_bytes, is_newer, plist_string, rfc3339, sha256_hex};
 
 use bundle::{
-    check_no_symlink_parents, clone_file, create_new_file, join, join_checked, mode_of, remove_tree, set_mode, sibling,
-    swap,
+    check_no_symlink_parents, clone_file, create_new_file, join, join_checked, mode_of, recover_swap, remove_tree,
+    set_mode, sibling, swap,
 };
 use error::IoContext;
 use health::save_state;
@@ -658,6 +658,10 @@ impl Staged {
         if self.cfg.verify_codesign {
             verify_codesign(&self.staging)?;
         }
+        // Rest eines früheren Tauschs ohne Systemunterstützung, dessen Rücknahme scheiterte
+        // (Probezeit gab es dann keine, startup_guard repariert ihn also nicht): jetzt aufräumen,
+        // solange `.velt-old` noch nicht die neue Version enthält – danach wäre unklar, was wohin gehört.
+        recover_swap(&self.bundle)?;
         let backup = sibling(&self.bundle, ".velt-old");
         remove_tree(&backup)?;
         // Zustand zuerst: stürzt etwas nach dem Tausch ab, gilt die Probezeit trotzdem.
@@ -951,6 +955,34 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         assert!(names.iter().all(|n| n == "Demo.app" || n == "Demo.app.velt-old"), "{names:?}");
+    }
+
+    /// Doppelfehler im Tausch ohne Systemunterstützung: der dritte Schritt und seine Rücknahme
+    /// scheitern, `install` meldet den Fehler und keine Probezeit (pending = None). Der Rest unter
+    /// dem Zwischennamen darf das nächste Update nicht blockieren.
+    #[test]
+    fn swap_leftover_does_not_block_the_next_install() {
+        let fx = installed_v2("leftover");
+        let backup = sibling(&fx.bundle, ".velt-old");
+        let mut n = 0;
+        let cut = bundle::swap_journaled(&backup, &fx.bundle, &mut |from, to| {
+            n += 1;
+            if n <= 2 { fs::rename(from, to) } else { Err(std::io::Error::other("Umbenennen verweigert")) }
+        });
+        assert!(cut.is_err());
+        assert!(sibling(&fx.bundle, ".velt-swap").is_dir() && !backup.exists());
+        let v2 = fx.cfg("1.1.0");
+        let mut st = load_state(&v2);
+        st.pending = None;
+        save_state(&v2, &st).unwrap();
+
+        fx.publish(&fx.manifest("1.2.0", &[("Contents/MacOS/demo", b"programm v3")]));
+        let up = Updater::new(v2.clone());
+        let info = up.check().unwrap().expect("Update erwartet");
+        up.download(&info, |_| {}).unwrap().install().unwrap();
+        assert_eq!(fs::read(fx.bundle.join("Contents/MacOS/demo")).unwrap(), b"programm v3");
+        assert!(!sibling(&fx.bundle, ".velt-swap").exists() && !sibling(&fx.bundle, ".velt-swap.json").exists());
+        assert_eq!(fs::read(backup.join("Contents/MacOS/demo")).unwrap(), b"programm v1", "Backup = Stand davor");
     }
 
     #[test]
