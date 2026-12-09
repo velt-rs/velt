@@ -44,6 +44,8 @@ mod perf;
 pub mod secrets;
 #[cfg(feature = "updater")]
 pub mod updater;
+#[cfg(test)]
+mod wake_tests;
 
 #[cfg(feature = "updater")]
 pub use updater::{

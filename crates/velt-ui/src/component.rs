@@ -13,8 +13,8 @@
 //! Bedingungen aufrufen; in Schleifen über veränderliche Listen `with_key(id, || …)`
 //! benutzen. Zustand, der in einem Build nicht mehr abgefragt wird, wird freigegeben.
 //!
-//! Hooks: `use_state` (Signal), `use_memo` (abgeleiteter Wert), `use_id`; dazu `memo` für ganze
-//! Teilbäume.
+//! Hooks: `use_state` (Signal), `use_memo` (abgeleiteter Wert), `use_resource` (Laden im
+//! Hintergrund, `resource.rs`), `use_id`; dazu `memo` für ganze Teilbäume.
 
 use std::any::Any;
 use std::cell::RefCell;

@@ -2,7 +2,8 @@
 //!
 //! Deklarative UI auf eigener GPU-Engine:
 //! - Builder-API (`row()`, `col()`, `text()`, …) mit eigenem Flex-Layout
-//! - Zustand über `Signal<T>` – nur bei Änderungen wird neu gebaut; Hooks `use_state`, `use_memo`
+//! - Zustand über `Signal<T>` – nur bei Änderungen wird neu gebaut; Hooks `use_state`, `use_memo`,
+//!   `use_resource` (Laden im Hintergrund)
 //! - Jede Eigenschaft per Feder animierbar, inkl. Layout-Animationen (FLIP)
 //! - Hover/Press/Fokus-Varianten, Scroll mit Momentum & Gummiband, Textfelder
 //! - Widget-Kit + Design-Tokens (OKLCH) + Inspector (⌘⇧I)
@@ -25,6 +26,7 @@ mod layout;
 mod macros;
 mod overlay;
 mod paint;
+mod resource;
 pub mod router;
 mod state;
 mod style;
@@ -51,6 +53,7 @@ pub use input::{
 };
 pub use overlay::{Anchor, Placement, PortalSpec, anchored_portal, point_portal, portal, viewport_portal};
 pub use paint::CanvasCx;
+pub use resource::{Resource, ResourceState, use_resource};
 pub use router::Router;
 pub use style::{
     Align, Background, Cursor, Direction, Effect, Glass, HAIRLINE, Inset, Justify, LayoutStyle, Length, Shadow,
