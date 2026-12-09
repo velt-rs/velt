@@ -2,8 +2,13 @@
 //! Abmessungen aus dem Kopf lesen, PNG/JPEG/GIF/WebP zu RGBA8 dekodieren, verkleinern,
 //! Mip-Stufen bauen. Alles rein Rust; GIF/WebP hinter den Features `gif`/`webp`.
 
-/// Größte Kantenlänge eines dekodierten Bildes in Pixeln (passt in den Farb-Atlas).
-pub const MAX_IMAGE_PX: u32 = 1000;
+/// Größte Kantenlänge eines dekodierten Bildes in Pixeln: die Farb-Atlas-Seite ohne den
+/// 1-Pixel-Rand ringsum. Retina-Anzeige (Faktor 2) bleibt damit bis ≈1000 pt Kante scharf.
+/// Passt die Stufe nicht ins Atlas-Budget des Frames, zeichnet `paint_image` eine kleinere Mip-Stufe.
+pub const MAX_IMAGE_PX: u32 = velt_render::COLOR_ATLAS_SIZE - 2;
+
+/// Größte Kante, in der SVGs als Bytes gerastert werden (`decode_svg`; vektorscharf: `svg_bytes`).
+const MAX_SVG_RASTER_PX: u32 = 1000;
 
 /// Obergrenze für alle Frames einer Animation zusammen (danach wird sie gekürzt).
 #[cfg(any(feature = "gif", feature = "webp"))]
@@ -206,7 +211,7 @@ fn decode_svg(bytes: &[u8]) -> Result<Frames, String> {
     use resvg::{tiny_skia, usvg};
     let tree = usvg::Tree::from_data(bytes, &usvg::Options::default()).map_err(|e| format!("SVG: {e}"))?;
     let size = tree.size();
-    let k = (MAX_IMAGE_PX as f32 / size.width().max(size.height())).min(2.0);
+    let k = (MAX_SVG_RASTER_PX as f32 / size.width().max(size.height())).min(2.0);
     let (w, h) = (((size.width() * k).round() as u32).max(1), ((size.height() * k).round() as u32).max(1));
     let mut pm = tiny_skia::Pixmap::new(w, h).ok_or("SVG: leere Fläche")?;
     let ts = tiny_skia::Transform::from_scale(w as f32 / size.width(), h as f32 / size.height());
@@ -662,9 +667,32 @@ pub(crate) mod tests {
         let small = decode(&png_bytes(8, 4)).unwrap();
         assert_eq!((small.width, small.height, small.frames.len()), (8, 4, 1));
         assert_eq!(&small.frames[0].0[..4], &[0, 40, 200, 255]);
-        let big = decode(&png_bytes(2400, 1200)).unwrap();
-        assert_eq!((big.width, big.height), (1000, 500));
-        assert_eq!(big.frames[0].0.len(), 1000 * 500 * 4);
+        let big = decode(&png_bytes(4200, 2100)).unwrap();
+        assert_eq!((big.width, big.height), (2046, 1023));
+        assert_eq!(big.frames[0].0.len(), 2046 * 1023 * 4);
+        // Bis zur Grenze bleibt ein Bild unverändert (Retina: 1600 px für 800 pt).
+        let fits = decode(&png_bytes(1600, 1200)).unwrap();
+        assert_eq!((fits.width, fits.height), (1600, 1200));
+    }
+
+    #[test]
+    fn max_image_fits_atlas_with_border_and_stays_bounded() {
+        assert_eq!(MAX_IMAGE_PX + 2, velt_render::COLOR_ATLAS_SIZE, "Bild + Rand passt in eine Atlas-Seite");
+        // Größtes Bild samt Mip-Kette: unter 23 MiB, also weit unter dem Cache-Budget (256 MiB).
+        let levels = mip_chain(MAX_IMAGE_PX, MAX_IMAGE_PX, vec![0; (MAX_IMAGE_PX * MAX_IMAGE_PX * 4) as usize]);
+        let bytes: usize = levels.iter().map(|(_, _, p)| p.len()).sum();
+        assert!(bytes < 23 << 20, "{bytes}");
+    }
+
+    #[test]
+    fn retina_display_picks_full_resolution_level() {
+        use crate::image_cache::Decoded;
+        let f = decode(&png_bytes(4200, 2100)).unwrap();
+        let d = Decoded::new(f);
+        // 800 × 400 pt bei Faktor 2 = 1600 × 800 px: Stufe 0 (2046 px), nicht die 1023-px-Stufe.
+        assert_eq!(d.level_for(1600.0, 800.0), 0);
+        // Faktor 1 (800 px): die 1023-px-Stufe genügt und spart Atlas.
+        assert_eq!(d.level_for(800.0, 400.0), 1);
     }
 
     #[test]
@@ -769,5 +797,117 @@ pub(crate) mod tests {
         assert_eq!(rgba.len(), 3 * 3 * 4);
         assert!(rgba.chunks_exact(4).all(|p| p == [9, 8, 7, 6]));
         assert_eq!(pad_edges(2, 2, &[0; 3], 1), vec![0; 16], "zu wenig Daten: leer statt Panik");
+    }
+}
+
+/// Messung der Bild-Pipeline (Verkleinern, Mips, Ausbluten) – reproduzierbar, nicht Teil des
+/// normalen Testlaufs:
+/// `cargo test --release -p velt-ui image_pipeline_bench -- --ignored --nocapture`
+/// (`VELT_BENCH_RUNS=n`, Vorgabe 9). Nutzt ein synthetisches 4032×3024-Bild mit feiner Textur.
+#[cfg(test)]
+mod bench {
+    use super::*;
+    use std::time::Instant;
+
+    fn synthetic(w: u32, h: u32) -> Vec<u8> {
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let n = (x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663)) >> 7 & 0x3f;
+                let stripes = if (x / 3 + y / 5) % 2 == 0 { 70 } else { 0 };
+                let o = ((y * w + x) * 4) as usize;
+                px[o] = ((x * 255 / w) as u8).saturating_add(stripes as u8 / 2);
+                px[o + 1] = ((y * 255 / h) as u8).wrapping_add(n as u8);
+                px[o + 2] = (stripes + n) as u8;
+                px[o + 3] = 255;
+            }
+        }
+        px
+    }
+
+    fn median(v: &mut [f64]) -> f64 {
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        v[v.len() / 2]
+    }
+
+    /// Bilinear auf `tw × th` (wie die Grafikkarte sie beim Zeichnen anwendet).
+    fn bilinear(w: u32, h: u32, px: &[u8], tw: u32, th: u32) -> Vec<u8> {
+        let mut out = vec![0u8; (tw * th * 4) as usize];
+        for y in 0..th {
+            let fy = ((y as f32 + 0.5) * h as f32 / th as f32 - 0.5).clamp(0.0, (h - 1) as f32);
+            let (y0, ty) = (fy as u32, fy.fract());
+            let y1 = (y0 + 1).min(h - 1);
+            for x in 0..tw {
+                let fx = ((x as f32 + 0.5) * w as f32 / tw as f32 - 0.5).clamp(0.0, (w - 1) as f32);
+                let (x0, tx) = (fx as u32, fx.fract());
+                let x1 = (x0 + 1).min(w - 1);
+                for c in 0..3 {
+                    let g = |xx: u32, yy: u32| px[((yy * w + xx) * 4) as usize + c] as f32;
+                    let top = g(x0, y0) * (1.0 - tx) + g(x1, y0) * tx;
+                    let bot = g(x0, y1) * (1.0 - tx) + g(x1, y1) * tx;
+                    out[((y * tw + x) * 4) as usize + c] = (top * (1.0 - ty) + bot * ty + 0.5) as u8;
+                }
+            }
+        }
+        out
+    }
+
+    fn psnr(a: &[u8], b: &[u8]) -> f64 {
+        let mut se = 0f64;
+        let mut n = 0f64;
+        for (p, q) in a.chunks_exact(4).zip(b.chunks_exact(4)) {
+            for c in 0..3 {
+                let d = p[c] as f64 - q[c] as f64;
+                se += d * d;
+                n += 1.0;
+            }
+        }
+        10.0 * (255.0f64 * 255.0 / (se / n).max(1e-9)).log10()
+    }
+
+    #[test]
+    #[ignore = "Messung, kein Test"]
+    fn image_pipeline_bench() {
+        let runs: usize = std::env::var("VELT_BENCH_RUNS").ok().and_then(|v| v.parse().ok()).unwrap_or(9);
+        let (w, h) = (4032u32, 3024u32);
+        let src = synthetic(w, h);
+        println!("quelle {w}×{h}, {runs} Läufe je Wert (Median), Obergrenzen 1000 und {MAX_IMAGE_PX}");
+        for cap in [1000u32, MAX_IMAGE_PX] {
+            let (mut t_down, mut t_mips, mut t_bleed) = (vec![], vec![], vec![]);
+            let mut bytes = 0usize;
+            let mut dims = (0, 0);
+            for _ in 0..runs {
+                let t = Instant::now();
+                let (nw, nh, px) = downscale(w, h, src.clone(), cap);
+                t_down.push(t.elapsed().as_secs_f64() * 1e3);
+                dims = (nw, nh);
+                let t = Instant::now();
+                let mut levels = mip_chain(nw, nh, px);
+                t_mips.push(t.elapsed().as_secs_f64() * 1e3);
+                let t = Instant::now();
+                bytes = 0;
+                for (lw, lh, p) in &mut levels {
+                    bleed(*lw, *lh, p);
+                    bytes += p.len();
+                }
+                t_bleed.push(t.elapsed().as_secs_f64() * 1e3);
+            }
+            let (d, m, b) = (median(&mut t_down), median(&mut t_mips), median(&mut t_bleed));
+            println!(
+                "cap {cap:>4}: {}×{}  downscale {d:7.1} ms  mips {m:6.1} ms  bleed {b:5.1} ms  gesamt {:7.1} ms  Cache {:5.1} MiB",
+                dims.0,
+                dims.1,
+                d + m + b,
+                bytes as f64 / 1048576.0
+            );
+        }
+        // Schärfe: Anzeige 1600×1200 px (800×600 pt bei Faktor 2) gegen die Referenz aus der Quelle.
+        let (tw, th) = (1600u32, 1200u32);
+        let (_, _, reference) = downscale(w, h, src.clone(), tw);
+        for cap in [1000u32, MAX_IMAGE_PX] {
+            let (nw, nh, px) = downscale(w, h, src.clone(), cap);
+            let shown = bilinear(nw, nh, &px, tw, th);
+            println!("Schärfe bei {tw}×{th}: cap {cap:>4} → PSNR {:.2} dB gegen die Quelle", psnr(&reference, &shown));
+        }
     }
 }

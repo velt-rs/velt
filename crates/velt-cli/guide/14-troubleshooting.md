@@ -121,7 +121,7 @@ Feature-gated as well: `svg`, `icons` and `vector`, or all media features at onc
 | Window stays blank on Linux | no Vulkan driver | install the GPU's Vulkan driver (`mesa-vulkan-drivers`) |
 | An image stays an empty gray box | it could not be decoded — the red banner says why (often GIF, WebP or SVG without its feature) | enable `gif`, `webp` or `svg`, or convert the file (AVIF, HEIC, BMP and TIFF are not supported) |
 | Text inside an SVG is missing | SVG `<text>` is not rendered | convert text to paths when exporting the SVG |
-| A large photo looks soft | images are limited to 1000 px per side, and a frame with many large images falls back to smaller mip levels | use SVG for large artwork; show fewer full-size images at once |
+| A large photo looks soft | images are limited to 2046 px per side, and a frame with many large images falls back to smaller mip levels | use SVG for large artwork; show fewer full-size images at once |
 
 ### Headless runs
 

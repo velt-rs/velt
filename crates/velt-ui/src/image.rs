@@ -657,7 +657,7 @@ mod tests {
         assert_eq!(intrinsic_size(spec, Size::new(f32::INFINITY, f32::INFINITY)), Size::new(300.0, 150.0));
         let big: &'static [u8] = Box::leak(png_bytes(3000, 1000).into_boxed_slice());
         let Kind::Image(spec) = &image_bytes(big).kind else { panic!() };
-        assert_eq!(spec.natural, (1000.0, 333.0), "wie nach dem Verkleinern");
+        assert_eq!(spec.natural, (2046.0, 682.0), "wie nach dem Verkleinern auf MAX_IMAGE_PX");
     }
 
     #[test]

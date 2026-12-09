@@ -160,6 +160,33 @@ Dazu Unit-Tests in `velt-ui` für die neuen Abkürzungen – jeweils gegen das E
 - `state::tests::scroll_state_of_current_tree_survives_paint_only_frames`,
   `velt-text`: `held_layouts_survive_long_paint_only_phases`.
 
+## Bilder: Auflösung statt 1000 px (Messung)
+
+Stand vorher: `MAX_IMAGE_PX = 1000` stammte aus der Zeit des 1024²-Farbatlas; der Atlas ist
+2048². Ein Foto mit 800 pt Breite braucht auf einem Retina-Display 1600 px, bekam aber 1000 px
+und wurde hochskaliert. Jetzt: `MAX_IMAGE_PX = COLOR_ATLAS_SIZE − 2` (2046, der Rand braucht 2 px).
+SVG-Bytes werden unverändert höchstens 1000 px groß gerastert.
+
+```sh
+VELT_BENCH_RUNS=9 cargo test --release -p velt-ui --lib image_pipeline_bench -- --ignored --nocapture
+```
+
+Synthetisches 4032×3024-Bild mit feiner Textur (Streifen + Rauschen: ungünstiger Fall), Median
+aus 9 Läufen, Release-Build, Apple Silicon bei Load 50–60 – **die Zeiten zeigen nur die
+Größenordnung**; Speicher und PSNR sind deterministisch.
+
+| Obergrenze | Ergebnis | Verkleinern | Mips | Ausbluten | Cache je Bild | PSNR bei 1600×1200 |
+|---:|---|---:|---:|---:|---:|---:|
+| 1000 | 1000×750 | 26 ms | 1,6 ms | 0,4 ms | 3,8 MiB | 22,7 dB |
+| 2046 | 2046×1535 | 35 ms | 7,3 ms | 1,9 ms | 16,0 MiB | 24,8 dB |
+
+PSNR: Anzeige mit 1600×1200 px (bilinear, wie die GPU) gegen dieselbe Fläche direkt aus der
+Quelle. Kosten: ≈ 4× Cache-Speicher und ≈ +50 % Dekodier-Zeit je großem Foto; das Cache-Budget
+(256 MiB, LRU) bleibt die Grenze, das größte Bild samt Mips belegt unter 23 MiB. Bilder bis
+1000 px und Vorschaubilder großer Fotos zahlen den Mehrpreis im Cache trotzdem (Stufe 0 bleibt
+im Speicher) – eine Dekodiergröße je Anzeigegröße wäre der nächste Schritt. Nicht gemessen:
+GPU-Upload und Frame-Zeit mit großen Bildern.
+
 ## Was noch offen ist
 
 Nach erwartetem Gewinn und Aufwand sortiert; die Schätzungen beruhen auf den Profilen der

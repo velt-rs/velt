@@ -5270,7 +5270,7 @@ Feature-gated as well: `svg`, `icons` and `vector`, or all media features at onc
 | Window stays blank on Linux | no Vulkan driver | install the GPU's Vulkan driver (`mesa-vulkan-drivers`) |
 | An image stays an empty gray box | it could not be decoded — the red banner says why (often GIF, WebP or SVG without its feature) | enable `gif`, `webp` or `svg`, or convert the file (AVIF, HEIC, BMP and TIFF are not supported) |
 | Text inside an SVG is missing | SVG `<text>` is not rendered | convert text to paths when exporting the SVG |
-| A large photo looks soft | images are limited to 1000 px per side, and a frame with many large images falls back to smaller mip levels | use SVG for large artwork; show fewer full-size images at once |
+| A large photo looks soft | images are limited to 2046 px per side, and a frame with many large images falls back to smaller mip levels | use SVG for large artwork; show fewer full-size images at once |
 
 ### Headless runs
 
@@ -6390,7 +6390,9 @@ reduced motion (then it stands still).
 - Decoded images live in a memory cache with a budget, 256 MB by default; least recently
   used images are dropped first. `velt::ui::set_image_cache_budget(bytes)` changes it,
   `velt::ui::image_cache_usage()` returns `(images, bytes)`.
-- Images are scaled down to at most `MAX_IMAGE_PX` (1000) pixels per side when decoded; JPEG
+- Images are scaled down to at most `MAX_IMAGE_PX` (2046) pixels per side when decoded – the
+  atlas side minus its border, so a photo stays sharp up to about 1000 pt on a 2× display. A
+  decoded 2046 px image with its mip chain takes about 22 MB of the cache budget; JPEG
   EXIF orientation is applied.
 - The GPU gets the mip level that matches the size on screen, so a small thumbnail of a big
   photo is sharp and cheap. Images share a 2048 × 2048 texture atlas with emoji, colored SVGs
