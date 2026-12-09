@@ -1,0 +1,259 @@
+# Release: ein Tag v<version> (angelegt mit scripts/release.sh) baut die velt-CLI für fünf
+# Plattformen, veröffentlicht alle Crates auf crates.io und legt danach das GitHub-Release mit
+# Archiven, SHA256SUMS, install.sh, install.ps1 und VERSION an. Anleitung: docs/release.md
+#
+# Probelauf ohne Veröffentlichung: Actions → Release → „Run workflow“ (workflow_dispatch). Er baut
+# und prüft alles und hängt das fertige Release als Artefakt „release-dry-run“ an.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    name: Prüfen
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      publish: ${{ steps.meta.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Version und Modus
+        id: meta
+        run: |
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)
+          publish=false
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME passt nicht zu version = \"$version\" in Cargo.toml"
+              exit 1
+            fi
+            publish=true
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "### Velt $version – veröffentlichen: $publish" >> "$GITHUB_STEP_SUMMARY"
+      - name: Release-Prüfung (Repo, MSRV, Versionen, CHANGELOG, Vorlagen)
+        env:
+          PUBLISH: ${{ steps.meta.outputs.publish }}
+        run: |
+          if [ "$PUBLISH" = true ]; then
+            scripts/release.sh check --tag --no-package
+          else
+            scripts/release.sh check --no-package || echo "::warning::Release-Prüfung nicht grün (Probelauf – nur Hinweis)"
+          fi
+
+  build:
+    name: velt (${{ matrix.target }})
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          - target: x86_64-apple-darwin
+            os: macos-latest
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+    env:
+      TARGET: ${{ matrix.target }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: musl-Werkzeuge (statisches Linux-Binary)
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Bauen
+        shell: bash
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CC_aarch64_unknown_linux_musl: musl-gcc
+        run: |
+          # Windows: C-Laufzeit statisch einbinden – velt.exe startet auch ohne VC++-Redistributable.
+          if [[ "$TARGET" == *windows* ]]; then export RUSTFLAGS="-C target-feature=+crt-static"; fi
+          cargo build --release --locked -p velt-cli --target "$TARGET"
+      - name: Prüfen (Version, statisch gelinkt)
+        shell: bash
+        run: |
+          exe="target/$TARGET/release/velt"
+          if [[ "$TARGET" == *windows* ]]; then exe="$exe.exe"; fi
+          if [ "$TARGET" = x86_64-apple-darwin ] && [ "$(uname -m)" = arm64 ]; then
+            if arch -x86_64 /usr/bin/true 2>/dev/null; then got=$(arch -x86_64 "$exe" --version); else
+              echo "::notice::Rosetta fehlt – x86_64-Binary nicht gestartet"; got="velt $VERSION"; fi
+          else
+            got=$("$exe" --version)
+          fi
+          echo "$got"
+          [ "$got" = "velt $VERSION" ] || { echo "::error::Erwartet velt $VERSION, erhalten: $got"; exit 1; }
+          if [[ "$TARGET" == *linux* ]]; then
+            file "$exe"
+            file "$exe" | grep -q 'static' || { echo "::error::Linux-Binary ist nicht statisch gelinkt"; exit 1; }
+          fi
+          echo "EXE=$exe" >> "$GITHUB_ENV"
+      - name: Packen
+        shell: bash
+        run: scripts/release-package.sh archive "$TARGET" "$EXE" dist
+      # Installer-Probe: der Einzeiler wie beim Nutzer, gegen dieses Archiv auf einem lokalen Server.
+      # x86_64-apple-darwin entsteht auf einem arm64-Runner – der Installer holte dort das arm64-Archiv.
+      - name: Installer-Probe (install.sh)
+        if: runner.os != 'Windows' && matrix.target != 'x86_64-apple-darwin'
+        shell: bash
+        run: |
+          www="$RUNNER_TEMP/www"
+          mkdir -p "$www"
+          cp dist/* install.sh install.ps1 "$www/"
+          scripts/release-package.sh sums "$www"
+          echo "$VERSION" > "$www/VERSION"
+          (cd "$www" && exec python3 -m http.server 8765 --bind 127.0.0.1) >"$RUNNER_TEMP/www.log" 2>&1 &
+          for _ in $(seq 50); do curl -fsS http://127.0.0.1:8765/VERSION >/dev/null 2>&1 && break; sleep 0.2; done
+          export VELT_INSTALL_BASE=http://127.0.0.1:8765 VELT_INSTALL_DIR="$RUNNER_TEMP/velt-bin"
+          curl -fsSL "$VELT_INSTALL_BASE/install.sh" | sh -s -- -y
+          got=$("$VELT_INSTALL_DIR/velt" --version)
+          [ "$got" = "velt $VERSION" ] || { echo "::error::Installer-Probe: erwartet velt $VERSION, erhalten: $got"; exit 1; }
+          echo "Installer-Probe ok: $got"
+      - name: Installer-Probe (install.ps1, Windows PowerShell 5.1, irm | iex)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $www = Join-Path $env:RUNNER_TEMP 'www'
+          New-Item -ItemType Directory -Force -Path $www | Out-Null
+          Copy-Item -Path dist\*, install.sh, install.ps1 -Destination $www
+          $sums = Get-ChildItem -Path $www -Filter 'velt-*.zip' | ForEach-Object {
+            '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 -Path $_.FullName).Hash.ToLower(), $_.Name
+          }
+          Set-Content -Path (Join-Path $www 'SHA256SUMS') -Value $sums -Encoding Ascii
+          Set-Content -Path (Join-Path $www 'VERSION') -Value $env:VERSION -Encoding Ascii
+          Start-Process -FilePath python -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1' -WorkingDirectory $www -WindowStyle Hidden
+          for ($i = 0; $i -lt 50; $i++) {
+            try { $null = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8765/VERSION'; break } catch { Start-Sleep -Milliseconds 200 }
+          }
+          $env:VELT_INSTALL_BASE = 'http://127.0.0.1:8765'
+          $env:VELT_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'velt-bin'
+          irm http://127.0.0.1:8765/install.ps1 | iex
+          $got = & (Join-Path $env:VELT_INSTALL_DIR 'velt.exe') --version
+          if ($got -ne "velt $env:VERSION") { throw "Installer-Probe: erwartet velt $env:VERSION, erhalten: $got" }
+          Write-Host "Installer-Probe ok: $got"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: velt-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  package-check:
+    name: crates.io-Pakete prüfen
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux-Systempakete (wie CI)
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libdbus-1-dev pkg-config
+      - name: cargo package (jedes Crate baut aus seinem Paket)
+        run: scripts/release.sh publish --dry-run
+
+  publish-crates:
+    name: crates.io
+    needs: [prepare, build, package-check]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    # Geschützte Umgebung: hier liegt CARGO_REGISTRY_TOKEN, optional mit Freigabe durch den Maintainer.
+    environment: crates-io
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux-Systempakete (wie CI)
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libdbus-1-dev pkg-config
+      - name: cargo publish (Abhängigkeitsreihenfolge, Veröffentlichtes wird übersprungen)
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: scripts/release.sh publish
+
+  github-release:
+    name: GitHub-Release
+    needs: [prepare, build, package-check, publish-crates]
+    # Erst wenn die Crates auf crates.io sind: neue Projekte brauchen `velt = "<version>"` von dort.
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && needs.package-check.result == 'success'
+      && (needs.publish-crates.result == 'success' || needs.prepare.outputs.publish != 'true') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PUBLISH: ${{ needs.prepare.outputs.publish }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: velt-*
+          path: dist
+          merge-multiple: true
+      - name: Installer, VERSION und SHA256SUMS
+        run: |
+          cp install.sh install.ps1 dist/
+          echo "$VERSION" > dist/VERSION
+          scripts/release-package.sh sums dist
+          ls -l dist
+      - name: Release-Text
+        run: |
+          {
+            scripts/release.sh notes "$VERSION" || echo "Velt $VERSION"
+            echo
+            echo "## Install"
+            echo
+            echo "macOS and Linux:"
+            echo
+            echo '```sh'
+            echo "curl -fsSL https://github.com/$REPO/releases/latest/download/install.sh | sh"
+            echo '```'
+            echo
+            echo "Windows (PowerShell):"
+            echo
+            echo '```powershell'
+            echo "irm https://github.com/$REPO/releases/latest/download/install.ps1 | iex"
+            echo '```'
+            echo
+            echo "With Rust already installed: \`cargo binstall velt-cli\` or \`cargo install velt-cli --locked\`."
+            echo "This exact version: \`VELT_VERSION=$VERSION\` before \`sh\` / \`iex\`. Checksums: \`SHA256SUMS\`."
+          } > release-notes.md
+          cat release-notes.md
+      - name: GitHub-Release anlegen
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""
+          case "$VERSION" in *-*) pre="--prerelease" ;; esac
+          gh release create "v$VERSION" dist/* --title "Velt $VERSION" --notes-file release-notes.md --verify-tag $pre
+      - name: Probelauf – Release als Artefakt
+        if: env.PUBLISH != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-dry-run
+          path: |
+            dist/*
+            release-notes.md

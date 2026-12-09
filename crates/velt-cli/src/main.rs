@@ -7,7 +7,8 @@
 //! - `velt install [Optionen]`    Bauen & direkt in `/Applications` (bzw. `~/Applications`) installieren
 //! - `velt keygen [--out <pfad>]` Ed25519-Signierschlüssel für Delta-Updates erzeugen
 //! - `velt release [Optionen]`    Signiertes Update-Verzeichnis (`manifest.json`, `.sig`, `bsdiff`-Patches) bauen
-//! - `velt doctor`                Prüft Rust, macOS-Signing-Tools & Umgebung
+//! - `velt doctor [--json]`       Prüft Rust, C-Toolchain, Systembibliotheken, GPU & Umgebung
+//! - `velt self-update`           Neueste CLI auf demselben Weg holen, auf dem sie kam
 
 use std::collections::HashMap;
 use std::env;
@@ -25,8 +26,14 @@ use velt_update::{
 };
 
 mod docs;
+mod doctor;
+mod extras;
+#[cfg(test)]
+mod extras_walk;
+mod new;
 mod plugin;
 mod registry;
+mod selfupdate;
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -44,7 +51,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let res = match args[0].as_str() {
-        "new" => cmd_new(&args[1..]),
+        "new" => new::cmd_new(&args[1..]),
         "add" => registry::cmd_add(&args[1..]),
         "list" => registry::cmd_list(),
         "search" => registry::cmd_search(&args[1..]),
@@ -54,7 +61,8 @@ fn main() -> ExitCode {
         "install" => cmd_bundle(&args[1..], true),
         "keygen" => cmd_keygen(&args[1..]),
         "release" => cmd_release(&args[1..]),
-        "doctor" => cmd_doctor(),
+        "doctor" => doctor::cmd_doctor(&args[1..]),
+        "self-update" => selfupdate::cmd_self_update(&args[1..]),
         other => Err(format!("Unbekannter Befehl '{other}'. Hilfe mit `velt --help`.")),
     };
     match res {
@@ -71,8 +79,8 @@ fn print_help() {
         r#"velt – GPU-native Desktop-Apps in Rust (shadcn/ui, 120 FPS, Delta-Updates)
 
 BEFEHLE:
-  velt new <name> [--template minimal|dashboard|ai-chat|plugin]
-                                        Neues Velt-Projekt + AGENTS.md anlegen
+  velt new <name> [--template minimal|dashboard|ai-chat|plugin] [--velt-path <ordner> | --velt-git <url>]
+                                        Neues Projekt, startet sofort mit `cargo run` (Details: `velt new --help`)
                                         (plugin = eigenes UI-Paket `velt-<name>` zum Veröffentlichen)
   velt add <paket…> [--force]           Fertige UI-Pakete installieren/aktualisieren (eigene Änderungen
                                         bleiben erhalten; --force sichert sie als .bak und überschreibt)
@@ -94,7 +102,9 @@ BEFEHLE:
                                         (überschreibt einen vorhandenen nur mit --force)
   velt release --app <Neu.app> --version <v> --key <key> --out <dir> [--prev <Alt.app>]
                                         Signiertes Delta-Release (bsdiff + Ed25519) bauen
-  velt doctor                           Prüft Rust, codesign, iconutil, hdiutil & Umgebung"#
+  velt doctor [--json]                  Prüft Rust, C-Toolchain, Bibliotheken, GPU & Umgebung
+                                        (Exit-Code ≠ 0, wenn etwas das Bauen/Starten blockiert)
+  velt self-update [--check]            velt auf die neueste Version bringen"#
     );
 }
 
@@ -126,6 +136,8 @@ Prüfen: spctl -a -vv "dist/<Titel>.app""#,
             install = if cmd == "install" { " und nach /Applications (bzw. ~/Applications) installieren" } else { "" },
         ),
         "docs" => docs::print_help(),
+        "new" => new::print_help(),
+        "self-update" => selfupdate::print_help(),
         _ => print_help(),
     }
 }
@@ -136,127 +148,6 @@ fn flag_val(args: &[String], name: &str) -> Option<String> {
 
 fn has_flag(args: &[String], name: &str) -> bool {
     args.iter().any(|a| a == name)
-}
-
-// ====================================================================== new
-
-fn cmd_new(args: &[String]) -> Result<(), String> {
-    let name =
-        args.first().filter(|a| !a.starts_with("--")).ok_or("Bitte Projektnamen angeben: `velt new meine-app`")?;
-    let template = flag_val(args, "--template").unwrap_or_else(|| "minimal".to_string());
-    const TEMPLATES: [&str; 4] = ["minimal", "dashboard", "ai-chat", "plugin"];
-    if !TEMPLATES.contains(&template.as_str()) {
-        return Err(format!("Unbekanntes Template '{template}' (verfügbar: {})", TEMPLATES.join(", ")));
-    }
-    let dir = PathBuf::from(name);
-    if dir.exists() {
-        return Err(format!("Ordner '{}' existiert bereits", dir.display()));
-    }
-    let proj_name = dir.file_name().and_then(|n| n.to_str()).unwrap_or(name.as_str());
-    // Cargo-Regeln: Kleinbuchstaben, Ziffern, `-`/`_`, beginnt mit einem Buchstaben.
-    let valid = proj_name.chars().next().is_some_and(|c| c.is_ascii_lowercase())
-        && proj_name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
-    if !valid {
-        let hint: String = proj_name
-            .to_lowercase()
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-            .collect::<String>()
-            .trim_matches('-')
-            .to_string();
-        return Err(format!(
-            "Ungültiger Projektname '{proj_name}': nur Kleinbuchstaben, Ziffern, - und _, beginnend mit einem Buchstaben{}",
-            if hint.is_empty() { String::new() } else { format!(" – z. B. `velt new {hint}`") }
-        ));
-    }
-    // Namen, die mit Velt selbst kollidieren (Paket hinge von sich selbst ab) oder die Rust reserviert.
-    const RESERVED: [&str; 14] = [
-        "velt",
-        "velt-core",
-        "velt-ui",
-        "velt-kit",
-        "velt-shell",
-        "velt-render",
-        "velt-text",
-        "velt-update",
-        "velt-cli",
-        "std",
-        "core",
-        "alloc",
-        "test",
-        "proc_macro",
-    ];
-    let effective = if template == "plugin" { plugin::crate_name(proj_name) } else { proj_name.to_string() };
-    if RESERVED.contains(&effective.as_str()) || RESERVED.contains(&proj_name) {
-        return Err(format!(
-            "Der Name '{effective}' ist reserviert (Velt selbst bzw. Rust) – bitte einen anderen wählen"
-        ));
-    }
-    let velt_path = find_velt_crate_dir();
-    if template == "plugin" {
-        let krate = plugin::create(&dir, proj_name, velt_path)?;
-        println!("✓ UI-Paket '{krate}' erstellt in {}", dir.display());
-        println!("  cd {name} && cargo run --example demo     # Komponente ansehen");
-        println!(
-            "  cargo publish                            # veröffentlichen → `velt add {}`",
-            krate.trim_start_matches("velt-")
-        );
-        return Ok(());
-    }
-    fs::create_dir_all(dir.join("src")).map_err(|e| e.to_string())?;
-    let velt_dep = match velt_path {
-        Some(p) => format!("velt = {{ path = \"{}\" }}", p.display()),
-        None => "velt = \"0.1\"".to_string(),
-    };
-    let cargo = format!(
-        r#"[package]
-name = "{proj_name}"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
-{velt_dep}
-
-[profile.dev]
-opt-level = 0
-debug = "line-tables-only"
-
-[profile.dev.package.swash]
-opt-level = 1
-
-[profile.release]
-lto = "thin"
-codegen-units = 4
-strip = true
-# "unwind": Velt fängt Panics in Handlern ab (Fehlerhinweis statt Absturz).
-panic = "unwind"
-"#
-    );
-    let main_rs = registry::template_main_rs(proj_name, &template);
-    let agents = registry::agents_md(proj_name, &template);
-    fs::write(dir.join("Cargo.toml"), cargo).map_err(|e| e.to_string())?;
-    fs::write(dir.join("src/main.rs"), main_rs).map_err(|e| e.to_string())?;
-    fs::write(dir.join("AGENTS.md"), agents).map_err(|e| e.to_string())?;
-    // keys/ enthält den geheimen Update-Signierschlüssel (`velt keygen`) – nie einchecken.
-    fs::write(dir.join(".gitignore"), "/target\n/dist\n/keys\n*.key\n").map_err(|e| e.to_string())?;
-    println!("✓ Projekt '{proj_name}' (Template: {template}) erstellt in {}", dir.display());
-    println!("  ✓ AGENTS.md für KI-Agents erzeugt");
-    println!("  cd {name} && velt dev        # starten, Änderungen erscheinen live");
-    Ok(())
-}
-
-fn find_velt_crate_dir() -> Option<PathBuf> {
-    if let Ok(cwd) = env::current_dir() {
-        let direct = cwd.join("crates/velt");
-        if direct.join("Cargo.toml").exists() {
-            return Some(direct);
-        }
-    }
-    let workspace_velt = Path::new(env!("CARGO_MANIFEST_DIR")).parent()?.join("velt");
-    if workspace_velt.join("Cargo.toml").exists() {
-        return Some(workspace_velt);
-    }
-    None
 }
 
 // ====================================================================== dev
@@ -632,6 +523,11 @@ fn project_package() -> Option<(String, Option<String>)> {
 
 fn cmd_bundle(args: &[String], install: bool) -> Result<(), String> {
     check_bundle_flags(args)?;
+    if !cfg!(target_os = "macos") {
+        return Err("`velt bundle`/`velt install` bauen bisher nur macOS-Apps (.app/.dmg). Hier: \
+                    `cargo build --release` – das Programm liegt dann unter target/release/"
+            .into());
+    }
     let sign = SignPlan::resolve(args, |k| env::var(k).ok())?;
     let pkg = project_package();
     let bin = match flag_val(args, "--bin").or_else(|| pkg.as_ref().map(|p| p.0.clone())) {
@@ -1236,76 +1132,6 @@ fn cmd_release(args: &[String]) -> Result<(), String> {
     }
     println!("  Signatur:   Ed25519 (manifest.json.sig)");
     Ok(())
-}
-
-// ====================================================================== doctor
-
-fn cmd_doctor() -> Result<(), String> {
-    println!("velt doctor – Systemprüfung\n");
-    // (Werkzeug, Argumente, wofür es gebraucht wird, Pflicht?)
-    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
-    let mut checks: Vec<(&str, &[&str], &str, bool)> =
-        vec![("rustc", &["--version"], "alles", true), ("cargo", &["--version"], "alles", true)];
-    #[cfg(target_os = "macos")]
-    checks.extend([
-        ("sw_vers", &["-productVersion"][..], "Systeminfo", false),
-        // codesign/iconutil kennen kein `--version`: hier zählt nur, dass sie starten.
-        ("codesign", &[][..], "velt bundle / velt install", false),
-        ("iconutil", &[][..], "App-Icon in velt bundle", false),
-        ("hdiutil", &["info"][..], "velt bundle --dmg", false),
-        ("xcrun", &["--find", "notarytool"][..], "velt bundle --notarize", false),
-    ]);
-    let mut missing_required = Vec::new();
-    let mut missing_optional = Vec::new();
-    for (name, args, used_for, required) in checks {
-        if !check_tool(name, args) {
-            if required {
-                missing_required.push(name);
-            } else {
-                missing_optional.push((name, used_for));
-            }
-        }
-    }
-    println!();
-    if !missing_required.is_empty() {
-        return Err(format!(
-            "Nicht bereit: {} {}. Rust installieren: https://rustup.rs",
-            missing_required.join(" und "),
-            if missing_required.len() == 1 { "fehlt" } else { "fehlen" }
-        ));
-    }
-    if missing_optional.is_empty() {
-        println!("Alles bereit für `velt new`, `velt dev`, `velt bundle --dmg`, `velt install` und `velt release`.");
-    } else {
-        println!("Bereit für `velt new`, `velt dev` und `velt release` – aber eingeschränkt:");
-        for (name, used_for) in &missing_optional {
-            println!("  ✗ {name} fehlt → {used_for} geht nicht");
-        }
-        #[cfg(target_os = "macos")]
-        println!("  Tipp: `xcode-select --install` installiert die Apple-Werkzeuge.");
-    }
-    Ok(())
-}
-
-/// `true`, wenn das Werkzeug startet und – falls Argumente angegeben sind – erfolgreich endet.
-fn check_tool(name: &str, args: &[&str]) -> bool {
-    match Command::new(name).args(args).output() {
-        Ok(out) if args.is_empty() || out.status.success() => {
-            let stdout = String::from_utf8_lossy(&out.stdout);
-            let line = stdout.lines().next().unwrap_or("").trim().to_string();
-            let detail = if line.is_empty() || line.len() > 60 { "verfügbar".to_string() } else { line };
-            println!("  ✓ {name:<10} {detail}");
-            true
-        }
-        Ok(out) => {
-            println!("  ✗ {name:<10} startet, meldet aber einen Fehler (Code {:?})", out.status.code());
-            false
-        }
-        Err(_) => {
-            println!("  ✗ {name:<10} nicht gefunden");
-            false
-        }
-    }
 }
 
 #[cfg(test)]
