@@ -1,0 +1,23 @@
+[package]
+name = "velt-testing"
+description = "UI tests for Velt apps with plain `cargo test`: headless TestApp, clicks, keys, assertions, tree and image snapshots"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords = ["gui", "ui", "testing", "snapshot", "velt"]
+categories = ["gui", "development-tools::testing"]
+
+# Eigenes Paket statt Feature in velt-shell: `cargo build` und `cargo test` übersetzen velt-shell mit
+# denselben Features (einmal), nur dieses kleine Paket kommt für Tests dazu (siehe lib.rs).
+[dependencies]
+velt-core.workspace = true
+velt-render.workspace = true
+velt-text.workspace = true
+velt-ui.workspace = true
+velt-shell.workspace = true
+pollster.workspace = true
+png.workspace = true

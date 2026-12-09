@@ -20,6 +20,7 @@ velt-text = { path = "crates/velt-text", version = "0.1.0" }
 velt-ui = { path = "crates/velt-ui", version = "0.1.0" }
 velt-kit = { path = "crates/velt-kit", version = "0.1.0" }
 velt-shell = { path = "crates/velt-shell", version = "0.1.0", default-features = false }
+velt-testing = { path = "crates/velt-testing", version = "0.1.0" }
 velt = { path = "crates/velt", version = "0.1.0" }
 
 wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }

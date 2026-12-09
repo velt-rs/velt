@@ -40,15 +40,15 @@ Version für den Einzeiler und `velt self-update` sichtbar – und neue Projekte
 
 1. Auf crates.io mit GitHub anmelden und die E-Mail-Adresse bestätigen (ohne geht kein Publish).
 2. **Namen:** `velt`, `velt-cli`, `velt-core`, `velt-update`, `velt-render`, `velt-text`, `velt-ui`,
-   `velt-kit`, `velt-shell` sind frei (Stand 9.12.2026) – reserviert sind sie erst mit dem ersten
-   Publish. Wer sie vorher belegt, blockiert das Release.
+   `velt-kit`, `velt-shell`, `velt-testing` sind frei (Stand 9.12.2026) – reserviert sind sie erst
+   mit dem ersten Publish. Wer sie vorher belegt, blockiert das Release.
 3. **Token:** Account Settings → API Tokens → New Token
    - Name: `velt-release (GitHub Actions)`, Ablauf z. B. 90 Tage
    - Scopes: `publish-new` und `publish-update`, Crates: Muster `velt*`
    - als `CARGO_REGISTRY_TOKEN` in die Umgebung `crates-io` (nicht als Repo-Secret).
 4. **Tempolimit für neue Crates:** crates.io nimmt neue Crates nur gebremst an (etwa 5 sofort, dann
-   eins je 10 Minuten). Beim ersten Release mit 9 neuen Crates wartet `scripts/release.sh publish`
-   deshalb selbst und versucht es erneut – der Job „crates.io“ kann so bis zu ~40 Minuten laufen
+   eins je 10 Minuten). Beim ersten Release mit 10 neuen Crates wartet `scripts/release.sh publish`
+   deshalb selbst und versucht es erneut – der Job „crates.io“ kann so bis zu ~50 Minuten laufen
    (Limit des Jobs: 120 Minuten). Alternative: vorab bei help@crates.io um ein höheres Limit bitten.
 5. Später, wenn die Crates existieren: **Trusted Publishing** statt Token (crates.io → Crate →
    Settings → Trusted Publishing: Repo, Workflow `release.yml`, Umgebung `crates-io`; im Workflow
