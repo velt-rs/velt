@@ -166,6 +166,9 @@ pub struct Element {
     pub(crate) reused: bool,
     /// Elemente im Teilbaum, die das letzte Layout gezählt hat (für die Statistik beim Überspringen).
     pub(crate) subtree: u32,
+    /// Kinder liegen geordnet entlang einer Achse (`layout::SORTED_Y`/`SORTED_X`, 0 = nein): Paint
+    /// sucht die sichtbaren per Binärsuche, statt jedes einzeln zu verwerfen.
+    pub(crate) sorted: u8,
 }
 
 /// Kleiner Cache: (verfügbarer Platz → gemessene Größe), 4 Einträge, ringförmig.
@@ -225,6 +228,7 @@ impl Element {
             has_portal: false,
             reused: false,
             subtree: 0,
+            sorted: 0,
         }
     }
 

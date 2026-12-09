@@ -386,6 +386,50 @@ pub(crate) fn arrange(el: &mut Element, rect: Rect, cx: &mut LayoutCx) {
     arrange_absolute(el, rect, cx);
     collect_portals(el, cx);
     el.subtree = (cx.count - before) as u32;
+    el.sorted = sort_axis(el);
+}
+
+/// Kinder entlang y geordnet (Spalte, Raster).
+pub(crate) const SORTED_Y: u8 = 1;
+/// Kinder entlang x geordnet (Zeile ohne Umbruch).
+pub(crate) const SORTED_X: u8 = 2;
+/// Ab so vielen Kindern lohnt die Binärsuche beim Zeichnen.
+const SORTED_MIN: usize = 32;
+
+/// Liegen die Kinder ohne Überholen hintereinander und zeichnen sie (bis auf kleine Hover-Effekte)
+/// dort, wo das Layout sie hingelegt hat? Dann darf `paint` die sichtbaren per Binärsuche finden.
+/// Kinder mit Feder (Layout-Animation), Effekt, eigener Position oder mehr als 16 pt Versatz bzw.
+/// Skalierung schließen das aus – sie werden auch außerhalb des Sichtbereichs weiter animiert bzw.
+/// woanders gezeichnet. Hängt am Visual: nach jedem Rebuild neu bestimmen, auch ohne Layout.
+pub(crate) fn sort_axis(el: &Element) -> u8 {
+    if el.children.len() < SORTED_MIN {
+        return 0;
+    }
+    let axis = match el.layout.direction {
+        Direction::Column | Direction::Grid => SORTED_Y,
+        Direction::Row if !el.layout.wrap => SORTED_X,
+        _ => return 0,
+    };
+    let mut prev = (f32::NEG_INFINITY, f32::NEG_INFINITY);
+    for c in &el.children {
+        let v = &c.visual;
+        let reach = v.offset.x.abs().max(v.offset.y.abs()) + (v.scale - 1.0).abs() * 0.5 * c.rect.w.max(c.rect.h);
+        if c.out_of_flow()
+            || c.transition.is_some()
+            || c.effect.is_some()
+            || c.rect.is_empty()
+            || reach.is_nan()
+            || reach > 16.0
+        {
+            return 0;
+        }
+        let span = if axis == SORTED_Y { (c.rect.y, c.rect.bottom()) } else { (c.rect.x, c.rect.right()) };
+        if span.0 < prev.0 || span.1 < prev.1 {
+            return 0;
+        }
+        prev = span;
+    }
+    axis
 }
 
 #[inline]
@@ -892,6 +936,7 @@ pub(crate) fn reuse_layout(new: &mut Element, old: &Element) -> bool {
         new.id = old.id;
         new.content = old.content;
         new.subtree = old.subtree;
+        new.sorted = sort_axis(new);
         new.reused = true;
     }
     same

@@ -2494,6 +2494,60 @@ mod tests {
         assert_eq!(memo_builds.get(), 2);
     }
 
+    /// Lange Zeilen- und Spaltenlisten zeichnen nur die Kinder im Sichtbereich (Binärsuche statt
+    /// jedes Kind einzeln zu verwerfen) – das Bild muss genau dasselbe bleiben.
+    #[test]
+    fn culling_long_lists_paints_the_same_scene() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 120.0);
+        ui.set_viewport(Size::new(700.0, 500.0), 2.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let mut view = |_: &mut Cx| {
+            let t = theme::theme();
+            let (card, muted, dot) = (t.card, t.muted, t.primary);
+            let rows = (0..200).map(move |i| {
+                row()
+                    .h(28.0)
+                    .gap(4.0)
+                    .items_center()
+                    .bg(if i % 2 == 0 { card } else { muted })
+                    .hover(|v| v.offset(0.0, -2.0).scale(1.02))
+                    .child(text(format!("Zeile {i}")).w(80.0))
+                    .child(
+                        row().gap(2.0).children((0..120).map(move |k| div().size(6.0, 6.0 + (k % 3) as f32).bg(dot))),
+                    )
+            });
+            col().full().p(8.0).child(scroll().w_full().h(400.0).child(col().w_full().children(rows)))
+        };
+        for _ in 0..3 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        // Mitten in die Liste – Versatz direkt gesetzt, ohne Eingabe: keine Scrollleiste, die nach der
+        // Wanduhr ausblendet. Der Zeiger steht über einer Zeile (Hover hebt sie an).
+        let scroller = ui.root.as_ref().expect("Baum").children[0].id;
+        ui.store.scroll(scroller).offset = 2500.0;
+        ui.pointer_move(Point::new(150.0, 200.0));
+        for _ in 0..3 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        let list = &ui.root.as_ref().expect("Baum").children[0].children[0];
+        assert_eq!(list.sorted, crate::layout::SORTED_Y, "200 Zeilen untereinander: geordnet");
+        assert_eq!(list.children[0].children[1].sorted, crate::layout::SORTED_X, "120 Kästchen nebeneinander");
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let culled = format!("{:?}", scene.instances);
+
+        fn unsorted(el: &mut Element) {
+            el.sorted = 0;
+            el.children.iter_mut().for_each(unsorted);
+        }
+        unsorted(ui.root.as_mut().expect("Baum"));
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert!(!ui.stats().rebuilt && ui.stats().layout_us == 0, "Vergleichsframe darf nicht neu layouten");
+        assert_eq!(culled, format!("{:?}", scene.instances), "Culling zeichnet anders als ohne");
+    }
+
     /// Ein Rebuild übernimmt Messungen unveränderter Teilbäume. Das Bild muss trotzdem exakt dem eines
     /// frisch aufgebauten Ui gleichen – auch wenn darüber etwas umbricht, dazukommt und alles verschiebt.
     #[test]

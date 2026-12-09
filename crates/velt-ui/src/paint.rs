@@ -526,7 +526,8 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
             let c = cell.borrow();
             paint(&c.child, cx, cctx);
         }
-        for c in &el.children {
+        let (from, to) = visible_children(el, &cctx);
+        for c in &el.children[from..to] {
             paint(c, cx, cctx);
         }
     }
@@ -534,6 +535,33 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
     if is_scroll || is_list {
         paint_scrollbar(cx, id, screen, opacity, clip);
     }
+}
+
+/// Spielraum der Binärsuche: Versatz und Skalierung aus dem Visual (bis 16 pt, `layout::sort_axis`)
+/// plus Hover-, Aktiv- und Fokus-Effekte bis 48 pt – solche Kinder werden noch gezeichnet.
+const CULL_MARGIN: f32 = 64.0;
+
+/// Lange, geordnete Kinderlisten (Spalte, Zeile, Raster): nur die Kinder, die den Clip berühren
+/// können – per Binärsuche, statt jedes der 2.000 Kinder einer Liste einzeln zu verwerfen. Was
+/// geordnet ist, entscheidet das Layout (`Element::sorted`); die genaue Prüfung macht `paint`.
+fn visible_children(el: &Element, cctx: &Ctx) -> (usize, usize) {
+    let n = el.children.len();
+    if el.sorted == 0 || cctx.clip == Rect::EVERYTHING || cctx.xf.scale <= 0.0 {
+        return (0, n);
+    }
+    let (xf, clip, y) = (cctx.xf, cctx.clip, el.sorted == crate::layout::SORTED_Y);
+    let (lo, hi) = if y {
+        (clip.y - CULL_MARGIN, clip.bottom() + CULL_MARGIN)
+    } else {
+        (clip.x - CULL_MARGIN, clip.right() + CULL_MARGIN)
+    };
+    let span = |c: &Element| {
+        let r = xf.apply_rect(&c.rect);
+        if y { (r.y, r.bottom()) } else { (r.x, r.right()) }
+    };
+    let from = el.children.partition_point(|c| span(c).1 < lo);
+    let to = from + el.children[from..].partition_point(|c| span(c).0 <= hi);
+    (from, to)
 }
 
 fn paint_scrollbar(cx: &mut PaintCx, id: u64, screen: Rect, opacity: f32, clip: Clip) {
