@@ -720,6 +720,24 @@ pub fn to_json(checks: &[Check], os: &str) -> serde_json::Value {
     })
 }
 
+/// Hilfe für `velt doctor --help`.
+pub fn print_help() {
+    println!(
+        r#"velt doctor – prüfen, ob dieses System Velt-Apps bauen und starten kann
+
+AUFRUF:
+  velt doctor [--json]
+
+  --json   Bericht als JSON (für Skripte und KI-Agents)
+
+Geprüft werden Rust (mindestens {MSRV}) und Cargo, C-Toolchain und Linker (Xcode Command Line
+Tools, MSVC Build Tools), Systembibliotheken unter Linux, GPU bzw. Software-Rendering, git,
+freier Platz, PATH und woher `velt new` die Crate velt nimmt. Jede Warnung nennt die Lösung.
+
+Exit-Code: 0 bereit (Warnungen möglich) · 1 etwas blockiert das Bauen oder Starten"#
+    );
+}
+
 pub fn cmd_doctor(args: &[String]) -> Result<(), String> {
     let json = match args {
         [] => false,

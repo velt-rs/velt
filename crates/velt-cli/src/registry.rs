@@ -513,6 +513,7 @@ pub fn cmd_list() -> Result<(), String> {
     println!("  minimal            Minimaler Counter + Dark/Light-Theme");
     println!("  dashboard          Analytics-Dashboard mit GPU-Area-Spline, Donut & Theme-Switcher");
     println!("  ai-chat            Chat-Workspace mit Markdown, Composer & Cloud-Sync");
+    println!("  plugin             Eigenes UI-Paket `velt-<name>` zum Veröffentlichen (lib + examples/demo.rs)");
     println!("\nPlugins (eigene Pakete, wie npm-Pakete):");
     println!("  kit                Komponenten-Kit: Toasts, Menüs, Combobox, Datepicker, Sheets, Tree …");
     println!("                     (Paket `velt-kit`, bei neuen Projekten schon aktiv)");
@@ -1205,6 +1206,49 @@ fn ensure_velt_features(root: &Path, feats: &[&str]) {
             ),
         },
         FeatureEdit::Manual(hint) => eprintln!("  ⚠ Cargo.toml: {hint}"),
+    }
+}
+
+/// Hilfe für `velt add|list|search --help`.
+pub fn print_help(cmd: &str) {
+    match cmd {
+        "add" => println!(
+            r#"velt add – UI-Pakete, das Komponenten-Kit oder beliebige Crates ins Projekt holen
+
+AUFRUF:
+  velt add <paket…> [--force]
+  velt add --crate <crate…>
+
+  <paket>            eingebautes Paket (Liste: `velt list`) – der Quellcode landet in src/components/
+  kit                Komponenten-Kit aktivieren (Paket velt-kit)
+  <name>             Plugin velt-<name> von crates.io (Suche: `velt search <begriff>`)
+  --force, -f        auch selbst geänderte Dateien ersetzen (Sicherung als .bak)
+  --crate <crate…>   beliebige Crates per `cargo add`
+
+Erneutes `velt add` aktualisiert nur unveränderte Dateien; eigene Änderungen bleiben erhalten.
+{LOCK_FILE} merkt sich den Stand – mit einchecken.
+
+BEISPIELE:
+  velt add command-palette data-table
+  velt add kit
+  velt add --crate reqwest serde"#
+        ),
+        "search" => println!(
+            r#"velt search – Velt-Plugins (Crates velt-*) auf crates.io suchen
+
+AUFRUF:
+  velt search <begriff…>
+
+Installieren mit `velt add <name>` (ohne das Präfix velt-). Braucht Netz (cargo search)."#
+        ),
+        _ => println!(
+            r#"velt list – eingebaute Pakete, Templates und Plugins anzeigen
+
+AUFRUF:
+  velt list
+
+Pakete installiert `velt add <paket>`, Templates nutzt `velt new <name> --template <t>`."#
+        ),
     }
 }
 

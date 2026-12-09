@@ -1,6 +1,6 @@
 [package]
 name = "velt-cli"
-description = "Velt CLI – new, dev, bundle (.app/.dmg), install, keygen, release (Ed25519 + bsdiff) & doctor"
+description = "Velt CLI – new, add, dev, docs, devtools, MCP server for AI agents, bundle (.app/.dmg), install, keygen, release (Ed25519 + bsdiff), doctor & self-update"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
