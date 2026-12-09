@@ -24,10 +24,11 @@ signal handles are `!Send` and slots retire before generation wrap.
   `crates/velt-ui/src/ui.rs:504`): two builds that panic before a mounted hook can dispose its signal
   while the last good tree still holds handlers reading it. Sweep hooks against the last committed build
   and defer disposal until a replacement tree commits.
-- [ ] 5. **Bug – an unwinding signal update leaves memos stale** (`crates/velt-core/src/signal.rs:471`,
+- [x] 5. **Bug – an unwinding signal update leaves memos stale** (`crates/velt-core/src/signal.rs:471`,
   `:495`): if the `update` closure mutates and then panics, the UI catches the panic but the version bump
   and dirty mark are skipped. Use an unwind guard armed after the mutable borrow; in `set`, drop the old
   value after releasing the borrow so its destructor may read the signal.
+  **Done** in `a1fc0d4`: a guard armed after the borrow bumps the version and marks dirty even on unwind; `set` drops the old value after the borrow (two regression tests in `signal.rs`).
 - [ ] 6. **Race – concurrent preference edits lose updates** (`crates/velt-shell/src/cloud.rs:133`): two
   `pref_set_str` calls can read the same JSON snapshot and each replace it. Lock the whole
   read-modify-write per preference file (inter-process lock if processes share it).
@@ -38,9 +39,10 @@ signal handles are `!Send` and slots retire before generation wrap.
 - [ ] 8. **Leak – unmounted state can survive indefinitely** (`component.rs:350`, `ui.rs:129`): cleanup
   needs another rebuild after removal; if the app goes idle the removed hook stays live and a late timer
   can still mutate it. Sweep after the removal build; offer cancellable component-owned timers.
-- [ ] 9. **Robustness – signal destructors can panic at thread exit** (`signal.rs:393`, `:423`): a value
+- [x] 9. **Robustness – signal destructors can panic at thread exit** (`signal.rs:393`, `:423`): a value
   whose `Drop` calls another signal's `dispose`/`try_get` can touch `ARENA` during TLS teardown. Use
   `LocalKey::try_with` on fallible and cleanup paths; same for the wake TLS cleanup.
+  **Done** in `1eea8b8`: every arena and wake path that can run during TLS teardown uses `try_with` (reads give `None`, writes and `dispose` do nothing, `deferred` drops the continuation); tests run in a child process.
 - [ ] 10. **Bug – a scroll gesture can stay active** (`ui.rs:1159`, `crates/velt-ui/src/state.rs:231`):
   moving the pointer off an overscrolled container before the gesture end routes the end event elsewhere,
   leaving `gesture` true (no snap-back, scrollbar never hides). Latch the gesture target through end/cancel.
