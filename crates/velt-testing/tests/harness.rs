@@ -347,11 +347,16 @@ fn from_main_sammelt_die_app_ein() {
 
 /// Zusammenspiel mit `use_resource`: Das Ergebnis kommt aus einem Hintergrund-Thread über
 /// `velt_core::wake` – `wait_for` muss es abholen, ohne dass der Test echte Zeit schätzt.
+/// Der Lader wartet, bis der Test „Lädt …“ gesehen hat (früher 30 ms Schlaf – auf einer
+/// ausgelasteten Maschine war das Ergebnis manchmal schon vor dem ersten Blick da).
 #[test]
 fn use_resource_ergebnis_kommt_im_test_an() {
+    let (go_tx, go_rx) = mpsc::channel::<()>();
+    let go_rx = std::sync::Arc::new(std::sync::Mutex::new(go_rx));
     let mut app = TestApp::new(move |_cx| {
-        let r = velt_ui::use_resource((), || {
-            std::thread::sleep(Duration::from_millis(30));
+        let go = go_rx.clone();
+        let r = velt_ui::use_resource((), move || {
+            let _ = go.lock().map(|rx| rx.recv_timeout(Duration::from_secs(10)));
             Ok::<u32, String>(42)
         });
         let label = match r.get() {
@@ -362,6 +367,7 @@ fn use_resource_ergebnis_kommt_im_test_an() {
         col().p(16.0).child(text(label))
     });
     app.assert_visible("Lädt …");
+    go_tx.send(()).expect("Lader wartet");
     app.wait_for("Wert: 42");
     app.assert_gone("Lädt …");
 }
