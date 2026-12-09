@@ -56,7 +56,7 @@ pub use element::{
     Element, Enter, Handlers, IntoText, canvas, col, div, grid, raw_input, row, scroll, spacer, stack, text,
     virtual_list,
 };
-pub use form::{Form, Rule, form_valid, use_form, validate};
+pub use form::{Form, Rule, form_valid, parse_number, use_form, validate};
 pub use i18n::{format_number, locale, set_locale, tr, tr_n};
 pub use icons::{Icon, IconSpec, SvgIcon, icon};
 pub use image::{
@@ -64,7 +64,8 @@ pub use image::{
     image_file, image_loader, image_rgba, set_image_cache_budget,
 };
 pub use input::{
-    ControlsSide, DragPhase, EventCx, Key, KeyEvent, Modifiers, MouseButton, ScrollPhase, WindowAction, WindowMetrics,
+    ControlsSide, DragPhase, EventCx, Key, KeyEvent, KeyScheme, Modifiers, MouseButton, ScrollPhase, WindowAction,
+    WindowMetrics,
 };
 pub use overlay::{Anchor, Placement, PortalSpec, anchored_portal, point_portal, portal, viewport_portal};
 pub use paint::CanvasCx;

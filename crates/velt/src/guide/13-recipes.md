@@ -691,7 +691,7 @@ fn file_row(name: String, files: Signal<Vec<String>>) -> Element {
     let entries = |name: &str| {
         let (copy_name, delete_name) = (name.to_string(), name.to_string());
         vec![
-            MenuEntry::item("Copy name").icon(Icon::Copy).on_select(move || velt::ui::clipboard::set(&copy_name)),
+            MenuEntry::item("Copy name").icon(Icon::Copy).on_select(move || clipboard::set(&copy_name)),
             MenuEntry::separator(),
             MenuEntry::item("Delete").glyph(Glyph::Trash).destructive().on_select(move || {
                 files.update(|v| v.retain(|f| *f != delete_name));
@@ -862,7 +862,7 @@ fn api_key_field(key: &str) -> Element {
         .child(code_inline(key))
         .child(
             icon_button_vec(Icon::Copy).aria_label("Copy API key").tooltip("Copy").on_click(move |_| {
-                velt::ui::clipboard::set(&value);
+                clipboard::set(&value);
                 toast_success("Copied to clipboard");
             }),
         )
@@ -915,7 +915,7 @@ App::new(move |_cx| {
 # }
 ```
 
-Values are stored as JSON in the app's support folder (`cloud::prefs_path(APP_ID)`). Secrets
+Values are stored as JSON in the app's config folder (`cloud::prefs_path(APP_ID)`). Secrets
 such as API keys belong in the keychain instead (`velt::secrets`, feature `secrets`).
 
 ## 21. Responsive layout
@@ -996,4 +996,5 @@ fn title_bar(title_text: &str) -> Element {
 ```
 
 On Windows and Linux the system draws the title bar, and both spacers have no width or
-height there.
+height there. Headless screenshots use the title bar of the system they run on, so a Linux CI
+run shows the Windows/Linux layout.

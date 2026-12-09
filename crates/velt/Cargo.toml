@@ -14,11 +14,14 @@ categories = ["gui", "graphics"]
 [features]
 # Screenreader-Unterstützung (AccessKit) ist standardmäßig an – abschaltbar mit
 # `default-features = false` für reine Tools ohne Endnutzer.
-default = ["a11y", "kit", "dialogs", "window-state"]
+default = ["a11y", "kit", "dialogs", "window-state", "fallback-font"]
 a11y = ["velt-shell/a11y"]
 # Komponenten-Kit (Toasts, Menüs, Combobox, Datepicker, Sheets …) – eigenes Paket `velt-kit`.
 # Abschalten mit `default-features = false, features = ["a11y"]`, nachrüsten mit `velt add kit`.
 kit = ["dep:velt-kit"]
+# Eingebaute Ersatzschrift (Inter, OFL, ~300 KB): Text bleibt sichtbar, auch wenn das System keine
+# passende Schrift hat (Linux-Container ohne Fonts). Abschalten spart die 300 KB.
+fallback-font = ["velt-text/fallback-font"]
 # HTTP-Client & JSON-Preferences (`velt::cloud::http_*`, `prefs_*`).
 cloud = ["velt-shell/cloud"]
 # Eingebauter Ed25519 + bsdiff Delta-Updater (`App::updater`, `velt::update`).

@@ -214,7 +214,7 @@ fn combobox_key(
             query.update(|s| {
                 if m.primary() {
                     s.clear();
-                } else if m.alt {
+                } else if m.word() {
                     pop_word(s);
                 } else {
                     s.pop();
@@ -229,7 +229,7 @@ fn combobox_key(
             }
         }
         _ => match &k.text {
-            Some(tx) if !tx.is_empty() && !m.primary() && !m.ctrl && tx.chars().all(|c| !c.is_control()) => {
+            Some(tx) if !tx.is_empty() && m.types_text() && tx.chars().all(|c| !c.is_control()) => {
                 query.update(|s| s.push_str(tx));
                 hi.set(0);
             }

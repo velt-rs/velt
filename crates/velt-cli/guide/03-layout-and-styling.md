@@ -154,7 +154,7 @@ uses them. Defaults: 14 pt, weight 400, system sans-serif, color inherited (root
 | `.font_size(pt)` | size |
 | `.text_xs()` `.text_sm()` `.text_base()` `.text_lg()` `.text_xl()` `.text_2xl()` `.text_3xl()` `.text_4xl()` | Tailwind sizes with matching line heights (12/16 … 36/40) |
 | `.light()` `.normal()` `.medium()` `.semibold()` `.bold()` `.heavy()` / `.weight(n)` | weight 300 … 800 |
-| `.mono()` `.serif()` `.rounded()` / `.family(FontFamily::..)` | font family (`.rounded()` is SF Pro Rounded, **not** corner radius) |
+| `.mono()` `.serif()` `.rounded()` / `.family(FontFamily::..)` | font family (`.rounded()` is the rounded system font, **not** corner radius) |
 | `.tabular()` | equal-width digits for counters and tables |
 | `.italic()` `.uppercase()` | style |
 | `.line_height(m)` | multiple of the font size |
@@ -165,6 +165,25 @@ uses them. Defaults: 14 pt, weight 400, system sans-serif, color inherited (root
 Ready-made text styles: `display`, `title`, `heading`, `subheading`, `body`, `muted`,
 `caption`, `label`, `field_label`, `code_inline` (see the
 [Widgets catalog](https://docs.rs/velt/latest/velt/guide/widgets_catalog/index.html)).
+
+### Fonts per platform
+
+Velt draws with the fonts installed on the system. Each family picks the first one it finds:
+
+| Family | macOS | Windows | Linux |
+|---|---|---|---|
+| sans (default) | SF Pro | Segoe UI | Inter, Noto Sans, DejaVu Sans, Liberation Sans … |
+| `.rounded()` | SF Pro Rounded | like sans | Nunito, else like sans |
+| `.serif()` | New York | Georgia | Noto Serif, DejaVu Serif, Liberation Serif … |
+| `.mono()` | SF Mono | Cascadia Mono, Consolas | DejaVu Sans Mono, Noto Sans Mono, Liberation Mono … |
+| emoji | Apple Color Emoji | Segoe UI Emoji | Noto Color Emoji |
+
+Text widths differ slightly between platforms, so leave some room in fixed-width layouts.
+Characters that Unicode shows as emoji by default (🚀, ⚡, ✅ …) always come from the colour emoji
+font; symbols such as ☺ or © stay plain text unless followed by U+FE0F (`"☺\u{FE0F}"`). If a system
+has no usable font at all, for example a bare Linux container, Velt uses a built-in copy of Inter
+(Latin, Greek, Cyrillic) instead of drawing nothing; the default feature `fallback-font` adds it
+(about 300 KB).
 
 ## Colors
 

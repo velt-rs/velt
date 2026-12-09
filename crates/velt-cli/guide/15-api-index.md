@@ -12,6 +12,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `App` | the application: `App::new(view).title(..).size(w, h).min_size(w, h).locale(..).run()` |
 | `Cx` | context passed to the view: `viewport()`, `window()`, `time()`, `theme()`, `stats()` |
 | `wake_ui()` | wake the UI thread and rebuild; callable from any thread, windowed and headless |
+| `spawn_bg(f)` | run `f` on a background thread, then `wake_ui()`; no feature needed |
 | `request_rebuild()` | rebuild the view on the next frame |
 | `request_frame()` | repaint the next frame without rebuilding |
 | `set_timeout(after, f)` | run `f` once on the UI thread after a delay; a signal changed in `f` rebuilds on time, also when idle |
@@ -24,8 +25,9 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `FrameStats` | timings of the last frame (build, layout, paint, fps) |
 | `report_error(msg)` | show an error banner and pass the message to the error hook |
 | `set_error_hook(f)` | receive every caught panic and reported error (logging) |
-| `cloud` | module: `spawn_bg`, and with feature `cloud`: `http_get`, `http_get_bytes`, `http_post_json`, `image_url`, `pref_*`, `prefs_*` |
+| `cloud` | module: `spawn_bg` (same as above), and with feature `cloud`: `http_get`, `http_get_bytes`, `http_post_json`, `image_url`, `pref_*`, `prefs_*` |
 | `os` | module: native dialogs, window control, `open_path`, dropped files, `haptic` and the desktop integration below |
+| `clipboard` | module: `set(text)`, `get()` → `Option<String>`; plain text, `None` without a display |
 
 ## State and hooks
 
@@ -167,6 +169,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `InputGroup` | *kit* builder: `leading`, `trailing`, `leading_icon`, `leading_text`, `trailing_text`, `secure`, `on_submit` |
 | `input_otp(value, length)` | *kit* one-time code boxes over a real text field |
 | `InputOtp` | *kit* builder: `groups`, `alphanumeric`, `invalid`, `label`, `on_complete` |
+| `raw_input(value, placeholder: String)` | unstyled text field, the base for your own input widgets |
 | `checkbox(checked, label)` | checkbox with label (`Signal<bool>`) |
 | `switch(on)` | on/off switch (`Signal<bool>`) |
 | `toggle(on)` | same as `switch` |
@@ -376,6 +379,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `Rule` | `Required`, `MinLen`, `MaxLen`, `Email`, `Number`, `Range`, `Custom` |
 | `validate(value, rules)` | check one value: `Ok(())` or the error message |
 | `form_valid(fields)` | `true` if all fields pass, without showing errors |
+| `parse_number(text)` | number from user input: `1.234,5`, `1234.5`, `1 234,5` → `Some(1234.5)` |
 
 ## Translations
 
@@ -396,7 +400,8 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `DragPhase` | `Start`, `Move`, `End` |
 | `KeyEvent` | key press: `key`, `text`, `modifiers`, `repeat`, `is_char(..)` |
 | `Key` | `Char(String)`, `Enter`, `Escape`, arrows, `Tab`, `F(n)` … |
-| `Modifiers` | `shift`, `ctrl`, `alt`, `cmd`; `primary()` = ⌘ on macOS, Ctrl elsewhere |
+| `Modifiers` | `shift`, `ctrl`, `alt`, `cmd`; `primary()` = ⌘ on macOS, Ctrl elsewhere; `word()`, `types_text()` |
+| `KeyScheme` | `Mac` / `Pc` keyboard conventions: `current()`, `shortcut_label(shift, key)`, `set_for_thread(..)` |
 
 ## Accessibility
 
@@ -475,8 +480,8 @@ with the feature `testing` under `[dev-dependencies]`.
 
 ## Outside the prelude
 
-`velt::ui::clipboard` (`set`, `get`), `velt::ui::raw_input` (unstyled text field),
-`velt::ui::form::parse_number`, `velt::ui::decode_image` (pixels of an encoded image),
+`velt::paths` (per-OS config/data/state/cache folders, `write_atomic`),
+`velt::ui::decode_image` (pixels of an encoded image),
 `velt::ui::set_image_cache_budget` and `velt::ui::image_cache_usage` (image memory),
 `velt::secrets` (feature `secrets`), `velt::update`
 (feature `updater`: the low-level update crate), `velt::kit` (the whole component kit),

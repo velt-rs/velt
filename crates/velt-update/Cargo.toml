@@ -18,6 +18,8 @@ default = ["http"]
 http = ["dep:ureq", "dep:rustls"]
 
 [dependencies]
+# Benutzerordner je Betriebssystem (`velt_core::paths`) – velt-core hat selbst keine Dependencies.
+velt-core.workspace = true
 ed25519-dalek = "2"
 sha2 = "0.10"
 serde = { version = "1", features = ["derive"] }

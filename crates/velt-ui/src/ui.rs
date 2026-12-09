@@ -118,7 +118,7 @@ pub fn window_metrics() -> WindowMetrics {
     WINDOW_METRICS.with(|m| m.get())
 }
 
-/// Inspector ein-/ausblenden (wie ⌘⇧I).
+/// Inspector ein-/ausblenden (wie ⇧⌘I bzw. Strg+Umschalt+I oder F12).
 pub fn toggle_inspector() {
     TOGGLE_INSPECTOR.with(|t| t.set(true));
     request_frame();
@@ -304,9 +304,9 @@ pub struct Ui {
     resized: bool,
     wakeup: Option<Instant>,
     start: Instant,
-    /// Inspector-Overlay (⌘⇧I / F12).
+    /// Inspector-Overlay (⇧⌘I bzw. Strg+Umschalt+I / F12).
     pub inspector: bool,
-    /// Layout-Rahmen aller Elemente (⌘⇧B).
+    /// Layout-Rahmen aller Elemente (⇧⌘B bzw. Strg+Umschalt+B).
     pub debug_bounds: bool,
     /// Feste Zeitschritte (Headless/Tests: deterministische Animationen).
     pub fixed_dt: Option<f32>,
@@ -1241,6 +1241,12 @@ impl Ui {
                 return true;
             }
         }
+        // Windows/Linux: F11 schaltet Vollbild um, wenn die App die Taste nicht selbst nutzt
+        // (macOS: ⌃⌘F in der Shell).
+        if KeyScheme::current() == KeyScheme::Pc && ev.key == Key::F(11) && m == Modifiers::default() {
+            window_action(WindowAction::ToggleFullscreen);
+            return true;
+        }
         false
     }
 
@@ -1253,6 +1259,11 @@ impl Ui {
         // Kein Textfeld (Button, Schalter …): Taste weiterreichen – Enter/Leertaste lösen ihn aus.
         let Some(info) = region.input.clone() else { return false };
         let m = ev.modifiers;
+        // macOS: ⌘←/⌘→/⌘⌫ wirken auf die Zeile, ⌥ auf Wörter. Windows/Linux: Strg auf Wörter,
+        // Zeilen über Pos1/Ende; Alt+←/→ gehört der App (Zurück/Vor im Router).
+        let mac = KeyScheme::current() == KeyScheme::Mac;
+        let line_mod = mac && m.cmd;
+        let word_mod = m.word();
         let ml = info.multiline;
         let original = info.value.get();
         let mut text = original.clone();
@@ -1265,7 +1276,7 @@ impl Ui {
         let has_sel = a != b;
         let prev = |s: &str, i: usize| s[..i].char_indices().next_back().map(|(j, _)| j).unwrap_or(0);
         let next = |s: &str, i: usize| s[i..].chars().next().map(|c| i + c.len_utf8()).unwrap_or(s.len());
-        // Passwortfelder verraten keine Wortgrenzen: ⌥←/⌥→ springen an Anfang/Ende.
+        // Passwortfelder verraten keine Wortgrenzen: Wortsprünge gehen an Anfang/Ende.
         let secure = info.secure;
         let word_start = |s: &str, i: usize| {
             if secure {
@@ -1329,12 +1340,12 @@ impl Ui {
                     if has_sel {
                         text.replace_range(a..b, "");
                         cur = a;
-                    } else if m.primary() {
+                    } else if line_mod {
                         let ls = line_start(&text, cur);
                         let from = if ls == cur && cur > 0 { prev(&text, cur) } else { ls };
                         text.replace_range(from..cur, "");
                         cur = from;
-                    } else if m.alt {
+                    } else if word_mod {
                         let w = word_start(&text, cur);
                         text.replace_range(w..cur, "");
                         cur = w;
@@ -1349,8 +1360,15 @@ impl Ui {
                 }
                 Key::Delete => {
                     if has_sel {
+                        // Windows/Linux: Umschalt+Entf schneidet aus.
+                        if !mac && m.shift && !m.ctrl && !info.secure {
+                            clipboard::set(&text[a..b]);
+                        }
                         text.replace_range(a..b, "");
                         cur = a;
+                    } else if word_mod {
+                        let e = word_end(&text, cur);
+                        text.replace_range(cur..e, "");
                     } else if cur < len {
                         let n = next(&text, cur);
                         text.replace_range(cur..n, "");
@@ -1359,12 +1377,13 @@ impl Ui {
                     changed = text != original;
                     kind = 2;
                 }
+                Key::Left | Key::Right if !mac && m.alt && !m.ctrl => handled = false,
                 Key::Left => {
                     cur = if has_sel && !m.shift {
                         a
-                    } else if m.primary() {
+                    } else if line_mod {
                         line_start(&text, cur)
-                    } else if m.alt {
+                    } else if word_mod {
                         word_start(&text, cur)
                     } else {
                         prev(&text, cur)
@@ -1376,9 +1395,9 @@ impl Ui {
                 Key::Right => {
                     cur = if has_sel && !m.shift {
                         b
-                    } else if m.primary() {
+                    } else if line_mod {
                         line_end(&text, cur)
-                    } else if m.alt {
+                    } else if word_mod {
                         word_end(&text, cur)
                     } else {
                         next(&text, cur)
@@ -1408,14 +1427,15 @@ impl Ui {
                         anc = cur;
                     }
                 }
+                // Pos1/Ende: Zeile; mit ⌘ bzw. Strg (und ⌘↑/⌘↓) der ganze Text.
                 Key::Home | Key::Up => {
-                    cur = if ml && ev.key == Key::Home { line_start(&text, cur) } else { 0 };
+                    cur = if ml && ev.key == Key::Home && !m.primary() { line_start(&text, cur) } else { 0 };
                     if !m.shift {
                         anc = cur;
                     }
                 }
                 Key::End | Key::Down => {
-                    cur = if ml && ev.key == Key::End { line_end(&text, cur) } else { text.len() };
+                    cur = if ml && ev.key == Key::End && !m.primary() { line_end(&text, cur) } else { text.len() };
                     if !m.shift {
                         anc = cur;
                     }
@@ -1456,7 +1476,7 @@ impl Ui {
                     _ => handled = false,
                 },
                 _ => match &ev.text {
-                    Some(t) if !t.is_empty() && !m.primary() && !m.ctrl && t.chars().all(|c| !c.is_control()) => {
+                    Some(t) if !t.is_empty() && m.types_text() && t.chars().all(|c| !c.is_control()) => {
                         text.replace_range(a..b, t);
                         cur = a + t.len();
                         anc = cur;
@@ -2055,6 +2075,163 @@ mod tests {
         }
     }
 
+    /// Taste mit Modifiern wie von winit: Zeichentasten liefern ihren Text auch mit Strg/⌘.
+    fn press(ui: &mut Ui, k: Key, modifiers: Modifiers) -> bool {
+        let text = match &k {
+            Key::Char(c) => Some(c.clone()),
+            Key::Space => Some(" ".into()),
+            _ => None,
+        };
+        ui.key(KeyEvent { key: k, text, modifiers, repeat: false })
+    }
+
+    /// Tastatur-Konventionen für diesen Test-Thread; danach wieder die des Systems.
+    struct KeySchemeGuard;
+
+    impl KeySchemeGuard {
+        fn set(scheme: KeyScheme) -> Self {
+            KeyScheme::set_for_thread(Some(scheme));
+            KeySchemeGuard
+        }
+    }
+
+    impl Drop for KeySchemeGuard {
+        fn drop(&mut self) {
+            KeyScheme::set_for_thread(None);
+        }
+    }
+
+    #[test]
+    fn text_editing_follows_mac_and_pc_conventions() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        clipboard::test_board::enable();
+        let none = Modifiers::default();
+        let shift = Modifiers { shift: true, ..none };
+        let (cmd, ctrl, alt) =
+            (Modifiers { cmd: true, ..none }, Modifiers { ctrl: true, ..none }, Modifiers { alt: true, ..none });
+        let altgr = Modifiers { ctrl: true, alt: true, ..none };
+        for scheme in [KeyScheme::Mac, KeyScheme::Pc] {
+            let _keys = KeySchemeGuard::set(scheme);
+            let mac = scheme == KeyScheme::Mac;
+            // Kurzbefehl-, Wort- und Zeilentaste des jeweiligen Systems.
+            let primary = if mac { cmd } else { ctrl };
+            let word = if mac { alt } else { ctrl };
+            let mut ui = Ui::new(TextSystem::new_fast());
+            ui.fixed_dt = Some(1.0 / 60.0);
+            ui.set_viewport(Size::new(600.0, 400.0), 2.0);
+            let (mut scene, mut atlas) = (Scene::new(), GlyphAtlas::new());
+            let line = Signal::new(String::new());
+            let note = Signal::new(String::new());
+            let mut view = move |_cx: &mut Cx| {
+                col()
+                    .full()
+                    .p(20.0)
+                    .gap(10.0)
+                    .child(input(line, "Zeile").test_id("line"))
+                    .child(crate::widgets::textarea(note, "Notiz").test_id("note"))
+            };
+            ui.frame(&mut view, &mut scene, &mut atlas);
+            let r = ui.find_by_test_id("line").unwrap();
+            ui.pointer_move(r.center());
+            ui.pointer_down(MouseButton::Left);
+            ui.pointer_up(MouseButton::Left);
+            typ(&mut ui, "eins zwei drei");
+            let cursor = |ui: &mut Ui| ui.store.input(ui.focused.unwrap()).cursor;
+
+            // Wort zurück (⌥← bzw. Strg+←) – unter Windows/Linux nicht etwa an den Zeilenanfang.
+            press(&mut ui, Key::Left, word);
+            assert_eq!(cursor(&mut ui), "eins zwei ".len(), "{scheme:?}: Wort zurück");
+            // Wortweise löschen (⌥⌫ bzw. Strg+⌫) und vorwärts (⌥⌦ bzw. Strg+Entf).
+            press(&mut ui, Key::Backspace, word);
+            assert_eq!(line.get(), "eins drei", "{scheme:?}: Wort löschen");
+            press(&mut ui, Key::Delete, word);
+            assert_eq!(line.get(), "eins ", "{scheme:?}: Wort vorwärts löschen");
+            // Zeilenanfang: ⌘← (macOS) bzw. Pos1 (Windows/Linux).
+            if mac {
+                press(&mut ui, Key::Left, cmd);
+            } else {
+                press(&mut ui, Key::Home, none);
+            }
+            assert_eq!(cursor(&mut ui), 0, "{scheme:?}: Zeilenanfang");
+            // Alles markieren, kopieren, am Ende einfügen; Rückgängig und Wiederholen.
+            press(&mut ui, Key::Char("a".into()), primary);
+            press(&mut ui, Key::Char("c".into()), primary);
+            assert_eq!(clipboard::get().as_deref(), Some("eins "), "{scheme:?}: kopieren");
+            press(&mut ui, Key::End, none);
+            press(&mut ui, Key::Char("v".into()), primary);
+            assert_eq!(line.get(), "eins eins ", "{scheme:?}: einfügen");
+            press(&mut ui, Key::Char("z".into()), primary);
+            assert_eq!(line.get(), "eins ", "{scheme:?}: rückgängig");
+            if mac {
+                press(&mut ui, Key::Char("Z".into()), Modifiers { shift: true, ..cmd });
+            } else {
+                press(&mut ui, Key::Char("y".into()), ctrl);
+            }
+            assert_eq!(line.get(), "eins eins ", "{scheme:?}: wiederholen");
+            // Text mit Option (macOS) bzw. AltGr (= Strg+Alt unter Windows): `@`, `ż` – kein Kurzbefehl.
+            press(&mut ui, Key::Char("@".into()), if mac { alt } else { altgr });
+            press(&mut ui, Key::Char("ż".into()), if mac { alt } else { altgr });
+            assert_eq!(line.get(), "eins eins @ż", "{scheme:?}: Zeichen über Option/AltGr");
+            // Mit der Kurzbefehl-Taste wird nie getippt.
+            press(&mut ui, Key::Char("q".into()), primary);
+            assert_eq!(line.get(), "eins eins @ż");
+
+            if !mac {
+                // Umschalt+Entf schneidet die Markierung aus.
+                press(&mut ui, Key::Left, shift);
+                press(&mut ui, Key::Delete, shift);
+                assert_eq!((line.get().as_str(), clipboard::get().as_deref()), ("eins eins @", Some("ż")));
+                // Alt+←/→ gehört der App (Zurück im Router), nicht dem Textfeld.
+                let at = cursor(&mut ui);
+                assert!(!press(&mut ui, Key::Left, alt), "Alt+← an die App weiterreichen");
+                assert_eq!(cursor(&mut ui), at);
+            }
+
+            // Mehrzeilig: Pos1/Ende wirken auf die Zeile, mit ⌘/Strg auf den ganzen Text.
+            ui.frame(&mut view, &mut scene, &mut atlas);
+            let r = ui.find_by_test_id("note").unwrap();
+            ui.pointer_move(r.center());
+            ui.pointer_down(MouseButton::Left);
+            ui.pointer_up(MouseButton::Left);
+            typ(&mut ui, "oben");
+            key(&mut ui, Key::Enter, false);
+            typ(&mut ui, "unten");
+            press(&mut ui, Key::Home, none);
+            assert_eq!(cursor(&mut ui), "oben\n".len(), "{scheme:?}: Pos1 = Zeilenanfang");
+            press(&mut ui, Key::Home, primary);
+            assert_eq!(cursor(&mut ui), 0, "{scheme:?}: Text-Anfang");
+            press(&mut ui, Key::End, primary);
+            assert_eq!(cursor(&mut ui), "oben\nunten".len(), "{scheme:?}: Text-Ende");
+
+            // F11 schaltet unter Windows/Linux Vollbild um (macOS: ⌃⌘F in der Shell).
+            ui.focused = None;
+            ui.take_actions();
+            press(&mut ui, Key::F(11), none);
+            assert_eq!(ui.take_actions().contains(&WindowAction::ToggleFullscreen), !mac, "{scheme:?}: F11");
+        }
+    }
+
+    #[test]
+    fn modifiers_follow_the_key_scheme() {
+        let ctrl = Modifiers { ctrl: true, ..Default::default() };
+        let cmd = Modifiers { cmd: true, ..Default::default() };
+        let altgr = Modifiers { ctrl: true, alt: true, ..Default::default() };
+        {
+            let _keys = KeySchemeGuard::set(KeyScheme::Mac);
+            assert!(cmd.primary() && !ctrl.primary() && !ctrl.types_text() && !cmd.types_text());
+            assert!(Modifiers { alt: true, ..Default::default() }.word());
+            assert_eq!(KeyScheme::current().shortcut_label(true, "I"), "⇧⌘I");
+        }
+        {
+            let _keys = KeySchemeGuard::set(KeyScheme::Pc);
+            assert!(ctrl.primary() && ctrl.word() && !cmd.primary() && !ctrl.types_text());
+            assert!(!altgr.primary() && !altgr.word() && altgr.types_text(), "AltGr tippt Text");
+            assert_eq!(KeyScheme::current().shortcut_label(false, "K"), "Ctrl+K");
+        }
+        let native = if cfg!(target_os = "macos") { KeyScheme::Mac } else { KeyScheme::Pc };
+        assert_eq!(KeyScheme::current(), native, "Guard stellt das System wieder her");
+    }
+
     #[test]
     fn dialog_traps_tab_focus_and_restores_it_on_close() {
         let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -2224,15 +2401,16 @@ mod tests {
         assert!(!dump.contains("geheim"), "Klartext im Dump: {dump}");
         assert!(dump.contains("\"secure\":true"));
         assert!(ui.find_by_text("geheim").is_none());
-        // Cursor ans Ende → ⌥← springt bei Passwortfeldern an den Anfang (keine Wortgrenzen).
-        ui.key(KeyEvent {
-            key: Key::Left,
-            text: None,
-            modifiers: Modifiers { alt: true, ..Default::default() },
-            repeat: false,
-        });
-        let st = ui.store.input(ui.focused.unwrap());
-        assert_eq!(st.cursor, 0);
+        // Cursor am Ende → Wortsprung (⌥← bzw. Strg+←) geht bei Passwortfeldern an den Anfang.
+        for (scheme, word) in [
+            (KeyScheme::Mac, Modifiers { alt: true, ..Default::default() }),
+            (KeyScheme::Pc, Modifiers { ctrl: true, ..Default::default() }),
+        ] {
+            let _keys = KeySchemeGuard::set(scheme);
+            press(&mut ui, Key::End, Modifiers::default());
+            press(&mut ui, Key::Left, word);
+            assert_eq!(ui.store.input(ui.focused.unwrap()).cursor, 0, "{scheme:?}");
+        }
         // Maske ↔ Klartext: Indizes bleiben auf Zeichengrenzen.
         let v = "aä€b";
         for (i, _) in v.char_indices() {

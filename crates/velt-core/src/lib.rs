@@ -10,6 +10,7 @@ pub mod geom;
 pub mod hash;
 pub mod hot;
 pub mod motion;
+pub mod paths;
 pub mod signal;
 pub mod wake;
 

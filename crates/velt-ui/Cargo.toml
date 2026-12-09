@@ -26,6 +26,11 @@ resvg = { version = "0.50", default-features = false, optional = true }
 # SVG-Pfaddaten für `VectorPath::from_svg` (steckt ohnehin in usvg).
 svgtypes = { version = "0.16", optional = true }
 
+# Zwischenablage (nur Text): NSPasteboard, Win32, Wayland (data-control) bzw. X11.
+# 3.7 statt 3.4: teilt objc2 0.6/windows-sys mit wgpu/winit und bringt die wenigsten Doppel-Crates.
+[target.'cfg(any(windows, all(unix, not(any(target_os = "android", target_os = "ios", target_os = "emscripten")))))'.dependencies]
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
+
 [features]
 default = ["jpeg"]
 # JPEG-Dekodierung für `image_file` / `image_bytes` (PNG ist immer dabei).

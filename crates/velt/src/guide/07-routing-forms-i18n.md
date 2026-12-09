@@ -149,6 +149,7 @@ set_locale("en-US");
 assert_eq!(tr("save"), "Save"); // en-US → en
 assert_eq!(format_number(1234.5, 2), "1,234.50");
 assert_eq!(tr("missing.key"), "missing.key"); // missing texts show their key
+assert_eq!(parse_number("1.234,5"), Some(1234.5)); // user input, either separator style
 ```
 
 - Lookup order: exact locale (`de-AT`) → language (`de`) → fallback (`en`,
@@ -158,6 +159,9 @@ assert_eq!(tr("missing.key"), "missing.key"); // missing texts show their key
   formatted for the locale.
 - `format_number(value, decimals)` uses the locale's separators (`de` 1.234,50, `en`
   1,234.50, `fr` 1 234,50, `de-CH` 1’234.50); negative numbers use the typographic minus `−`.
+- `parse_number(text)` reads numbers typed by the user in any of these styles (`1.234,5`,
+  `1,234.5`, `1 234,5`, `−3`); with both `.` and `,` the last one is the decimal separator, a
+  lone one is always read as decimal (`1.234` → 1.234). `Rule::Number` and `Rule::Range` use it.
 - The start locale is the system language. Fix it with `App::new(..).locale("en")`, for
   headless runs with `--locale de-DE`; switch at runtime with `set_locale(..)` (rebuilds the
   view); `locale()` returns the active tag, `i18n::language()` just the language.

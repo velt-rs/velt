@@ -135,6 +135,14 @@ cosmic-text übernimmt Shaping (HarfBuzz-Port), Umbruch, Bidi und Fallback. Velt
   GPU-Aufbau). Die volle Systemdatenbank (~800 Schnitte) lädt ein Hintergrund-Thread; sie wird
   danach **eingemischt**, nicht ausgetauscht – Font-IDs bleiben gültig, der Atlas bleibt warm.
 - **Layout-Cache** über (Text, Stil, Breite) → `Arc<TextLayout>`; Einträge altern nach Frames.
+- **Familien je System** (`velt-text/src/families.rs`): macOS über die Dateien von SF Pro/New York/
+  SF Mono, Windows Segoe UI/Georgia/Cascadia Mono, Linux die erste installierte aus Inter, Noto,
+  DejaVu, Liberation …; fehlt Rounded/Serif/Mono, springt Sans ein.
+- **Emoji nach Unicode** (`emoji.rs`): Grapheme mit Emoji_Presentation, VS16 oder Keycap werden
+  ausdrücklich mit der Farb-Emoji-Schrift gesetzt (im Gewicht der Schrift). cosmic-text allein
+  nimmt die erste Fallback-Schrift mit Glyphe – Menlo bzw. DejaVu Sans liefern `⚡` einfarbig.
+- **Ersatzschrift** (Feature `fallback-font`, Standard): Inter Regular (OFL, ~300 KB) im Programm,
+  nur gewählt, wenn keine Systemschrift passt. Ohne jede Schrift bleibt Text leer statt abzustürzen.
 
 ## Plattform & Shell
 
@@ -202,7 +210,6 @@ lokal als frischer Nutzer durch. Das Dev-Image für Container und Cloud-Agents b
   Fine-grained Updates nur der betroffenen Teilbäume sind der nächste Schritt.
 - Blur läuft über das ganze Fenster, auch für kleine Glasflächen.
 - Keine Austritts-Animationen (Elemente verschwinden sofort).
-- Zwischenablage über Systemwerkzeuge (`pbcopy`/`pbpaste`, `wl-copy`/`xclip`/`xsel` …) statt
-  nativer APIs.
+- Zwischenablage nur für Text (`arboard`: NSPasteboard, Win32, Wayland/X11); keine Bilder.
 - Im Fenster vor allem auf macOS (Metal) erprobt. Windows und Linux bauen und testen in der CI;
   Linux rendert dort headless per Software (lavapipe).

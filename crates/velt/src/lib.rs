@@ -77,6 +77,7 @@
 //! |---|---|---|
 //! | `a11y` | yes | Screen reader support (AccessKit) |
 //! | `kit` | yes | The component kit (`velt::kit`): toasts, menus, combobox, calendar, sheets … |
+//! | `fallback-font` | yes | Built-in Inter (~300 KB, OFL) used only when the system has no usable font |
 //! | `cloud` | no | `cloud::http_get`, `cloud::http_post_json`, JSON prefs (`cloud::pref_get_str` …) |
 //! | `updater` | no | Signed Ed25519 + bsdiff delta updater (`App::updater`, `update_status()` …) |
 //! | `secrets` | no | API keys and tokens in the OS keychain (`velt::secrets`) |
@@ -115,12 +116,14 @@
 //! - Projects created with `velt new` contain an `AGENTS.md` with the most important rules.
 
 pub use velt_core as core;
+/// Per-OS user folders (config, data, state, cache) and crash-safe `write_atomic`.
+pub use velt_core::paths;
 #[cfg(feature = "kit")]
 pub use velt_kit as kit;
 pub use velt_render as render;
 #[cfg(feature = "secrets")]
 pub use velt_shell::secrets;
-pub use velt_shell::{App, cloud, os, wake_ui};
+pub use velt_shell::{App, cloud, os, spawn_bg, wake_ui};
 #[cfg(feature = "updater")]
 pub use velt_shell::{
     UpdateStatus, auto_download_enabled, check_for_updates, dismiss_update, install_update, relaunch_app,
@@ -144,7 +147,7 @@ pub mod guide;
 /// item: [`guide::api_index`].
 pub mod prelude {
     pub use velt_core::{Color, Corners, Edges, Point, Rect, Signal, Size, Spring};
-    pub use velt_shell::{App, cloud, os, wake_ui};
+    pub use velt_shell::{App, cloud, os, spawn_bg, wake_ui};
     #[cfg(feature = "updater")]
     pub use velt_shell::{
         UpdateStatus, auto_download_enabled, check_for_updates, dismiss_update, install_update, relaunch_app,
@@ -160,22 +163,24 @@ pub mod prelude {
     pub use velt_ui::{image_bytes, image_data, image_file, image_loader};
     #[cfg(feature = "svg")]
     pub use velt_ui::{svg, svg_bytes, svg_file};
-    // Navigation, Formulare & Übersetzungen.
+    // Navigation, Formulare & Übersetzungen; Zwischenablage.
+    pub use velt_ui::clipboard;
     pub use velt_ui::i18n;
     pub use velt_ui::t;
     pub use velt_ui::widgets::*;
     pub use velt_ui::{
         Align, Anchor, Background, BaseColor, CanvasCx, ControlsSide, Cursor, Cx, Direction, DragPhase, Effect,
-        Element, Enter, EventCx, FrameStats, HAIRLINE, Icon, ImageFit, IntoText, Justify, Key, KeyEvent, Length,
-        Modifiers, Placement, Resource, ResourceState, ScrollHandle, Shadow, Theme, ThemeMode, Visual, WindowAction,
-        WindowMetrics, anchored_portal, base_color, canvas, col, div, grid, icon, image_rgba, is_dark, memo, palette,
-        point_portal, portal, request_frame, request_rebuild, row, scroll, set_base_color, set_dark, set_system_dark,
-        set_theme, set_theme_instant, set_theme_mode, set_theme_recipe, set_timeout, sides, spacer, stack,
-        target_theme, text, theme, theme_mode, toggle_inspector, use_id, use_memo, use_resource, use_scroll_handle,
-        use_state, viewport_portal, virtual_list, watch_theme_file, window_action, window_metrics, with_key,
+        Element, Enter, EventCx, FrameStats, HAIRLINE, Icon, ImageFit, IntoText, Justify, Key, KeyEvent, KeyScheme,
+        Length, Modifiers, Placement, Resource, ResourceState, ScrollHandle, Shadow, Theme, ThemeMode, Visual,
+        WindowAction, WindowMetrics, anchored_portal, base_color, canvas, col, div, grid, icon, image_rgba, is_dark,
+        memo, palette, point_portal, portal, raw_input, request_frame, request_rebuild, row, scroll, set_base_color,
+        set_dark, set_system_dark, set_theme, set_theme_instant, set_theme_mode, set_theme_recipe, set_timeout, sides,
+        spacer, stack, target_theme, text, theme, theme_mode, toggle_inspector, use_id, use_memo, use_resource,
+        use_scroll_handle, use_state, viewport_portal, virtual_list, watch_theme_file, window_action, window_metrics,
+        with_key,
     };
     pub use velt_ui::{
-        Form, Router, Rule, form_valid, format_number, locale, set_locale, tr, tr_n, use_form, validate,
+        Form, Router, Rule, form_valid, format_number, locale, parse_number, set_locale, tr, tr_n, use_form, validate,
     };
     pub use velt_ui::{card_box, hstack, vstack, zstack};
     // Komponenten-Kit (Feature `kit`, Paket `velt-kit`) – explizit, damit nichts mehrdeutig wird.

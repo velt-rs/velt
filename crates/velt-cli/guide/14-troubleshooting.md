@@ -80,7 +80,7 @@ with `.tw_dyn(&format!("p-{n}"))`.
 
 ### "`*const …` cannot be sent between threads safely" (E0277)
 
-`Signal` is `!Send`: it cannot move into `std::thread::spawn` or `cloud::spawn_bg`. Send the
+`Signal` is `!Send`: it cannot move into `std::thread::spawn` or `spawn_bg`. Send the
 result back through a channel and set the signal on the UI thread
 ([State and data](https://docs.rs/velt/latest/velt/guide/state_and_data/index.html)).
 
@@ -130,10 +130,10 @@ Feature-gated as well: `svg`, `icons` and `vector`, or all media features at onc
 | Toasts never appear | no `toaster()` in the tree | add `toaster()` once at the root (`stack().child(content).child(toaster())`) |
 | Focus, animations or input text jump between list rows | elements identified by position | `.key(item.id)` on rows; wrap rows that call `use_state` in `with_key(id, \|\| ..)` |
 | Component state belongs to the wrong item after a condition changes | `use_state` identity is the call site plus call order | call hooks unconditionally, or wrap in `with_key` |
-| Background result never shows | UI not woken | load with `use_resource`, use `cloud::spawn_bg` (wakes automatically) or call `wake_ui()` after sending |
+| Background result never shows | UI not woken | load with `use_resource`, use `spawn_bg` (wakes automatically) or call `wake_ui()` after sending |
 | `set_timeout` callback seems to do nothing | it changes nothing the view reads, or its component is gone (writes to disposed signals are ignored) | set a signal the view reads (or call `request_rebuild()`); keep state that timers need in a parent or in `main()` |
 | `.w_pct(50.0)` is huge | percent helpers take fractions | `.w_pct(0.5)` |
-| `.rounded()` didn't round the corners | `rounded()` selects SF Pro Rounded | `.radius(8.0)`, `.squircle(12.0)`, `.rounded_full()` |
+| `.rounded()` didn't round the corners | `rounded()` selects the rounded font family | `.radius(8.0)`, `.squircle(12.0)`, `.rounded_full()` |
 | A Tailwind class has no effect | unsupported classes are ignored silently | check the class table in [Layout and styling](https://docs.rs/velt/latest/velt/guide/layout_and_styling/index.html) (`space-y-2` → `gap-2`; `dark:` does not exist — use theme tokens) |
 | `App::new(..).theme(my_theme)` is replaced by the default | the windowed app re-applies the system appearance | `set_theme_recipe(\|dark\| ..)` before `run()` |
 | Custom theme lost after switching light/dark | `set_theme(t)` is one fixed theme | use `set_theme_recipe` |

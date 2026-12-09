@@ -99,6 +99,15 @@ fn send_user_event(event: UserEvent) {
     }
 }
 
+/// Führt eine Arbeit im Hintergrund-Thread aus und weckt anschließend das UI-Fenster auf.
+/// Braucht kein Feature (früher nur als `cloud::spawn_bg` erreichbar, dort weiter vorhanden).
+pub fn spawn_bg(f: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(move || {
+        f();
+        wake_ui();
+    });
+}
+
 type View = Box<dyn FnMut(&mut Cx) -> Element>;
 
 /// Eine Velt-App.
@@ -931,11 +940,17 @@ impl Runner {
         let (Some(ui), Some(window)) = (&mut self.ui, &self.window) else { return };
         #[cfg(target_os = "macos")]
         let metrics = macos::measure_window(window, self.focused, self.system_dark);
+        // Windows/Linux: native Titelleiste über dem Inhalt – nichts reservieren.
         #[cfg(not(target_os = "macos"))]
         let metrics = WindowMetrics {
             fullscreen: window.fullscreen().is_some(),
             focused: self.focused,
             system_dark: self.system_dark,
+            refresh_rate_hz: window
+                .current_monitor()
+                .and_then(|m| m.refresh_rate_millihertz())
+                .filter(|&mhz| mhz > 0)
+                .map_or(60, |mhz| mhz.div_ceil(1000)),
             ..WindowMetrics::default()
         };
         ui.set_window_metrics(metrics);
@@ -1162,8 +1177,9 @@ impl ApplicationHandler<UserEvent> for Runner {
                     }
                     return;
                 }
+                // ⌃⌘F (macOS); Windows/Linux: F11 in `Ui::key`, sofern die App die Taste nicht nutzt.
+                #[cfg(target_os = "macos")]
                 if self.modifiers.cmd && self.modifiers.ctrl && ke.is_char("f") {
-                    #[cfg(target_os = "macos")]
                     if let Some(w) = &self.window {
                         macos::toggle_fullscreen(w);
                     }

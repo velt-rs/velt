@@ -130,7 +130,7 @@ laptop and on a busy CI runner. The wall clock is frozen too: `velt::core::clock
 | `wait_for(t)`, `wait_gone(t)` | until the target appears / disappears (at most 5 s) |
 | `wait_until(\|app\| …, frames)` | until a condition holds (60 frames = 1 s) |
 
-Work on background threads (`cloud::spawn_bg`, `wake_ui()`) needs real time. The waits give it
+Work on background threads (`spawn_bg`, `use_resource`, `wake_ui()`) needs real time. The waits give it
 that: when the virtual time is used up, they keep waiting in real time for the same span, but
 only while nothing happens.
 

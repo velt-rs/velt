@@ -182,7 +182,7 @@ The view function must not have side effects. Put them where the change happens:
 | react to a user action | the event handler (`on_click`, `on_change`, `on_submit`, `on_select`) |
 | run something later or repeatedly | `set_timeout(duration, ..)` |
 | load data for the view (network, disk, CPU) | `use_resource(key, ..)`: loading, error and result as state |
-| other blocking work, progress, streams | a background thread (`cloud::spawn_bg`) + channel |
+| other blocking work, progress, streams | a background thread (`spawn_bg`) + channel |
 | run once when a component first appears | the `use_state` initializer: `use_state(\|\| start_loading())` |
 | keep two signals in sync | one function that sets both, used by every handler |
 
@@ -348,7 +348,7 @@ fn main() {
                 status.set("loading …".into());
                 let tx = tx.clone();
                 // 2. Blocking work off the UI thread; spawn_bg calls wake_ui() when it returns.
-                cloud::spawn_bg(move || {
+                spawn_bg(move || {
                     std::thread::sleep(Duration::from_millis(500)); // e.g. an HTTP request
                     let _ = tx.send("done".into());
                 });
@@ -358,8 +358,8 @@ fn main() {
 }
 ```
 
-- `cloud::spawn_bg(f)` is `std::thread::spawn` plus `wake_ui()` at the end; it is always
-  available (no feature needed).
+- `spawn_bg(f)` is `std::thread::spawn` plus `wake_ui()` at the end; it needs no feature
+  (`cloud::spawn_bg` is the same function).
 - `wake_ui()` can be called from any thread at any time (e.g. for every chunk of a stream). It
   works in windowed apps and in headless runs (scripts, `--headless` devtools sessions).
 - Use your own threads or thread pools the same way: send, then `wake_ui()`.
@@ -374,7 +374,7 @@ A complete loading state with a spinner is in [Recipes](crate::guide::recipes).
 # velt::__doc_cloud! {
 use velt::prelude::*;
 
-cloud::spawn_bg(|| {
+spawn_bg(|| {
     match cloud::http_get("https://api.github.com/repos/rust-lang/rust", &[("User-Agent", "velt-app")]) {
         Ok(body) => println!("{} bytes", body.len()),
         Err(e) => eprintln!("request failed: {e}"),
@@ -404,8 +404,20 @@ cloud::prefs_save(APP_ID, &all).expect("save prefs");
 # }
 ```
 
-The file is `prefs.json` under `~/Library/Application Support/<app_id>/`
-(`cloud::prefs_path(app_id)`).
+The file is `prefs.json` in the app's folder under the OS config directory
+(`cloud::prefs_path(app_id)`): `~/Library/Application Support/<app_id>/` on macOS,
+`%APPDATA%\<app_id>\` on Windows and `$XDG_CONFIG_HOME/<app_id>/` (default `~/.config/<app_id>/`)
+on Linux. `prefs_save` writes a temporary file next to it and renames it over the old one, so a
+crash never leaves a half-written file.
+
+For your own files use `velt::paths`: `app_config_dir`, `app_data_dir`, `app_state_dir` and
+`app_cache_dir` return the per-OS folder for an app id (`~/Library/Caches`, `%LOCALAPPDATA%`,
+`$XDG_DATA_HOME` and so on), and `paths::write_atomic(path, bytes)` saves the same crash-safe way:
+
+```rust,no_run
+let dir = velt::paths::app_data_dir("dev.example.notes").expect("home folder");
+velt::paths::write_atomic(&dir.join("notes.json"), b"[]").expect("save notes");
+```
 
 ## Secrets (feature `secrets`)
 
@@ -424,7 +436,7 @@ secrets::delete("dev.example.notes", "openai").expect("keychain");
 ```
 
 Calls can block briefly or show a system prompt the first time — move them to
-`cloud::spawn_bg` if needed.
+`spawn_bg` if needed.
 
 ## Files, drag and drop, clipboard
 
@@ -445,10 +457,15 @@ for dropped in os::take_dropped_files() {
     println!("dropped {}", dropped.display());
 }
 
-velt::ui::clipboard::set("copied text");
-let pasted: Option<String> = velt::ui::clipboard::get();
+clipboard::set("copied text");
+let pasted: Option<String> = clipboard::get();
 # let _ = (open_button, save_button, reveal, pasted);
 ```
+
+The clipboard holds plain text on macOS, Windows and Linux (Wayland or X11). Without a display
+(headless runs, CI, SSH) `clipboard::get()` returns `None` and `clipboard::set` does nothing. On
+Linux the app itself serves the copied text, so copy from the UI thread rather than from a
+short-lived background thread.
 
 `os::pick_file`, `os::pick_files`, `os::pick_folder` and `os::save_file` show native dialogs on
 macOS, Windows and Linux (default feature `dialogs`); `os::FileDialog` adds filters and a start

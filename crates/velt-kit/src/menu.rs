@@ -270,7 +270,7 @@ fn menu_key(k: &KeyEvent, entries: &[MenuEntry], hi: Signal<Option<usize>>, clos
             }
             true
         }
-        Key::Char(c) if !k.modifiers.primary() && !k.modifiers.ctrl => {
+        Key::Char(c) if k.modifiers.types_text() => {
             let labels: Vec<(&str, bool)> = entries.iter().map(|e| (e.text.as_str(), e.selectable())).collect();
             if let Some(i) = typeahead(&labels, cur, c) {
                 hi.set(Some(i));

@@ -275,7 +275,8 @@ impl TestApp {
         let db = gpu::font_db(cfg.font_dir.as_deref()).unwrap_or_else(|e| panic!("TestApp::font_dir: {e}"));
         let mut ui = Ui::new(TextSystem::with_db(db, &locale));
         ui.fixed_dt = Some(FRAME.as_secs_f32());
-        ui.set_window_metrics(WindowMetrics::macos_default(velt_ui::is_dark()));
+        // Wie ein echtes Fenster auf diesem System (macOS: Ampel-Platz links, sonst keiner).
+        ui.set_window_metrics(WindowMetrics::platform_default(velt_ui::is_dark()));
         let max = 8192.0 / cfg.scale;
         ui.set_viewport(Size::new(cfg.size.w.clamp(1.0, max), cfg.size.h.clamp(1.0, max)), cfg.scale);
         ui.set_a11y_active(true);

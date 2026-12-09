@@ -81,9 +81,11 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 }
 
 fn cargo_home() -> PathBuf {
-    env::var_os("CARGO_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| {
-        env::var_os("HOME").or_else(|| env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default().join(".cargo")
-    })
+    // Wie cargo selbst: unter Windows `%USERPROFILE%\.cargo`, auch wenn Git-Bash/MSYS `HOME` setzt.
+    env::var_os("CARGO_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| velt_core::paths::home_dir().unwrap_or_default().join(".cargo"))
 }
 
 /// `(major, minor, patch, vorab?)` – Vorabversionen zählen weniger als die fertige Version.

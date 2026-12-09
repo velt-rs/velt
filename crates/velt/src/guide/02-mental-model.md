@@ -101,7 +101,7 @@ log a warning with the call site when a view creates signals.
 | Theme change or theme fade (`set_theme*`, `set_dark`, `set_theme_mode`, OS appearance) | yes, every frame of the fade | |
 | `set_locale(..)`, loading translations | yes | |
 | Window resize, scale change, window metrics (fullscreen, focus) | yes | |
-| `wake_ui()` from another thread (also after `cloud::spawn_bg`) | yes | |
+| `wake_ui()` from another thread (also after `spawn_bg`) | yes | |
 | Live patch from `velt dev` | yes | |
 | Hover, press, focus ring, tooltip | | yes |
 | Springs (`.transition`, `.enter`, `.animate_layout`), scrolling, `spinner()`, `.pulse()` | | yes |
@@ -137,7 +137,7 @@ cause happens in the next frame. A panic inside a handler or the view is caught 
 Everything UI-related — signals, hooks, theme, elements — lives on the UI thread
 (thread-local, `!Send`). Load data with `use_resource`, which runs a closure on a background
 thread and rebuilds when the result is there. For other blocking work, send results back
-through a channel; `cloud::spawn_bg` runs a closure in the background and wakes the UI
+through a channel; `spawn_bg` runs a closure in the background and wakes the UI
 afterwards. See [State and data](crate::guide::state_and_data).
 
 ## Coordinates and units

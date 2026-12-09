@@ -273,7 +273,8 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32)) {
     let mut ui = Ui::new(TextSystem::new());
     ui.fixed_dt = Some(1.0 / 120.0);
     ui.inspector = o.inspector;
-    let mut metrics = WindowMetrics::macos_default(velt_ui::is_dark());
+    // Fensterrahmen wie auf diesem System (macOS: Ampeln; Windows/Linux: native Titelleiste).
+    let mut metrics = WindowMetrics::platform_default(velt_ui::is_dark());
     if o.fullscreen {
         metrics.fullscreen = true;
         metrics.window_controls = velt_core::Rect::ZERO;
