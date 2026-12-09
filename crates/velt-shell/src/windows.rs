@@ -40,6 +40,10 @@ pub(crate) struct Slot {
     pub(crate) focused: bool,
     last_fullscreen: bool,
     pub(crate) last_live_resize: bool,
+    /// Ein gezeichneter Frame kam nicht auf den Bildschirm (Fenster verdeckt – macOS liefert dann
+    /// keine Zeichenfläche). Wird das Fenster wieder sichtbar, zeichnet es neu, sonst bliebe der
+    /// alte Inhalt stehen, bis sich zufällig etwas ändert.
+    pub(crate) missed_frame: bool,
     #[cfg(target_os = "macos")]
     last_appearance: Option<(bool, velt_core::Color)>,
     /// IME (Chinesisch/Japanisch/Koreanisch …) ist nur aktiv, solange ein Textfeld Fokus hat.
@@ -74,6 +78,7 @@ impl Slot {
             focused: true,
             last_fullscreen: false,
             last_live_resize: false,
+            missed_frame: false,
             #[cfg(target_os = "macos")]
             last_appearance: None,
             ime_allowed: false,
@@ -209,7 +214,11 @@ impl Runner {
         if i == 0 || i >= self.windows.len() {
             return;
         }
-        let slot = self.windows.remove(i);
+        #[cfg_attr(not(feature = "a11y"), allow(unused_mut))]
+        let mut slot = self.windows.remove(i);
+        // Screenreader-Brücke zuerst: sie hängt am View des Fensters.
+        #[cfg(feature = "a11y")]
+        drop(slot.a11y.take());
         velt_ui::window_closed(slot.handle);
         desktop::extra_window_closed(slot.handle, slot.key.as_deref(), &slot.window);
         if self.last_focused == slot.handle {

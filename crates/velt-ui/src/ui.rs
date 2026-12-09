@@ -158,6 +158,14 @@ pub fn set_timeout(after: Duration, f: impl FnOnce() + 'static) {
     TIMERS.with(|t| t.borrow_mut().push((at, window::current_raw(), Box::new(f))));
 }
 
+/// Frühester gestellter Timer (aller Fenster). Timer gehören der App, nicht einem Frame: Die Shell
+/// hält diese Frist auch dann gestellt, wenn ein Fenster gerade zeichnen will – ein verdecktes
+/// Fenster bekommt evtl. nie ein `RedrawRequested`.
+#[doc(hidden)]
+pub fn next_timer() -> Option<Instant> {
+    TIMERS.with(|t| t.borrow().iter().map(|(at, ..)| *at).min())
+}
+
 /// Nächsten Frame anfordern (ohne Rebuild) – für das aktuelle Fenster.
 pub fn request_frame() {
     let bit = frame_bit(window::current_raw());
@@ -510,11 +518,16 @@ impl Ui {
 
     /// Wann soll die Shell spätestens wieder aufwachen (Cursor-Blinken, Timer, Scrollbar)?
     pub fn next_wakeup(&self) -> Option<Instant> {
-        let timer = TIMERS.with(|t| t.borrow().iter().map(|(at, ..)| *at).min());
-        match (self.wakeup, timer) {
+        match (self.wakeup, next_timer()) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
         }
+    }
+
+    /// Wann will dieses Fenster spätestens wieder zeichnen (Cursor-Blinken, Tooltip, Scrollbar,
+    /// Theme-Datei)? Ohne Timer – die gelten der ganzen App ([`next_timer`]).
+    pub fn paint_wakeup(&self) -> Option<Instant> {
+        self.wakeup
     }
 
     /// Was außerhalb von Ereignissen ansteht, jetzt erledigen: Weckrufe aus anderen Threads

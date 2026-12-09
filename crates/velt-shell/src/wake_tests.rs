@@ -201,3 +201,69 @@ fn serve_loop_wakes_at_timer_deadline_and_on_results() {
     assert!(built.get() > before, "Ergebnis baut neu");
     assert!(shows(&mut h, "daten: 7"));
 }
+
+/// Fenster-Schleife (`Runner::about_to_wait`): Eine Timer-Frist bleibt gestellt, auch wenn ein
+/// Fenster zeichnen will – ein verdecktes Fenster bekommt evtl. nie ein `RedrawRequested`, und
+/// früher schlief die Schleife dann ohne Frist (der Timer hing bis zum nächsten Ereignis).
+#[test]
+fn window_loop_keeps_timer_deadline_while_a_redraw_is_pending() {
+    use crate::plan_wait;
+    let now = Instant::now();
+    let timer = now + Duration::from_millis(50);
+    let blink = now + Duration::from_millis(530);
+
+    // Ein Fenster will zeichnen, ein Timer steht aus: aufwachen zur Timer-Frist (nicht `Wait`).
+    assert_eq!(plan_wait(Some(timer), None, [(true, None)]), Some(timer));
+    // Die Zeichen-Frist eines Fensters, das ohnehin zeichnet, zählt nicht: käme sein Frame nie
+    // (verdeckt), liefe die Schleife sonst mit einer abgelaufenen Frist im Kreis.
+    let overdue = now - Duration::from_millis(5);
+    assert_eq!(plan_wait(None, None, [(true, Some(overdue))]), None);
+    assert_eq!(plan_wait(Some(timer), None, [(true, Some(overdue))]), Some(timer));
+    // Fenster ohne Frame: zur Frist seiner Zeichnung (Cursor-Blinken), die früheste gewinnt.
+    assert_eq!(plan_wait(None, None, [(false, Some(blink))]), Some(blink));
+    assert_eq!(plan_wait(Some(timer), None, [(false, Some(blink)), (true, None)]), Some(timer));
+    // Devtools-Befehl in Arbeit: auch seine Frist bleibt gestellt.
+    let tick = now + Duration::from_millis(8);
+    assert_eq!(plan_wait(Some(timer), Some(tick), [(true, None)]), Some(tick));
+    // Leerlauf: schlafen bis zum nächsten Ereignis (kein Frame, keine CPU).
+    assert_eq!(plan_wait(None, None, [(false, None), (false, None)]), None);
+}
+
+/// Fallback-Schriften: der Lade-Thread weckt die Schleife erst, wenn das Ergebnis im Kanal liegt –
+/// wer nach dem Wecken nachsieht, findet es. Früher lag es dort, während die Schleife schon
+/// schlief, und kam erst mit dem nächsten Ereignis an (Maus, Taste – oder nie).
+#[test]
+fn background_load_wakes_after_the_result_is_ready() {
+    use crate::{load_in_background, take_loaded};
+    let (go_tx, go_rx) = mpsc::channel::<()>();
+    let (woke_tx, woke_rx) = mpsc::channel::<()>();
+    let mut rx = Some(load_in_background(
+        move || {
+            go_rx.recv().expect("Startsignal");
+            7_u32
+        },
+        move || woke_tx.send(()).expect("Weckruf"),
+    ));
+    assert_eq!(take_loaded(&mut rx), None, "noch nicht da");
+    assert!(rx.is_some(), "Kanal bleibt, solange geladen wird");
+    assert!(woke_rx.try_recv().is_err(), "kein Weckruf ohne Ergebnis");
+    go_tx.send(()).expect("Lade-Thread läuft");
+    woke_rx.recv_timeout(Duration::from_secs(10)).expect("Lade-Thread weckt die Schleife");
+    assert_eq!(take_loaded(&mut rx), Some(7), "nach dem Wecken liegt das Ergebnis bereit");
+    assert!(rx.is_none(), "abgeholt: Kanal weg");
+}
+
+/// Ist der Lade-Thread ohne Ergebnis weg (Panic), wird der Kanal verworfen – nicht in jedem
+/// Durchlauf der Schleife erneut gefragt.
+#[test]
+fn background_load_drops_the_channel_when_the_worker_is_gone() {
+    use crate::take_loaded;
+    let (tx, rx) = mpsc::channel::<u32>();
+    let mut rx = Some(rx);
+    assert_eq!(take_loaded(&mut rx), None);
+    assert!(rx.is_some(), "Absender lebt: weiter warten");
+    drop(tx);
+    assert_eq!(take_loaded(&mut rx), None);
+    assert!(rx.is_none(), "Absender weg: Kanal verworfen");
+    assert_eq!(take_loaded(&mut rx), None, "danach: nichts mehr zu tun");
+}

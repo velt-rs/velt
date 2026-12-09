@@ -84,6 +84,8 @@ pub use theme::{
     set_system_dark, set_system_dark_instant, set_theme, set_theme_instant, set_theme_mode, set_theme_recipe,
     target_theme, theme, theme_file_error, theme_mode, watch_theme_file,
 };
+#[doc(hidden)]
+pub use ui::next_timer;
 pub use ui::{
     Cx, FrameStats, Ui, report_error, request_frame, request_rebuild, set_error_hook, set_timeout, toggle_inspector,
     window_action, window_metrics,

@@ -77,6 +77,8 @@ enum UserEvent {
     Wake,
     /// Devtools-Anfrage wartet (wird in `about_to_wait` ausgeführt).
     Devtools,
+    /// Die Fallback-Schriften sind geladen (`about_to_wait` mischt sie ein).
+    Fonts,
 }
 
 static PROXY: OnceLock<Mutex<Option<EventLoopProxy<UserEvent>>>> = OnceLock::new();
@@ -885,11 +887,8 @@ impl Runner {
             gpu.renderer.spawn_fx_warmup();
         }
         if needs_full {
-            let (tx, rx) = mpsc::channel();
-            std::thread::spawn(move || {
-                let _ = tx.send(TextSystem::load_system_db());
-            });
-            self.full_fonts = Some(rx);
+            self.full_fonts =
+                Some(load_in_background(TextSystem::load_system_db, || send_user_event(UserEvent::Fonts)));
         }
     }
 
@@ -921,9 +920,14 @@ impl Runner {
                 s.window.request_redraw();
                 None
             }
-            _ => None,
+            // Verdeckt (macOS) oder keine Zeichenfläche frei: nachholen, sobald es sichtbar wird.
+            _ => {
+                s.missed_frame = true;
+                None
+            }
         };
         if let Some(frame) = frame {
+            s.missed_frame = false;
             let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
             let (w, h) = (s.surface.config.width, s.surface.config.height);
             let t = Instant::now();
@@ -955,6 +959,50 @@ impl Runner {
             self.invalidate_others(i);
         }
     }
+}
+
+/// Arbeit in einem Hintergrund-Thread; ist das Ergebnis im Kanal, ruft der Thread `wake` – sonst
+/// läge es dort, während die Ereignisschleife schon schläft (bis zum nächsten Ereignis).
+fn load_in_background<T: Send + 'static>(
+    load: impl FnOnce() -> T + Send + 'static,
+    wake: impl FnOnce() + Send + 'static,
+) -> Receiver<T> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        if tx.send(load()).is_ok() {
+            wake();
+        }
+    });
+    rx
+}
+
+/// Ergebnis von [`load_in_background`] abholen, falls es da ist. Ist der Thread ohne Ergebnis weg
+/// (Panic), wird der Kanal verworfen – nicht in jedem Durchlauf erneut gefragt.
+fn take_loaded<T>(rx: &mut Option<Receiver<T>>) -> Option<T> {
+    let got = match rx.as_ref()?.try_recv() {
+        Ok(v) => Some(v),
+        Err(mpsc::TryRecvError::Empty) => return None,
+        Err(mpsc::TryRecvError::Disconnected) => None,
+    };
+    *rx = None;
+    got
+}
+
+/// Bis wann die Ereignisschleife schlafen darf (`None`: bis zum nächsten Ereignis).
+///
+/// `windows`: je Fenster „zeichnet gleich“ (Redraw angefordert) und die Frist seiner Zeichnung
+/// (Cursor-Blinken, Tooltip …). Timer und Devtools-Fristen bleiben immer gestellt, auch wenn ein
+/// Fenster zeichnen will: Ein verdecktes oder verstecktes Fenster bekommt evtl. nie ein
+/// `RedrawRequested` (Wayland, Windows), und Timer dürfen nicht daran hängen. Die Zeichen-Frist
+/// eines Fensters, das ohnehin zeichnet, zählt nicht – der Frame stellt sie neu; käme er nie, liefe
+/// die Schleife sonst mit einer abgelaufenen Frist im Kreis.
+fn plan_wait(
+    timer: Option<Instant>,
+    devtools: Option<Instant>,
+    windows: impl IntoIterator<Item = (bool, Option<Instant>)>,
+) -> Option<Instant> {
+    let paint = windows.into_iter().filter(|&(redraw, _)| !redraw).filter_map(|(_, t)| t);
+    [timer, devtools].into_iter().flatten().chain(paint).min()
 }
 
 fn map_cursor(c: Cursor) -> CursorIcon {
@@ -1014,8 +1062,8 @@ impl ApplicationHandler<UserEvent> for Runner {
     }
 
     fn user_event(&mut self, _el: &ActiveEventLoop, event: UserEvent) {
-        if matches!(event, UserEvent::Devtools) {
-            return; // about_to_wait führt den Auftrag aus
+        if matches!(event, UserEvent::Devtools | UserEvent::Fonts) {
+            return; // about_to_wait führt den Auftrag aus bzw. mischt die Schriften ein
         }
         // Weckruf (`wake_ui`, Hintergrund-Ergebnis): übernehmen; gezeichnet wird, wo sich etwas tat.
         let Some(main) = self.windows.first_mut() else { return };
@@ -1125,6 +1173,13 @@ impl ApplicationHandler<UserEvent> for Runner {
                 }
             }
             WindowEvent::RedrawRequested => self.render(i),
+            // Wieder sichtbar: was verdeckt gezeichnet wurde, kam nie an – jetzt nachholen.
+            WindowEvent::Occluded(false) => {
+                let s = &self.windows[i];
+                if s.missed_frame {
+                    s.window.request_redraw();
+                }
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 let p = position.to_logical::<f32>(scale);
                 self.windows[i].ui.pointer_move(Point::new(p.x, p.y));
@@ -1201,9 +1256,7 @@ impl ApplicationHandler<UserEvent> for Runner {
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         desktop::pump(el);
-        if let Some(rx) = &self.full_fonts
-            && let Ok(db) = rx.try_recv()
-        {
+        if let Some(db) = take_loaded(&mut self.full_fonts) {
             let t = Instant::now();
             // In jedes Fenster dieselbe Datenbank in derselben Reihenfolge: gleiche Font-IDs, der
             // geteilte Glyphen-Atlas bleibt gültig.
@@ -1215,7 +1268,6 @@ impl ApplicationHandler<UserEvent> for Runner {
                     s.ui.merge_fonts(d);
                 }
             }
-            self.full_fonts = None;
             if self.trace {
                 eprintln!("velt trace: Fallback-Schriften eingemischt in {:.2} ms", t.elapsed().as_secs_f32() * 1000.0);
             }
@@ -1279,32 +1331,38 @@ impl ApplicationHandler<UserEvent> for Runner {
             // Außerhalb jedes Fensters: gilt dem Hauptfenster, das gemessen wird.
             velt_ui::request_frame();
         }
-        let now = Instant::now();
-        let mut wake = devtools_wake;
+        // Timer, die seit `run_pending` fällig wurden (langer Handler, neues Fenster), gleich
+        // ausführen – nicht erst nach dem nächsten Frame oder Ereignis.
+        let mut now = Instant::now();
+        if velt_ui::next_timer().is_some_and(|t| t <= now)
+            && let Some(main) = self.windows.first_mut()
+        {
+            main.ui.run_pending();
+            // `focus()`/`set_title()` aus diesen Timern fordern keinen Frame an – gleich ausführen.
+            self.handle_window_requests(el);
+            now = Instant::now();
+        }
+        // Zeichnen, wo es ansteht; Timer- und Devtools-Fristen bleiben trotzdem gestellt.
         let mut redraw = false;
-        for s in &self.windows {
-            if s.ui.frame_due(now) {
-                s.window.request_redraw();
-                redraw = true;
-            }
-            if let Some(t) = s.ui.next_wakeup() {
-                wake = Some(wake.map_or(t, |w| w.min(t)));
-            }
-        }
+        let wake = plan_wait(
+            velt_ui::next_timer(),
+            devtools_wake,
+            self.windows.iter().map(|s| {
+                let due = s.ui.frame_due(now);
+                if due {
+                    s.window.request_redraw();
+                    redraw = true;
+                }
+                (due, s.ui.paint_wakeup())
+            }),
+        );
         // Ein wartender Devtools-Befehl braucht den nächsten Durchlauf (Frame des gewählten Fensters).
-        if !redraw && devtools_wake.is_some_and(|t| t <= now) {
-            let i = self.devtools_index();
-            if let Some(s) = self.windows.get(i) {
-                s.window.request_redraw();
-                redraw = true;
-            }
+        if !redraw
+            && devtools_wake.is_some_and(|t| t <= now)
+            && let Some(s) = self.windows.get(self.devtools_index())
+        {
+            s.window.request_redraw();
         }
-        if redraw {
-            el.set_control_flow(ControlFlow::Wait);
-        } else if let Some(t) = wake {
-            el.set_control_flow(ControlFlow::WaitUntil(t));
-        } else {
-            el.set_control_flow(ControlFlow::Wait);
-        }
+        el.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 }
