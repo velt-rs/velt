@@ -146,14 +146,13 @@ pub fn write_private_file(path: &Path, contents: &str) -> io::Result<()> {
 /// geseedeten SipHash-Schlüssel der Standardbibliothek (`RandomState`).
 pub fn new_token() -> String {
     let mut bytes = [0u8; 16];
-    let mut filled = false;
     #[cfg(unix)]
-    {
+    let filled = {
         use std::io::Read;
-        if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
-            filled = f.read_exact(&mut bytes).is_ok();
-        }
-    }
+        std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes)).is_ok()
+    };
+    #[cfg(not(unix))]
+    let filled = false;
     if !filled {
         use std::collections::hash_map::RandomState;
         use std::hash::{BuildHasher, Hasher};
