@@ -17,7 +17,7 @@ use velt_ui::{use_id, use_state};
 const FIELD_W: f32 = 240.0;
 
 /// Auslöser im Stil eines Outline-Selects (für Combobox & Date-Picker).
-fn field_trigger(t: Theme) -> Element {
+pub(crate) fn field_trigger(t: Theme) -> Element {
     let bg = t.surface_control();
     let hover = t.accent;
     let el = row()
@@ -71,7 +71,7 @@ fn is_subsequence(needle: &str, hay: &str) -> bool {
 }
 
 /// Löscht das letzte Wort (⌥⌫).
-fn pop_word(s: &mut String) {
+pub(crate) fn pop_word(s: &mut String) {
     let trimmed = s.trim_end().len();
     s.truncate(trimmed);
     let cut = s.rfind(char::is_whitespace).map(|i| i + 1).unwrap_or(0);
