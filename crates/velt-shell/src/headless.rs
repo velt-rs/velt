@@ -551,7 +551,10 @@ pub(crate) fn run(mut view: View, o: Options) {
         |ui: &mut Ui, scene: &mut Scene, renderer: &mut Renderer, tv: &wgpu::TextureView, pw: u32, ph: u32| {
             ui.frame(&mut *view, scene, &mut renderer.atlas);
             if renderer.atlas.take_overflow() {
+                // Wie im Fenster: Atlas leeren und den Frame gleich nochmal zeichnen – sonst zeigte
+                // die Szene auf Atlas-Plätze, deren Pixel mit dem Leeren verworfen wurden.
                 renderer.atlas.clear();
+                ui.frame(&mut *view, scene, &mut renderer.atlas);
             }
             let t = Instant::now();
             let stats = renderer.render(scene, tv, pw, ph);
