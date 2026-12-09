@@ -2,25 +2,28 @@
 //! andere mit `velt add <name>` installieren – wie ein npm-Paket.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+use crate::new::{VeltSource, toml_str};
 
 /// Paketname mit `velt-`-Präfix (Konvention, damit `velt add`/`velt search` es finden).
 pub fn crate_name(name: &str) -> String {
     if name.starts_with("velt-") { name.to_string() } else { format!("velt-{name}") }
 }
 
-/// Erzeugt das Plugin-Projekt in `dir`. `velt_path` = lokaler Velt-Checkout (vor dem crates.io-Release).
-pub fn create(dir: &Path, name: &str, velt_path: Option<PathBuf>) -> Result<String, String> {
+/// Erzeugt das Plugin-Projekt in `dir`. Die Version gilt immer (für `cargo publish`); ein lokaler
+/// Checkout oder Git kommt vor dem crates.io-Release als Ort dazu.
+pub fn create(dir: &Path, name: &str, source: &VeltSource) -> Result<String, String> {
     let krate = crate_name(name);
     let short = krate.trim_start_matches("velt-").to_string();
     let module = krate.replace('-', "_");
-    let velt_dep = match velt_path {
-        Some(p) => format!(
-            "velt = {{ version = \"0.1\", path = \"{}\", default-features = false, features = [\"a11y\"] }}",
-            p.display()
-        ),
-        None => "velt = { version = \"0.1\", default-features = false, features = [\"a11y\"] }".to_string(),
+    let version = toml_str(&source.version_req());
+    let location = match source.location() {
+        loc if loc.is_empty() => String::new(),
+        loc => format!(", {loc}"),
     };
+    let velt_dep =
+        format!("velt = {{ version = {version}{location}, default-features = false, features = [\"a11y\"] }}");
     let cargo = format!(
         r#"[package]
 name = "{krate}"
@@ -39,9 +42,8 @@ categories = ["gui"]
 {velt_dep}
 
 [dev-dependencies]
-velt = {{ version = "0.1"{dev_path} }}
+velt = {{ version = {version}{location} }}
 "#,
-        dev_path = velt_dep_path_suffix(&velt_dep),
     );
     let lib = format!(
         r#"//! # {krate}
@@ -165,18 +167,10 @@ MIT oder Apache-2.0
     Ok(krate)
 }
 
-/// Für die Demo braucht es das volle `velt` (Fenster, Kit) – gleicher Pfad wie oben, falls lokal.
-fn velt_dep_path_suffix(dep: &str) -> String {
-    dep.split("path = \"")
-        .nth(1)
-        .and_then(|r| r.split('"').next())
-        .map(|p| format!(", path = \"{p}\""))
-        .unwrap_or_default()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     #[test]
     fn names_get_the_velt_prefix_once() {
@@ -188,13 +182,16 @@ mod tests {
     fn scaffold_has_keyword_lib_demo_and_readme() {
         let dir = std::env::temp_dir().join(format!("velt-plugin-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        let krate = create(&dir, "kpi", Some(PathBuf::from("/x/velt"))).unwrap();
+        let krate = create(&dir, "kpi", &VeltSource::Path(PathBuf::from("/x/velt"))).unwrap();
         assert_eq!(krate, "velt-kpi");
         let cargo = fs::read_to_string(dir.join("Cargo.toml")).unwrap();
+        let req = crate::new::default_req();
         assert!(cargo.contains("name = \"velt-kpi\""));
         assert!(cargo.contains("\"velt-plugin\""));
-        assert!(cargo.contains("default-features = false"));
-        assert!(cargo.contains("[dev-dependencies]\nvelt = { version = \"0.1\", path = \"/x/velt\" }"));
+        assert!(cargo.contains(&format!(
+            "velt = {{ version = \"{req}\", path = \"/x/velt\", default-features = false, features = [\"a11y\"] }}"
+        )));
+        assert!(cargo.contains(&format!("[dev-dependencies]\nvelt = {{ version = \"{req}\", path = \"/x/velt\" }}")));
         assert!(fs::read_to_string(dir.join("examples/demo.rs")).unwrap().contains("use velt_kpi::*;"));
         assert!(fs::read_to_string(dir.join("README.md")).unwrap().contains("velt add kpi"));
         let _ = fs::remove_dir_all(&dir);
