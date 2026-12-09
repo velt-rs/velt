@@ -544,9 +544,15 @@ pub(crate) fn run(mut view: View, o: Options) {
     };
     let mut target_view = make_target(&device, w, h);
     let mut first = true;
+    // `VELT_BENCH=1`: jeden Frame messen (Thread-CPU), am Ende Statistik + `velt-bench:`-Zeile.
+    let mut bench = crate::Bench::from_env().map(crate::Bench::headless);
 
     let mut step_frame =
         |ui: &mut Ui, scene: &mut Scene, renderer: &mut Renderer, tv: &wgpu::TextureView, pw: u32, ph: u32| {
+            let cpu0 = crate::perf::thread_cpu_us();
+            if bench.as_ref().is_some_and(|b| b.rebuild) {
+                velt_core::mark_dirty();
+            }
             ui.frame(&mut *view, scene, &mut renderer.atlas);
             if renderer.atlas.take_overflow() {
                 renderer.atlas.clear();
@@ -554,6 +560,11 @@ pub(crate) fn run(mut view: View, o: Options) {
             let t = Instant::now();
             let stats = renderer.render(scene, tv, pw, ph);
             ui.report_render(stats, t.elapsed().as_micros() as u32);
+            if let Some(b) = &mut bench {
+                b.record(*ui.stats(), 0, crate::perf::thread_cpu_us().saturating_sub(cpu0) as u32);
+                // GPU nicht davonlaufen lassen (außerhalb der Messung): wie VSync im Fenster.
+                let _ = device.poll(wgpu::PollType::wait_indefinitely());
+            }
             if first {
                 first = false;
                 ui.set_startup_ms(t0.elapsed().as_secs_f32() * 1000.0);
@@ -721,6 +732,9 @@ pub(crate) fn run(mut view: View, o: Options) {
             velt_core::mark_dirty();
         }
         step_frame(&mut ui, &mut scene, &mut renderer, &target_view, w, h);
+    }
+    if let Some(b) = &bench {
+        b.report();
     }
 
     let mut io_error = false;

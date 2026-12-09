@@ -44,3 +44,10 @@ codegen-units = 4
 strip = true
 # "unwind": Panics in Handlern werden abgefangen (Fehlerhinweis statt Absturz).
 panic = "unwind"
+
+# Profilieren mit `sample`, Instruments/`xctrace` oder perf: Release mit Symbolen und Zeilentabellen.
+# cargo build --profile profiling -p showcase   →   target/profiling/showcase
+[profile.profiling]
+inherits = "release"
+debug = "line-tables-only"
+strip = "none"

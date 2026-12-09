@@ -37,6 +37,7 @@ mod locale;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod os;
+mod perf;
 #[cfg(feature = "secrets")]
 pub mod secrets;
 #[cfg(feature = "updater")]
@@ -489,11 +490,19 @@ impl Gpu {
 /// `VELT_BENCH=5` misst 5 s lang jeden Frame (nach 0,5 s Aufwärmen) und beendet die App.
 /// `VELT_BENCH_REBUILD=1`: jeder Frame baut den kompletten View neu (Worst Case).
 /// `VELT_NO_VSYNC=1`: ohne VSync – zeigt die maximal mögliche Bildrate.
+/// Headless (`--script`, `--screenshot`): misst jeden Frame nach `VELT_BENCH_WARMUP` (Standard 10)
+/// Aufwärm-Frames bis zum Ende des Scripts – deterministisch, ohne Fenster und ohne VSync.
+/// Gemessen wird auch die Thread-CPU-Zeit (robust gegen parallele Last); die Zeile `velt-bench: …`
+/// am Ende ist maschinenlesbar (`scripts/bench.sh`).
 struct Bench {
     secs: f32,
     rebuild: bool,
     gpu: bool,
+    /// Headless: Aufwärmen nach Frames statt nach Zeit.
+    warmup_frames: Option<u32>,
+    seen: u32,
     gpu_us: Vec<u32>,
+    cpu_us: Vec<u32>,
     started: Option<Instant>,
     warmup_until: Option<Instant>,
     samples: Vec<FrameStats>,
@@ -507,7 +516,10 @@ impl Bench {
             secs,
             rebuild: std::env::var_os("VELT_BENCH_REBUILD").is_some(),
             gpu: std::env::var_os("VELT_BENCH_GPU").is_some(),
+            warmup_frames: None,
+            seen: 0,
             gpu_us: Vec::new(),
+            cpu_us: Vec::new(),
             started: None,
             warmup_until: None,
             samples: Vec::new(),
@@ -515,16 +527,32 @@ impl Bench {
         })
     }
 
-    fn record(&mut self, s: FrameStats, gpu_us: u32) {
+    /// Headless-Variante: misst nach `VELT_BENCH_WARMUP` Frames (Standard 10) bis zum Scriptende.
+    fn headless(mut self) -> Bench {
+        let warm = std::env::var("VELT_BENCH_WARMUP").ok().and_then(|v| v.parse().ok()).unwrap_or(10);
+        self.warmup_frames = Some(warm);
+        self
+    }
+
+    /// `cpu_us`: Thread-CPU-Zeit des ganzen Frames (Build bis GPU-Submit, ohne Warten auf VSync/GPU).
+    fn record(&mut self, s: FrameStats, gpu_us: u32, cpu_us: u32) {
         let now = Instant::now();
-        let warm = *self.warmup_until.get_or_insert(now + std::time::Duration::from_millis(500));
-        if now < warm {
-            return;
+        self.seen += 1;
+        match self.warmup_frames {
+            Some(n) if self.seen <= n => return,
+            Some(_) => {}
+            None => {
+                let warm = *self.warmup_until.get_or_insert(now + std::time::Duration::from_millis(500));
+                if now < warm {
+                    return;
+                }
+            }
         }
         self.started.get_or_insert(now);
         self.samples.push(s);
         self.stamps.push(now);
         self.gpu_us.push(gpu_us);
+        self.cpu_us.push(cpu_us);
     }
 
     fn done(&self) -> bool {
@@ -590,7 +618,39 @@ impl Bench {
             "  {} Elemente · {} GPU-Instanzen · {} Draw-Calls · {} Passes · Kaltstart {:.0} ms",
             last.elements, last.instances, last.draw_calls, last.passes, last.startup_ms
         );
+        let mut thread_cpu = self.cpu_us.clone();
+        thread_cpu.sort_unstable();
+        let tq = |p: f32| thread_cpu[((thread_cpu.len() - 1) as f32 * p) as usize];
+        let clock = if perf::has_thread_clock() { "Thread-CPU" } else { "Wanduhr (keine Thread-Uhr)" };
+        eprintln!(
+            "  {clock} pro Frame: p50 {:.3} ms · p95 {:.3} · p99 {:.3}",
+            tq(0.5) as f32 / 1000.0,
+            tq(0.95) as f32 / 1000.0,
+            tq(0.99) as f32 / 1000.0
+        );
         eprintln!("────────────────────────────────────────────────────────────");
+        // Maschinenlesbar (scripts/bench.sh): eine Zeile, key=value.
+        let us = |ms: f32| (ms * 1000.0).round() as u32;
+        let mem = perf::memory().unwrap_or_default();
+        let rebuilt = self.samples.iter().filter(|s| s.rebuilt).count();
+        eprintln!(
+            "velt-bench: frames={n} cpu_p50_us={} cpu_p95_us={} wall_p50_us={} wall_p95_us={} build_p50_us={} \
+             layout_p50_us={} paint_p50_us={} submit_p50_us={} rebuilt={rebuilt} elements={} instances={} \
+             draw_calls={} rss_kb={} footprint_kb={}",
+            tq(0.5),
+            tq(0.95),
+            us(pct(0.5)),
+            us(pct(0.95)),
+            med(|s| s.build_us),
+            med(|s| s.layout_us),
+            med(|s| s.paint_us),
+            med(|s| s.render_us),
+            last.elements,
+            last.instances,
+            last.draw_calls,
+            mem.rss_kb,
+            mem.footprint_kb
+        );
     }
 }
 
@@ -709,7 +769,20 @@ impl Runner {
         }
         // Startzeit melden: im Debug-Build (abschaltbar mit VELT_QUIET) oder mit VELT_TRACE – nie still im Release.
         if (cfg!(debug_assertions) && std::env::var_os("VELT_QUIET").is_none()) || self.trace {
-            eprintln!("velt: erster Frame nach {ms:.0} ms");
+            match perf::since_process_start_ms() {
+                Some(p) => eprintln!("velt: erster Frame nach {ms:.0} ms (seit Prozessstart {p:.0} ms)"),
+                None => eprintln!("velt: erster Frame nach {ms:.0} ms"),
+            }
+        }
+        // `VELT_BENCH_STARTUP=1`: Kaltstart maschinenlesbar melden und sofort beenden (scripts/bench.sh).
+        if std::env::var_os("VELT_BENCH_STARTUP").is_some() {
+            let mem = perf::memory().unwrap_or_default();
+            let process_ms = perf::since_process_start_ms().unwrap_or(-1.0);
+            eprintln!(
+                "velt-startup: run_ms={ms:.1} process_ms={process_ms:.1} rss_kb={} footprint_kb={}",
+                mem.rss_kb, mem.footprint_kb
+            );
+            std::process::exit(0);
         }
         #[cfg(feature = "updater")]
         updater::mark_app_healthy();
@@ -726,6 +799,7 @@ impl Runner {
     }
     fn render(&mut self) {
         let (Some(gpu), Some(ui), Some(window)) = (&mut self.gpu, &mut self.ui, &self.window) else { return };
+        let cpu0 = if self.bench.is_some() { perf::thread_cpu_us() } else { 0 };
         #[cfg(feature = "a11y")]
         if a11y::A11y::apply_actions(ui) {
             velt_core::mark_dirty();
@@ -761,7 +835,7 @@ impl Runner {
         gpu.queue.present(frame);
         ui.report_render(stats, submit_us);
         if let Some(b) = &mut self.bench {
-            b.record(*ui.stats(), gpu_us);
+            b.record(*ui.stats(), gpu_us, perf::thread_cpu_us().saturating_sub(cpu0) as u32);
         }
         #[cfg(feature = "a11y")]
         if let Some(a) = &mut self.a11y {
