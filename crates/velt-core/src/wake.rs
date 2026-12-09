@@ -7,7 +7,10 @@
 //!   [`park_until`], in Tests holt der nächste Frame den Wunsch ab ([`take_rebuild`]).
 //! - [`deferred`] legt auf dem UI-Thread eine Fortsetzung an; ein anderer Thread stellt ihr mit
 //!   [`Deliver::send`] einen Wert zu. Die UI führt sie vor dem nächsten Build aus
-//!   ([`deliver_pending`]) – das Ergebnis ist also schon im ersten neuen Build sichtbar.
+//!   ([`deliver_pending`]) – das Ergebnis ist also schon im ersten neuen Build sichtbar. Verfällt
+//!   das Ticket ungenutzt, wird der UI-Thread nur geweckt (kein Neuaufbau) und verwirft die
+//!   Fortsetzung samt allem, was sie festhält: im Fenster über [`deliver_pending`], headless und in
+//!   Tests schon beim Aufwachen in [`park_until`].
 //!
 //! Jeder UI-Thread hat seinen eigenen Waker (parallele Tests stören sich nicht); `wake_ui()` ohne
 //! Kontext trifft den Thread, den die Shell mit [`set_main_thread`] angemeldet hat.
@@ -75,11 +78,15 @@ impl UiWaker {
     }
 
     fn post(&self, ticket: u64, value: Option<Payload>) {
-        let wake = value.is_some();
+        let rebuild = value.is_some();
         lock(&self.0.mail).push((ticket, value));
         self.0.has_mail.store(true, Ordering::Release);
-        if wake {
+        if rebuild {
             self.wake();
+        } else {
+            // Verfallenes Ticket: nichts neu zu bauen, aber die Fortsetzung hält evtl. viel fest –
+            // wecken, damit der UI-Thread sie gleich verwirft (nicht erst bei der nächsten Post).
+            self.notify();
         }
     }
 }
@@ -137,22 +144,52 @@ pub fn rebuild_pending() -> bool {
 }
 
 /// UI-Thread: schlafen bis `until` – oder bis jemand diesen Thread weckt ([`UiWaker::wake`],
-/// [`UiWaker::notify`]). Ein Weckruf, der vor dem Aufruf kam, geht nicht verloren.
+/// [`UiWaker::notify`], ein verfallenes Ticket). Ein Weckruf, der vor dem Aufruf kam, geht nicht
+/// verloren. Fortsetzungen verfallener Tickets sind bei der Rückkehr verworfen – auch dort, wo
+/// danach kein Frame kommt (headless ohne Arbeit).
 pub fn park_until(until: Instant) {
     let shared = LOCAL.with(|l| l.waker.0.clone());
-    let mut token = lock(&shared.token);
-    while !*token {
-        let now = Instant::now();
-        if now >= until {
-            break;
+    {
+        let mut token = lock(&shared.token);
+        while !*token {
+            let now = Instant::now();
+            if now >= until {
+                break;
+            }
+            token = shared.cv.wait_timeout(token, until - now).unwrap_or_else(PoisonError::into_inner).0;
         }
-        token = shared.cv.wait_timeout(token, until - now).unwrap_or_else(PoisonError::into_inner).0;
+        *token = false;
     }
-    *token = false;
+    drop_expired();
+}
+
+/// UI-Thread: Fortsetzungen verfallener Tickets verwerfen. Zugestellte Werte bleiben für
+/// [`deliver_pending`] liegen (die UI führt sie vor dem nächsten Build aus).
+fn drop_expired() {
+    let expired = LOCAL
+        .try_with(|l| {
+            let mut gone = Vec::new();
+            if l.waker.0.has_mail.load(Ordering::Acquire) {
+                lock(&l.waker.0.mail).retain(|(ticket, value)| {
+                    if value.is_none() {
+                        gone.push(*ticket);
+                    }
+                    value.is_some()
+                });
+            }
+            gone
+        })
+        .unwrap_or_default();
+    for ticket in expired {
+        // Erst nach dem Ausleihen verwerfen: ein `Drop` darin darf wieder Fortsetzungen anlegen.
+        let then = LOCAL.try_with(|l| l.pending.borrow_mut().remove(&ticket)).ok().flatten();
+        drop(then);
+    }
 }
 
 /// Ticket für einen Wert, den ein anderer Thread dem UI-Thread zustellt ([`deferred`]).
-/// Verfällt es ungenutzt (Thread endet ohne `send`), wird die Fortsetzung verworfen.
+/// Verfällt es ungenutzt (Thread endet ohne `send`), weckt es den UI-Thread ohne Neuaufbau, und
+/// der verwirft die Fortsetzung.
 pub struct Deliver<T> {
     ticket: u64,
     waker: UiWaker,
@@ -256,6 +293,34 @@ mod tests {
         assert!(!rebuild_pending(), "verfallenes Ticket baut nichts neu");
         assert_eq!(run_all(), 0);
         assert_eq!(pending_count(), 0);
+    }
+
+    /// Verfällt ein Ticket, während der UI-Thread schläft, weckt das ihn – ohne Neuaufbau –, und
+    /// die Fortsetzung samt allem, was sie festhält, ist beim Aufwachen schon verworfen. Sonst
+    /// lebte sie bis zur nächsten Zustellung, die in einer ruhenden App nie kommt.
+    #[test]
+    fn dropped_ticket_wakes_the_sleeping_ui_thread_and_frees_the_continuation() {
+        let held = std::rc::Rc::new(());
+        let h = held.clone();
+        let ticket = deferred(move |_: u8| drop(h));
+        let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = hits.clone();
+        set_notify(Some(Arc::new(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+        })));
+        let t0 = Instant::now();
+        let th = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            drop(ticket);
+        });
+        park_until(t0 + Duration::from_secs(10));
+        th.join().expect("Thread");
+        set_notify(None);
+        assert!(t0.elapsed() < Duration::from_secs(5), "das verfallene Ticket weckt den UI-Thread");
+        assert_eq!(hits.load(Ordering::SeqCst), 1, "auch über den Weckweg des Fensters (Event-Loop)");
+        assert_eq!(std::rc::Rc::strong_count(&held), 1, "die Fortsetzung ist beim Aufwachen verworfen");
+        assert_eq!(pending_count(), 0);
+        assert!(!take_rebuild(), "verfallenes Ticket baut nichts neu");
     }
 
     #[test]
