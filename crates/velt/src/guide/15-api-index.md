@@ -252,6 +252,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `card_footer()` | right-aligned action row for a card |
 | `stat_card(label, value, delta, icon)` | KPI card |
 | `accordion(title, content)` | collapsible section |
+| `accordion_with(open, title, content)` | collapsible section with your `Signal<bool>` |
 | `collapsible(open, trigger, content)` | *kit* content shown while `open`; the trigger toggles it |
 | `carousel(slides)` | *kit* slides with snapping, arrows, dots and keyboard |
 | `Carousel` | *kit* builder: `index`, `height`, `per_view`, `gap`, `looping`, `arrows`, `dots`, `label` |
@@ -276,7 +277,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `command(items)` | *kit* searchable command list |
 | `command_dialog(open, items)` | *kit* command palette in a modal (bind ⌘K in your app) |
 | `CommandItem` | *kit* command: `new(label, action)`, `group`, `icon`, `shortcut`, `keywords`, `disabled` |
-| `popover(open, trigger, placement, content)` | floating panel next to a trigger |
+| `popover(open, trigger, placement, content)` | floating panel next to a trigger; the trigger toggles it, click outside / Escape close it |
 | `menu_item(icon, label, shortcut)` | row for menus and popovers |
 | `sheet(open, side, title, description, content, footer)` | *kit* panel sliding in from a side |
 | `sheet_with_size(open, side, size, ..)` | *kit* sheet with a custom width/height |
@@ -293,7 +294,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `anchored_portal(placement, offset, content)` | portal placed next to its parent |
 | `point_portal(pos, content)` | portal at a window position |
 | `viewport_portal(content)` | full-window portal, modal by default |
-| `Placement` | `BottomStart`, `BottomCenter`, `BottomEnd`, `TopStart`, `TopCenter`, `TopEnd`, `RightStart`, `RightCenter`, `LeftStart`, `LeftCenter` |
+| `Placement` | `BottomStart`, `BottomCenter`, `BottomEnd`, `TopStart`, `TopCenter`, `TopEnd`, `RightStart`, `RightCenter`, `RightEnd`, `LeftStart`, `LeftCenter`, `LeftEnd` (flips to the other side when there is no room) |
 | `Anchor` | portal positioning: `Parent`, `Point`, `Viewport` |
 
 ## Toasts *kit*

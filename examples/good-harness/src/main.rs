@@ -587,7 +587,7 @@ fn main_pane(s: AppState, cx: &Cx, show_sidebar: bool, show_right: bool) -> Elem
     let model_idx = s.model_idx.get();
     let model_picker = popover(
         s.model_menu,
-        button_outline(&format!("{} ▾", MODELS[model_idx].0)).h(30.0).px(10.0).on_click(move |_| s.model_menu.toggle()),
+        button_outline(&format!("{} ▾", MODELS[model_idx].0)).h(30.0).px(10.0),
         Placement::BottomEnd,
         col().w(220.0).children(MODELS.iter().enumerate().map(|(i, (name, sub))| {
             let sel = i == model_idx;

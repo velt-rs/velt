@@ -681,12 +681,7 @@ fn team_card(s: S) -> Element {
                 .items_start()
                 .pb(4.0)
                 .child(card_header(&t!("team.title"), &t!("team.members")))
-                .child(popover(
-                    s.menu_open,
-                    icon_button_outline(Icon::MoreHorizontal).on_click(move |_| s.menu_open.toggle()),
-                    Placement::BottomEnd,
-                    menu,
-                )),
+                .child(popover(s.menu_open, icon_button_outline(Icon::MoreHorizontal), Placement::BottomEnd, menu)),
         )
         .children(people.into_iter().map(|(name, role, hue, status)| {
             let initials: String = name.split(' ').filter_map(|w| w.chars().next()).collect();

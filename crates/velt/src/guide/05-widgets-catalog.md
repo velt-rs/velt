@@ -410,7 +410,9 @@ let c = card()
     .child(card_footer().child(button("Cancel")).child(button_primary("Invite")));
 let kpi = stat_card("Revenue", "12,480 €", "+8.2 % vs. last month", Icon::ArrowUpRight);
 let faq = accordion("What is Velt?", body("A GPU-native UI framework in pure Rust."));
-# let _ = (c, kpi, faq);
+let details_open = Signal::new(true);
+let details = accordion_with(details_open, "Details", body("Starts open; set the signal to fold it."));
+# let _ = (c, kpi, faq, details);
 ```
 
 | Function | Purpose |
@@ -420,6 +422,7 @@ let faq = accordion("What is Velt?", body("A GPU-native UI framework in pure Rus
 | `card_box![..]` | `card()` with children |
 | `stat_card(label, value, delta, Icon)` | dashboard KPI |
 | `accordion(title, content)` | collapsible section (own open state) |
+| `accordion_with(Signal<bool>, title, content)` | the same with your open state (start open, "expand all", only one open) |
 | `collapsible(Signal<bool>, trigger, content)` *kit* | content shown while open; a click on the trigger toggles |
 | `item(title)` *kit* | list or settings row with icon or media, description and actions |
 | `divider()` / `separator()` | hairline separator |
@@ -549,7 +552,7 @@ use velt::prelude::*;
 let open = Signal::new(false);
 let more = popover(
     open,
-    button("Options").on_click(move |_| open.toggle()),
+    button("Options"),
     Placement::BottomStart,
     col()
         .child(menu_item(Some(Icon::Copy), "Duplicate", Some("⌘D")).on_click(move |_| open.set(false)))
@@ -558,9 +561,11 @@ let more = popover(
 # let _ = more;
 ```
 
-`popover(open, trigger, placement, content)` only shows and hides the panel — toggle `open`
-in the trigger's `on_click` and close it from the content. For menus with keyboard navigation
-and click-outside handling use `dropdown_menu` (below).
+`popover(open, trigger, placement, content)`: a click on the trigger opens and closes it, a
+click outside or Escape closes it; close it from the content with `open.set(false)`. (A trigger
+that toggles `open` in its own `on_click` still toggles only once.) `Placement` has `Bottom*`,
+`Top*`, `Right*` and `Left*` with `Start`/`Center`/`End`; the panel flips to the other side
+when there is no room. For menus with keyboard navigation use `dropdown_menu` (below).
 
 ### Sheet, drawer and hover card *kit*
 

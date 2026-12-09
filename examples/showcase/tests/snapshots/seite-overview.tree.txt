@@ -79,7 +79,7 @@ window "Velt" 1320x840
     button "Save"
     label "Team"
     label "5 members in the workspace"
-    button
+    button [collapsed]
     label "LH"
     label "Lena Hoffmann"
     label "Design Lead"

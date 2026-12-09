@@ -2164,6 +2164,70 @@ mod tests {
         assert_eq!(name.get(), "Ada");
     }
 
+    fn click_at(ui: &mut Ui, view: &mut impl FnMut(&mut Cx) -> Element, p: Point) {
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        ui.pointer_move(p);
+        ui.frame(view, &mut scene, &mut atlas);
+        ui.pointer_down(MouseButton::Left);
+        ui.pointer_up(MouseButton::Left);
+        for _ in 0..3 {
+            ui.frame(view, &mut scene, &mut atlas);
+        }
+    }
+
+    /// `popover`: der Auslöser schaltet selbst um (auch wenn er es schon selbst tut – dann nur
+    /// einmal), ein Klick daneben und Escape schließen.
+    #[test]
+    fn popover_schaltet_um_und_schliesst_bei_klick_daneben_und_escape() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 20.0);
+        ui.set_viewport(Size::new(700.0, 500.0), 1.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let a = Signal::new(false);
+        let b = Signal::new(false);
+        let mut view = move |_cx: &mut Cx| {
+            col()
+                .full()
+                .p(20.0)
+                .gap(20.0)
+                .child(crate::widgets::popover(
+                    a,
+                    button_outline("Ohne Handler").test_id("a"),
+                    crate::overlay::Placement::BottomStart,
+                    text("Inhalt A").test_id("in-a"),
+                ))
+                .child(crate::widgets::popover(
+                    b,
+                    button_outline("Mit Handler").test_id("b").on_click(move |_| b.toggle()),
+                    crate::overlay::Placement::BottomStart,
+                    text("Inhalt B"),
+                ))
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let ra = ui.find_by_test_id("a").expect("a");
+        let rb = ui.find_by_test_id("b").expect("b");
+
+        click_at(&mut ui, &mut view, ra.center());
+        assert!(a.get(), "Klick auf den Auslöser öffnet");
+        assert!(ui.find_by_test_id("in-a").is_some());
+        click_at(&mut ui, &mut view, Point::new(650.0, 450.0));
+        assert!(!a.get(), "Klick daneben schließt");
+
+        click_at(&mut ui, &mut view, rb.center());
+        assert!(b.get(), "eigener Umschalter + Popover = einmal umgeschaltet");
+        click_at(&mut ui, &mut view, rb.center());
+        assert!(!b.get(), "erneuter Klick auf den Auslöser schließt");
+
+        click_at(&mut ui, &mut view, ra.center());
+        assert!(a.get());
+        key(&mut ui, Key::Escape, false);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert!(!a.get(), "Escape schließt");
+    }
+
     /// Ein Popover in einem Dialog (Combobox, Datepicker, Dropdown) wird gezeichnet, ist
     /// klickbar und taucht im Screenreader-Baum auf.
     #[test]

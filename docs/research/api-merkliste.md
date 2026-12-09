@@ -36,13 +36,13 @@ Agents that fix an item mark it `[x]` and add the commit or a short note. Items 
 - [ ] 23. Selection widgets (`switch`, `select`, `segmented`, `tabs`, `slider`, `radio_group`, `combobox`) have no change callback → add `.on_change`.
 - [ ] 24. `on_submit`, `on_change`, `secure` and `multiline` silently do nothing on non-input elements (`search_input`, `form.field`) → forward them to the inner input, or panic in debug.
 - [ ] 25. There is no way to move focus from code (only modals auto-focus) → `.autofocus()` / `focus(test_id)`.
-- [ ] 26. `popover` has no outside-click or Escape handling and no self-toggle → handle both like `dropdown_menu_with`.
-- [ ] 27. `Placement` lacks `RightEnd` and `LeftEnd` → add them.
+- [x] 26. `popover` has no outside-click or Escape handling and no self-toggle → handle both like `dropdown_menu_with`. — done (api-1): trigger toggles (wrapping an existing `on_click`, so old call sites toggle once), dismiss layer + Escape close, trigger reports expanded/collapsed.
+- [x] 27. `Placement` lacks `RightEnd` and `LeftEnd` → add them. — done (api-1): plus horizontal flip for `Right*`/`Left*` when there is no room.
 - [ ] 28. `toaster()` must be mounted by hand, otherwise toasts are invisible → mount it automatically in `App`.
 - [ ] 29. The toast functions return `ToastId`, so `.on_click(|_| toast(..))` does not compile → let handlers accept any return type, or return `()` and add `toast_with_id`.
 - [ ] 30. `dialog` and `sheet` take many positional `&str`s and need `div()` for empty slots → a builder: `Dialog::new(open).title(..).footer(..)`.
-- [ ] 31. `accordion` has no external open state → `accordion_with(open, ..)`.
-- [ ] 32. `line_chart` contains dead code (`let _ = c;`) → clean up.
+- [x] 31. `accordion` has no external open state → `accordion_with(open, ..)`. — done (api-1): `accordion_with(open: Signal<bool>, title, content)`; `accordion` calls it with `use_state`.
+- [x] 32. `line_chart` contains dead code (`let _ = c;`) → clean up. — done (api-1): removed.
 - [x] 33. `ImageFit` is exported but there is no `.fit()` builder, and the image module docs mention `.fit()` → add it. — already done (`5e3625b`): `image(..).fit(ImageFit::Cover)`.
 - [ ] 34. Scrolling is vertical only → add `scroll_x()`.
 

@@ -20,8 +20,10 @@ pub enum Placement {
     TopEnd,
     RightStart,
     RightCenter,
+    RightEnd,
     LeftStart,
     LeftCenter,
+    LeftEnd,
 }
 
 /// Positionierungs-Art eines Portals.
@@ -119,11 +121,27 @@ pub(crate) fn place_portal(spec: &PortalSpec, anchor_rect: Rect, content: Size, 
                 Placement::RightCenter => {
                     (anchor_rect.right() + gap, anchor_rect.y + (anchor_rect.h - content.h) * 0.5)
                 }
+                Placement::RightEnd => (anchor_rect.right() + gap, anchor_rect.bottom() - content.h),
                 Placement::LeftStart => (anchor_rect.x - content.w - gap, anchor_rect.y),
                 Placement::LeftCenter => {
                     (anchor_rect.x - content.w - gap, anchor_rect.y + (anchor_rect.h - content.h) * 0.5)
                 }
+                Placement::LeftEnd => (anchor_rect.x - content.w - gap, anchor_rect.bottom() - content.h),
             };
+            // Waagerecht umklappen, wenn rechts/links kein Platz ist.
+            let right = matches!(spec.placement, Placement::RightStart | Placement::RightCenter | Placement::RightEnd);
+            let left = matches!(spec.placement, Placement::LeftStart | Placement::LeftCenter | Placement::LeftEnd);
+            if right && x + content.w + pad > viewport.w {
+                let before = anchor_rect.x - content.w - gap;
+                if before >= pad {
+                    x = before;
+                }
+            } else if left && x < pad {
+                let after = anchor_rect.right() + gap;
+                if after + content.w + pad <= viewport.w {
+                    x = after;
+                }
+            }
             // Vertikal umklappen, wenn unten/oben kein Platz ist.
             if y + content.h + pad > viewport.h
                 && matches!(spec.placement, Placement::BottomStart | Placement::BottomCenter | Placement::BottomEnd)
@@ -144,5 +162,29 @@ pub(crate) fn place_portal(spec: &PortalSpec, anchor_rect: Rect, content: Size, 
             y = y.clamp(pad, (viewport.h - content.h - pad).max(pad));
             Rect::new(x, y, content.w, content.h)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn place(placement: Placement, anchor: Rect) -> Rect {
+        let spec = PortalSpec { placement, offset: 4.0, ..PortalSpec::default() };
+        place_portal(&spec, anchor, Size::new(100.0, 50.0), Size::new(800.0, 600.0))
+    }
+
+    #[test]
+    fn seitlich_am_ende_ausgerichtet_und_umgeklappt() {
+        let a = Rect::new(300.0, 200.0, 80.0, 120.0);
+        assert_eq!(place(Placement::RightEnd, a), Rect::new(384.0, 270.0, 100.0, 50.0));
+        assert_eq!(place(Placement::LeftEnd, a), Rect::new(196.0, 270.0, 100.0, 50.0));
+        assert_eq!(place(Placement::RightStart, a).y, 200.0);
+        // am rechten Rand: nach links umklappen
+        let a = Rect::new(720.0, 200.0, 60.0, 30.0);
+        assert_eq!(place(Placement::RightCenter, a).x, 616.0);
+        // am linken Rand: nach rechts umklappen
+        let a = Rect::new(20.0, 200.0, 60.0, 30.0);
+        assert_eq!(place(Placement::LeftEnd, a).x, 84.0);
     }
 }

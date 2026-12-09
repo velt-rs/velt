@@ -32,6 +32,14 @@ appends a bullet under its area: what changed, the migration in one line, and th
 - Debug builds log a warning (`velt tw: …`) once per unknown class, with the call site and a
   suggestion. (api-1)
 
+## Widgets
+- `popover` now toggles `open` itself when the trigger is clicked and closes on a click outside
+  and on Escape. A trigger that already toggles `open` in its `on_click` keeps working (it
+  toggles once); the `.on_click(move |_| open.toggle())` can go. The trigger reports
+  `[expanded]`/`[collapsed]` to screen readers (tree snapshots show it). (api-1)
+- `Placement` has two new variants `RightEnd` and `LeftEnd`; exhaustive `match`es need them.
+  `Right*`/`Left*` placements now flip to the other side when there is no room. (api-1)
+
 ## Images and icons
 - `image_rgba(id, w, h, Arc<Vec<u8>>)` is now `image_rgba(w, h, impl Into<Arc<[u8]>>)`: the content
   is the cache key, no ids. (media)

@@ -821,9 +821,28 @@ pub fn menu_item(ic: Option<Icon>, lbl: &str, shortcut: Option<&str>) -> Element
         .child_opt(shortcut.map(kbd))
 }
 
-/// Verankertes Popover / Dropdown-Menü über `anchored_portal`.
+/// Verankertes Popover: ein Klick auf den Auslöser öffnet und schließt es, ein Klick daneben
+/// oder Escape schließt es. Aus dem Inhalt heraus schließt `open.set(false)`.
+///
+/// Hat der Auslöser schon ein `on_click`, läuft es zuerst; schaltet es `open` selbst um, bleibt
+/// es bei diesem einen Wechsel.
 pub fn popover(open: Signal<bool>, trigger: Element, placement: Placement, content: Element) -> Element {
     let t = theme();
+    let is_open = open.get();
+    let own_click = trigger.extra.as_ref().and_then(|x| x.handlers.click.clone());
+    let trigger = trigger.aria_expanded(is_open).on_click(move |e| {
+        let was = open.get();
+        if let Some(f) = &own_click {
+            f(e);
+        }
+        if open.get() == was {
+            open.set(!was);
+        }
+    });
+    let wrap = stack().name("Popover").child(trigger);
+    if !is_open {
+        return wrap;
+    }
     let panel = col()
         .p(5.0)
         .gap(2.0)
@@ -834,8 +853,30 @@ pub fn popover(open: Signal<bool>, trigger: Element, placement: Placement, conte
         .shadows(t.shadow_lg())
         .opaque()
         .enter(Enter { opacity: 0.0, scale: 0.96, offset: Point::new(0.0, 4.0) })
+        .on_key(move |k| {
+            let esc = k.key == Key::Escape;
+            if esc {
+                open.set(false);
+            }
+            esc
+        })
         .child(content);
-    stack().child(trigger).child_if(open.get(), || anchored_portal(placement, 6.0, panel))
+    wrap.child(dismiss_layer(open)).child(anchored_portal(placement, 6.0, panel))
+}
+
+/// Unsichtbare Fläche über dem ganzen Fenster, unter einem Overlay: ein Klick (auch rechts)
+/// daneben schließt es. Muss **vor** dem Overlay-Portal eingehängt werden. Ohne Fokus-Falle.
+pub(crate) fn dismiss_layer(open: Signal<bool>) -> Element {
+    viewport_portal(
+        div()
+            .full()
+            .opaque()
+            .cursor(Cursor::Default)
+            .on_press(move |_| open.set(false))
+            .on_context_menu(move |_| open.set(false))
+            .name("DismissLayer"),
+    )
+    .modal(false)
 }
 
 /// shadcn Dialog mit konfigurierbarer Breite – sanfter Backdrop-Scrim, erhabene Fläche,
@@ -1279,10 +1320,16 @@ pub fn select(options: &[&str], selected: Signal<usize>) -> Element {
     popover(open, trigger, Placement::BottomStart, list)
 }
 
-/// Aufklappbares shadcn Accordion (Zustand per `use_state`).
+/// Aufklappbares shadcn Accordion (Zustand per `use_state`). Von außen steuern:
+/// [`accordion_with`].
 #[track_caller]
 pub fn accordion(title_text: &str, content: Element) -> Element {
-    let open = crate::component::use_state(|| false);
+    accordion_with(crate::component::use_state(|| false), title_text, content)
+}
+
+/// Accordion mit eigenem Offen-Zustand – zum Vorbelegen, „alle aufklappen“ oder damit immer nur
+/// eines offen ist.
+pub fn accordion_with(open: Signal<bool>, title_text: &str, content: Element) -> Element {
     let t = theme();
     let is_open = open.get();
     let hover = t.accent.fade(0.5);
