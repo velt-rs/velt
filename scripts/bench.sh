@@ -3,7 +3,8 @@
 #
 # Misst jedes Szenario N-mal, verschränkt (bei A/B abwechselnd A-B, B-A, …), und gibt
 # Median und p95 aus. Frame-Zeiten sind Thread-CPU-Zeit des UI-Threads je Frame (Build,
-# Layout, Paint, GPU-Submit) – robust gegen parallele Last, anders als die Wanduhr.
+# Layout, Paint, GPU-Submit) – robust gegen parallele Last, anders als die Wanduhr. Unter macOS
+# kommen Instruktionen je Frame dazu: unabhängig von P-/E-Kern und Takt, die ruhigste Größe.
 #
 #   startup-hello       Start bis zum ersten sichtbaren Frame (Fenster, seit Prozessstart)
 #   startup-showcase    dito, Showcase-Übersicht
@@ -77,13 +78,17 @@ RAW="$ROOT/target/bench/$(date +%Y%m%d-%H%M%S).tsv"
 # Jeder Script-Schritt erzeugt genau einen Frame danach; `click-id` zwei weitere davor, `wait n` n weitere.
 # VELT_BENCH_WARMUP zählt die Frames bis vor den ersten gemessenen Schritt: 1 (Start) + 11 (wait 10)
 # + 3 (click-id) + 6 (wait 5) = 21 beim Tippen, 1 + 11 = 12 beim Scrollen.
-TYPE_SCRIPT="wait 10; click-id stress-search; wait 5"
+TYPE_BASE="wait 10; click-id stress-search; wait 5"
+TYPE_SCRIPT="$TYPE_BASE"
 for c in v e l t r e n d e r t s c h n e l l g p u t e x t; do TYPE_SCRIPT="$TYPE_SCRIPT; type $c"; done
 for _ in $(seq 1 24); do TYPE_SCRIPT="$TYPE_SCRIPT; key backspace"; done
+TYPE_STEPS=49 # 25 Zeichen + 24 × Rücktaste, je ein Frame
 TYPE_WARMUP=21
 SCROLL_SCRIPT="wait 10"
 for _ in $(seq 1 150); do SCROLL_SCRIPT="$SCROLL_SCRIPT; scroll 256 450 6"; done
 SCROLL_WARMUP=12
+INSTR_SCROLL_SCRIPT="wait 10"
+for _ in $(seq 1 600); do INSTR_SCROLL_SCRIPT="$INSTR_SCROLL_SCRIPT; scroll 256 450 6"; done
 
 # Fensterstart bis zum ersten Frame (`velt-startup:`-Zeile), App beendet sich danach selbst.
 startup() {
@@ -104,6 +109,29 @@ frames() {
     unset VELT_BENCH_REBUILD
 }
 
+# Instruktionen des ganzen Prozesses (macOS: `/usr/bin/time -l` meldet "instructions retired").
+instr_total() {
+    local bin="$1" rebuild="$2"
+    shift 2
+    {
+        if [ "$rebuild" = 1 ]; then export VELT_BENCH_REBUILD=1; else unset VELT_BENCH_REBUILD; fi
+        VELT_BENCH=1 VELT_QUIET=1 /usr/bin/time -l "$bin" "$@" --frames 0 2>&1 >/dev/null |
+            awk '$2 == "instructions" && $3 == "retired" { print $1 }'
+    } || true
+    unset VELT_BENCH_REBUILD
+}
+
+# Instruktionen je Schritt: zwei Läufe – nur Aufwärmen ($4) und Aufwärmen + $3 Schritte ($5) –
+# voneinander abgezogen; Start, Schriften und Aufwärmen fallen heraus. $2 = 1: Rebuild jeden Frame.
+instr() {
+    local bin="$1" rebuild="$2" steps="$3" base="$4" full="$5" a b
+    shift 5
+    [ -x /usr/bin/time ] || return 0
+    a="$(instr_total "$bin" "$rebuild" "$@" --script "$base")"
+    b="$(instr_total "$bin" "$rebuild" "$@" --script "$full")"
+    if [ -n "$a" ] && [ -n "$b" ]; then echo "instr_k=$(((b - a) / steps / 1000))"; fi
+}
+
 # Längster Frame: Wanduhr aus der Klartext-Zeile (gibt es auch in älteren Binaries) + `velt-bench:`-Zeile.
 hitch() {
     local bin="$1"
@@ -122,12 +150,30 @@ run_one() {
         startup-hello) startup "$dir/hello" ;;
         startup-showcase) startup "$dir/showcase" --page overview ;;
         startup-stress) startup "$dir/velt-bench-app" --scene stress ;;
-        overview-repaint) frames "$dir/showcase" 10 0 --page overview --script "wait 200" ;;
-        overview-rebuild) frames "$dir/showcase" 10 1 --page overview --script "wait 100" ;;
-        stress-repaint) frames "$dir/velt-bench-app" 10 0 --scene stress --script "wait 100" ;;
-        stress-rebuild) frames "$dir/velt-bench-app" 10 1 --scene stress --script "wait 40" ;;
-        stress-typing) frames "$dir/velt-bench-app" "$TYPE_WARMUP" 0 --scene stress --script "$TYPE_SCRIPT" ;;
-        stress-scroll) frames "$dir/velt-bench-app" "$SCROLL_WARMUP" 0 --scene stress --script "$SCROLL_SCRIPT" ;;
+        overview-repaint)
+            frames "$dir/showcase" 10 0 --page overview --script "wait 200"
+            instr "$dir/showcase" 0 500 "wait 10" "wait 510" --page overview
+            ;;
+        overview-rebuild)
+            frames "$dir/showcase" 10 1 --page overview --script "wait 100"
+            instr "$dir/showcase" 1 500 "wait 10" "wait 510" --page overview
+            ;;
+        stress-repaint)
+            frames "$dir/velt-bench-app" 10 0 --scene stress --script "wait 100"
+            instr "$dir/velt-bench-app" 0 500 "wait 10" "wait 510" --scene stress
+            ;;
+        stress-rebuild)
+            frames "$dir/velt-bench-app" 10 1 --scene stress --script "wait 40"
+            instr "$dir/velt-bench-app" 1 100 "wait 10" "wait 110" --scene stress
+            ;;
+        stress-typing)
+            frames "$dir/velt-bench-app" "$TYPE_WARMUP" 0 --scene stress --script "$TYPE_SCRIPT"
+            instr "$dir/velt-bench-app" 0 "$TYPE_STEPS" "$TYPE_BASE" "$TYPE_SCRIPT" --scene stress
+            ;;
+        stress-scroll)
+            frames "$dir/velt-bench-app" "$SCROLL_WARMUP" 0 --scene stress --script "$SCROLL_SCRIPT"
+            instr "$dir/velt-bench-app" 0 600 "wait 10" "$INSTR_SCROLL_SCRIPT" --scene stress
+            ;;
         stress-hitch) hitch "$dir/velt-bench-app" --scene stress \
             --script "wait 10; wait 700; click-id stress-search; type x; wait 2" ;;
     esac
@@ -154,7 +200,8 @@ for i in $(seq 1 "$N"); do
         fi
         for v in $order; do
             if [ "$v" = A ]; then dir="$DIR_A" lbl="$LABEL_A"; else dir="$DIR_B" lbl="$LABEL_B"; fi
-            line="$(run_one "$sc" "$dir")"
+            line="$(run_one "$sc" "$dir" | tr '\n' ' ')"
+            line="${line% }"
             [ -n "$line" ] || line="fehler=1"
             record "$i" "$sc" "$lbl" "$line"
             printf '\r  Lauf %s/%s  %-18s %-8s' "$i" "$N" "$sc" "$lbl" >&2
@@ -257,6 +304,7 @@ for sc in startup-hello startup-showcase startup-stress; do
     row "$sc" "Footprint 1. Frame MB" footprint_kb med 1024 1
 done
 for sc in overview-repaint overview-rebuild stress-repaint stress-rebuild stress-typing stress-scroll; do
+    row "$sc" "Instruktionen/Frame Mio." instr_k med 1000 2
     row "$sc" "Frame-CPU p50 ms" cpu_p50_us med 1000 3
     row "$sc" "Frame-CPU p95 ms" cpu_p95_us med 1000 3
     row "$sc" "  Layout p50 ms" layout_p50_us med 1000 3
