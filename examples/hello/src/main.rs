@@ -5,7 +5,7 @@
 
 use velt::prelude::*;
 
-fn main() {
+pub fn main() {
     let count = Signal::new(0i32);
     let dialog_open = Signal::new(std::env::args().any(|a| a == "--open-dialog"));
     let name = Signal::new(String::new());
@@ -19,7 +19,7 @@ fn main() {
                     card_header("Velt Counter", "Reines Rust, shadcn/ui + Zero-Compile Live-Patch."),
                     col()
                         .tw("items-center py-4 gap-2")
-                        .child(text(count).font_size(64.0).bold().tabular().tracking(-0.04))
+                        .child(text(count).font_size(64.0).bold().tabular().tracking(-0.04).test_id("count"))
                         .child(badge_secondary("0 % CPU im Leerlauf")),
                     separator(),
                     hstack![

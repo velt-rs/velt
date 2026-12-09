@@ -190,7 +190,7 @@ fn eur(cents: u64) -> String {
     format!("{} €", format_number(cents as f64 / 100.0, 2))
 }
 
-fn main() {
+pub fn main() {
     // Kataloge einmal beim Start laden; die Sprache setzt `App::locale(..)` bzw. `--locale`.
     let _ = i18n::load_translations("en", include_str!("../locales/en.txt"));
     let _ = i18n::load_translations("de", include_str!("../locales/de.txt"));

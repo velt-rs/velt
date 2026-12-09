@@ -2,6 +2,8 @@
 /dist
 *.png
 !docs/**/*.png
+# Bild-Goldens von velt::testing (`*.actual.png`/`*.diff.png` ignoriert die .gitignore daneben)
+!**/tests/snapshots/*.png
 .DS_Store
 
 # Arbeitsordner des Logo-Werkzeugs
