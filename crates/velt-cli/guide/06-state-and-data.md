@@ -1,6 +1,6 @@
 # State and data
 
-> Signals hold state; derived values are computed in the view; side effects belong in handlers, timers and background threads that report back through a channel. Plus persistence, secrets, files and the clipboard.
+> Signals hold state; derived values are computed in the view (cached with `use_memo` when expensive); data is loaded in the background with `use_resource`; side effects belong in handlers, timers and threads that report back. Plus persistence, secrets, files and the clipboard.
 
 ## `Signal<T>` reference
 
@@ -14,6 +14,7 @@ count.set_if_changed(2);               // no rebuild: the value is already 2
 assert_eq!(count.get(), 2);            // read a clone (T: Clone)
 let doubled = count.with(|n| n * 2);   // read by reference, no clone
 assert_eq!(doubled, 4);
+assert_eq!(count.try_get(), Some(2));  // `None` once the signal is disposed (`try_with` likewise)
 assert_eq!(count.to_string(), "2");    // Display if T: Display
 
 let open = Signal::new(false);
@@ -25,11 +26,13 @@ Ready-made handlers (no closure needed): `button("Close").on_click(open.set_to(f
 `open.toggler()`, `count.inc()`, `count.dec()`, `count.add(10)` (integer types),
 `items.updater(|v: &mut Vec<String>| v.clear())`.
 
-Signals are `Copy` (4 bytes), live on the UI thread and are never dropped automatically:
+Signals are `Copy` (8 bytes), live on the UI thread and are never dropped automatically:
 create app state once in `main()` (or in a `thread_local!`), component state with `use_state`.
-A signal you created for a piece of data (say, one per list item) is freed with
-`signal.dispose()` when the data goes away; never use it afterwards
-([Recipes](https://docs.rs/velt/latest/velt/guide/recipes/index.html), todo list).
+Don't call `Signal::new` in the view: every rebuild would create a fresh signal that starts
+from its initial value again (debug builds log a warning with the call site). A signal you
+created for a piece of data (say, one per list item) is freed with `signal.dispose()` when the
+data goes away ([Recipes](https://docs.rs/velt/latest/velt/guide/recipes/index.html), todo list). `velt::core::signal_count()`
+returns the number of live signals — handy in tests to catch leaks.
 
 Do not read a signal inside its own `update` closure — the value is mutably borrowed and the
 read panics. Read first, then write:
@@ -43,6 +46,29 @@ let total: i32 = a.with(|v| v.iter().sum()); // read …
 b.set(total);                                 // … then write another signal
 a.update(|v| v.push(4));                      // only touch `v` inside update
 assert_eq!(b.get(), 6);
+```
+
+### Disposed signals
+
+`use_state` signals are disposed together with their component, and `dispose()` frees a
+signal by hand. A handle that is still around afterwards — typically captured by a timer or a
+background callback — is *stale*:
+
+- `set` and `update` do nothing (debug builds log it once),
+- `get` and `with` panic with a message that names the cause and the fix,
+- `try_get()` and `try_with(..)` return `None` — use them wherever a handle may outlive its state.
+
+The freed slot is reused for the next signal, but an old handle never reaches it: every handle
+carries a generation that has to match.
+
+```rust
+use velt::prelude::*;
+
+let draft = Signal::new(String::from("Hello"));
+draft.dispose();
+draft.set("ignored".into());       // no-op: the signal is gone
+assert_eq!(draft.try_get(), None); // the safe way to read a handle that may be stale
+let _ = draft.get();               // panics: read after `dispose`
 ```
 
 ## Structuring app state
@@ -85,8 +111,8 @@ anyway. Use finer-grained signals only when a `memo` should skip work.
 
 ## Derived values
 
-There are no computed signals: compute derived values directly in the view. They are
-recomputed on every rebuild, which is cheap for normal amounts of data.
+There are no computed signals. A derived value is a plain expression in the view; it is
+recomputed on every rebuild, which is cheap for normal amounts of data:
 
 ```rust
 use velt::prelude::*;
@@ -96,9 +122,53 @@ let total = items.with(|v| v.iter().map(|(_, price)| price).sum::<f64>());
 let summary = text(format!("{} items, {} €", items.with(|v| v.len()), format_number(total, 2)));
 ```
 
-For expensive derivations, wrap the subtree in `memo(..)` (it re-runs only when signals read
-inside change) or compute the value once in the handler that changes the input and store it in
-its own signal.
+When a derivation is expensive — filtering, sorting or aggregating thousands of rows — cache it
+with `use_memo(deps, || ..)`. The closure runs again only when a signal read inside it or the
+`deps` value changed; otherwise you get a clone of the cached result:
+
+```rust
+use velt::prelude::*;
+
+#[derive(Clone)]
+struct Order {
+    customer: String,
+    total: f64,
+}
+
+#[track_caller]
+fn top_customers(orders: Signal<Vec<Order>>, limit: usize) -> Element {
+    // Recomputed when `orders` (read inside) or `limit` (the deps) change — not on other rebuilds.
+    let top = use_memo(limit, || {
+        let mut v = orders.get();
+        v.sort_by(|a, b| b.total.total_cmp(&a.total));
+        v.truncate(limit);
+        v
+    });
+    col().children(top.iter().map(|o| text(format!("{}: {} €", o.customer, format_number(o.total, 2)))))
+}
+
+let orders = Signal::new(vec![
+    Order { customer: "Ada".into(), total: 120.0 },
+    Order { customer: "Linus".into(), total: 80.0 },
+]);
+let ui = top_customers(orders, 10);
+```
+
+- Signals read inside the closure are tracked automatically (as in `memo`). Plain values from
+  outside — parameters, captured locals — belong in `deps` (anything `Hash`, a tuple for
+  several, `()` for none).
+- The result is cloned on every call; return an `Rc<..>` for big values.
+- `use_memo` is a hook: identity and rules are those of `use_state` (call site, call order,
+  `with_key`). Don't call hooks inside the closure.
+
+Why a hook and not computed signals? The view is rebuilt as a whole anyway, so a derived value
+is just a function of state — a cache only pays off where computing is expensive, and then it
+belongs to the place that uses it. `use_memo` lives and dies with its component (nothing to
+dispose), runs only while something needs the value, and uses the same dependency tracking as
+`memo` — no subscription graph, no update order, no second handle type. To skip rebuilding a
+whole subtree, use `memo(key, || ..)` ([Components](https://docs.rs/velt/latest/velt/guide/components/index.html)); to derive once
+per change instead of per rebuild, compute in the handler that changes the input and store the
+result in its own signal.
 
 ## Side effects
 
@@ -108,14 +178,16 @@ The view function must not have side effects. Put them where the change happens:
 |---|---|
 | react to a user action | the event handler (`on_click`, `on_change`, `on_submit`, `on_select`) |
 | run something later or repeatedly | `set_timeout(duration, ..)` |
-| do blocking work (network, disk, CPU) | a background thread (`cloud::spawn_bg`) + channel |
+| load data for the view (network, disk, CPU) | `use_resource(key, ..)`: loading, error and result as state |
+| other blocking work, progress, streams | a background thread (`cloud::spawn_bg`) + channel |
 | run once when a component first appears | the `use_state` initializer: `use_state(\|\| start_loading())` |
 | keep two signals in sync | one function that sets both, used by every handler |
 
 ## Timers
 
-`set_timeout(after, f)` runs `f` once on the UI thread. It does not rebuild by itself —
-change a signal (or call `request_rebuild()`) inside.
+`set_timeout(after, f)` runs `f` once on the UI thread. If `f` changes a signal, the view is
+rebuilt right away — the app wakes up at the deadline even when it is idle, in windowed apps
+as in headless runs.
 
 ```rust
 use std::rc::Rc;
@@ -138,16 +210,114 @@ every(Duration::from_secs(1), Rc::new(move || seconds.update(|s| *s += 1)));
 ```
 
 To stop a repeating timer, check a `Signal<bool>` flag inside `f` and return without
-re-arming. Timers can be started in `main()` before `App::run` or from handlers.
+re-arming. Timers can be started in `main()` before `App::run`, from handlers, or once per
+component in a `use_state` initializer:
+
+```rust
+use std::time::Duration;
+use velt::prelude::*;
+
+#[track_caller]
+fn saved_hint() -> Element {
+    let visible = use_state(|| true);
+    // Runs once, when the component first appears.
+    use_state(|| set_timeout(Duration::from_secs(3), move || visible.set(false)));
+    text(if visible.get() { "Saved" } else { "" })
+}
+```
+
+A timer outlives the component that started it. If the component is gone before the timer
+fires, `visible.set(..)` is ignored (its signal is disposed); inside timers, read such signals
+with `try_get()` instead of `get()`.
 
 For smooth continuous animation don't use timers: springs animate on their own
 ([Theming and motion](https://docs.rs/velt/latest/velt/guide/theming_and_motion/index.html)), and `canvas` can call
 `c.request_frame()`.
 
-## Background work
+## Loading data: `use_resource`
 
-Signals cannot cross threads. Run blocking work on a background thread and send the result
-back through a channel; the view picks it up after `wake_ui()` rebuilt it:
+`use_resource(key, work)` runs the blocking closure `work` on a background thread and returns a
+`Resource` right away. Its state is `Loading` until the result arrives; then the UI wakes up
+and rebuilds with `Ready(value)` or `Error(error)` — no channel, no `wake_ui()`, no async
+runtime:
+
+```rust
+use velt::prelude::*;
+
+#[derive(Clone)]
+struct User {
+    name: String,
+}
+
+fn load_user(id: u64) -> Result<User, String> {
+    // Blocking work: an HTTP request, a file, a database query …
+    Ok(User { name: format!("User {id}") })
+}
+
+#[track_caller]
+fn profile(user_id: Signal<u64>) -> Element {
+    let id = user_id.get();
+    // Runs `load_user` in the background — again whenever `id` (the key) changes.
+    let user = use_resource(id, move || load_user(id));
+    match user.get() {
+        ResourceState::Loading(None) => row().gap(8.0).items_center().child(spinner(16.0)).child(muted("Loading …")),
+        // While reloading, the previous value stays on screen.
+        ResourceState::Loading(Some(u)) | ResourceState::Ready(u) => row()
+            .gap(8.0)
+            .items_center()
+            .child(text(u.name))
+            .child(button("Reload").disabled(user.is_loading()).on_click(move |_| user.refetch())),
+        ResourceState::Error(e) => alert_destructive("Could not load the user", &e),
+    }
+}
+
+let user_id = Signal::new(7);
+let ui = profile(user_id);
+```
+
+| `Resource` method | Returns / does |
+|---|---|
+| `get()`, `with(\|state\| ..)` | `ResourceState`: `Loading(previous value)`, `Ready(value)`, `Error(error)` |
+| `value()` | the last good value — also while reloading and after an error |
+| `is_loading()` | a run is in flight (first load or reload) |
+| `refetch()` | load again, with the closure of the next build (a "Retry" or "Refresh" button) |
+
+- A new key starts a new run. Results of runs that were overtaken — by a newer key or
+  `refetch()` — are dropped, so a slow old response never overwrites a newer one. The old
+  thread still runs to the end; debounce the key of expensive work (recipe "Search as you type").
+- `Resource` is `Copy` like a signal: move it into handlers. It is a hook — same identity
+  rules as `use_state` — and goes away with its component; a result that arrives afterwards
+  is ignored.
+- `work` must be `Send + 'static`: capture owned data (ids, strings, `Arc`s), never a `Signal`.
+  A panic inside `work` is reported like any other error and leaves the resource loading.
+
+Async libraries: run the future to completion inside the closure. A small executor such as
+`pollster` does that for futures that don't need a particular runtime:
+
+```rust
+use velt::prelude::*;
+
+async fn fetch_greeting(name: String) -> Result<String, String> {
+    Ok(format!("Hello, {name}!")) // e.g. an async HTTP client
+}
+
+#[track_caller]
+fn greeting(name: Signal<String>) -> Element {
+    let n = name.get();
+    let message = use_resource(n.clone(), move || pollster::block_on(fetch_greeting(n)));
+    text(message.value().unwrap_or_default())
+}
+```
+
+Libraries that need a Tokio runtime: keep one runtime for the app (for example in a
+`static OnceLock<tokio::runtime::Runtime>`) and call `runtime.block_on(..)` in the closure, or
+use the library's blocking API (`reqwest::blocking`, …).
+
+## Background threads and channels
+
+For everything that is not "load a value for the view" — fire-and-forget work, progress
+updates, streams — use a thread and send the results back through a channel. Signals cannot
+cross threads; the view picks the messages up after `wake_ui()` rebuilt it:
 
 ```rust
 use std::sync::mpsc;
@@ -184,7 +354,8 @@ fn main() {
 
 - `cloud::spawn_bg(f)` is `std::thread::spawn` plus `wake_ui()` at the end; it is always
   available (no feature needed).
-- `wake_ui()` can be called from any thread at any time (e.g. for every chunk of a stream).
+- `wake_ui()` can be called from any thread at any time (e.g. for every chunk of a stream). It
+  works in windowed apps and in headless runs (scripts, `--headless` devtools sessions).
 - Use your own threads or thread pools the same way: send, then `wake_ui()`.
 - Async runtimes (Tokio …) work the same: run them on their own threads, send results through
   a channel and call `wake_ui()`.

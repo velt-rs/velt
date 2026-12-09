@@ -118,14 +118,15 @@ dependency.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| State resets on every click, memory grows | `Signal::new` inside the view or a component | create signals in `main()`, use `use_state` in components |
+| State resets on every click, memory grows | `Signal::new` inside the view or a component (debug builds log a warning with the call site) | create signals in `main()`, use `use_state` in components |
+| Panic "Signal#… wurde nach `dispose` gelesen" (read after dispose) | a timer or callback outlived its component and reads its `use_state` signal, or a disposed signal is still in use | read with `try_get()` / `try_with(..)` there, or keep the state in a parent or in `main()` |
 | A handler panics with "already borrowed" | reading a signal inside its own `update` closure | read first, then `update`; use the `&mut` value you get |
 | CPU busy, view rebuilds every frame | setting a signal unconditionally in the view | set signals in handlers; in the view only with a change check (`set_if_changed`) |
 | Toasts never appear | no `toaster()` in the tree | add `toaster()` once at the root (`stack().child(content).child(toaster())`) |
 | Focus, animations or input text jump between list rows | elements identified by position | `.key(item.id)` on rows; wrap rows that call `use_state` in `with_key(id, \|\| ..)` |
 | Component state belongs to the wrong item after a condition changes | `use_state` identity is the call site plus call order | call hooks unconditionally, or wrap in `with_key` |
-| Background result never shows | UI not woken | use `cloud::spawn_bg` (wakes automatically) or call `wake_ui()` after sending |
-| `set_timeout` callback seems to do nothing | timers don't rebuild by themselves | set a signal or call `request_rebuild()` inside |
+| Background result never shows | UI not woken | load with `use_resource`, use `cloud::spawn_bg` (wakes automatically) or call `wake_ui()` after sending |
+| `set_timeout` callback seems to do nothing | it changes nothing the view reads, or its component is gone (writes to disposed signals are ignored) | set a signal the view reads (or call `request_rebuild()`); keep state that timers need in a parent or in `main()` |
 | `.w_pct(50.0)` is huge | percent helpers take fractions | `.w_pct(0.5)` |
 | `.rounded()` didn't round the corners | `rounded()` selects SF Pro Rounded | `.radius(8.0)`, `.squircle(12.0)`, `.rounded_full()` |
 | A Tailwind class has no effect | unsupported classes are ignored silently | check the class table in [Layout and styling](https://docs.rs/velt/latest/velt/guide/layout_and_styling/index.html) (`space-y-2` → `gap-2`; `dark:` does not exist — use theme tokens) |
@@ -155,8 +156,9 @@ Velt rebuilds the whole view on every state change, which is fast for normal UIs
 not:
 
 - **Long lists**: more than a few hundred rows → `virtual_list(count, row_height, ..)`.
-- **Expensive derived data in the view**: compute it once in the handler that changes the
-  input and store it in a signal, or wrap the subtree in `memo(key, ..)`.
+- **Expensive derived data in the view**: cache it with `use_memo(deps, || ..)`, compute it
+  once in the handler that changes the input and store it in a signal, or wrap the subtree in
+  `memo(key, ..)`.
 - **Cloning big collections**: `items.get()` clones; read with `items.with(|v| ..)`.
 - **Animating through rebuilds**: `cx.time()` + `request_rebuild()` rebuilds every frame.
   Prefer `.transition(..)`, `.animate_layout(..)`, `.enter(..)` and `canvas` with

@@ -416,58 +416,43 @@ cost the same as twenty. Every row must have exactly `row_height`.
 ## 10. Async loading with a spinner
 
 ```rust
-use std::sync::mpsc;
 use std::time::Duration;
 use velt::prelude::*;
-
-#[derive(Clone, PartialEq)]
-enum Load<T> {
-    Idle,
-    Loading,
-    Ready(T),
-    Failed(String),
-}
 
 fn fetch_users() -> Result<Vec<String>, String> {
     std::thread::sleep(Duration::from_millis(800)); // stands in for an HTTP request
     Ok(vec!["Ada".into(), "Grace".into(), "Linus".into()])
 }
 
-fn main() {
-    let users = Signal::new(Load::<Vec<String>>::Idle);
-    let (tx, rx) = mpsc::channel::<Result<Vec<String>, String>>();
-
-    App::new(move |_cx| {
-        // Results from background threads arrive here (spawn_bg wakes the UI).
-        while let Ok(result) = rx.try_recv() {
-            users.set(match result {
-                Ok(list) => Load::Ready(list),
-                Err(e) => Load::Failed(e),
-            });
+#[track_caller]
+fn user_list() -> Element {
+    // Starts loading when the component first appears; the result rebuilds the view.
+    let users = use_resource((), fetch_users);
+    let content = match users.get() {
+        ResourceState::Loading(None) => {
+            row().gap(8.0).items_center().child(spinner(16.0)).child(muted("Loading users …"))
         }
-        let tx = tx.clone();
-        let load = move |_: &EventCx| {
-            users.set(Load::Loading);
-            let tx = tx.clone();
-            cloud::spawn_bg(move || {
-                let _ = tx.send(fetch_users());
-            });
-        };
-        let content = match users.get() {
-            Load::Idle => muted("Nothing loaded yet."),
-            Load::Loading => row().gap(8.0).items_center().child(spinner(16.0)).child(muted("Loading users …")),
-            Load::Ready(list) => col().gap(4.0).children(list.into_iter().map(text)),
-            Load::Failed(e) => alert_destructive("Could not load users", &e),
-        };
-        col()
-            .p(24.0)
-            .gap(12.0)
-            .child(button_primary("Load users").disabled(users.get() == Load::Loading).on_click(load))
-            .child(content)
-    })
-    .run();
+        // While reloading, the old list stays visible.
+        ResourceState::Loading(Some(list)) | ResourceState::Ready(list) => {
+            col().gap(4.0).children(list.into_iter().map(text))
+        }
+        ResourceState::Error(e) => alert_destructive("Could not load users", &e),
+    };
+    col()
+        .gap(12.0)
+        .child(button_primary("Reload").disabled(users.is_loading()).on_click(move |_| users.refetch()))
+        .child(content)
+}
+
+fn main() {
+    App::new(|_cx| col().p(24.0).child(user_list())).run();
 }
 ```
+
+Load on demand instead of on appearance: build the component only after a click
+(`.child_if(show.get(), || user_list())`). Results that depend on input take it as the key:
+`use_resource(query.clone(), move || search(&query))` reloads when the query changes and drops
+answers to outdated queries.
 
 Placeholders instead of a spinner: `skeleton(width, height)` for each line of the expected
 content.
@@ -835,8 +820,9 @@ fn search_box(query: Signal<String>, results: Signal<Vec<String>>, generation: S
 }
 ```
 
-The signals passed to timers must outlive the timer — use app-level signals (from `main()`),
-not `use_state` signals of a component that may disappear.
+Timers outlive components. These signals come from `main()` and live forever; if a timer
+touches `use_state` signals of a component that may disappear, writes are ignored once it is
+gone, and reads need `try_get()` instead of `get()`.
 
 ## 19. Copy to clipboard
 
