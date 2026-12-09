@@ -42,6 +42,15 @@ appends a bullet under its area: what changed, the migration in one line, and th
 - New `scroll_x()`. Shift+mouse wheel now scrolls horizontally on every platform (macOS already
   did); on Windows/Linux it no longer scrolls a vertical `scroll()`. A trackpad gesture stays
   with the scroll area it started in. (api-1)
+- Event handlers (`on_click`, `on_press`, `on_drag`, `on_hover`, `on_pointer_move`,
+  `on_context_menu`, `on_submit`, `on_change`) and the kit callbacks (`on_select`, `action`,
+  `on_activate`, `CommandItem::new` …) now accept closures with any return type, so
+  `.on_click(|_| toast(..))` compiles. A closure whose return type was only inferred from the
+  old `()` (e.g. `|_| Default::default()`) needs an explicit type or a `;`. (api-1)
+- `.on_change(..)` also fires on `switch`, `checkbox`, `slider`, `select`, `segmented`/`tabs`
+  and kit `radio_group`, `radio_cards`, `toggle_group(_icons)`, `combobox`, `slider_with`
+  (value as text); `on_submit`/`on_change`/`secure`/`multiline` on a wrapper such as
+  `search_input` or `form.field` now reach the field inside instead of doing nothing. (api-1)
 
 ## Images and icons
 - `image_rgba(id, w, h, Arc<Vec<u8>>)` is now `image_rgba(w, h, impl Into<Arc<[u8]>>)`: the content

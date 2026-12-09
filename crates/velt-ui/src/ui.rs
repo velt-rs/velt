@@ -2307,6 +2307,34 @@ mod tests {
         }
     }
 
+    /// Handler dürfen etwas zurückgeben (`.on_click(|_| toast(..))`); ein verworfenes `Result`
+    /// meldet der Debug-Build mit Aufrufstelle.
+    #[test]
+    fn handler_mit_rueckgabewert() {
+        use crate::devtools::{Level, log};
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 20.0);
+        ui.set_viewport(Size::new(300.0, 200.0), 1.0);
+        let clicks = Signal::new(0);
+        let mut view = move |_cx: &mut Cx| {
+            col().full().child(div().size(80.0, 40.0).on_click(move |_| {
+                clicks.update(|n| *n += 1);
+                7_u64
+            }))
+        };
+        click_at(&mut ui, &mut view, Point::new(40.0, 20.0));
+        assert_eq!(clicks.get(), 1);
+
+        let (_, before, _) = log::entries_since(u64::MAX, 0, Level::Warn);
+        let _ = div().on_click(|_| "1".parse::<i32>());
+        let _ = div().on_hover(|_| ());
+        let (entries, _, _) = log::entries_since(before, 500, Level::Warn);
+        let warned: Vec<_> = entries.iter().filter(|e| e.msg.contains("`Result`")).collect();
+        assert_eq!(warned.len(), 1, "nur das Result meldet sich");
+        assert!(warned[0].msg.contains("ui.rs"), "{}", warned[0].msg);
+    }
+
     /// `on_submit`, `on_change` und `secure` an einem Wrapper (`search_input`) gehen an das
     /// Textfeld darin; ohne Textfeld steht eine Warnung im Log.
     #[test]

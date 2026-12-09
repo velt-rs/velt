@@ -16,10 +16,12 @@ use velt_ui::{use_id, use_state};
 
 /// Brotkrumen-Pfad. Mehr als 4 Einträge werden zu „Anfang › … › vorletzter › aktueller“ gekürzt.
 /// `on_select(i)` bekommt den Index im Original-Array.
-pub fn breadcrumb(items: &[&str], on_select: impl Fn(usize) + 'static) -> Element {
+pub fn breadcrumb<R>(items: &[&str], on_select: impl Fn(usize) -> R + 'static) -> Element {
     let t = theme();
     let n = items.len();
-    let f: Rc<dyn Fn(usize)> = Rc::new(on_select);
+    let f: Rc<dyn Fn(usize)> = Rc::new(move |i: usize| {
+        on_select(i);
+    });
     let shown: Vec<Option<usize>> =
         if n > 4 { vec![Some(0), None, Some(n - 2), Some(n - 1)] } else { (0..n).map(Some).collect() };
     let mut r = row().gap(6.0).items_center().name("Breadcrumb");

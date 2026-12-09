@@ -99,8 +99,15 @@ impl Toast {
         self
     }
     /// Aktions-Button rechts (z. B. „Rückgängig“); schließt den Toast nach dem Klick.
-    pub fn action(mut self, label: impl Into<String>, f: impl Fn() + 'static) -> Self {
-        self.action = Some((label.into(), std::rc::Rc::new(f)));
+    #[track_caller]
+    pub fn action<R>(mut self, label: impl Into<String>, f: impl Fn() -> R + 'static) -> Self {
+        velt_ui::check_handler_return::<R>();
+        self.action = Some((
+            label.into(),
+            std::rc::Rc::new(move || {
+                f();
+            }),
+        ));
         self
     }
     /// Anzeigedauer (Standard: 4 s).

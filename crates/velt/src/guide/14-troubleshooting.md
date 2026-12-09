@@ -36,23 +36,6 @@ must own what they use.
 you don't need it. `App::new` passes `&mut Cx`: `App::new(|_cx| view())`. `on_select` of a
 `MenuEntry`, `set_timeout` and `Toast::action` take closures without arguments.
 
-### "expected the closure to return `()`, but it returns `ToastId`" (E0271)
-
-Handlers return nothing, but the `toast*` functions return the id of the new toast. Write the
-call as a statement in a block:
-
-```rust
-use velt::prelude::*;
-
-let save = button_primary("Save").on_click(|_| {
-    toast_success("Saved"); // `;` discards the ToastId
-});
-let entry = MenuEntry::item("Notify").on_select(|| {
-    toast("Hello");
-});
-# let _ = (save, entry);
-```
-
 ### "mismatched types: expected `&str`, found `String`" (E0308)
 
 Widget labels take `&str`; text helpers take anything text-like:

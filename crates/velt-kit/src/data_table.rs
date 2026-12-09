@@ -613,8 +613,12 @@ impl<T: 'static> DataTable<T> {
         self
     }
     /// Doppelklick oder Enter auf einer Zeile (Index in `rows`).
-    pub fn on_activate(mut self, f: impl Fn(usize) + 'static) -> Self {
-        self.on_activate = Some(Rc::new(f));
+    #[track_caller]
+    pub fn on_activate<R>(mut self, f: impl Fn(usize) -> R + 'static) -> Self {
+        velt_ui::check_handler_return::<R>();
+        self.on_activate = Some(Rc::new(move |i: usize| {
+            f(i);
+        }));
         self
     }
     /// Lädt gerade: Platzhalter-Zeilen statt Inhalt.

@@ -53,8 +53,8 @@ pub use charts::{area_chart, bar_chart, donut_chart, line_chart, ring_gauge, spa
 
 pub use component::{memo, state_count, use_id, use_memo, use_state, with_key};
 pub use element::{
-    ChangeSlot, Element, Enter, Handlers, IntoText, canvas, col, div, grid, raw_input, row, scroll, scroll_x, spacer,
-    stack, text, virtual_list,
+    ChangeSlot, Element, Enter, Handlers, IntoText, canvas, check_handler_return, col, div, grid, raw_input, row,
+    scroll, scroll_x, spacer, stack, text, virtual_list,
 };
 pub use form::{Form, Rule, form_valid, use_form, validate};
 pub use i18n::{format_number, locale, set_locale, tr, tr_n};

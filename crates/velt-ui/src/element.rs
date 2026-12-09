@@ -392,21 +392,37 @@ enum ChangeTarget<'a> {
     Slot(&'a ChangeSlot),
 }
 
-/// `.on_submit(..)` & Co. auf einem Element ohne Textfeld: im Debug-Build einmal je Aufrufstelle
-/// warnen, statt still nichts zu tun.
+/// Handler dürfen etwas zurückgeben, der Wert wird verworfen – ein `Result` meldet der
+/// Debug-Build aber einmal je Aufrufstelle, damit kein Fehler still verschwindet. Für eigene
+/// Builder-Methoden mit `#[track_caller]`, die Handler entgegennehmen.
+#[doc(hidden)]
+#[track_caller]
+pub fn check_handler_return<R>() {
+    if cfg!(debug_assertions) && std::any::type_name::<R>().starts_with("core::result::Result<") {
+        warn_at(
+            Location::caller(),
+            "result",
+            "Handler gibt ein `Result` zurück, das verworfen wird".to_string(),
+            "Fehler im Handler behandeln (`if let Err(e) = … { report_error(e.to_string()) }`) oder bewusst \
+             mit `.ok();` verwerfen.",
+        );
+    }
+}
+
+/// Debug-Warnung einmal je Aufrufstelle und Art.
 #[cold]
-fn warn_no_field(method: &str, at: &'static Location<'static>) {
+fn warn_at(at: &'static Location<'static>, kind: &'static str, msg: String, hint: &str) {
     thread_local! {
-        static WARNED: RefCell<Vec<&'static Location<'static>>> = const { RefCell::new(Vec::new()) };
+        static WARNED: RefCell<Vec<(&'static Location<'static>, &'static str)>> = const { RefCell::new(Vec::new()) };
     }
     if !cfg!(debug_assertions) {
         return;
     }
     let first = WARNED.with(|w| {
         let mut w = w.borrow_mut();
-        let first = !w.contains(&at);
+        let first = !w.contains(&(at, kind));
         if first {
-            w.push(at);
+            w.push((at, kind));
         }
         first
     });
@@ -416,20 +432,29 @@ fn warn_no_field(method: &str, at: &'static Location<'static>) {
     crate::devtools::log::log_with(
         crate::devtools::Level::Warn,
         "element",
-        &format!(".{method}(..) wirkt hier nicht: das Element ist kein Textfeld und enthält keins ({at})"),
+        &format!("{msg} ({at})"),
         vec![
-            (
-                "hint".to_string(),
-                crate::devtools::Json::from(if method == "on_change" {
-                    "Wirkt auf Textfelder, Auswahl-Widgets (`switch`, `checkbox`, `select`, `tabs`, `segmented`, \
-                     `slider`, `radio_group`, `toggle_group`, `combobox`) und Elemente, die eins davon enthalten."
-                } else {
-                    "Wirkt auf `input`, `text_input`, `textarea`, `raw_input` und auf Elemente, die eins enthalten \
-                     (`search_input`, `form.field` …)."
-                }),
-            ),
+            ("hint".to_string(), crate::devtools::Json::from(hint)),
             ("location".to_string(), crate::devtools::Json::from(at.to_string())),
         ],
+    );
+}
+
+/// `.on_submit(..)` & Co. auf einem Element ohne Textfeld: im Debug-Build einmal je Aufrufstelle
+/// warnen, statt still nichts zu tun.
+#[cold]
+fn warn_no_field(method: &'static str, at: &'static Location<'static>) {
+    warn_at(
+        at,
+        method,
+        format!(".{method}(..) wirkt hier nicht: das Element ist kein Textfeld und enthält keins"),
+        if method == "on_change" {
+            "Wirkt auf Textfelder, Auswahl-Widgets (`switch`, `checkbox`, `select`, `tabs`, `segmented`, `slider`, \
+             `radio_group`, `toggle_group`, `combobox`) und Elemente, die eins davon enthalten."
+        } else {
+            "Wirkt auf `input`, `text_input`, `textarea`, `raw_input` und auf Elemente, die eins enthalten \
+             (`search_input`, `form.field` …)."
+        },
     );
 }
 
@@ -1222,35 +1247,64 @@ impl Element {
     }
 
     // --- Events ---
-    pub fn on_click(mut self, f: impl Fn(&EventCx) + 'static) -> Self {
-        self.extra_mut().handlers.click = Some(Rc::new(f));
+    // Handler dürfen etwas zurückgeben (`.on_click(|_| toast(..))`); der Wert wird verworfen.
+
+    /// Klick (auch Enter/Leertaste, wenn fokussiert). Macht das Element fokussierbar.
+    #[track_caller]
+    pub fn on_click<R>(mut self, f: impl Fn(&EventCx) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        self.extra_mut().handlers.click = Some(Rc::new(move |e: &EventCx| {
+            f(e);
+        }));
         if self.cursor.is_none() {
             self.cursor = Some(Cursor::Pointer);
         }
         self.focusable = true;
         self
     }
-    pub fn on_press(mut self, f: impl Fn(&EventCx) + 'static) -> Self {
-        self.extra_mut().handlers.press = Some(Rc::new(f));
+    /// Maustaste gedrückt (vor dem Loslassen).
+    #[track_caller]
+    pub fn on_press<R>(mut self, f: impl Fn(&EventCx) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        self.extra_mut().handlers.press = Some(Rc::new(move |e: &EventCx| {
+            f(e);
+        }));
         self
     }
     /// Drag mit Phase Start/Move/End, `local` ist relativ zum Element.
-    pub fn on_drag(mut self, f: impl Fn(&EventCx) + 'static) -> Self {
-        self.extra_mut().handlers.drag = Some(Rc::new(f));
+    #[track_caller]
+    pub fn on_drag<R>(mut self, f: impl Fn(&EventCx) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        self.extra_mut().handlers.drag = Some(Rc::new(move |e: &EventCx| {
+            f(e);
+        }));
         self
     }
-    pub fn on_hover(mut self, f: impl Fn(bool) + 'static) -> Self {
-        self.extra_mut().handlers.hover = Some(Rc::new(f));
+    /// Maus kommt (`true`) oder geht (`false`).
+    #[track_caller]
+    pub fn on_hover<R>(mut self, f: impl Fn(bool) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        self.extra_mut().handlers.hover = Some(Rc::new(move |h: bool| {
+            f(h);
+        }));
         self
     }
     /// Mausbewegung innerhalb des Elements (ideal für interaktive Charts & Scrubbing).
-    pub fn on_pointer_move(mut self, f: impl Fn(&EventCx) + 'static) -> Self {
-        self.extra_mut().handlers.pointer_move = Some(Rc::new(f));
+    #[track_caller]
+    pub fn on_pointer_move<R>(mut self, f: impl Fn(&EventCx) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        self.extra_mut().handlers.pointer_move = Some(Rc::new(move |e: &EventCx| {
+            f(e);
+        }));
         self
     }
     /// Rechtsklick (Kontextmenü). `pos` im Event ist die Mausposition im Fenster.
-    pub fn on_context_menu(mut self, f: impl Fn(&EventCx) + 'static) -> Self {
-        self.extra_mut().handlers.context = Some(Rc::new(f));
+    #[track_caller]
+    pub fn on_context_menu<R>(mut self, f: impl Fn(&EventCx) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        self.extra_mut().handlers.context = Some(Rc::new(move |e: &EventCx| {
+            f(e);
+        }));
         self
     }
     /// Tastatur-Handler (oberstes Element zuerst). `true` = verbraucht.
@@ -1261,9 +1315,14 @@ impl Element {
     /// Enter im Textfeld (⌘Enter in `textarea`), mit dem aktuellen Text. Auf einem Element, das
     /// ein Textfeld enthält (`search_input`, `form.field` …), geht der Handler an dieses Feld.
     #[track_caller]
-    pub fn on_submit(mut self, f: impl Fn(&str) + 'static) -> Self {
+    pub fn on_submit<R>(mut self, f: impl Fn(&str) -> R + 'static) -> Self {
+        check_handler_return::<R>();
         match self.field_spec() {
-            Some(s) => s.on_submit = Some(Rc::new(f)),
+            Some(s) => {
+                s.on_submit = Some(Rc::new(move |t: &str| {
+                    f(t);
+                }))
+            }
             None => warn_no_field("on_submit", Location::caller()),
         }
         self
@@ -1274,10 +1333,14 @@ impl Element {
     /// Option, `switch`/`checkbox` `"true"`/`"false"`, `slider` die Zahl. Auf einem Element, das
     /// ein solches enthält (`search_input`, `form.field`), geht der Handler an das erste darin.
     #[track_caller]
-    pub fn on_change(mut self, f: impl Fn(&str) + 'static) -> Self {
+    pub fn on_change<R>(mut self, f: impl Fn(&str) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        let f: SubmitFn = Rc::new(move |t: &str| {
+            f(t);
+        });
         match self.change_target() {
-            Some(ChangeTarget::Field(s)) => s.on_change = Some(Rc::new(f)),
-            Some(ChangeTarget::Slot(slot)) => slot.set(Rc::new(f)),
+            Some(ChangeTarget::Field(s)) => s.on_change = Some(f),
+            Some(ChangeTarget::Slot(slot)) => slot.set(f),
             None => warn_no_field("on_change", Location::caller()),
         }
         self

@@ -142,7 +142,9 @@ let root = col().full().on_key(move |k| {
 | `.on_pointer_move(\|e\| ..)` | pointer moves inside (charts, scrubbing) |
 | `.on_context_menu(\|e\| ..)` | right click; `e.pos` in window coordinates |
 
-`EventCx` also has `pos` (window), `rect` (the element on screen) and `modifiers`.
+`EventCx` also has `pos` (window), `rect` (the element on screen) and `modifiers`. Handlers
+may return a value, which is discarded, so `.on_click(|_| toast("Saved"))` works; a discarded
+`Result` logs a warning in debug builds — handle the error instead.
 `.opaque()` makes an element swallow pointer events so nothing below reacts;
 `.drag_window()` lets the user move the window by dragging the element (custom title bars).
 

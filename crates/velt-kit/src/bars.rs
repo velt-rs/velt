@@ -308,8 +308,13 @@ pub struct NavItem {
 
 impl NavItem {
     /// Einfacher Link (Klick oder Enter löst aus).
-    pub fn link(label: &str, on_click: impl Fn() + 'static) -> Self {
-        NavItem { label: label.to_string(), kind: NavKind::Link(Some(Rc::new(on_click))), active: false }
+    #[track_caller]
+    pub fn link<R>(label: &str, on_click: impl Fn() -> R + 'static) -> Self {
+        velt_ui::check_handler_return::<R>();
+        let f: Rc<dyn Fn()> = Rc::new(move || {
+            on_click();
+        });
+        NavItem { label: label.to_string(), kind: NavKind::Link(Some(f)), active: false }
     }
     /// Auslöser, der beim Überfahren oder Klick eine Fläche mit `content` öffnet.
     pub fn menu(label: &str, content: impl Into<Element>) -> Self {
@@ -323,7 +328,7 @@ impl NavItem {
 }
 
 /// Eintrag für die Fläche eines Navigationsmenüs: Titel und gedämpfte Beschreibung.
-pub fn nav_link(title_text: &str, description: &str, on_click: impl Fn() + 'static) -> Element {
+pub fn nav_link<R>(title_text: &str, description: &str, on_click: impl Fn() -> R + 'static) -> Element {
     let t = theme();
     let hover = t.accent;
     let el = col()

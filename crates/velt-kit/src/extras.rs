@@ -248,8 +248,15 @@ pub fn alert_dialog(open: Signal<bool>, title: &str, description: &str) -> Alert
 
 impl AlertDialog {
     /// Hauptbutton (schließt den Dialog nach der Aktion).
-    pub fn action(mut self, label: &str, f: impl Fn() + 'static) -> Self {
-        self.action = Some((label.to_string(), Rc::new(f)));
+    #[track_caller]
+    pub fn action<R>(mut self, label: &str, f: impl Fn() -> R + 'static) -> Self {
+        velt_ui::check_handler_return::<R>();
+        self.action = Some((
+            label.to_string(),
+            Rc::new(move || {
+                f();
+            }),
+        ));
         self
     }
     /// Beschriftung des Abbrechen-Buttons (Standard: „Abbrechen“).
@@ -397,8 +404,12 @@ impl DropZone {
         self
     }
     /// Klick (oder Enter) öffnet z. B. einen Dateidialog.
-    pub fn on_browse(mut self, f: impl Fn() + 'static) -> Self {
-        self.on_browse = Some(Rc::new(f));
+    #[track_caller]
+    pub fn on_browse<R>(mut self, f: impl Fn() -> R + 'static) -> Self {
+        velt_ui::check_handler_return::<R>();
+        self.on_browse = Some(Rc::new(move || {
+            f();
+        }));
         self
     }
     /// Höhe (Standard 168).
@@ -522,8 +533,12 @@ impl InputGroup {
         self
     }
     /// Enter im Feld.
-    pub fn on_submit(mut self, f: impl Fn(&str) + 'static) -> Self {
-        self.on_submit = Some(Rc::new(f));
+    #[track_caller]
+    pub fn on_submit<R>(mut self, f: impl Fn(&str) -> R + 'static) -> Self {
+        velt_ui::check_handler_return::<R>();
+        self.on_submit = Some(Rc::new(move |s: &str| {
+            f(s);
+        }));
         self
     }
 }

@@ -408,9 +408,7 @@ fn root(content: Element) -> Element {
     stack().full().child(content).child(toaster())
 }
 
-let ui = root(button_primary("Save").on_click(|_| {
-    toast_success("Saved");
-}));
+let ui = root(button_primary("Save").on_click(|_| toast_success("Saved")));
 # let _ = ui;
 ```
 

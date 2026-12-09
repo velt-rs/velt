@@ -28,7 +28,7 @@
 //! use velt::prelude::*;
 //!
 //! stack().full()
-//!     .child(button_primary("Speichern").on_click(|_| { toast_success("Gespeichert"); }))
+//!     .child(button_primary("Speichern").on_click(|_| toast_success("Gespeichert")))
 //!     .child(toaster()) // einmal an der Wurzel
 //! ```
 
