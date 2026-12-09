@@ -2,7 +2,7 @@
 //!
 //! Deklarative UI auf eigener GPU-Engine:
 //! - Builder-API (`row()`, `col()`, `text()`, …) mit eigenem Flex-Layout
-//! - Zustand über `Signal<T>` – nur bei Änderungen wird neu gebaut
+//! - Zustand über `Signal<T>` – nur bei Änderungen wird neu gebaut; Hooks `use_state`, `use_memo`
 //! - Jede Eigenschaft per Feder animierbar, inkl. Layout-Animationen (FLIP)
 //! - Hover/Press/Fokus-Varianten, Scroll mit Momentum & Gummiband, Textfelder
 //! - Widget-Kit + Design-Tokens (OKLCH) + Inspector (⌘⇧I)
@@ -37,7 +37,7 @@ pub mod widgets;
 pub use a11y::{A11yAction, A11yNode, A11yTree, Role};
 pub use charts::{area_chart, bar_chart, donut_chart, line_chart, ring_gauge, sparkline_curve};
 
-pub use component::{memo, state_count, use_id, use_state, with_key};
+pub use component::{memo, state_count, use_id, use_memo, use_state, with_key};
 pub use element::{
     Element, Enter, Handlers, IntoText, canvas, col, div, grid, raw_input, row, scroll, spacer, stack, text,
     virtual_list,

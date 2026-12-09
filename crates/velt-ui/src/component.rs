@@ -12,6 +12,9 @@
 //! umgebende Schlüssel (`with_key`). Wie bei React gilt: Hooks nicht in wechselnden
 //! Bedingungen aufrufen; in Schleifen über veränderliche Listen `with_key(id, || …)`
 //! benutzen. Zustand, der in einem Build nicht mehr abgefragt wird, wird freigegeben.
+//!
+//! Hooks: `use_state` (Signal), `use_memo` (abgeleiteter Wert), `use_id`; dazu `memo` für ganze
+//! Teilbäume.
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -146,6 +149,41 @@ pub fn use_state<T: 'static>(init: impl FnOnce() -> T) -> Signal<T> {
         crate::devtools::state::note_hook::<T>(key, Location::caller(), state_count());
     }
     s
+}
+
+/// Gemerkter abgeleiteter Wert (wie `memo`, aber für Werte statt Teilbäume).
+struct Derived<T> {
+    deps: u64,
+    reads: Vec<(u32, u64)>,
+    value: T,
+}
+
+fn drop_slot(_: &dyn Any) {}
+
+/// Abgeleiteter Wert, der nur neu berechnet wird, wenn sich `deps` (Hash) oder ein in `compute`
+/// gelesenes Signal ändert – sonst kommt der gemerkte Wert (geklont) zurück. Für teure Ableitungen
+/// im View (filtern, sortieren, aggregieren); bei großen Werten `Rc<…>` zurückgeben.
+///
+/// Wie bei `memo` gilt: Werte von außerhalb, die kein Signal sind, gehören in `deps`; in
+/// `compute` keine Hooks aufrufen. Identität wie `use_state` (Aufrufstelle + Reihenfolge + `with_key`).
+#[track_caller]
+pub fn use_memo<D: Hash, T: Clone + 'static>(deps: D, compute: impl FnOnce() -> T) -> T {
+    let (key, epoch) = hook_key(Location::caller());
+    let deps = hash_of(&deps);
+    let (cell, _) = hook_slot(key, epoch, || Rc::new(RefCell::new(None::<Derived<T>>)), drop_slot);
+    if let Some(d) = cell.borrow().as_ref()
+        && d.deps == deps
+        && !velt_core::deps_changed(&d.reads)
+    {
+        // Umgebende `memo`s hängen an denselben Signals wie dieser Wert.
+        velt_core::record_deps(&d.reads);
+        return d.value.clone();
+    }
+    velt_core::begin_track();
+    let value = velt_core::signal::hook_scope(compute);
+    let reads = velt_core::end_track();
+    *cell.borrow_mut() = Some(Derived { deps, reads, value: value.clone() });
+    value
 }
 
 /// Gecachter Teilbaum innerhalb eines `memo(...)`-Blocks.
