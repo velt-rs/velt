@@ -614,7 +614,25 @@ fn paint_input(
     region: Option<usize>,
     focused: bool,
 ) {
-    let value = spec.value.get();
+    // Wert nur leihen statt kopieren: ein Frame ohne Eingabe bleibt allokationsfrei.
+    spec.value
+        .with(|value| paint_input_value(cx, id, spec, value, xf, inner, opacity, text_color, clip, region, focused));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_input_value(
+    cx: &mut PaintCx,
+    id: u64,
+    spec: &InputSpec,
+    value: &str,
+    xf: &Transform,
+    inner: Rect,
+    opacity: f32,
+    text_color: Color,
+    clip: Clip,
+    region: Option<usize>,
+    focused: bool,
+) {
     let preedit = if focused { cx.store.input(id).preedit.clone() } else { String::new() };
     let empty = value.is_empty() && preedit.is_empty();
     // IME-Vorschau (noch nicht bestätigt) wird an der Cursorposition eingeblendet.
@@ -625,7 +643,7 @@ fn paint_input(
     let cursor0 = if value.is_char_boundary(cursor0) { cursor0 } else { value.len() };
     let with_preedit;
     let base: &str = if preedit.is_empty() {
-        &value
+        value
     } else {
         with_preedit = format!("{}{}{}", &value[..cursor0], preedit, &value[cursor0..]);
         &with_preedit

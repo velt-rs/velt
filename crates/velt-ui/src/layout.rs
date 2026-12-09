@@ -29,7 +29,8 @@ pub(crate) struct LayoutCx<'a> {
 
 impl<'a> LayoutCx<'a> {
     pub fn new(text: &'a mut TextSystem, store: &'a mut StateStore) -> Self {
-        Self { text, store, count: 0, path: Vec::with_capacity(32), portals: Vec::new() }
+        // Ohne Vorab-Kapazität: der Frame legt den Kontext auch an, wenn gar nicht gelayoutet wird.
+        Self { text, store, count: 0, path: Vec::new(), portals: Vec::new() }
     }
 }
 
