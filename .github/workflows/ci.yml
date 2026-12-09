@@ -74,3 +74,58 @@ jobs:
         with:
           name: screenshots
           path: shots/
+
+  # Linux ohne GPU und ohne Bildschirm: Mesa-Software-Rendering (lavapipe) wie in Cloud-Agents,
+  # Codespaces und Docker – Linux-Rendering wird hier wirklich ausgeführt, nicht nur kompiliert.
+  headless-linux:
+    name: Headless-Screenshots (Linux, Software-Rendering)
+    runs-on: ubuntu-latest
+    env:
+      VELT_GPU: software
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Mesa, Schriften & Linux-Pakete (scripts/cloud-setup.sh)
+        run: bash scripts/cloud-setup.sh --only packages --strict
+      - run: cargo build --release -p showcase -p hello --locked
+      - name: Seiten rendern
+        run: |
+          mkdir -p shots
+          for page in overview components motion lists typography glass kit; do
+            ./target/release/showcase --screenshot shots/$page.png --page $page --locale de-DE
+          done
+          ./target/release/hello --screenshot shots/hello-dialog.png --open-dialog
+      - name: UI-Klicktest (Exit-Code ≠ 0 lässt die CI scheitern)
+        run: |
+          ./target/release/hello --screenshot shots/hello-flow.png --size 900x600 \
+            --script "click-text +1; click-text +1; wait 10; assert-text 2; click-text Dialog testen; wait 20; assert-text Live-Patch Testdialog; type Ada; key escape; wait 20"
+          ./target/release/showcase --screenshot shots/kit-context.png --page kit --size 1320x900 --locale de-DE \
+            --script "right-click-text Rechtsklick hier; wait 300ms; assert-text Kopieren"
+      # Schwarze/leere Bilder fallen auf: ein Bild nur aus Hintergrund hat kaum verschiedene Zeilen.
+      - name: Screenshots sind nicht leer
+        run: |
+          python3 - shots/*.png <<'PY'
+          import struct, sys, zlib
+          bad = 0
+          for path in sys.argv[1:]:
+              data, pos, idat = open(path, "rb").read(), 8, b""
+              while pos < len(data):
+                  n, kind = struct.unpack(">I4s", data[pos:pos + 8])
+                  if kind == b"IHDR":
+                      w, h = struct.unpack(">II", data[pos + 8:pos + 16])
+                  elif kind == b"IDAT":
+                      idat += data[pos + 8:pos + 8 + n]
+                  pos += 12 + n
+              raw, stride = zlib.decompress(idat), w * 4 + 1
+              rows = len({raw[i:i + stride] for i in range(0, len(raw), stride)})
+              ok = rows >= max(20, h // 20)
+              bad += not ok
+              print(f"{'ok ' if ok else 'LEER'} {path}: {w}x{h}, {rows} verschiedene Zeilen")
+          sys.exit(1 if bad else 0)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-linux
+          path: shots/
