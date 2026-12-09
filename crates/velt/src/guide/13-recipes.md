@@ -1010,4 +1010,5 @@ fn title_bar(title_text: &str) -> Element {
 ```
 
 On Windows and Linux the system draws the title bar, and both spacers have no width or
-height there.
+height there. Headless screenshots use the title bar of the system they run on, so a Linux CI
+run shows the Windows/Linux layout.

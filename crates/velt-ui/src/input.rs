@@ -253,6 +253,17 @@ impl WindowMetrics {
         }
     }
 
+    /// Standardwerte des laufenden Systems (Headless/Preview ohne echtes Fenster): macOS mit
+    /// transparenter Titelleiste und Ampeln links, Windows/Linux mit nativer Titelleiste über dem
+    /// Inhalt – dort ist nichts zu reservieren.
+    pub fn platform_default(dark: bool) -> Self {
+        if cfg!(target_os = "macos") {
+            Self::macos_default(dark)
+        } else {
+            Self { system_dark: dark, ..Self::default() }
+        }
+    }
+
     /// Sinnvolle macOS-Standardwerte (für Headless/Preview ohne echtes NSWindow).
     pub fn macos_default(dark: bool) -> Self {
         let controls = Rect::new(14.0, 14.0, 54.0, 14.0);
@@ -344,5 +355,29 @@ impl HitRegion {
             || self.handlers.drag.is_some()
             || self.input.is_some()
             || self.drag_window
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_macos_metrics_reserve_room_for_window_controls() {
+        let mac = WindowMetrics::macos_default(true);
+        assert!(mac.controls_clearance_left() > 60.0 && mac.titlebar_height > 0.0 && mac.safe_area.top > 0.0);
+        let native = WindowMetrics::default();
+        let reserved = native.controls_clearance_left() + native.controls_clearance_right() + native.titlebar_height;
+        assert_eq!(reserved + native.safe_area.top, 0.0, "Windows/Linux: nichts für Fenster-Buttons reservieren");
+        let here = WindowMetrics::platform_default(false);
+        assert!(!here.system_dark);
+        if cfg!(target_os = "macos") {
+            assert_eq!(here, WindowMetrics::macos_default(false));
+        } else {
+            // Native Titelleiste über dem Inhalt: keine Ampeln, kein Titelleisten-Abstand.
+            assert_eq!(here.controls_side, ControlsSide::None);
+            assert_eq!(here.controls_clearance_left() + here.controls_clearance_right(), 0.0);
+            assert_eq!((here.titlebar_height, here.safe_area.top), (0.0, 0.0));
+        }
     }
 }

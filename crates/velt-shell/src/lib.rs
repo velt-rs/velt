@@ -882,11 +882,17 @@ impl Runner {
         let (Some(ui), Some(window)) = (&mut self.ui, &self.window) else { return };
         #[cfg(target_os = "macos")]
         let metrics = macos::measure_window(window, self.focused, self.system_dark);
+        // Windows/Linux: native Titelleiste über dem Inhalt – nichts reservieren.
         #[cfg(not(target_os = "macos"))]
         let metrics = WindowMetrics {
             fullscreen: window.fullscreen().is_some(),
             focused: self.focused,
             system_dark: self.system_dark,
+            refresh_rate_hz: window
+                .current_monitor()
+                .and_then(|m| m.refresh_rate_millihertz())
+                .filter(|&mhz| mhz > 0)
+                .map_or(60, |mhz| mhz.div_ceil(1000)),
             ..WindowMetrics::default()
         };
         ui.set_window_metrics(metrics);
