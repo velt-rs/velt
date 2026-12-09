@@ -6,3 +6,6 @@
 
 # Arbeitsordner des Logo-Werkzeugs
 .auro-logo/
+.auro-logo-fast/
+# Arbeitskopien der Sub-Agents
+.claude/worktrees/
