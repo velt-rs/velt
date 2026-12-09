@@ -26,6 +26,7 @@
 //! | 15 | [API index](crate::guide::api_index) | Every item of `velt::prelude` with a one-line description |
 //! | 16 | [Desktop integration](crate::guide::desktop_integration) | Tray, notifications, single instance, deep links, global shortcuts, launch at login, window state, dialogs |
 //! | 17 | [Images and vector graphics](crate::guide::images_and_vector) | PNG, JPEG, GIF, WebP, SVG, Lucide icons and vector paths in `canvas` |
+//! | 18 | [Multiple windows](crate::guide::multiple_windows) | `open_window`, settings and document windows, what windows share, closing, devtools and tests |
 //!
 //! The same text is available offline with `velt docs`, and as one file for language models at
 //! <https://velt.edgarkessler.de/llms-full.txt>.
@@ -65,3 +66,4 @@ chapter!(troubleshooting, "14-troubleshooting.md");
 chapter!(api_index, "15-api-index.md");
 chapter!(desktop_integration, "16-desktop-integration.md");
 chapter!(images_and_vector, "17-images-and-vector.md");
+chapter!(multiple_windows, "18-multiple-windows.md");

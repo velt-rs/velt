@@ -215,7 +215,9 @@ velt devtools logs --follow               # log entries; handler errors name the
 Targets: `#id` (test id, the most stable), `"text"`, `x,y` (point), `node:42` (from `tree`),
 `role:button` or `role:button:OK`. Every action waits until the UI has settled, so the next
 `tree` or `screenshot` sees the result. With several apps running, pick one with `--pid` or
-`--app`; `--json` prints raw results. Exit codes: `0` done, `1` the command failed (not found,
+`--app`; `velt devtools list` shows them with their windows. Commands go to the focused window;
+`--window settings` picks another one (`main`, `#1`, the `Window::id` or the title, see
+[Multiple windows](crate::guide::multiple_windows)). `--json` prints raw results. Exit codes: `0` done, `1` the command failed (not found,
 timeout, assertion), `2` usage or connection error. `velt devtools --help` lists all commands
 (`hover`, `scroll`, `drag`, `assert`, `inspect`, `state`, `perf`, `theme`, `locale`, `script`, …).
 

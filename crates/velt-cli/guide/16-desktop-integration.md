@@ -91,6 +91,10 @@ App::new(|_cx| button("Hide").on_click(|_| os::hide_window()))
 - Wayland does not let apps hide or raise their own windows. Velt minimizes instead of hiding,
   and `os::show_window()` asks the compositor for attention; the user brings the window back from
   the dock or taskbar.
+- With [several windows](https://docs.rs/velt/latest/velt/guide/multiple_windows/index.html), all of this is about the main window:
+  `os::show_window()`, the tray, the Dock and a second launch bring back the main window, and
+  `hide_on_close(true)` hides only the main window. Windows from `open_window` stay open and
+  close on their own; they never quit the app.
 
 The window state lives in `window-state.json` in the app's config folder:
 `~/Library/Application Support/<app-id>/` (macOS), `%APPDATA%\<app-id>\` (Windows) and
@@ -100,11 +104,18 @@ with a logout keeps its state too. A saved position that is on no connected scre
 dropped and the system places the window. Fullscreen and minimized are never restored; under
 Wayland apps cannot know their position, so only size and maximized state come back.
 
+Other windows remember their state too when they have a stable id
+(`open_window(Window::new("Settings").id("settings"), ..)`): each in its own
+`window-state-<id>.json` next to the main window's, written also when the window closes. A
+window with a fixed size (`resizable(false)`) keeps the size from the code and only remembers
+its position.
+
 ## Dialogs
 
 On by default (`dialogs`). All dialogs are modal and block until the user answers — call them
 from a click handler. In headless runs (`--screenshot`, `--script`) nothing opens and the result
-is "cancelled", so tests never hang.
+is "cancelled", so tests never hang. On Windows and Linux a dialog belongs to the window whose
+handler opens it; on macOS dialogs are app-modal.
 
 ```rust
 use velt::prelude::*;
