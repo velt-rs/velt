@@ -80,13 +80,8 @@ pub struct Renderer {
     /// Lazy-Pipeline „fx“ (Schatten, Glas, Area, Arcs) – erst bei Bedarf oder nach Frame 1 im Hintergrund kompiliert.
     fx_pipeline: Option<wgpu::RenderPipeline>,
     fx_warmup: Option<Receiver<wgpu::RenderPipeline>>,
-    runs: Vec<(u32, u32, u8)>,
     bgl: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
-    bind_group: wgpu::BindGroup,
-    globals: wgpu::Buffer,
-    instances: wgpu::Buffer,
-    instance_cap: usize,
     sampler: wgpu::Sampler,
     mask_tex: wgpu::Texture,
     mask_view: wgpu::TextureView,
@@ -94,20 +89,35 @@ pub struct Renderer {
     color_view: wgpu::TextureView,
     /// Lazy: wird erst kompiliert, wenn tatsächlich eine Glas-Fläche gezeichnet wird (schnellerer Kaltstart).
     blur: Option<BlurPipelines>,
-    offscreen: Option<Offscreen>,
     dummy_view: wgpu::TextureView,
-    uploaded: Option<(u64, usize)>,
+    /// Das Zeichenziel von [`Renderer::render`] (Hauptfenster, Headless); weitere Fenster bringen
+    /// ihr eigenes mit ([`Renderer::render_to`]).
+    t: RenderTarget,
     /// Upload-Ring: gemappte Staging-Puffer, die Frame für Frame wiederverwendet werden. Die Kopien
     /// landen im Command-Buffer des Frames. `queue.write_buffer`/`write_texture` legten dagegen je
     /// Aufruf einen neuen Puffer an (Metal: Allokation + Freigabe pro Frame) und einen zweiten
     /// Command-Buffer obendrauf.
     belt: wgpu::util::StagingBelt,
-    /// Zuletzt hochgeladene Globals – unverändert (fast immer) wird nichts geschrieben.
-    globals_written: Option<Globals>,
     /// Glyphen-Atlas (CPU-Seite) – der Painter legt hier Glyphen ab.
     pub atlas: GlyphAtlas,
     /// < 1.0 macht helle Schrift kräftiger (Gamma-Ausgleich).
     pub text_contrast: f32,
+}
+
+/// Was je Zeichenziel gilt: Instanz- und Globals-Puffer, Bind-Group, Blur-Zwischenbilder und der
+/// zuletzt hochgeladene Stand. Mehrere Fenster teilen sich Device, Pipelines und Glyphen-Atlas
+/// eines [`Renderer`]s; jedes weitere Fenster bekommt ein eigenes Ziel ([`Renderer::new_target`]),
+/// sonst würden sich Upload-Cache und Blur-Texturen (Fenstergröße) gegenseitig verdrängen.
+pub struct RenderTarget {
+    runs: Vec<(u32, u32, u8)>,
+    bind_group: wgpu::BindGroup,
+    globals: wgpu::Buffer,
+    /// Zuletzt hochgeladene Globals – unverändert (fast immer) wird nichts geschrieben.
+    globals_written: Option<Globals>,
+    instances: wgpu::Buffer,
+    instance_cap: usize,
+    offscreen: Option<Offscreen>,
+    uploaded: Option<(u64, usize)>,
 }
 
 fn texture(
@@ -214,19 +224,6 @@ impl Renderer {
             source: wgpu::ShaderSource::Wgsl(include_str!("shaders/ui.wgsl").into()),
         });
 
-        let globals = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("velt-globals"),
-            size: size_of::<Globals>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let instance_cap = 4096;
-        let instances = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("velt-instances"),
-            size: (instance_cap * size_of::<Instance>()) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("velt-linear"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -284,16 +281,7 @@ impl Renderer {
         });
         let ui_pipeline = Self::build_pipeline(&device, &pipeline_layout, &ui_shader, "velt-ui", "fs_ui", format);
 
-        let bind_group = Self::make_main_bind_group(
-            &device,
-            &bgl,
-            &globals,
-            &sampler,
-            &mask_view,
-            &color_view,
-            &dummy_view,
-            &instances,
-        );
+        let t = Self::make_target(&device, &bgl, &sampler, &mask_view, &color_view, &dummy_view);
         let belt = wgpu::util::StagingBelt::new(device.clone(), UPLOAD_CHUNK);
 
         Self {
@@ -303,24 +291,17 @@ impl Renderer {
             ui_pipeline,
             fx_pipeline: None,
             fx_warmup: None,
-            runs: Vec::new(),
             bgl,
             pipeline_layout,
-            bind_group,
-            globals,
-            instances,
-            instance_cap,
             sampler,
             mask_tex,
             mask_view,
             color_tex,
             color_view,
             blur: None,
-            offscreen: None,
             dummy_view,
-            uploaded: None,
+            t,
             belt,
-            globals_written: None,
             atlas: GlyphAtlas::new(),
             text_contrast: 0.82,
         }
@@ -328,6 +309,71 @@ impl Renderer {
 
     pub fn format(&self) -> wgpu::TextureFormat {
         self.format
+    }
+
+    /// Puffer und Bind-Group eines Zeichenziels (Instanzen, Globals; Backdrop zunächst leer).
+    fn make_target(
+        device: &wgpu::Device,
+        bgl: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        mask_view: &wgpu::TextureView,
+        color_view: &wgpu::TextureView,
+        dummy_view: &wgpu::TextureView,
+    ) -> RenderTarget {
+        let globals = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("velt-globals"),
+            size: size_of::<Globals>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let instance_cap = 4096;
+        let instances = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("velt-instances"),
+            size: (instance_cap * size_of::<Instance>()) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bind_group =
+            Self::make_main_bind_group(device, bgl, &globals, sampler, mask_view, color_view, dummy_view, &instances);
+        RenderTarget {
+            runs: Vec::new(),
+            bind_group,
+            globals,
+            globals_written: None,
+            instances,
+            instance_cap,
+            offscreen: None,
+            uploaded: None,
+        }
+    }
+
+    /// Eigenes Zeichenziel für ein weiteres Fenster: teilt Device, Pipelines und Glyphen-Atlas mit
+    /// diesem Renderer. Zeichnen mit [`Renderer::render_to`].
+    pub fn new_target(&self) -> RenderTarget {
+        Self::make_target(&self.device, &self.bgl, &self.sampler, &self.mask_view, &self.color_view, &self.dummy_view)
+    }
+
+    /// Wie [`Renderer::render`], aber mit dem Zeichenziel eines weiteren Fensters.
+    pub fn render_to(
+        &mut self,
+        target: &mut RenderTarget,
+        scene: &Scene,
+        view: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+    ) -> RenderStats {
+        std::mem::swap(&mut self.t, target);
+        let stats = self.render(scene, view, width, height);
+        std::mem::swap(&mut self.t, target);
+        stats
+    }
+
+    /// Wie [`Renderer::capture`], aber mit dem Zeichenziel eines weiteren Fensters.
+    pub fn capture_to(&mut self, target: &mut RenderTarget, scene: &Scene, width: u32, height: u32) -> Vec<u8> {
+        std::mem::swap(&mut self.t, target);
+        let px = self.capture(scene, width, height);
+        std::mem::swap(&mut self.t, target);
+        px
     }
 
     pub fn device(&self) -> &wgpu::Device {
@@ -490,7 +536,7 @@ impl Renderer {
 
     fn ensure_offscreen(&mut self, w: u32, h: u32) {
         self.ensure_blur_pipelines();
-        if let Some(o) = &self.offscreen
+        if let Some(o) = &self.t.offscreen
             && o.width == w
             && o.height == h
         {
@@ -528,17 +574,17 @@ impl Renderer {
         }
         let (copy_bind_group, copy_params) =
             Self::blur_bind_group(&self.device, &self.queue, bgl, &self.sampler, &scene_view, w, h);
-        self.bind_group = Self::make_main_bind_group(
+        self.t.bind_group = Self::make_main_bind_group(
             &self.device,
             &self.bgl,
-            &self.globals,
+            &self.t.globals,
             &self.sampler,
             &self.mask_view,
             &self.color_view,
             &levels[0].1,
-            &self.instances,
+            &self.t.instances,
         );
-        self.offscreen = Some(Offscreen {
+        self.t.offscreen = Some(Offscreen {
             width: w,
             height: h,
             _scene_tex: scene_tex,
@@ -577,24 +623,24 @@ impl Renderer {
         if bytes.is_empty() {
             return;
         }
-        if inst.len() > self.instance_cap {
-            self.instance_cap = inst.len().next_power_of_two();
-            self.instances = self.device.create_buffer(&wgpu::BufferDescriptor {
+        if inst.len() > self.t.instance_cap {
+            self.t.instance_cap = inst.len().next_power_of_two();
+            self.t.instances = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("velt-instances"),
-                size: (self.instance_cap * size_of::<Instance>()) as u64,
+                size: (self.t.instance_cap * size_of::<Instance>()) as u64,
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            let backdrop = self.offscreen.as_ref().map(|o| &o.levels[0].1).unwrap_or(&self.dummy_view);
-            self.bind_group = Self::make_main_bind_group(
+            let backdrop = self.t.offscreen.as_ref().map(|o| &o.levels[0].1).unwrap_or(&self.dummy_view);
+            self.t.bind_group = Self::make_main_bind_group(
                 &self.device,
                 &self.bgl,
-                &self.globals,
+                &self.t.globals,
                 &self.sampler,
                 &self.mask_view,
                 &self.color_view,
                 backdrop,
-                &self.instances,
+                &self.t.instances,
             );
         }
         // Auf Zweierpotenzen aufgerundet: der Ring braucht dann nur wenige Puffergrößen, auch wenn die
@@ -604,7 +650,7 @@ impl Renderer {
             self.belt.allocate(wgpu::BufferSize::new(len.next_power_of_two()).unwrap_or(COPY_ALIGN), COPY_ALIGN);
         let (staging, at) = (slice.buffer().clone(), slice.offset());
         slice.get_mapped_range_mut().expect("Upload-Puffer ist gemappt").slice(..bytes.len()).copy_from_slice(bytes);
-        encoder.copy_buffer_to_buffer(&staging, at, &self.instances, 0, len);
+        encoder.copy_buffer_to_buffer(&staging, at, &self.t.instances, 0, len);
     }
 
     fn main_pass(
@@ -636,10 +682,10 @@ impl Renderer {
         if range.is_empty() {
             return 0;
         }
-        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_bind_group(0, &self.t.bind_group, &[]);
         let mut current = u8::MAX;
         let mut draws = 0;
-        for &(start, end, p) in &self.runs {
+        for &(start, end, p) in &self.t.runs {
             let (s, e) = (start.max(range.start), end.min(range.end));
             if s >= e {
                 continue;
@@ -657,7 +703,7 @@ impl Renderer {
 
     /// Zusammenhängende Läufe gleicher Pipeline (für möglichst wenige Draw-Calls).
     fn compute_runs(&mut self, inst: &[Instance]) {
-        self.runs.clear();
+        self.t.runs.clear();
         let group = |k: u32| -> u8 {
             if matches!(
                 k,
@@ -674,12 +720,12 @@ impl Renderer {
         let mut start = 0u32;
         for (i, x) in inst.iter().enumerate() {
             if i > 0 && group(x.kind[0]) != group(inst[i - 1].kind[0]) {
-                self.runs.push((start, i as u32, group(inst[i - 1].kind[0])));
+                self.t.runs.push((start, i as u32, group(inst[i - 1].kind[0])));
                 start = i as u32;
             }
         }
         if let Some(last) = inst.last() {
-            self.runs.push((start, inst.len() as u32, group(last.kind[0])));
+            self.t.runs.push((start, inst.len() as u32, group(last.kind[0])));
         }
     }
 
@@ -769,17 +815,17 @@ impl Renderer {
             self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("velt-frame") });
         stats.uploaded_glyphs = self.flush_atlas();
         let g = Globals { viewport: [width as f32, height as f32], text_contrast: self.text_contrast, _pad: 0.0 };
-        if self.globals_written != Some(g) {
+        if self.t.globals_written != Some(g) {
             self.belt
-                .write_buffer(&mut encoder, &self.globals, 0, GLOBALS_SIZE)
+                .write_buffer(&mut encoder, &self.t.globals, 0, GLOBALS_SIZE)
                 .copy_from_slice(bytemuck::bytes_of(&g));
-            self.globals_written = Some(g);
+            self.t.globals_written = Some(g);
         }
         let key = (scene.version, scene.instances.len());
-        if self.uploaded != Some(key) {
+        if self.t.uploaded != Some(key) {
             self.upload_instances(&mut encoder, &scene.instances);
             self.compute_runs(&scene.instances);
-            self.uploaded = Some(key);
+            self.t.uploaded = Some(key);
         }
         if self.fx_pipeline.is_none() {
             if let Some(rx) = &self.fx_warmup
@@ -788,7 +834,7 @@ impl Renderer {
                 self.fx_pipeline = Some(p);
                 self.fx_warmup = None;
             }
-            if self.fx_pipeline.is_none() && self.runs.iter().any(|&(_, _, p)| p == 1) {
+            if self.fx_pipeline.is_none() && self.t.runs.iter().any(|&(_, _, p)| p == 1) {
                 self.ensure_fx_pipeline();
             }
         }
@@ -802,7 +848,7 @@ impl Renderer {
         } else {
             self.ensure_offscreen(width, height);
             let batches = Self::plan_backdrop_batches(scene, width, height);
-            let off = self.offscreen.as_ref().expect("offscreen");
+            let off = self.t.offscreen.as_ref().expect("offscreen");
             let blur = self.blur.as_ref().expect("blur");
             let mut start = 0u32;
             let mut first = true;

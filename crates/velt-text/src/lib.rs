@@ -333,6 +333,18 @@ impl TextSystem {
         added
     }
 
+    /// Ein zweites Textsystem für ein weiteres Fenster: dieselbe Schriftdatenbank (geklont, die
+    /// Schriftdaten selbst sind geteilt) und damit dieselben Font-IDs – der Glyphen-Atlas des
+    /// gemeinsamen Renderers passt für beide. Layout-Cache und Shaping-Zustand sind eigene.
+    ///
+    /// Kommen später Fallback-Schriften dazu ([`TextSystem::merge_fonts`]), müssen alle Textsysteme
+    /// dieselbe Datenbank in derselben Reihenfolge einmischen, damit die IDs gleich bleiben.
+    pub fn fork(&self) -> TextSystem {
+        let t = Instant::now();
+        let fonts = FontSystem::new_with_locale_and_db(self.fonts.locale().to_string(), self.fonts.db().clone());
+        Self::from_parts(fonts, self.families.clone(), self.full, t)
+    }
+
     /// Ist die vollständige Fallback-Datenbank geladen?
     pub fn has_full_fonts(&self) -> bool {
         self.full
