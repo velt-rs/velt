@@ -14,7 +14,7 @@ categories = ["gui", "graphics"]
 [features]
 # Screenreader-Unterstützung (AccessKit) ist standardmäßig an – abschaltbar mit
 # `default-features = false` für reine Tools ohne Endnutzer.
-default = ["a11y", "kit"]
+default = ["a11y", "kit", "dialogs", "window-state"]
 a11y = ["velt-shell/a11y"]
 # Komponenten-Kit (Toasts, Menüs, Combobox, Datepicker, Sheets …) – eigenes Paket `velt-kit`.
 # Abschalten mit `default-features = false, features = ["a11y"]`, nachrüsten mit `velt add kit`.
@@ -25,8 +25,36 @@ cloud = ["velt-shell/cloud"]
 updater = ["velt-shell/updater", "dep:velt-update"]
 # API-Keys & Tokens im System-Schlüsselbund (`velt::secrets`).
 secrets = ["velt-shell/secrets"]
-# Alles zusammen (Cloud + Auto-Updater + Schlüsselbund).
-full = ["cloud", "updater", "secrets"]
+# ---- Desktop-Integration (Guide-Kapitel 16), einzeln zuschaltbar ----
+# Native Datei-, Ordner- und Meldungsdialoge auf macOS, Windows und Linux (Standard).
+dialogs = ["velt-shell/dialogs"]
+# Fenstergröße/-position merken: `App::remember_window_state()` (Standard, ohne Abhängigkeiten).
+window-state = ["velt-shell/window-state"]
+# Symbol im Infobereich / in der Menüleiste: `App::tray(os::Tray::new(..))`.
+tray = ["velt-shell/tray"]
+# Native Benachrichtigungen: `os::notify(..)`, `os::Notification`.
+notifications = ["velt-shell/notifications"]
+# Nur eine Instanz: `App::single_instance(|args| ..)`.
+single-instance = ["velt-shell/single-instance"]
+# Eigene URL-Schemata: `App::on_open_url(|url| ..)`.
+deep-link = ["velt-shell/deep-link"]
+# Systemweite Tastenkürzel: `App::global_shortcut("CmdOrCtrl+Shift+K", ..)`.
+global-shortcut = ["velt-shell/global-shortcut"]
+# Beim Anmelden starten: `os::set_autostart(true)`.
+autostart = ["velt-shell/autostart"]
+# Die ganze Desktop-Integration.
+desktop = [
+    "dialogs",
+    "window-state",
+    "tray",
+    "notifications",
+    "single-instance",
+    "deep-link",
+    "global-shortcut",
+    "autostart",
+]
+# Alles zusammen (Cloud + Auto-Updater + Schlüsselbund + Desktop-Integration).
+full = ["cloud", "updater", "secrets", "desktop"]
 
 [dependencies]
 velt-core.workspace = true
