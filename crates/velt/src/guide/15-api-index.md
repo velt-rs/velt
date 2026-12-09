@@ -333,6 +333,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 ## Outside the prelude
 
 `velt::ui::clipboard` (`set`, `get`), `velt::ui::raw_input` (unstyled text field),
-`velt::ui::form::parse_number`, `velt::secrets` (feature `secrets`), `velt::update`
+`velt::ui::form::parse_number`, `velt::paths` (per-OS config/data/state/cache folders,
+`write_atomic`), `velt::secrets` (feature `secrets`), `velt::update`
 (feature `updater`: the low-level update crate), `velt::kit` (the whole component kit),
 and the engine crates `velt::core`, `velt::ui`, `velt::render`, `velt::text_engine`.

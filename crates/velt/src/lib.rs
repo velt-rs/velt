@@ -95,6 +95,8 @@
 //! - Projects created with `velt new` contain an `AGENTS.md` with the most important rules.
 
 pub use velt_core as core;
+/// Per-OS user folders (config, data, state, cache) and crash-safe `write_atomic`.
+pub use velt_core::paths;
 #[cfg(feature = "kit")]
 pub use velt_kit as kit;
 pub use velt_render as render;

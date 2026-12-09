@@ -229,8 +229,20 @@ cloud::prefs_save(APP_ID, &all).expect("save prefs");
 # }
 ```
 
-The file is `prefs.json` under `~/Library/Application Support/<app_id>/`
-(`cloud::prefs_path(app_id)`).
+The file is `prefs.json` in the app's folder under the OS config directory
+(`cloud::prefs_path(app_id)`): `~/Library/Application Support/<app_id>/` on macOS,
+`%APPDATA%\<app_id>\` on Windows and `$XDG_CONFIG_HOME/<app_id>/` (default `~/.config/<app_id>/`)
+on Linux. `prefs_save` writes a temporary file next to it and renames it over the old one, so a
+crash never leaves a half-written file.
+
+For your own files use `velt::paths`: `app_config_dir`, `app_data_dir`, `app_state_dir` and
+`app_cache_dir` return the per-OS folder for an app id (`~/Library/Caches`, `%LOCALAPPDATA%`,
+`$XDG_DATA_HOME` and so on), and `paths::write_atomic(path, bytes)` saves the same crash-safe way:
+
+```rust,no_run
+let dir = velt::paths::app_data_dir("dev.example.notes").expect("home folder");
+velt::paths::write_atomic(&dir.join("notes.json"), b"[]").expect("save notes");
+```
 
 ## Secrets (feature `secrets`)
 

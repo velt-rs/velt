@@ -105,7 +105,7 @@ pub struct Config {
     pub public_key: PublicKey,
     /// Installiertes Bundle. `None` = aus dem laufenden Programm ableiten.
     pub bundle_path: Option<PathBuf>,
-    /// Ordner für `velt-update.json`. `None` = `~/Library/Application Support/<app_id>`
+    /// Ordner für `velt-update.json`. `None` = Zustandsordner der App, siehe [`Config::state_dir`]
     /// (oder `$VELT_UPDATE_STATE_DIR/<app_id>`, praktisch für Tests).
     pub state_dir: Option<PathBuf>,
     /// Starts ohne [`mark_healthy`], nach denen zurückgerollt wird (Vorgabe 2).
@@ -186,8 +186,9 @@ impl Config {
         })
     }
 
-    /// Ordner mit dem Update-Zustand dieser App: macOS `~/Library/Application Support/<id>`,
-    /// Windows `%APPDATA%\<id>`, sonst `$XDG_STATE_HOME/<id>` bzw. `~/.local/state/<id>`.
+    /// Ordner mit dem Update-Zustand dieser App (gerätebezogen, wandert nicht mit dem Profil):
+    /// macOS `~/Library/Application Support/<id>`, Windows `%LOCALAPPDATA%\<id>`, sonst
+    /// `$XDG_STATE_HOME/<id>` bzw. `~/.local/state/<id>` – siehe [`velt_core::paths::state_dir`].
     pub fn state_dir(&self) -> Result<PathBuf> {
         if let Some(d) = &self.state_dir {
             return Ok(d.clone());
@@ -199,16 +200,9 @@ impl Config {
         if let Some(base) = std::env::var_os("VELT_UPDATE_STATE_DIR") {
             return Ok(PathBuf::from(base).join(&self.app_id));
         }
-        let env_dir = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
-        let base = if cfg!(target_os = "macos") {
-            env_dir("HOME").map(|h| h.join("Library/Application Support"))
-        } else if cfg!(windows) {
-            env_dir("APPDATA")
-        } else {
-            env_dir("XDG_STATE_HOME").or_else(|| env_dir("HOME").map(|h| h.join(".local/state")))
-        };
-        let base = base
-            .ok_or_else(|| Error::Config("kein Benutzerordner für den Update-Zustand (HOME/APPDATA fehlt)".into()))?;
+        let base = velt_core::paths::state_dir().ok_or_else(|| {
+            Error::Config("kein Benutzerordner für den Update-Zustand (HOME/USERPROFILE fehlt)".into())
+        })?;
         Ok(base.join(&self.app_id))
     }
 }

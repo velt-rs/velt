@@ -929,7 +929,7 @@ App::new(move |_cx| {
 # }
 ```
 
-Values are stored as JSON in the app's support folder (`cloud::prefs_path(APP_ID)`). Secrets
+Values are stored as JSON in the app's config folder (`cloud::prefs_path(APP_ID)`). Secrets
 such as API keys belong in the keychain instead (`velt::secrets`, feature `secrets`).
 
 ## 21. Responsive layout
