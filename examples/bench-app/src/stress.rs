@@ -111,7 +111,7 @@ fn list_row(i: usize, t: Theme) -> Element {
         .px(12.0)
         .gap(10.0)
         .items_center()
-        .bg(if i % 2 == 0 { Color::TRANSPARENT } else { t.muted.fade(0.25) })
+        .bg(if i.is_multiple_of(2) { Color::TRANSPARENT } else { t.muted.fade(0.25) })
         .border_b(HAIRLINE, t.border.fade(0.5))
         .hover(move |v| v.bg(hover))
         .child(text(format!("#{:05}", i + 1)).mono().font_size(11.5).color(t.muted_foreground).w(60.0))
@@ -137,7 +137,7 @@ fn card(i: usize, t: Theme) -> Element {
                 .child(div().size(8.0, 8.0).rounded_full().bg(t.chart[i % t.chart.len()]))
                 .child(text(format!("Knoten #{i:03}")).font_size(12.5).semibold().nowrap())
                 .child(spacer())
-                .child(badge(if i % 3 == 0 { "Warm" } else { "Aktiv" }, t.primary)),
+                .child(badge(if i.is_multiple_of(3) { "Warm" } else { "Aktiv" }, t.primary)),
         )
         .child(caption(LOREM[i % LOREM.len()]))
         .child(
