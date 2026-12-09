@@ -99,8 +99,9 @@ MCP clients get the same as tools: `.mcp.json` starts `velt mcp` (`velt_build`, 
 21. Mount `toaster()` once at the root, otherwise toasts never show.
 22. Dialogs and sheets are driven by an `open: Signal<bool>`; close them by setting it to
     `false`. A modal focuses its first text field when it opens.
-23. `.on_submit(..)` and `.on_change(..)` work on `input`/`textarea` elements only, not on
-    wrappers like `search_input` or `form.field`.
+23. `.on_submit(..)`, `.on_change(..)`, `.secure()` and `.multiline(..)` work on text fields
+    and on wrappers that contain one (`search_input`, `form.field`); elsewhere they do nothing
+    (debug builds log a warning).
 24. Shortcuts: one `.on_key(|k| ..)` on the root; use `k.modifiers.primary()` (⌘ on macOS,
     Ctrl elsewhere) and return `true` only for keys you handled.
 

@@ -345,6 +345,44 @@ pub fn text(s: impl IntoText) -> Element {
     }))
 }
 
+/// `.on_submit(..)` & Co. auf einem Element ohne Textfeld: im Debug-Build einmal je Aufrufstelle
+/// warnen, statt still nichts zu tun.
+#[cold]
+fn warn_no_field(method: &str, at: &'static Location<'static>) {
+    thread_local! {
+        static WARNED: RefCell<Vec<&'static Location<'static>>> = const { RefCell::new(Vec::new()) };
+    }
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    let first = WARNED.with(|w| {
+        let mut w = w.borrow_mut();
+        let first = !w.contains(&at);
+        if first {
+            w.push(at);
+        }
+        first
+    });
+    if !first {
+        return;
+    }
+    crate::devtools::log::log_with(
+        crate::devtools::Level::Warn,
+        "element",
+        &format!(".{method}(..) wirkt hier nicht: das Element ist kein Textfeld und enthält keins ({at})"),
+        vec![
+            (
+                "hint".to_string(),
+                crate::devtools::Json::from(
+                    "Wirkt auf `input`, `text_input`, `textarea`, `raw_input` und auf Elemente, die eins enthalten \
+                     (`search_input`, `form.field` …).",
+                ),
+            ),
+            ("location".to_string(), crate::devtools::Json::from(at.to_string())),
+        ],
+    );
+}
+
 /// Scrollbarer Bereich (senkrecht) mit Trackpad-Momentum & Gummiband. Kinder stehen
 /// untereinander wie in `col()`; waagerecht scrollt [`scroll_x`].
 pub fn scroll() -> Element {
@@ -1170,34 +1208,57 @@ impl Element {
         self.extra_mut().handlers.key = Some(Rc::new(f));
         self
     }
-    /// Enter in einem Textfeld.
+    /// Enter im Textfeld (⌘Enter in `textarea`), mit dem aktuellen Text. Auf einem Element, das
+    /// ein Textfeld enthält (`search_input`, `form.field` …), geht der Handler an dieses Feld.
+    #[track_caller]
     pub fn on_submit(mut self, f: impl Fn(&str) + 'static) -> Self {
-        if let Kind::TextInput(s) = &mut self.kind {
-            s.on_submit = Some(Rc::new(f));
+        match self.field_spec() {
+            Some(s) => s.on_submit = Some(Rc::new(f)),
+            None => warn_no_field("on_submit", Location::caller()),
         }
         self
     }
-    /// Jede Änderung in einem Textfeld.
+    /// Nach jeder Änderung im Textfeld, mit dem neuen Text (das Signal ist schon aktualisiert).
+    /// Auf einem Element, das ein Textfeld enthält, geht der Handler an dieses Feld.
+    #[track_caller]
     pub fn on_change(mut self, f: impl Fn(&str) + 'static) -> Self {
-        if let Kind::TextInput(s) = &mut self.kind {
-            s.on_change = Some(Rc::new(f));
+        match self.field_spec() {
+            Some(s) => s.on_change = Some(Rc::new(f)),
+            None => warn_no_field("on_change", Location::caller()),
         }
         self
     }
-    /// Mehrzeiliges Textfeld mit mindestens `rows` Zeilen (wächst mit dem Inhalt).
+    /// Mehrzeiliges Textfeld mit mindestens `rows` Zeilen (wächst mit dem Inhalt). Wie
+    /// `on_submit` auch auf Elementen, die ein Textfeld enthalten.
+    #[track_caller]
     pub fn multiline(mut self, rows: u16) -> Self {
-        if let Kind::TextInput(s) = &mut self.kind {
-            s.multiline = true;
-            s.rows = rows.max(1);
+        match self.field_spec() {
+            Some(s) => {
+                s.multiline = true;
+                s.rows = rows.max(1);
+            }
+            None => warn_no_field("multiline", Location::caller()),
         }
         self
     }
-    /// Passwortfeld: Zeichen werden als Punkte gezeigt.
+    /// Passwortfeld: Zeichen werden als Punkte gezeigt. Wie `on_submit` auch auf Elementen, die
+    /// ein Textfeld enthalten.
+    #[track_caller]
     pub fn secure(mut self) -> Self {
-        if let Kind::TextInput(s) = &mut self.kind {
-            s.secure = true;
+        match self.field_spec() {
+            Some(s) => s.secure = true,
+            None => warn_no_field("secure", Location::caller()),
         }
         self
+    }
+
+    /// Das Textfeld für `on_submit`, `on_change`, `secure` und `multiline`: das Element selbst
+    /// oder das erste darin (Wrapper wie `search_input` oder `form.field`).
+    fn field_spec(&mut self) -> Option<&mut InputSpec> {
+        if let Kind::TextInput(s) = &mut self.kind {
+            return Some(s);
+        }
+        self.children.iter_mut().find_map(Element::field_spec)
     }
 
     // --- Typografie (wird an Kinder vererbt) ---

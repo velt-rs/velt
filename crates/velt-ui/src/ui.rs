@@ -2307,6 +2307,51 @@ mod tests {
         }
     }
 
+    /// `on_submit`, `on_change` und `secure` an einem Wrapper (`search_input`) gehen an das
+    /// Textfeld darin; ohne Textfeld steht eine Warnung im Log.
+    #[test]
+    fn textfeld_handler_am_wrapper_gehen_ans_feld() {
+        use crate::devtools::{Level, log};
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 20.0);
+        ui.set_viewport(Size::new(600.0, 400.0), 1.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let query = Signal::new(String::new());
+        let submitted = Signal::new(String::new());
+        let changes = Signal::new(0);
+        let mut view = move |_cx: &mut Cx| {
+            col().full().p(20.0).child(
+                crate::widgets::search_input(query, "Suchen")
+                    .test_id("search")
+                    .on_change(move |_| changes.update(|n| *n += 1))
+                    .on_submit(move |t| submitted.set(t.to_string()))
+                    .secure(),
+            )
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        focus("search");
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        typ(&mut ui, "abc");
+        key(&mut ui, Key::Enter, false);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(query.get(), "abc");
+        assert_eq!(changes.get(), 3, "on_change je Tastendruck");
+        assert_eq!(submitted.get(), "abc", "on_submit am Wrapper");
+        assert!(ui.find_by_text("abc").is_none(), "secure am Wrapper: Punkte statt Text");
+
+        let (_, before, _) = log::entries_since(u64::MAX, 0, Level::Warn);
+        let _ = div().on_submit(|_| {});
+        let (entries, _, _) = log::entries_since(before, 500, Level::Warn);
+        assert!(
+            entries
+                .iter()
+                .any(|e| e.target == "element" && e.msg.contains(".on_submit(..)") && e.msg.contains("ui.rs")),
+            "Warnung mit Aufrufstelle"
+        );
+    }
+
     /// `.autofocus()` greift beim Erscheinen (auch im Wrapper `input(..)`), danach nicht mehr;
     /// `focus(test_id)` setzt den Fokus aus Code.
     #[test]

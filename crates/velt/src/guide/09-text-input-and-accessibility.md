@@ -40,9 +40,10 @@ let composer = row()
 - `.secure()`: password field — shows dots; `--dump-tree` never contains the value.
 - `.multiline(rows)`: multi-line with at least `rows` lines, grows with its content
   (`textarea` does this for you).
-- These four only work on the field element itself (`input`, `text_input`, `textarea`,
-  `raw_input`). Wrappers like `search_input` and `form.field` return containers — react to
-  the signal there.
+- These four work on the field (`input`, `text_input`, `textarea`, `raw_input`) and on
+  elements that contain one (`search_input`, `form.field`, an `input_group`): there they go to
+  the first text field inside. On an element without a text field they do nothing, and debug
+  builds log a warning with the call site.
 
 Editing works like native fields: selection with mouse and Shift+arrows, double-click selects
 all, ⌘A / ⌘C / ⌘X / ⌘V (Ctrl on Windows/Linux), undo ⌘Z, redo ⇧⌘Z or ⌘Y, Alt+Backspace deletes a

@@ -133,8 +133,8 @@ let form = col()
 ```
 
 `.on_submit(|text| ..)` (Enter), `.on_change(|text| ..)`, `.secure()` and `.multiline(rows)`
-work on `input`, `text_input`, `textarea` and `raw_input` only — `search_input` returns a row
-around the field, so react to its signal instead. See
+work on every text field, and on elements that contain one (`search_input`, `form.field`): there
+they go to the field inside. See
 [Text input and accessibility](crate::guide::text_input_and_accessibility).
 
 ### Input groups and one-time codes *kit*

@@ -135,8 +135,7 @@ Feature-gated as well: `svg`, `icons` and `vector`, or all media features at onc
 | A Tailwind class has no effect | unsupported classes are ignored | debug builds log `velt tw: Klasse … ist unbekannt` once per class with the call site and a suggestion; the class table is in [Layout and styling](crate::guide::layout_and_styling) |
 | Custom theme lost after switching light/dark | `App::theme(t)` and `set_theme(t)` are one fixed theme for one mode | `App::theme_recipe(\|dark\| ..)` or `set_theme_recipe` |
 | Translated text stays in the old language inside `memo` | memo key doesn't change with the locale | add `i18n::locale_rev()` to the key |
-| Popover stays open on outside click | `popover` only shows/hides | close it yourself, or use `dropdown_menu` / `dialog` |
-| `on_submit` / `on_change` never fire | attached to a wrapper (`search_input`, `form.field`) | attach to `input`/`textarea`, or watch the signal |
+| `on_submit` / `on_change` never fire | attached to an element without a text field (debug builds log `.on_submit(..) wirkt hier nicht`) | attach it to the field or to a wrapper that contains one (`search_input`, `form.field`) |
 | Other shortcuts stop working | an `on_key` handler returns `true` for keys it ignores | return `false` for unhandled keys |
 | Handler panicked, red banner appears | panic caught by Velt | read stderr or `set_error_hook`; keep `panic = "unwind"` in release |
 | Window stays blank on Linux | no Vulkan driver | install the GPU's Vulkan driver (`mesa-vulkan-drivers`) |
