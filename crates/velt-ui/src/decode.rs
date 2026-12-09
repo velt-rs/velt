@@ -1,0 +1,773 @@
+//! Bild-Dekoder ohne UI-Zustand (laufen im Hintergrund-Thread): Format am Dateikopf erkennen,
+//! Abmessungen aus dem Kopf lesen, PNG/JPEG/GIF/WebP zu RGBA8 dekodieren, verkleinern,
+//! Mip-Stufen bauen. Alles rein Rust; GIF/WebP hinter den Features `gif`/`webp`.
+
+/// Größte Kantenlänge eines dekodierten Bildes in Pixeln (passt in den Farb-Atlas).
+pub const MAX_IMAGE_PX: u32 = 1000;
+
+/// Obergrenze für alle Frames einer Animation zusammen (danach wird sie gekürzt).
+#[cfg(any(feature = "gif", feature = "webp"))]
+const MAX_ANIMATION_BYTES: usize = 192 << 20;
+
+/// Kleinste Kante einer Mip-Stufe – darunter lohnt sich keine weitere Stufe.
+const MIN_MIP_PX: u32 = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Format {
+    Png,
+    Jpeg,
+    Gif,
+    Webp,
+    Svg,
+    Unknown,
+}
+
+/// Format am Dateikopf erkennen (nicht an der Endung).
+pub(crate) fn sniff(b: &[u8]) -> Format {
+    if b.starts_with(&[0x89, b'P', b'N', b'G']) {
+        Format::Png
+    } else if b.starts_with(&[0xFF, 0xD8]) {
+        Format::Jpeg
+    } else if b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a") {
+        Format::Gif
+    } else if b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP" {
+        Format::Webp
+    } else if looks_like_svg(b) {
+        Format::Svg
+    } else {
+        Format::Unknown
+    }
+}
+
+/// `<svg` oder `<?xml` am Anfang (nach BOM, Leerraum und Kommentaren).
+fn looks_like_svg(b: &[u8]) -> bool {
+    let head = &b[..b.len().min(1024)];
+    let head = head.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(head);
+    let text = String::from_utf8_lossy(head);
+    let t = text.trim_start();
+    t.starts_with("<svg") || t.starts_with("<?xml") || (t.starts_with("<!--") && t.contains("<svg"))
+}
+
+// ------------------------------------------------------------------ Abmessungen
+
+/// Abmessungen (nach EXIF-Drehung) aus dem Dateikopf, ohne zu dekodieren.
+pub(crate) fn probe_size(b: &[u8]) -> Option<(u32, u32)> {
+    let (w, h) = match sniff(b) {
+        Format::Png => (b.len() >= 24 && &b[12..16] == b"IHDR").then(|| (be32(&b[16..]), be32(&b[20..])))?,
+        Format::Gif => (b.len() >= 10).then(|| (le16(&b[6..]) as u32, le16(&b[8..]) as u32))?,
+        Format::Webp => probe_webp(b)?,
+        Format::Jpeg => {
+            let (w, h, o) = probe_jpeg(b)?;
+            if o >= 5 { (h, w) } else { (w, h) }
+        }
+        Format::Svg | Format::Unknown => return None,
+    };
+    (w > 0 && h > 0).then_some((w, h))
+}
+
+fn be16(b: &[u8]) -> u16 {
+    u16::from_be_bytes([b[0], b[1]])
+}
+fn be32(b: &[u8]) -> u32 {
+    u32::from_be_bytes([b[0], b[1], b[2], b[3]])
+}
+fn le16(b: &[u8]) -> u16 {
+    u16::from_le_bytes([b[0], b[1]])
+}
+fn le24(b: &[u8]) -> u32 {
+    u32::from_le_bytes([b[0], b[1], b[2], 0])
+}
+
+fn probe_webp(b: &[u8]) -> Option<(u32, u32)> {
+    if b.len() < 30 {
+        return None;
+    }
+    match &b[12..16] {
+        // Verlustbehaftet: Startcode 9d 01 2a, dann 14-Bit-Breite/-Höhe.
+        b"VP8 " => (b[23..26] == [0x9d, 0x01, 0x2a])
+            .then(|| ((le16(&b[26..]) & 0x3fff) as u32, (le16(&b[28..]) & 0x3fff) as u32)),
+        // Verlustfrei: Signatur 0x2f, dann je 14 Bit (Breite-1, Höhe-1).
+        b"VP8L" => (b[20] == 0x2f).then(|| {
+            let v = u32::from_le_bytes([b[21], b[22], b[23], b[24]]);
+            ((v & 0x3fff) + 1, ((v >> 14) & 0x3fff) + 1)
+        }),
+        // Erweitert (Alpha, Animation): Leinwand je 24 Bit (minus 1).
+        b"VP8X" => Some((le24(&b[24..]) + 1, le24(&b[27..]) + 1)),
+        _ => None,
+    }
+}
+
+/// JPEG-Segmente bis zum Frame-Kopf durchlaufen: (Breite, Höhe, EXIF-Ausrichtung 1…8).
+fn probe_jpeg(b: &[u8]) -> Option<(u32, u32, u8)> {
+    let mut i = 2;
+    let mut orientation = 1;
+    while i + 4 <= b.len() {
+        if b[i] != 0xFF {
+            return None;
+        }
+        let m = b[i + 1];
+        if m == 0xFF {
+            i += 1; // Füllbyte
+            continue;
+        }
+        if (0xD0..=0xD9).contains(&m) || m == 0x01 {
+            i += 2; // Marker ohne Länge
+            continue;
+        }
+        let len = be16(&b[i + 2..]) as usize;
+        if len < 2 {
+            return None;
+        }
+        let seg = &b[(i + 4).min(b.len())..(i + 2 + len).min(b.len())];
+        match m {
+            0xE1 if seg.starts_with(b"Exif\0\0") => orientation = exif_orientation(&seg[6..]).unwrap_or(1),
+            0xC0..=0xCF if !matches!(m, 0xC4 | 0xC8 | 0xCC) => {
+                if seg.len() < 5 {
+                    return None;
+                }
+                return Some((be16(&seg[3..]) as u32, be16(&seg[1..]) as u32, orientation));
+            }
+            _ => {}
+        }
+        i += 2 + len;
+    }
+    None
+}
+
+/// Orientation-Tag (0x0112) aus IFD0 eines TIFF-/EXIF-Blocks.
+fn exif_orientation(t: &[u8]) -> Option<u8> {
+    let le = match t.get(..4)? {
+        b"II*\0" => true,
+        b"MM\0*" => false,
+        _ => return None,
+    };
+    let u16_at = |o: usize| t.get(o..o + 2).map(|s| if le { le16(s) } else { be16(s) });
+    let u32_at =
+        |o: usize| t.get(o..o + 4).map(|s| if le { u32::from_le_bytes([s[0], s[1], s[2], s[3]]) } else { be32(s) });
+    let ifd = u32_at(4)? as usize;
+    let n = u16_at(ifd)? as usize;
+    (0..n.min(64)).find_map(|k| {
+        let e = ifd + 2 + k * 12;
+        (u16_at(e)? == 0x0112).then(|| u16_at(e + 8)).flatten().map(|v| v as u8).filter(|v| (1..=8).contains(v))
+    })
+}
+
+// ------------------------------------------------------------------ Dekodieren
+
+/// Alle Frames eines Bildes (Standbild = ein Frame), RGBA8 ohne Vormultiplikation.
+pub(crate) struct Frames {
+    pub width: u32,
+    pub height: u32,
+    /// Pixel + Anzeigedauer in ms.
+    pub frames: Vec<(Vec<u8>, u32)>,
+    /// Wiederholungen einer Animation (`None` = endlos).
+    pub loops: Option<u32>,
+    /// Pixel je pt (2 = in doppelter natürlicher Größe gerastert, z. B. SVG über eine URL).
+    pub density: f32,
+}
+
+impl std::fmt::Debug for Frames {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Frames({}×{}, {} Frame(s))", self.width, self.height, self.frames.len())
+    }
+}
+
+impl Frames {
+    fn still(width: u32, height: u32, rgba: Vec<u8>) -> Self {
+        Frames { width, height, frames: vec![(rgba, 0)], loops: None, density: 1.0 }
+    }
+}
+
+/// PNG, JPEG, GIF oder WebP (am Dateikopf erkannt) dekodieren und auf [`MAX_IMAGE_PX`] verkleinern.
+pub(crate) fn decode(bytes: &[u8]) -> Result<Frames, String> {
+    let mut f = match sniff(bytes) {
+        Format::Png => decode_png(bytes)?,
+        Format::Jpeg => decode_jpeg(bytes)?,
+        Format::Gif => decode_gif(bytes)?,
+        Format::Webp => decode_webp(bytes)?,
+        Format::Svg => decode_svg(bytes)?,
+        Format::Unknown => return Err("unbekanntes Bildformat (unterstützt: PNG, JPEG, GIF, WebP)".into()),
+    };
+    if f.width > MAX_IMAGE_PX || f.height > MAX_IMAGE_PX {
+        let (w, h) = (f.width, f.height);
+        for (px, _) in &mut f.frames {
+            let (nw, nh, out) = downscale(w, h, std::mem::take(px), MAX_IMAGE_PX);
+            *px = out;
+            (f.width, f.height) = (nw, nh);
+        }
+    }
+    Ok(f)
+}
+
+/// SVG, das als Bytes über `image_loader`/`image_url` kommt: einmal in doppelter natürlicher
+/// Größe gerastert (scharf bis 2×). Vektorscharf in jeder Größe: `svg_bytes(…)`.
+#[cfg(feature = "svg")]
+fn decode_svg(bytes: &[u8]) -> Result<Frames, String> {
+    use resvg::{tiny_skia, usvg};
+    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default()).map_err(|e| format!("SVG: {e}"))?;
+    let size = tree.size();
+    let k = (MAX_IMAGE_PX as f32 / size.width().max(size.height())).min(2.0);
+    let (w, h) = (((size.width() * k).round() as u32).max(1), ((size.height() * k).round() as u32).max(1));
+    let mut pm = tiny_skia::Pixmap::new(w, h).ok_or("SVG: leere Fläche")?;
+    let ts = tiny_skia::Transform::from_scale(w as f32 / size.width(), h as f32 / size.height());
+    resvg::render(&tree, ts, &mut pm.as_mut());
+    let mut f = Frames::still(w, h, pm.take_demultiplied());
+    f.density = k.max(1.0);
+    Ok(f)
+}
+
+#[cfg(not(feature = "svg"))]
+fn decode_svg(_: &[u8]) -> Result<Frames, String> {
+    Err("SVG-Unterstützung ist abgeschaltet (Feature `svg`)".into())
+}
+
+fn decode_png(bytes: &[u8]) -> Result<Frames, String> {
+    let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
+    dec.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = dec.read_info().map_err(|e| format!("PNG: {e}"))?;
+    let mut buf = vec![0; reader.output_buffer_size().ok_or("PNG: zu groß")?];
+    let info = reader.next_frame(&mut buf).map_err(|e| format!("PNG: {e}"))?;
+    let (w, h) = (info.width, info.height);
+    let px = (w * h) as usize;
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => buf[..px * 4].to_vec(),
+        png::ColorType::Rgb => buf[..px * 3].chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
+        png::ColorType::GrayscaleAlpha => {
+            buf[..px * 2].chunks_exact(2).flat_map(|c| [c[0], c[0], c[0], c[1]]).collect()
+        }
+        png::ColorType::Grayscale => buf[..px].iter().flat_map(|&g| [g, g, g, 255]).collect(),
+        png::ColorType::Indexed => return Err("PNG: Palette nicht expandiert".into()),
+    };
+    Ok(Frames::still(w, h, rgba))
+}
+
+#[cfg(feature = "jpeg")]
+fn decode_jpeg(bytes: &[u8]) -> Result<Frames, String> {
+    use zune_jpeg::JpegDecoder;
+    use zune_jpeg::zune_core::colorspace::ColorSpace;
+    use zune_jpeg::zune_core::options::DecoderOptions;
+    // Nicht strikt: echte Kamera-/Web-JPEGs enthalten oft Füllbytes zwischen den Segmenten.
+    let opts = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA).set_strict_mode(false);
+    let mut dec = JpegDecoder::new_with_options(bytes, opts);
+    let px = dec.decode().map_err(|e| format!("JPEG: {e:?}"))?;
+    let (w, h) = dec.dimensions().ok_or("JPEG: keine Abmessungen")?;
+    // Handyfotos liegen oft gedreht in der Datei – die EXIF-Ausrichtung sagt, wie herum.
+    let o = probe_jpeg(bytes).map_or(1, |(_, _, o)| o);
+    let (w, h, px) = orient(w as u32, h as u32, px, o);
+    Ok(Frames::still(w, h, px))
+}
+
+#[cfg(not(feature = "jpeg"))]
+fn decode_jpeg(_: &[u8]) -> Result<Frames, String> {
+    Err("JPEG-Unterstützung ist abgeschaltet (Feature `jpeg`)".into())
+}
+
+/// Wendet die EXIF-Ausrichtung 1…8 an (Spiegeln/Drehen), sodass das Bild aufrecht steht.
+#[cfg_attr(not(feature = "jpeg"), allow(dead_code))]
+pub(crate) fn orient(w: u32, h: u32, px: Vec<u8>, o: u8) -> (u32, u32, Vec<u8>) {
+    if !(2..=8).contains(&o) || px.len() < (w * h * 4) as usize {
+        return (w, h, px);
+    }
+    let (nw, nh) = if o >= 5 { (h, w) } else { (w, h) };
+    let mut out = vec![0u8; (nw * nh * 4) as usize];
+    for y in 0..nh {
+        for x in 0..nw {
+            let (sx, sy) = match o {
+                2 => (w - 1 - x, y),
+                3 => (w - 1 - x, h - 1 - y),
+                4 => (x, h - 1 - y),
+                5 => (y, x),
+                6 => (y, h - 1 - x),
+                7 => (w - 1 - y, h - 1 - x),
+                _ => (w - 1 - y, x), // 8
+            };
+            let s = ((sy * w + sx) * 4) as usize;
+            let d = ((y * nw + x) * 4) as usize;
+            out[d..d + 4].copy_from_slice(&px[s..s + 4]);
+        }
+    }
+    (nw, nh, out)
+}
+
+/// Anzeigedauer wie in Browsern: 0–10 ms gelten als 100 ms (sonst rasen alte GIFs).
+#[cfg(any(feature = "gif", feature = "webp"))]
+fn frame_delay(ms: u32) -> u32 {
+    if ms <= 10 { 100 } else { ms }
+}
+
+#[cfg(feature = "gif")]
+fn decode_gif(bytes: &[u8]) -> Result<Frames, String> {
+    let mut opts = gif::DecodeOptions::new();
+    opts.set_color_output(gif::ColorOutput::RGBA);
+    let mut dec = opts.read_info(std::io::Cursor::new(bytes)).map_err(|e| format!("GIF: {e}"))?;
+    let (w, h) = (dec.width() as u32, dec.height() as u32);
+    if w == 0 || h == 0 {
+        return Err("GIF: leere Leinwand".into());
+    }
+    let loops = match dec.repeat() {
+        gif::Repeat::Infinite => None,
+        gif::Repeat::Finite(n) => Some(n as u32 + 1),
+    };
+    // Frames sind Teilflächen mit Entsorgungs-Regel – hier zu vollen Bildern zusammengesetzt.
+    let mut canvas = vec![0u8; (w * h * 4) as usize];
+    let mut frames: Vec<(Vec<u8>, u32)> = Vec::new();
+    let mut total = 0usize;
+    loop {
+        let frame = match dec.read_next_frame() {
+            Ok(Some(f)) => f,
+            Ok(None) => break,
+            // Abgeschnittene Datei: was bis hierher kam, zeigen.
+            Err(_) if !frames.is_empty() => break,
+            Err(e) => return Err(format!("GIF: {e}")),
+        };
+        let previous = (frame.dispose == gif::DisposalMethod::Previous).then(|| canvas.clone());
+        let (fx, fy, fw, fh) = (frame.left as u32, frame.top as u32, frame.width as u32, frame.height as u32);
+        for row in 0..fh {
+            let y = fy + row;
+            if y >= h {
+                break;
+            }
+            for col in 0..fw {
+                let x = fx + col;
+                if x >= w {
+                    break;
+                }
+                let s = ((row * fw + col) * 4) as usize;
+                let Some(src) = frame.buffer.get(s..s + 4) else { continue };
+                if src[3] == 0 {
+                    continue; // transparent: darunterliegendes bleibt sichtbar
+                }
+                let d = ((y * w + x) * 4) as usize;
+                canvas[d..d + 4].copy_from_slice(src);
+            }
+        }
+        frames.push((canvas.clone(), frame_delay(frame.delay as u32 * 10)));
+        total += canvas.len();
+        if total >= MAX_ANIMATION_BYTES {
+            break;
+        }
+        match frame.dispose {
+            gif::DisposalMethod::Background => {
+                for y in fy..(fy + fh).min(h) {
+                    let a = ((y * w + fx) * 4) as usize;
+                    let b = ((y * w + (fx + fw).min(w)) * 4) as usize;
+                    canvas[a..b].fill(0);
+                }
+            }
+            gif::DisposalMethod::Previous => {
+                if let Some(p) = previous {
+                    canvas = p;
+                }
+            }
+            _ => {}
+        }
+    }
+    if frames.is_empty() {
+        return Err("GIF: keine Frames".into());
+    }
+    if frames.len() == 1 {
+        frames[0].1 = 0;
+    }
+    Ok(Frames { width: w, height: h, frames, loops, density: 1.0 })
+}
+
+#[cfg(not(feature = "gif"))]
+fn decode_gif(_: &[u8]) -> Result<Frames, String> {
+    Err("GIF-Unterstützung ist abgeschaltet (Feature `gif`)".into())
+}
+
+#[cfg(feature = "webp")]
+fn decode_webp(bytes: &[u8]) -> Result<Frames, String> {
+    use image_webp::{LoopCount, WebPDecoder};
+    let mut dec = WebPDecoder::new(std::io::Cursor::new(bytes)).map_err(|e| format!("WebP: {e}"))?;
+    let (w, h) = dec.dimensions();
+    let alpha = dec.has_alpha();
+    let size = dec.output_buffer_size().ok_or("WebP: zu groß")?;
+    let to_rgba = |buf: &[u8]| -> Vec<u8> {
+        if alpha { buf.to_vec() } else { buf.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect() }
+    };
+    if !dec.is_animated() {
+        let mut buf = vec![0; size];
+        dec.read_image(&mut buf).map_err(|e| format!("WebP: {e}"))?;
+        return Ok(Frames::still(w, h, to_rgba(&buf)));
+    }
+    let loops = match dec.loop_count() {
+        LoopCount::Forever => None,
+        LoopCount::Times(n) => Some(n.get() as u32),
+    };
+    let mut frames = Vec::new();
+    let mut total = 0usize;
+    let mut buf = vec![0; size];
+    for _ in 0..dec.num_frames() {
+        match dec.read_frame(&mut buf) {
+            Ok(ms) => frames.push((to_rgba(&buf), frame_delay(ms))),
+            Err(_) if !frames.is_empty() => break,
+            Err(e) => return Err(format!("WebP: {e}")),
+        }
+        total += (w * h * 4) as usize;
+        if total >= MAX_ANIMATION_BYTES {
+            break;
+        }
+    }
+    if frames.is_empty() {
+        return Err("WebP: keine Frames".into());
+    }
+    Ok(Frames { width: w, height: h, frames, loops, density: 1.0 })
+}
+
+#[cfg(not(feature = "webp"))]
+fn decode_webp(_: &[u8]) -> Result<Frames, String> {
+    Err("WebP-Unterstützung ist abgeschaltet (Feature `webp`)".into())
+}
+
+// ------------------------------------------------------------------ Pixel-Helfer
+
+/// Flächenmittelnde Verkleinerung (alpha-gewichtet: keine dunklen Säume an transparenten Kanten).
+pub(crate) fn downscale(w: u32, h: u32, rgba: Vec<u8>, max: u32) -> (u32, u32, Vec<u8>) {
+    if w <= max && h <= max {
+        return (w, h, rgba);
+    }
+    let k = (w.max(h) as f32 / max as f32).max(1.0);
+    let (nw, nh) = (((w as f32 / k).round() as u32).clamp(1, max), ((h as f32 / k).round() as u32).clamp(1, max));
+    let mut out = vec![0u8; (nw * nh * 4) as usize];
+    for y in 0..nh {
+        let y0 = (y as f32 * k) as u32;
+        let y1 = (((y + 1) as f32 * k) as u32).min(h).max(y0 + 1);
+        for x in 0..nw {
+            let x0 = (x as f32 * k) as u32;
+            let x1 = (((x + 1) as f32 * k) as u32).min(w).max(x0 + 1);
+            let mut acc = [0u64; 4];
+            for sy in y0..y1 {
+                let row = ((sy * w) * 4) as usize;
+                for sx in x0..x1 {
+                    let i = row + (sx * 4) as usize;
+                    let a = rgba[i + 3] as u64;
+                    acc[0] += rgba[i] as u64 * a;
+                    acc[1] += rgba[i + 1] as u64 * a;
+                    acc[2] += rgba[i + 2] as u64 * a;
+                    acc[3] += a;
+                }
+            }
+            let n = ((y1 - y0) * (x1 - x0)) as u64;
+            let o = ((y * nw + x) * 4) as usize;
+            if let Some(a) = std::num::NonZeroU64::new(acc[3]) {
+                for c in 0..3 {
+                    out[o + c] = ((acc[c] + a.get() / 2) / a) as u8;
+                }
+            }
+            out[o + 3] = ((acc[3] + n / 2) / n.max(1)) as u8;
+        }
+    }
+    (nw, nh, out)
+}
+
+/// Halbe Größe (2×2-Box, alpha-gewichtet) – die nächste Mip-Stufe.
+pub(crate) fn half(w: u32, h: u32, px: &[u8]) -> (u32, u32, Vec<u8>) {
+    let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+    let mut out = vec![0u8; (nw * nh * 4) as usize];
+    for y in 0..nh {
+        for x in 0..nw {
+            let mut acc = [0u32; 4];
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let (sx, sy) = ((x * 2 + dx).min(w - 1), (y * 2 + dy).min(h - 1));
+                let i = ((sy * w + sx) * 4) as usize;
+                let a = px[i + 3] as u32;
+                acc[0] += px[i] as u32 * a;
+                acc[1] += px[i + 1] as u32 * a;
+                acc[2] += px[i + 2] as u32 * a;
+                acc[3] += a;
+            }
+            let o = ((y * nw + x) * 4) as usize;
+            if let Some(a) = std::num::NonZeroU32::new(acc[3]) {
+                for c in 0..3 {
+                    out[o + c] = ((acc[c] + a.get() / 2) / a) as u8;
+                }
+            }
+            out[o + 3] = ((acc[3] + 2) / 4) as u8;
+        }
+    }
+    (nw, nh, out)
+}
+
+/// Mip-Kette ab Stufe 0 (jede halb so groß), bis die kürzere Kante unter [`MIN_MIP_PX`] fiele.
+pub(crate) fn mip_chain(w: u32, h: u32, px: Vec<u8>) -> Vec<(u32, u32, Vec<u8>)> {
+    let mut levels = vec![(w, h, px)];
+    loop {
+        let (lw, lh, lp) = levels.last().expect("mindestens Stufe 0");
+        if lw.min(lh) / 2 < MIN_MIP_PX {
+            break;
+        }
+        let next = half(*lw, *lh, lp);
+        levels.push(next);
+    }
+    levels
+}
+
+/// Farbe voll transparenter Pixel aus deckenden Nachbarn übernehmen („Alpha bleeding“):
+/// Der Atlas wird bilinear gefiltert – ohne das entstünden dunkle Säume an Kanten.
+pub(crate) fn bleed(w: u32, h: u32, px: &mut [u8]) {
+    if px.len() < (w * h * 4) as usize || !px.chunks_exact(4).any(|p| p[3] == 0) {
+        return;
+    }
+    let src = px.to_vec();
+    for y in 0..h {
+        for x in 0..w {
+            let i = ((y * w + x) * 4) as usize;
+            if src[i + 3] != 0 {
+                continue;
+            }
+            let mut acc = [0u32; 3];
+            let mut n = 0;
+            for dy in -1i32..=1 {
+                for dx in -1i32..=1 {
+                    let (nx, ny) = (x as i32 + dx, y as i32 + dy);
+                    if nx < 0 || ny < 0 || nx >= w as i32 || ny >= h as i32 {
+                        continue;
+                    }
+                    let j = ((ny as u32 * w + nx as u32) * 4) as usize;
+                    if src[j + 3] != 0 {
+                        acc[0] += src[j] as u32;
+                        acc[1] += src[j + 1] as u32;
+                        acc[2] += src[j + 2] as u32;
+                        n += 1;
+                    }
+                }
+            }
+            if let Some(n) = std::num::NonZeroU32::new(n) {
+                for c in 0..3 {
+                    px[i + c] = (acc[c] / n) as u8;
+                }
+            }
+        }
+    }
+}
+
+/// Ein Pixel Rand ringsum, Randpixel wiederholt (`bpp` Bytes je Pixel): Bilineares Filtern
+/// greift am Rand eines Atlas-Eintrags so nie in den Nachbarn – wie `ClampToEdge`.
+pub(crate) fn pad_edges(w: u32, h: u32, px: &[u8], bpp: usize) -> Vec<u8> {
+    let (w, h) = (w as usize, h as usize);
+    let pw = w + 2;
+    let mut out = vec![0u8; pw * (h + 2) * bpp];
+    if w == 0 || h == 0 || px.len() < w * h * bpp {
+        return out;
+    }
+    for y in 0..h + 2 {
+        let sy = y.saturating_sub(1).min(h - 1);
+        let row = &px[sy * w * bpp..][..w * bpp];
+        let o = y * pw * bpp;
+        out[o + bpp..o + bpp + row.len()].copy_from_slice(row);
+        out[o..o + bpp].copy_from_slice(&row[..bpp]);
+        out[o + (pw - 1) * bpp..o + pw * bpp].copy_from_slice(&row[row.len() - bpp..]);
+    }
+    out
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub(crate) fn png_bytes(w: u32, h: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut out, w, h);
+            enc.set_color(png::ColorType::Rgb);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut wr = enc.write_header().unwrap();
+            let data: Vec<u8> = (0..w * h).flat_map(|i| [(i % 256) as u8, 40, 200]).collect();
+            wr.write_image_data(&data).unwrap();
+        }
+        out
+    }
+
+    #[test]
+    fn sniffs_formats_by_magic_bytes() {
+        assert_eq!(sniff(&png_bytes(2, 2)), Format::Png);
+        assert_eq!(sniff(&[0xFF, 0xD8, 0xFF, 0xE0]), Format::Jpeg);
+        assert_eq!(sniff(b"GIF89a\x01\x00\x01\x00"), Format::Gif);
+        assert_eq!(sniff(b"RIFF\0\0\0\0WEBPVP8 "), Format::Webp);
+        assert_eq!(sniff(b"\xEF\xBB\xBF  <svg xmlns='x'/>"), Format::Svg);
+        assert_eq!(sniff(b"<?xml version='1.0'?><svg/>"), Format::Svg);
+        assert_eq!(sniff(b"<!-- logo --><svg/>"), Format::Svg);
+        assert_eq!(sniff(b"hello"), Format::Unknown);
+        assert_eq!(sniff(b""), Format::Unknown);
+    }
+
+    #[test]
+    fn probes_sizes_without_decoding() {
+        assert_eq!(probe_size(&png_bytes(37, 11)), Some((37, 11)));
+        assert_eq!(probe_size(b"GIF89a\x20\x01\x10\x00rest"), Some((288, 16)));
+        // VP8L: 14 Bit Breite-1 = 99, 14 Bit Höhe-1 = 49.
+        let v: u32 = 99 | (49 << 14);
+        let mut webp = b"RIFF\0\0\0\0WEBPVP8L\0\0\0\0\x2f".to_vec();
+        webp.extend_from_slice(&v.to_le_bytes());
+        webp.resize(32, 0);
+        assert_eq!(probe_size(&webp), Some((100, 50)));
+        let mut vp8x = b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0\x10\0\0\0".to_vec();
+        vp8x.extend_from_slice(&[0x1f, 0x03, 0x00, 0xc7, 0x00, 0x00]); // 800 × 200
+        vp8x.resize(32, 0);
+        assert_eq!(probe_size(&vp8x), Some((800, 200)));
+        assert_eq!(probe_size(b"GIF89a"), None);
+        assert_eq!(probe_size(b"nonsense"), None);
+    }
+
+    /// Minimales JPEG-Gerüst: SOI, optional EXIF mit Ausrichtung, SOF0 mit Abmessungen.
+    fn jpeg_header(w: u16, h: u16, orientation: Option<u16>) -> Vec<u8> {
+        let mut b = vec![0xFF, 0xD8];
+        if let Some(o) = orientation {
+            let mut tiff = b"MM\0*\0\0\0\x08".to_vec();
+            tiff.extend_from_slice(&1u16.to_be_bytes());
+            tiff.extend_from_slice(&0x0112u16.to_be_bytes());
+            tiff.extend_from_slice(&3u16.to_be_bytes());
+            tiff.extend_from_slice(&1u32.to_be_bytes());
+            tiff.extend_from_slice(&o.to_be_bytes());
+            tiff.extend_from_slice(&[0, 0, 0, 0, 0, 0]);
+            let mut seg = b"Exif\0\0".to_vec();
+            seg.extend_from_slice(&tiff);
+            b.extend_from_slice(&[0xFF, 0xE1]);
+            b.extend_from_slice(&((seg.len() + 2) as u16).to_be_bytes());
+            b.extend_from_slice(&seg);
+        }
+        b.extend_from_slice(&[0xFF, 0xC0, 0x00, 0x11, 0x08]);
+        b.extend_from_slice(&h.to_be_bytes());
+        b.extend_from_slice(&w.to_be_bytes());
+        b.extend_from_slice(&[3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+        b
+    }
+
+    #[test]
+    fn probes_jpeg_size_and_exif_rotation() {
+        assert_eq!(probe_size(&jpeg_header(640, 480, None)), Some((640, 480)));
+        assert_eq!(probe_size(&jpeg_header(640, 480, Some(1))), Some((640, 480)));
+        // 6 = 90° im Uhrzeigersinn: Hochformat-Foto, quer gespeichert.
+        assert_eq!(probe_size(&jpeg_header(640, 480, Some(6))), Some((480, 640)));
+        assert_eq!(probe_jpeg(&jpeg_header(640, 480, Some(8))).map(|p| p.2), Some(8));
+    }
+
+    #[test]
+    fn orientation_rotates_and_mirrors() {
+        // 2×1: rot, grün.
+        let px = vec![255, 0, 0, 255, 0, 255, 0, 255];
+        let (w, h, o) = orient(2, 1, px.clone(), 6);
+        assert_eq!((w, h), (1, 2));
+        assert_eq!(&o[..4], &[255, 0, 0, 255], "90° rechts: links wird oben");
+        let (_, _, o) = orient(2, 1, px.clone(), 8);
+        assert_eq!(&o[..4], &[0, 255, 0, 255], "90° links: rechts wird oben");
+        let (_, _, o) = orient(2, 1, px.clone(), 2);
+        assert_eq!(&o[..4], &[0, 255, 0, 255], "gespiegelt");
+        assert_eq!(orient(2, 1, px.clone(), 1).2, px);
+    }
+
+    #[test]
+    fn decodes_png_and_downscales_large_images() {
+        let small = decode(&png_bytes(8, 4)).unwrap();
+        assert_eq!((small.width, small.height, small.frames.len()), (8, 4, 1));
+        assert_eq!(&small.frames[0].0[..4], &[0, 40, 200, 255]);
+        let big = decode(&png_bytes(2400, 1200)).unwrap();
+        assert_eq!((big.width, big.height), (1000, 500));
+        assert_eq!(big.frames[0].0.len(), 1000 * 500 * 4);
+    }
+
+    #[test]
+    fn reports_decoding_errors() {
+        assert!(decode(b"").is_err());
+        assert!(decode(b"definitely not an image").unwrap_err().contains("unbekanntes Bildformat"));
+        let png = png_bytes(16, 16);
+        assert!(decode(&png[..png.len() / 2]).unwrap_err().starts_with("PNG"));
+        let svg =
+            b"<svg xmlns='http://www.w3.org/2000/svg' width='30' height='20'><rect width='30' height='20'/></svg>";
+        #[cfg(not(feature = "svg"))]
+        assert!(decode(svg).unwrap_err().contains("svg"));
+        #[cfg(feature = "svg")]
+        {
+            // Über eine Ladefunktion: doppelt so fein gerastert, natürliche Größe bleibt 30×20 pt.
+            let f = decode(svg).unwrap();
+            assert_eq!((f.width, f.height, f.density), (60, 40, 2.0));
+            assert_eq!(&f.frames[0].0[..4], &[0, 0, 0, 255]);
+            assert!(decode(b"<svg><rect").unwrap_err().starts_with("SVG"));
+        }
+    }
+
+    #[cfg(feature = "jpeg")]
+    #[test]
+    fn decodes_jpeg() {
+        const JPG: &[u8] = include_bytes!("testdata/tiny.jpg");
+        let img = decode(JPG).unwrap();
+        assert_eq!((img.width, img.height), (16, 8));
+        assert_eq!(img.frames[0].0.len(), 16 * 8 * 4);
+        assert_eq!(img.frames[0].0[3], 255);
+        assert_eq!(probe_size(JPG), Some((16, 8)));
+    }
+
+    #[cfg(feature = "gif")]
+    pub(crate) fn gif_bytes(frames: &[[u8; 3]], delay_cs: u16, repeat: gif::Repeat) -> Vec<u8> {
+        let mut out = Vec::new();
+        {
+            let palette: Vec<u8> = frames.iter().flatten().copied().collect();
+            let mut enc = gif::Encoder::new(&mut out, 4, 2, &palette).unwrap();
+            enc.set_repeat(repeat).unwrap();
+            for (i, _) in frames.iter().enumerate() {
+                let mut f = gif::Frame { width: 4, height: 2, delay: delay_cs, ..Default::default() };
+                f.buffer = std::borrow::Cow::Owned(vec![i as u8; 8]);
+                enc.write_frame(&f).unwrap();
+            }
+        }
+        out
+    }
+
+    #[cfg(feature = "gif")]
+    #[test]
+    fn decodes_animated_gif_with_timing() {
+        let bytes = gif_bytes(&[[255, 0, 0], [0, 255, 0], [0, 0, 255]], 5, gif::Repeat::Finite(1));
+        assert_eq!(probe_size(&bytes), Some((4, 2)));
+        let f = decode(&bytes).unwrap();
+        assert_eq!((f.width, f.height, f.frames.len()), (4, 2, 3));
+        assert_eq!(&f.frames[1].0[..4], &[0, 255, 0, 255]);
+        assert_eq!(f.frames[0].1, 50, "5 cs = 50 ms");
+        assert_eq!(f.loops, Some(2), "Finite(1) = einmal wiederholen = zwei Durchläufe");
+        let fast = decode(&gif_bytes(&[[1, 2, 3], [4, 5, 6]], 0, gif::Repeat::Infinite)).unwrap();
+        assert_eq!(fast.frames[0].1, 100, "0 cs wird wie im Browser zu 100 ms");
+        assert_eq!(fast.loops, None);
+    }
+
+    #[cfg(feature = "webp")]
+    #[test]
+    fn decodes_lossless_webp() {
+        let mut out = Vec::new();
+        let px: Vec<u8> = (0..6 * 3).flat_map(|i| [i as u8 * 10, 100, 50, 255]).collect();
+        image_webp::WebPEncoder::new(&mut out).encode(&px, 6, 3, image_webp::ColorType::Rgba8).unwrap();
+        assert_eq!(sniff(&out), Format::Webp);
+        assert_eq!(probe_size(&out), Some((6, 3)));
+        let f = decode(&out).unwrap();
+        assert_eq!((f.width, f.height, f.frames.len()), (6, 3, 1));
+        assert_eq!(&f.frames[0].0[4..8], &[10, 100, 50, 255]);
+        assert!(decode(&out[..out.len() - 8]).is_err());
+    }
+
+    #[test]
+    fn mips_halve_until_small_and_keep_color_at_transparent_edges() {
+        let levels = mip_chain(256, 128, vec![200; 256 * 128 * 4]);
+        let sizes: Vec<_> = levels.iter().map(|(w, h, _)| (*w, *h)).collect();
+        assert_eq!(sizes, vec![(256, 128), (128, 64), (64, 32)]);
+        // Rot deckend neben transparentem Schwarz: halbe Größe bleibt rot, nur Alpha sinkt.
+        let px = [255, 0, 0, 255, 0, 0, 0, 0, 255, 0, 0, 255, 0, 0, 0, 0];
+        let (_, _, h) = half(2, 2, &px);
+        assert_eq!(h, vec![255, 0, 0, 128]);
+    }
+
+    #[test]
+    fn bleed_fills_transparent_neighbours() {
+        let mut px = vec![10, 20, 30, 255, 0, 0, 0, 0];
+        bleed(2, 1, &mut px);
+        assert_eq!(px, vec![10, 20, 30, 255, 10, 20, 30, 0]);
+    }
+
+    #[test]
+    fn padding_repeats_the_edge_pixels() {
+        // 2×1-Maske [1, 2] → 4×3 mit wiederholtem Rand.
+        assert_eq!(pad_edges(2, 1, &[1, 2], 1), vec![1, 1, 2, 2, 1, 1, 2, 2, 1, 1, 2, 2]);
+        let rgba = pad_edges(1, 1, &[9, 8, 7, 6], 4);
+        assert_eq!(rgba.len(), 3 * 3 * 4);
+        assert!(rgba.chunks_exact(4).all(|p| p == [9, 8, 7, 6]));
+        assert_eq!(pad_edges(2, 2, &[0; 3], 1), vec![0; 16], "zu wenig Daten: leer statt Panik");
+    }
+}

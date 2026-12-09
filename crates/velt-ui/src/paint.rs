@@ -9,7 +9,6 @@ use velt_render::{Clip, Fill, GlyphAtlas, GlyphBitmap, Scene};
 use velt_text::{TextLayout, TextSystem};
 
 use crate::element::{Element, InputSpec, Kind};
-use crate::image::ImageFit;
 use crate::input::{HitRegion, InputInfo};
 use crate::state::{StateStore, TransitionState};
 use crate::style::{Background, Effect, HAIRLINE, Visual, sides};
@@ -26,6 +25,16 @@ pub struct CanvasCx<'a> {
     pub(crate) clip: Clip,
     pub(crate) opacity: f32,
     pub(crate) want_frame: bool,
+    /// Für Vektorpfade (`fill_path`/`stroke_path`): Atlas, Element und laufende Nummer des Aufrufs.
+    #[cfg(feature = "vector")]
+    pub(crate) atlas: &'a mut GlyphAtlas,
+    #[cfg(feature = "vector")]
+    pub(crate) id: u64,
+    #[cfg(feature = "vector")]
+    pub(crate) calls: u32,
+    /// Frame-Zeitpunkt (Atlas-Budget je Frame).
+    #[cfg(feature = "vector")]
+    pub(crate) now: Instant,
 }
 
 impl CanvasCx<'_> {
@@ -451,27 +460,27 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
             if spin {
                 cx.animating = true;
             }
-            crate::icons::paint_icon(cx.scene, spec, xf.apply_rect(&inner).scale(s), color, cx.time, spin, clip);
-        }
-        Kind::Image(spec)
-            if spec.width > 0 && spec.height > 0 && spec.rgba.len() >= (spec.width * spec.height * 4) as usize =>
-        {
-            let key = hash_of(&(0x494d_4700u64, spec.id, spec.width, spec.height));
-            let entry = cx.atlas.get_or_insert(key, || {
-                Some(GlyphBitmap {
-                    left: 0,
-                    top: 0,
-                    width: spec.width,
-                    height: spec.height,
-                    color: true,
-                    data: (*spec.rgba).clone(),
-                })
-            });
-            if let Some(e) = entry {
-                let dst = fit_rect(xf.apply_rect(&inner).scale(s), spec.width as f32, spec.height as f32, spec.fit);
-                let img_clip = Clip { rect: pr.intersect(&clip.rect), radius: radii.max() };
-                cx.scene.glyph(dst, e.uv, spec.tint.fade(opacity), true, img_clip);
+            let r = xf.apply_rect(&inner).scale(s);
+            match &spec.icon {
+                #[cfg(feature = "svg")]
+                crate::icons::Icon::Svg(svg) => crate::svg::paint_icon(cx, svg, spec, r, color, spin, clip),
+                _ => crate::icons::paint_icon(cx.scene, spec, r, color, cx.time, spin, clip),
             }
+        }
+        Kind::Image(spec) => {
+            let p = crate::image::ImagePaint {
+                id,
+                spec,
+                xf: &xf,
+                inner,
+                pr,
+                radii,
+                smoothing: v.smoothing,
+                clip,
+                opacity,
+                text_color,
+            };
+            crate::image::paint_image(cx, p);
         }
         Kind::Canvas(f) => {
             let mut c = CanvasCx {
@@ -482,6 +491,14 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
                 clip,
                 opacity,
                 want_frame: false,
+                #[cfg(feature = "vector")]
+                atlas: cx.atlas,
+                #[cfg(feature = "vector")]
+                id,
+                #[cfg(feature = "vector")]
+                calls: 0,
+                #[cfg(feature = "vector")]
+                now: cx.now,
             };
             f(&mut c);
             if c.want_frame {
@@ -764,18 +781,4 @@ fn paint_input(
             secure: spec.secure,
         });
     }
-}
-
-fn fit_rect(dst: Rect, iw: f32, ih: f32, fit: ImageFit) -> Rect {
-    if iw <= 0.0 || ih <= 0.0 || dst.w <= 0.0 || dst.h <= 0.0 || fit == ImageFit::Fill {
-        return dst;
-    }
-    let scale = match fit {
-        ImageFit::Cover => (dst.w / iw).max(dst.h / ih),
-        ImageFit::Contain => (dst.w / iw).min(dst.h / ih),
-        ImageFit::Fill => 1.0,
-    };
-    let w = iw * scale;
-    let h = ih * scale;
-    Rect::new(dst.x + (dst.w - w) * 0.5, dst.y + (dst.h - h) * 0.5, w, h)
 }

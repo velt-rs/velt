@@ -17,8 +17,26 @@ velt-render.workspace = true
 velt-text.workspace = true
 png.workspace = true
 zune-jpeg = { version = "0.4", optional = true }
+gif = { version = "0.14", default-features = false, features = ["std"], optional = true }
+image-webp = { version = "0.2", optional = true }
+# Rasterisierer für Vektorpfade (`VectorPath`); dieselbe Version wie in resvg.
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"], optional = true }
+# 0.50: letzte Version mit MSRV ≤ 1.88 (0.51 verlangt 1.89). Ohne Text/Fonts (zweiter Font-Stack).
+resvg = { version = "0.50", default-features = false, optional = true }
+# SVG-Pfaddaten für `VectorPath::from_svg` (steckt ohnehin in usvg).
+svgtypes = { version = "0.16", optional = true }
 
 [features]
 default = ["jpeg"]
 # JPEG-Dekodierung für `image_file` / `image_bytes` (PNG ist immer dabei).
 jpeg = ["dep:zune-jpeg"]
+# GIF (auch animiert) für `image_file` / `image_bytes`.
+gif = ["dep:gif"]
+# WebP (verlustbehaftet, verlustfrei, animiert).
+webp = ["dep:image-webp"]
+# Vektorpfade im Canvas: `VectorPath`, `fill_path`, `stroke_path` (nur tiny-skia).
+vector = ["dep:tiny-skia"]
+# SVG: `svg(…)`, `svg_file(…)`, SVG in `image_*`, eigene SVG-Icons (`Icon::svg`), `VectorPath::from_svg`.
+svg = ["vector", "dep:resvg", "dep:svgtypes"]
+# Lucide-Icon-Set (ISC) als `lucide::name()` – nur benutzte Icons landen im Binary.
+icons = ["svg"]
