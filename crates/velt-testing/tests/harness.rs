@@ -365,3 +365,52 @@ fn use_resource_ergebnis_kommt_im_test_an() {
     app.wait_for("Wert: 42");
     app.assert_gone("Lädt …");
 }
+
+/// Ein zweites Fenster: öffnet sich offscreen mit, kommt nach vorn, teilt die Signals mit dem
+/// Hauptfenster und schließt sich selbst; danach geht es im Hauptfenster weiter.
+#[test]
+fn zweites_fenster_oeffnen_bedienen_schliessen() {
+    use velt_ui::{Window, current_window, open_window};
+
+    let name = Signal::new(String::from("Anna"));
+    let mut app = TestApp::new(move |_cx| {
+        col().p(16.0).child(text(format!("Hallo {}", name.get())).test_id("greeting")).child(
+            button_primary("Einstellungen").on_click(move |_| {
+                open_window(Window::new("Einstellungen").size(320.0, 200.0).id("settings"), move |_cx| {
+                    col()
+                        .p(12.0)
+                        .child(input(name, "Name").test_id("name"))
+                        .child(button_primary("Fertig").on_click(|_| current_window().close()))
+                });
+            }),
+        )
+    })
+    .title("Haupt");
+    assert_eq!(app.windows(), ["Haupt"]);
+
+    app.click("Einstellungen");
+    assert_eq!(app.windows(), ["Haupt", "Einstellungen"]);
+    assert!(app.has_window("settings"));
+    // Das neue Fenster ist vorn: Abfragen gelten ihm.
+    assert_eq!(app.viewport(), (320.0, 200.0));
+    let tree = app.tree_text();
+    assert!(tree.starts_with("window \"Einstellungen\" 320x200\n"), "{tree}");
+    app.fill("#name", "Bea");
+
+    // Ein zweiter Aufruf mit derselben Kennung öffnet kein weiteres Fenster.
+    app.main_window().click("Einstellungen");
+    assert_eq!(app.windows().len(), 2);
+
+    // Das Hauptfenster sieht das geteilte Signal.
+    app.main_window().assert_text("#greeting", "Hallo Bea");
+
+    app.window("settings").click("Fertig");
+    assert_eq!(app.windows(), ["Haupt"]);
+    assert!(!app.has_window("settings"));
+    app.assert_text("#greeting", "Hallo Bea");
+
+    let msg = failure(|| {
+        app.window("settings");
+    });
+    assert!(msg.contains("kein offenes Fenster 'settings'") && msg.contains("Haupt"), "{msg}");
+}

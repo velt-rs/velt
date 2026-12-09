@@ -8,10 +8,14 @@ use std::time::{Duration, Instant};
 use velt_core::{Size, clock};
 use velt_render::{GlyphAtlas, Scene};
 use velt_shell::App;
-use velt_shell::test_support::{self, CmdError, Command, Exec, Host, Poll, ScriptRun, parse_script};
+use velt_shell::test_support::{
+    self, CmdError, Command, Exec, Host, Poll, ScriptRun, WindowInfo, parse_script, pick_window,
+};
 use velt_text::TextSystem;
 use velt_ui::devtools::{self, DevTree, Json, NotFound, Selector};
-use velt_ui::{Cx, Element, MouseButton, Theme, ThemeMode, Ui, WindowAction, WindowMetrics};
+use velt_ui::{
+    Cx, Element, MouseButton, Theme, ThemeMode, Ui, WindowAction, WindowHandle, WindowMetrics, WindowRequest,
+};
 
 use crate::gpu::{self, Gpu};
 use crate::image::Image;
@@ -87,6 +91,10 @@ struct Config {
 ///
 /// Velt-Zustand (Signals, Theme, Sprache) gilt je Thread – libtest gibt jedem Test einen eigenen,
 /// parallele Tests stören sich also nicht. Eine `TestApp` je Test.
+///
+/// Öffnet die App weitere Fenster (`velt::open_window`), entstehen sie hier offscreen mit. Wie auf
+/// dem Bildschirm kommt ein neues Fenster nach vorn: Aktionen und Abfragen gelten ihm, bis
+/// [`window`](Self::window) ein anderes wählt oder es schließt.
 pub struct TestApp {
     cfg: Config,
     host: Option<Harness>,
@@ -182,8 +190,10 @@ impl TestApp {
         self.cfg.scale = scale;
         if let Some(host) = &mut self.host {
             host.scale = scale;
-            let vp = host.ui.viewport();
-            host.ui.set_viewport(vp, scale);
+            for w in &mut host.windows {
+                let vp = w.ui.viewport();
+                w.ui.set_viewport(vp, scale);
+            }
             host.settle(SETTLE_FRAMES);
         }
         self
@@ -219,11 +229,11 @@ impl TestApp {
         self
     }
 
-    /// Fenstertitel (steht im Baum; Vorgabe: der der App bzw. „Velt“).
+    /// Fenstertitel des Hauptfensters (steht im Baum; Vorgabe: der der App bzw. „Velt“).
     pub fn title(mut self, title: &str) -> TestApp {
         self.cfg.title = title.to_string();
         if let Some(host) = &mut self.host {
-            host.title = title.to_string();
+            host.main().title = title.to_string();
         }
         self
     }
@@ -281,17 +291,15 @@ impl TestApp {
         ui.set_viewport(Size::new(cfg.size.w.clamp(1.0, max), cfg.size.h.clamp(1.0, max)), cfg.scale);
         ui.set_a11y_active(true);
         let view = cfg.view.take().unwrap_or_else(|| Box::new(|_| velt_ui::div()));
-        let mut h = Harness {
+        let main = TestWindow {
+            handle: WindowHandle::MAIN,
+            key: None,
+            title: cfg.title.clone(),
             ui,
             view,
             scene: Scene::new(),
-            atlas: GlyphAtlas::new(),
-            gpu: None,
-            title: cfg.title.clone(),
-            scale: cfg.scale,
-            wakes: test_support::wakes(),
-            closed: false,
         };
+        let mut h = Harness::new(main, cfg.scale);
         h.frame();
         h.settle(SETTLE_FRAMES);
         h
@@ -300,7 +308,7 @@ impl TestApp {
     /// Einen Frame rechnen, falls etwas aussteht (Zustand geändert, Hintergrund-Thread hat geweckt).
     fn fresh(&mut self) -> &mut Harness {
         let h = self.host();
-        if h.woke() || h.ui.needs_frame() {
+        if h.woke() || h.needs_frame() {
             h.frame();
         }
         h
@@ -593,7 +601,7 @@ impl TestApp {
             let h = self.host();
             // Auf Hintergrund-Threads warten: `wake_ui()` (Zähler) oder eine Zustellung an diesen
             // Thread (`velt_core::wake`, z. B. `use_resource`) – `park_until` kehrt dann sofort zurück.
-            while !h.woke() && !h.ui.needs_frame() && started.elapsed() < real_budget {
+            while !h.woke() && !h.needs_frame() && started.elapsed() < real_budget {
                 velt_core::wake::park_until(Instant::now() + Duration::from_millis(2));
             }
         }
@@ -684,8 +692,8 @@ impl TestApp {
     /// Der semantische Baum wie bei `velt devtools tree`: Rollen, Namen, `#test_id`, Werte,
     /// Zustände und Rechtecke. `tree().to_json()` ist das JSON der Devtools.
     pub fn tree(&mut self) -> DevTree {
-        let title = self.fresh().title.clone();
-        self.host().ui.devtools_tree(&title)
+        let w = self.fresh().cur();
+        w.ui.devtools_tree(&w.title)
     }
 
     /// Stabile Textform des Baums – ohne Koordinaten, darum auf jedem System gleich (das Format
@@ -697,7 +705,7 @@ impl TestApp {
     /// Zustand wie `velt devtools state`: benannte Signals (`devtools::expose`), `use_state`-Hooks
     /// mit Aufrufstelle und weitere Signals (Passwörter verborgen).
     pub fn state(&mut self) -> Json {
-        self.fresh().ui.devtools_state(200)
+        self.fresh().cur().ui.devtools_state(200)
     }
 
     /// Details zu einem Element wie `velt devtools inspect`: Pfad, Layout, Stil, Handler.
@@ -705,7 +713,7 @@ impl TestApp {
     pub fn inspect(&mut self, target: &str) -> Json {
         let call = format!("inspect({target:?})");
         let sel = parse(&call, target);
-        match self.fresh().ui.devtools_inspect(&sel) {
+        match self.fresh().cur().ui.devtools_inspect(&sel) {
             Ok(j) => j,
             Err(nf) => {
                 let msg = self.failure_not_found(&format!("{call}: {}", nf.message), Some(&nf));
@@ -748,13 +756,52 @@ impl TestApp {
 
     /// Fenstergröße in pt.
     pub fn viewport(&mut self) -> (f32, f32) {
-        let v = self.host().ui.viewport();
+        let v = self.host().cur().ui.viewport();
         (v.w, v.h)
     }
 
-    /// Hat die App ihr Fenster geschlossen (`window_action(WindowAction::Close)`)?
+    /// Hat die App ihr Hauptfenster geschlossen (`window_action(WindowAction::Close)`)?
     pub fn closed(&mut self) -> bool {
         self.host().closed
+    }
+
+    // ------------------------------------------------------------------ Fenster
+
+    /// Aktionen und Abfragen gelten ab jetzt diesem Fenster: `"main"`, die Kennung aus
+    /// `Window::id(..)`, der Titel (oder ein eindeutiger Teil davon) oder die Nummer (`"#1"`).
+    /// Ein gerade erst geöffnetes Fenster wird bis 5 s (virtuell) abgewartet.
+    ///
+    /// ```ignore
+    /// app.click("Einstellungen …");          // öffnet das Fenster – es kommt nach vorn
+    /// app.window("settings").click("#dark"); // ausdrücklich, falls inzwischen ein anderes vorne ist
+    /// app.click("Schließen");                // schließt es; weiter geht es im Hauptfenster
+    /// assert!(!app.has_window("settings"));
+    /// ```
+    #[track_caller]
+    pub fn window(&mut self, target: &str) -> &mut TestApp {
+        let call = format!("window({target:?})");
+        if let Err(e) = self.exec(Command::Window(target.to_string())) {
+            let open = Host::windows(self.host()).iter().map(WindowInfo::describe).collect::<Vec<_>>().join(", ");
+            panic!("{call} fehlgeschlagen: {}\n  Offen: {open}", e.message);
+        }
+        self
+    }
+
+    /// Zurück ins Hauptfenster.
+    #[track_caller]
+    pub fn main_window(&mut self) -> &mut TestApp {
+        self.window("main")
+    }
+
+    /// Ist ein Fenster offen (Ziel wie bei [`window`](Self::window))?
+    pub fn has_window(&mut self, target: &str) -> bool {
+        let open = Host::windows(self.fresh());
+        pick_window(&open, target).is_ok()
+    }
+
+    /// Titel aller offenen Fenster, das Hauptfenster zuerst.
+    pub fn windows(&mut self) -> Vec<String> {
+        self.fresh().windows.iter().map(|w| w.title.clone()).collect()
     }
 
     // ------------------------------------------------------------------ Prüfungen
@@ -857,10 +904,10 @@ impl TestApp {
 
     /// Sichtbares Element zum Selektor als [`Node`] (frischer Frame davor).
     pub(crate) fn locate(&mut self, sel: &Selector) -> Result<Node, NotFound> {
-        let title = self.fresh().title.clone();
-        let ui = &self.host().ui;
+        let w = self.fresh().cur();
+        let ui = &w.ui;
         let found = ui.devtools_find_visible(sel)?;
-        let tree = ui.devtools_tree(&title);
+        let tree = ui.devtools_tree(&w.title);
         let node = found.node.and_then(|id| {
             let id = devtools::short_id(id);
             tree.flatten().into_iter().find(|n| devtools::short_id(n.node) == id).map(Node::from_dev)
@@ -947,15 +994,25 @@ fn parse(call: &str, target: &str) -> Selector {
 
 // ====================================================================== Host
 
-/// Die App offscreen: Frames auf der CPU (Layout + Zeichenliste), GPU erst für Bilder.
-pub(crate) struct Harness {
+/// Ein Fenster im Test – das Hauptfenster an Stelle 0, weitere über `velt::open_window`.
+pub(crate) struct TestWindow {
+    handle: WindowHandle,
+    key: Option<String>,
+    pub title: String,
     pub ui: Ui,
     view: View,
     scene: Scene,
+}
+
+/// Die App offscreen: Frames auf der CPU (Layout + Zeichenliste), GPU erst für Bilder.
+pub(crate) struct Harness {
+    windows: Vec<TestWindow>,
+    /// Fenster, dem Aktionen und Abfragen gelten (`app.window(..)`). Ein neu geöffnetes kommt nach
+    /// vorn, nach seinem Schließen geht es im Hauptfenster weiter.
+    focused: WindowHandle,
     /// Glyphen-Atlas, solange es keinen Renderer gibt (danach lebt er dort).
     atlas: GlyphAtlas,
     gpu: Option<Gpu>,
-    pub title: String,
     scale: f32,
     /// Stand von `wake_ui()` beim letzten Frame.
     wakes: u64,
@@ -963,31 +1020,118 @@ pub(crate) struct Harness {
 }
 
 impl Harness {
+    fn new(main: TestWindow, scale: f32) -> Harness {
+        Harness {
+            windows: vec![main],
+            focused: WindowHandle::MAIN,
+            atlas: GlyphAtlas::new(),
+            gpu: None,
+            scale,
+            wakes: test_support::wakes(),
+            closed: false,
+        }
+    }
+
     /// Hat seit dem letzten Frame ein Thread `wake_ui()` gerufen?
     fn woke(&self) -> bool {
         test_support::wakes() != self.wakes
     }
 
+    /// Will irgendein Fenster einen Frame?
+    fn needs_frame(&self) -> bool {
+        self.windows.iter().any(|w| w.ui.needs_frame())
+    }
+
     /// Frames, bis nichts mehr ansteht; `false`, wenn es nach `max` Frames noch animiert.
     fn settle(&mut self, max: u32) -> bool {
         for _ in 0..max {
-            if !self.woke() && !self.ui.needs_frame() {
+            if !self.woke() && !self.needs_frame() {
                 return true;
             }
             self.frame();
         }
-        !self.woke() && !self.ui.needs_frame()
+        !self.woke() && !self.needs_frame()
     }
 
-    fn pixel_size(&self) -> (u32, u32) {
-        let v = self.ui.viewport();
-        (((v.w * self.scale) as u32).max(1), ((v.h * self.scale) as u32).max(1))
+    /// Das Fenster, dem Aktionen und Abfragen gelten.
+    pub(crate) fn cur(&mut self) -> &mut TestWindow {
+        let i = self.windows.iter().position(|w| w.handle == self.focused).unwrap_or(0);
+        &mut self.windows[i]
+    }
+
+    fn main(&mut self) -> &mut TestWindow {
+        &mut self.windows[0]
+    }
+
+    fn pixel_size(&mut self) -> (u32, u32) {
+        let scale = self.scale;
+        let v = self.cur().ui.viewport();
+        (((v.w * scale) as u32).max(1), ((v.h * scale) as u32).max(1))
+    }
+
+    /// `open_window`, `WindowHandle::{close, focus, set_title}` ausführen – wie die Shell.
+    fn handle_requests(&mut self) {
+        if !velt_ui::has_window_requests() {
+            return;
+        }
+        for req in velt_ui::take_window_requests() {
+            match req {
+                WindowRequest::Open { handle, window, view } => {
+                    let p = window.parts();
+                    let main = &self.windows[0].ui;
+                    let mut ui = Ui::for_window(main.text.fork(), handle);
+                    ui.fixed_dt = main.fixed_dt;
+                    ui.set_window_metrics(WindowMetrics::platform_default(velt_ui::is_dark()));
+                    let max = 8192.0 / self.scale;
+                    ui.set_viewport(Size::new(p.size.0.clamp(1.0, max), p.size.1.clamp(1.0, max)), self.scale);
+                    ui.set_a11y_active(true);
+                    let title = p.title.to_string();
+                    let key = p.id.map(str::to_string);
+                    self.windows.push(TestWindow { handle, key, title, ui, view, scene: Scene::new() });
+                    self.focused = handle;
+                }
+                WindowRequest::Close(h) => self.close(h),
+                WindowRequest::Focus(h) => {
+                    if self.windows.iter().any(|w| w.handle == h) {
+                        self.focused = h;
+                    }
+                }
+                WindowRequest::SetTitle(h, title) => {
+                    if let Some(w) = self.windows.iter_mut().find(|w| w.handle == h) {
+                        w.title = title;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Ein weiteres Fenster schließen (samt seinen Hook-Signals).
+    fn close(&mut self, h: WindowHandle) {
+        if h.is_main() {
+            self.closed = true;
+            return;
+        }
+        let Some(i) = self.windows.iter().position(|w| w.handle == h) else { return };
+        self.windows.remove(i);
+        velt_ui::window_closed(h);
+        if self.focused == h {
+            self.focused = WindowHandle::MAIN;
+        }
+    }
+}
+
+impl Drop for Harness {
+    fn drop(&mut self) {
+        // Offene weitere Fenster abmelden (`WindowHandle::is_open`, Kennungen wieder frei).
+        for w in &self.windows[1..] {
+            velt_ui::window_closed(w.handle);
+        }
     }
 }
 
 impl Host for Harness {
     fn ui(&mut self) -> &mut Ui {
-        &mut self.ui
+        &mut self.cur().ui
     }
 
     fn frame(&mut self) {
@@ -998,21 +1142,40 @@ impl Host for Harness {
             self.wakes = wakes;
             velt_core::mark_dirty();
         }
-        let Harness { ui, view, scene, atlas, gpu, .. } = self;
+        self.handle_requests();
+        let Harness { windows, atlas, gpu, .. } = self;
         let atlas = match gpu {
             Some(g) => g.atlas(),
             None => atlas,
         };
-        ui.frame(&mut **view, scene, atlas);
-        if atlas.take_overflow() {
-            // Atlas voll: leeren und gleich nochmal (wie im Fenster).
-            atlas.clear();
-            ui.frame(&mut **view, scene, atlas);
-        }
-        for a in ui.take_actions() {
-            if a == WindowAction::Close {
-                self.closed = true;
+        // Alle Fenster im selben Takt (Animationen, Zustand).
+        let mut cleared = None;
+        for (i, w) in windows.iter_mut().enumerate() {
+            w.ui.frame(&mut *w.view, &mut w.scene, atlas);
+            if atlas.take_overflow() {
+                // Atlas voll: leeren und gleich nochmal (wie im Fenster).
+                atlas.clear();
+                cleared = Some(i);
+                w.ui.frame(&mut *w.view, &mut w.scene, atlas);
             }
+        }
+        if let Some(c) = cleared {
+            // Der Atlas gehört allen Fenstern: die anderen neu zeichnen.
+            for (_, w) in windows.iter_mut().enumerate().filter(|(i, _)| *i != c) {
+                w.ui.invalidate();
+                w.ui.frame(&mut *w.view, &mut w.scene, atlas);
+            }
+        }
+        let mut close = Vec::new();
+        for w in windows.iter_mut() {
+            for a in w.ui.take_actions() {
+                if a == WindowAction::Close {
+                    close.push(w.handle);
+                }
+            }
+        }
+        for h in close {
+            self.close(h);
         }
     }
 
@@ -1025,21 +1188,23 @@ impl Host for Harness {
             self.gpu = Some(Gpu::new(&mut self.atlas)?);
         }
         let (w, h) = self.pixel_size();
-        let Harness { gpu, scene, .. } = self;
+        let i = self.windows.iter().position(|w| w.handle == self.focused).unwrap_or(0);
+        let Harness { gpu, windows, .. } = self;
         match gpu {
-            Some(g) => Ok((w, h, g.capture(scene, w, h))),
+            Some(g) => Ok((w, h, g.capture(&windows[i].scene, w, h))),
             None => Err("keine GPU".into()),
         }
     }
 
     fn resize(&mut self, w: f32, h: f32) {
         // GPU-Texturen: höchstens 8192 px je Kante.
-        let max = 8192.0 / self.scale;
-        self.ui.set_viewport(Size::new(w.clamp(1.0, max), h.clamp(1.0, max)), self.scale);
+        let (scale, max) = (self.scale, 8192.0 / self.scale);
+        self.cur().ui.set_viewport(Size::new(w.clamp(1.0, max), h.clamp(1.0, max)), scale);
     }
 
     fn title(&self) -> String {
-        self.title.clone()
+        let i = self.windows.iter().position(|w| w.handle == self.focused).unwrap_or(0);
+        self.windows[i].title.clone()
     }
 
     fn quit(&mut self) {
@@ -1048,5 +1213,35 @@ impl Host for Harness {
 
     fn headless(&self) -> bool {
         true
+    }
+
+    fn windows(&mut self) -> Vec<WindowInfo> {
+        let focused = self.focused;
+        let cur = self.windows.iter().position(|w| w.handle == focused).unwrap_or(0);
+        self.windows
+            .iter()
+            .enumerate()
+            .map(|(i, w)| {
+                let v = w.ui.viewport();
+                WindowInfo {
+                    handle: w.handle.index(),
+                    id: w.key.clone(),
+                    title: w.title.clone(),
+                    focused: i == cur,
+                    visible: true,
+                    selected: i == cur,
+                    size: (v.w, v.h),
+                }
+            })
+            .collect()
+    }
+
+    /// Im Test heißt Wählen: das Fenster kommt nach vorn (wie ein Klick hinein).
+    fn select_window(&mut self, sel: Option<&str>) -> Result<(), CmdError> {
+        if let Some(sel) = sel {
+            let h = pick_window(&Host::windows(self), sel)?;
+            self.focused = WindowHandle::from_index(h);
+        }
+        Ok(())
     }
 }
