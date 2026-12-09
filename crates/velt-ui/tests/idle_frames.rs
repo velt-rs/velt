@@ -2,6 +2,7 @@
 //!
 //! - Ein Frame ohne Änderung baut nicht neu, layoutet nicht neu und alloziert nichts.
 //! - Hover und Scrollen sind reine Paint-Frames: kein Rebuild, kein Layout.
+//! - `Element` wird nicht größer (Builder-Ketten kopieren es bei jedem Aufruf).
 //!
 //! Gezählt werden Ereignisse und Allokationen statt Zeiten – deterministisch und unabhängig davon,
 //! wie beschäftigt die CI-Maschine gerade ist. Eine eigene Testdatei, weil der zählende Allokator
@@ -173,4 +174,13 @@ fn idle_hover_and_scroll_frames_skip_build_and_layout() {
     ui.frame(&mut view, &mut scene, &mut atlas);
     assert!(ui.stats().rebuilt);
     assert_eq!(builds.get(), 2);
+}
+
+/// Builder-Ketten (`row().gap(8.0).child(…)`) verschieben bei jedem Aufruf das ganze Element: jedes
+/// Byte mehr kostet beim Bauen großer Bäume Zeit (in der Stressszene war memmove 43 % des Builds).
+/// Heute 720 Byte (64 Bit); die Grenze ist die Größe aus v0.1.
+#[test]
+fn element_stays_small() {
+    let size = std::mem::size_of::<Element>();
+    assert!(size <= 760, "Element ist {size} Byte groß – Selten Genutztes gehört nach `extra` (Box)");
 }

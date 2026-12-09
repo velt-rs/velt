@@ -154,7 +154,6 @@ pub struct Element {
     pub(crate) key: Option<u64>,
     pub(crate) children: Vec<Element>,
     // --- Ergebnis von Resolve/Layout ---
-    pub(crate) inherit: TextProps,
     pub(crate) id: u64,
     pub(crate) rect: Rect,
     pub(crate) text_layout: Option<Arc<TextLayout>>,
@@ -219,7 +218,6 @@ impl Element {
             name: None,
             key: None,
             children: Vec::new(),
-            inherit: TextProps::default(),
             id: 0,
             rect: Rect::ZERO,
             text_layout: None,
@@ -1288,7 +1286,6 @@ pub(crate) fn compose(prev: Option<Refine>, f: impl Fn(Visual) -> Visual + 'stat
 /// bekommt seinen endgültigen Stil aus eigenen + geerbten Eigenschaften.
 pub(crate) fn resolve_text(el: &mut Element, inherited: &TextProps) {
     let merged = inherited.merge(&el.text_props);
-    el.inherit = *inherited;
     match &mut el.kind {
         Kind::Text(spec) => {
             spec.style = merged.to_style();
