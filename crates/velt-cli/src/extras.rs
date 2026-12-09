@@ -124,15 +124,23 @@ pub fn apply(dir: &Path, files: &[ExtraTemplate], vars: &Vars) -> Result<Applied
             Err(_) => file.bytes.to_vec(),
         };
         fs::write(&target, bytes).map_err(|e| format!("{} schreiben: {e}", target.display()))?;
-        #[cfg(unix)]
         if file.executable {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&target, fs::Permissions::from_mode(0o755));
+            set_executable(&target);
         }
         report.written.push(rel);
     }
     Ok(report)
 }
+
+/// Ausführbit setzen (z. B. Skripte unter `.devcontainer/`); Windows kennt keins.
+#[cfg(unix)]
+fn set_executable(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o755));
+}
+
+#[cfg(not(unix))]
+fn set_executable(_path: &Path) {}
 
 #[cfg(test)]
 mod tests {
