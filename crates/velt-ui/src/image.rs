@@ -1,173 +1,354 @@
-//! Bild-Element: zeigt RGBA-Pixel, PNG- und JPEG-Dateien über den Farb-Atlas an.
+//! Bild-Element: PNG, JPEG, GIF und WebP (auch animiert), SVG und rohe RGBA-Pixel über den Atlas.
 //!
 //! ```ignore
-//! image_bytes(include_bytes!("logo.png")).size(64.0, 64.0)   // eingebettet, einmal dekodiert
-//! image_file("~/Bilder/foto.jpg").w(320.0).fit(ImageFit::Cover)
+//! image_bytes(include_bytes!("logo.png")).size(64.0, 64.0)     // eingebettet
+//! image_file("~/Bilder/foto.jpg").w(320.0).fit(ImageFit::Cover) // Höhe folgt dem Seitenverhältnis
+//! image_file("lade.gif").playing(false)                         // Animation anhalten
 //! ```
-//! Dekodierte Bilder werden zwischengespeichert (kein erneutes Dekodieren pro Rebuild) und
-//! auf höchstens [`MAX_IMAGE_PX`] Pixel Kantenlänge verkleinert (Farb-Atlas 1024²).
+//! Dekodiert wird erst, wenn das Bild sichtbar wird, und zwar im Hintergrund (Platzhalter,
+//! dann Einblenden); der Cache hat ein Speicherbudget ([`set_image_cache_budget`]). Auf die
+//! Grafikkarte kommt die Mip-Stufe, die zur Anzeigegröße passt – kleine Vorschaubilder belegen
+//! wenig Atlas und flimmern nicht.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::hash::Hash;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use velt_core::{Color, FxHashMap, Size, hash_of};
+use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
+use velt_core::{Color, Corners, FxHashMap, Rect, Size, Transform, hash_of};
+use velt_render::{AtlasEntry, COLOR_ATLAS_SIZE, Clip, Fill, GlyphAtlas, GlyphBitmap, MASK_ATLAS_SIZE};
 
+pub use crate::decode::MAX_IMAGE_PX;
+use crate::decode::{self, Format};
 use crate::element::{Element, Kind};
+use crate::image_cache::{Decoded, Input, State};
+pub use crate::image_cache::{image_cache_usage, set_image_cache_budget};
+use crate::paint::PaintCx;
 
+/// Wie ein Bild seine Fläche füllt (wie CSS `object-fit`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ImageFit {
+    /// Füllt die Fläche, Überstand wird abgeschnitten (Vorgabe).
     #[default]
     Cover,
+    /// Passt ganz hinein, Rest bleibt frei.
     Contain,
+    /// Auf die Fläche gestreckt (Seitenverhältnis wird ignoriert).
     Fill,
 }
 
+/// Bild-Element (intern; gebaut über `image_*`/`svg*`).
 #[derive(Clone)]
 pub struct ImageSpec {
-    pub id: u64,
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Arc<Vec<u8>>,
-    pub fit: ImageFit,
-    pub tint: Color,
+    pub(crate) src: Src,
+    /// Natürliche Größe in pt (0 = noch unbekannt).
+    pub(crate) natural: (f32, f32),
+    pub(crate) fit: ImageFit,
+    pub(crate) tint: Option<Color>,
+    pub(crate) playing: bool,
+    pub(crate) frame: Option<u32>,
 }
 
-/// Größte Kantenlänge eines dekodierten Bildes in Pixeln (passt in den Farb-Atlas).
-pub const MAX_IMAGE_PX: u32 = 1000;
+#[derive(Clone)]
+pub(crate) enum Src {
+    /// Rasterbild aus dem Cache (`input: None` = rohe Pixel, liegen in `ready`).
+    Raster { key: u64, input: Option<Input>, ready: Option<Arc<Decoded>>, relayout: bool },
+    #[cfg(feature = "svg")]
+    Svg(std::rc::Rc<crate::svg::SvgDoc>),
+    /// Nicht darstellbar (Fehler steht im Fehlerhinweis): ruhiger Platzhalter.
+    Broken,
+}
 
-/// Dekodiertes Bild (RGBA8, nicht vormultipliziert).
+/// Dekodiertes Standbild (erster Frame), RGBA8 nicht vormultipliziert.
 #[derive(Clone)]
 pub struct DecodedImage {
     pub width: u32,
     pub height: u32,
-    pub rgba: Arc<Vec<u8>>,
+    pub rgba: Arc<[u8]>,
 }
+
+/// PNG, JPEG, GIF oder WebP (am Dateikopf erkannt) zu RGBA8 dekodieren – erster Frame,
+/// verkleinert auf höchstens [`MAX_IMAGE_PX`]. Passt direkt zu [`image_rgba`].
+pub fn decode_image(bytes: &[u8]) -> Result<DecodedImage, String> {
+    let mut f = decode::decode(bytes)?;
+    let (px, _) = f.frames.swap_remove(0);
+    Ok(DecodedImage { width: f.width, height: f.height, rgba: px.into() })
+}
+
+const TAG_FILE: u64 = 0x494d_4646;
+const TAG_BYTES: u64 = 0x494d_4221;
+const TAG_DATA: u64 = 0x494d_4444;
+const TAG_RGBA: u64 = 0x494d_5247;
+const TAG_LOADER: u64 = 0x494d_4c44;
+const TAG_ATLAS: u64 = 0x494d_4700;
+const TAG_ANIM: u64 = 0x494d_414e;
+
+/// Einblenden eines im Hintergrund fertig gewordenen Bildes.
+const FADE: Duration = Duration::from_millis(200);
+
+/// Format und Abmessungen aus dem Dateikopf (je Schlüssel einmal gelesen).
+#[derive(Clone, Copy)]
+struct Meta {
+    format: Format,
+    size: Option<(u32, u32)>,
+}
+
+/// Allokation → (schwacher Verweis, Inhalts-Hash).
+type ContentKeys = FxHashMap<usize, (Weak<[u8]>, u64)>;
 
 thread_local! {
-    static DECODED: RefCell<FxHashMap<u64, Result<DecodedImage, String>>> = RefCell::new(FxHashMap::default());
+    static META: RefCell<FxHashMap<u64, Meta>> = RefCell::new(FxHashMap::default());
+    /// Inhalts-Hash je lebendiger Allokation (`image_rgba`/`image_data` ohne erneutes Hashen).
+    static CONTENT: RefCell<ContentKeys> = RefCell::new(FxHashMap::default());
+    /// Abspielzustand animierter Bilder je Element.
+    static PLAYBACK: RefCell<FxHashMap<u64, Playback>> = RefCell::new(FxHashMap::default());
+    /// Welcher Frame gerade im Atlas-Platz einer Animation liegt.
+    static ANIM_SLOTS: RefCell<FxHashMap<u64, (usize, Instant)>> = RefCell::new(FxHashMap::default());
+    /// Atlas-Belegung durch Bilder, SVGs und Vektorpfade im laufenden Frame: [Maske, Farbe].
+    static FRAME_USE: Cell<(Option<Instant>, [f32; 2])> = const { Cell::new((None, [0.0; 2])) };
+    /// Schon gemeldete Fehler (Hash der Meldung).
+    static REPORTED: RefCell<FxHashMap<u64, ()>> = RefCell::new(FxHashMap::default());
 }
 
-/// PNG oder JPEG (am Dateikopf erkannt) zu RGBA8 dekodieren.
-pub fn decode_image(bytes: &[u8]) -> Result<DecodedImage, String> {
-    let (w, h, rgba) = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
-        decode_png(bytes)?
-    } else if bytes.starts_with(&[0xFF, 0xD8]) {
-        decode_jpeg(bytes)?
+/// Fehler einmal melden – nicht bei jedem Rebuild oder Frame erneut an Hinweis und Fehler-Hook.
+pub(crate) fn report_once(msg: &str) {
+    let fresh = REPORTED.with(|r| {
+        let mut r = r.borrow_mut();
+        if r.len() >= 256 {
+            r.clear();
+        }
+        r.insert(hash_of(&msg), ()).is_none()
+    });
+    if fresh {
+        crate::ui::report_error(msg);
+    }
+}
+
+/// Höchstens dieser Anteil einer Atlas-Seite geht je Frame an Bilder, SVGs und Vektorpfade; der
+/// Rest bleibt für Text und Emoji. Was darüber hinausginge, wird kleiner gerastert – etwas
+/// unschärfer, aber ohne Atlas-Überlauf (der hieße: jeden Frame alles neu rastern).
+const ATLAS_BUDGET: f32 = 0.5;
+
+/// Bucht `w × h` Atlas-Pixel im Budget dieses Frames (`now` = Frame-Zeitpunkt). `false`: passt
+/// nicht mehr – der Aufrufer nimmt eine kleinere Stufe.
+pub(crate) fn reserve_atlas(now: Instant, w: u32, h: u32, color: bool) -> bool {
+    budget(now, w, h, color, |fits| fits)
+}
+
+/// Passt `w × h` noch ins Budget dieses Frames? Bucht nichts.
+#[cfg(feature = "vector")]
+pub(crate) fn atlas_fits(now: Instant, w: u32, h: u32, color: bool) -> bool {
+    budget(now, w, h, color, |_| false)
+}
+
+/// Bucht `w × h` in jedem Fall (liegt schon im Atlas und wird gezeichnet).
+#[cfg(feature = "vector")]
+pub(crate) fn book_atlas(now: Instant, w: u32, h: u32, color: bool) {
+    budget(now, w, h, color, |_| true);
+}
+
+fn budget(now: Instant, w: u32, h: u32, color: bool, book: impl FnOnce(bool) -> bool) -> bool {
+    let side = if color { COLOR_ATLAS_SIZE } else { MASK_ATLAS_SIZE } as f32;
+    let need = (w + 2) as f32 * (h + 2) as f32 / (side * side);
+    FRAME_USE.with(|c| {
+        let (at, mut used) = c.get();
+        if at != Some(now) {
+            used = [0.0; 2];
+        }
+        let i = usize::from(color);
+        let fits = used[i] + need <= ATLAS_BUDGET;
+        if book(fits) {
+            used[i] += need;
+        }
+        c.set((Some(now), used));
+        fits
+    })
+}
+
+fn meta(key: u64, probe: impl FnOnce() -> Meta) -> Meta {
+    if let Some(m) = META.with(|m| m.borrow().get(&key).copied()) {
+        return m;
+    }
+    let m = probe();
+    META.with(|c| {
+        let mut c = c.borrow_mut();
+        // Ständig neue Inhalte (`image_data` je Kamerabild …) dürfen die Tabelle nicht wachsen lassen.
+        if c.len() >= 4096 {
+            c.clear();
+        }
+        c.insert(key, m);
+    });
+    m
+}
+
+fn meta_of(bytes: &[u8]) -> Meta {
+    Meta { format: decode::sniff(bytes), size: decode::probe_size(bytes) }
+}
+
+/// Inhalts-Hash, gemerkt je Allokation – dieselben Pixel werden pro Rebuild nicht neu gehasht.
+fn content_key(tag: u64, data: &Arc<[u8]>) -> u64 {
+    let ptr = Arc::as_ptr(data) as *const u8 as usize;
+    let hit = CONTENT
+        .with(|c| c.borrow().get(&ptr).and_then(|(w, h)| w.upgrade().filter(|a| Arc::ptr_eq(a, data)).map(|_| *h)));
+    if let Some(h) = hit {
+        return h;
+    }
+    let h = hash_of(&(tag, &data[..]));
+    CONTENT.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.len() > 512 {
+            c.retain(|_, (w, _)| w.strong_count() > 0);
+        }
+        c.insert(ptr, (Arc::downgrade(data), h));
+    });
+    h
+}
+
+fn element(src: Src, natural: (f32, f32)) -> Element {
+    let mut e = Element::new(Kind::Image(ImageSpec {
+        src,
+        natural,
+        fit: ImageFit::Cover,
+        tint: None,
+        playing: true,
+        frame: None,
+    }));
+    // Nur eine Kante vorgegeben (`.w(320)`)? Die andere folgt dem Seitenverhältnis.
+    if natural.0 > 0.0 && natural.1 > 0.0 {
+        e.layout.aspect = Some(natural.0 / natural.1);
+    }
+    e
+}
+
+/// Rasterbild aus `input`; schon dekodiert → sofort, sonst beim ersten Zeichnen.
+fn raster(key: u64, input: Input, size: Option<(u32, u32)>) -> Element {
+    let ready = crate::image_cache::ready(key);
+    let natural = match (&ready, size) {
+        (Some(d), _) => (d.width as f32 / d.density, d.height as f32 / d.density),
+        (None, Some((w, h))) => fit_max(w, h),
+        (None, None) => (0.0, 0.0),
+    };
+    let relayout = natural.0 <= 0.0;
+    element(Src::Raster { key, input: Some(input), ready, relayout }, natural)
+}
+
+/// Natürliche Größe nach dem Verkleinern auf [`MAX_IMAGE_PX`] (wie `decode` sie liefert).
+fn fit_max(w: u32, h: u32) -> (f32, f32) {
+    let k = (w.max(h) as f32 / MAX_IMAGE_PX as f32).max(1.0);
+    if k <= 1.0 {
+        (w as f32, h as f32)
     } else {
-        return Err("unbekanntes Bildformat (unterstützt: PNG, JPEG)".into());
-    };
-    let (w, h, rgba) = downscale(w, h, rgba, MAX_IMAGE_PX);
-    Ok(DecodedImage { width: w, height: h, rgba: Arc::new(rgba) })
-}
-
-fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
-    let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
-    dec.set_transformations(png::Transformations::normalize_to_color8());
-    let mut reader = dec.read_info().map_err(|e| format!("PNG: {e}"))?;
-    let mut buf = vec![0; reader.output_buffer_size().ok_or("PNG: zu groß")?];
-    let info = reader.next_frame(&mut buf).map_err(|e| format!("PNG: {e}"))?;
-    let (w, h) = (info.width, info.height);
-    let px = (w * h) as usize;
-    let rgba = match info.color_type {
-        png::ColorType::Rgba => buf[..px * 4].to_vec(),
-        png::ColorType::Rgb => buf[..px * 3].chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
-        png::ColorType::GrayscaleAlpha => {
-            buf[..px * 2].chunks_exact(2).flat_map(|c| [c[0], c[0], c[0], c[1]]).collect()
-        }
-        png::ColorType::Grayscale => buf[..px].iter().flat_map(|&g| [g, g, g, 255]).collect(),
-        png::ColorType::Indexed => return Err("PNG: Palette nicht expandiert".into()),
-    };
-    Ok((w, h, rgba))
-}
-
-#[cfg(feature = "jpeg")]
-fn decode_jpeg(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
-    use zune_jpeg::JpegDecoder;
-    use zune_jpeg::zune_core::colorspace::ColorSpace;
-    use zune_jpeg::zune_core::options::DecoderOptions;
-    // Nicht strikt: echte Kamera-/Web-JPEGs enthalten oft Füllbytes zwischen den Segmenten.
-    let opts = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA).set_strict_mode(false);
-    let mut dec = JpegDecoder::new_with_options(bytes, opts);
-    let px = dec.decode().map_err(|e| format!("JPEG: {e:?}"))?;
-    let (w, h) = dec.dimensions().ok_or("JPEG: keine Abmessungen")?;
-    Ok((w as u32, h as u32, px))
-}
-
-#[cfg(not(feature = "jpeg"))]
-fn decode_jpeg(_: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
-    Err("JPEG-Unterstützung ist abgeschaltet (Feature `jpeg`)".into())
-}
-
-/// Flächenmittelnde Verkleinerung (scharf genug für UI, ohne Aliasing).
-fn downscale(w: u32, h: u32, rgba: Vec<u8>, max: u32) -> (u32, u32, Vec<u8>) {
-    if w <= max && h <= max {
-        return (w, h, rgba);
-    }
-    let k = (w.max(h) as f32 / max as f32).max(1.0);
-    let (nw, nh) = (((w as f32 / k).round() as u32).max(1), ((h as f32 / k).round() as u32).max(1));
-    let mut out = vec![0u8; (nw * nh * 4) as usize];
-    for y in 0..nh {
-        let (y0, y1) = ((y as f32 * k) as u32, (((y + 1) as f32 * k) as u32).min(h).max((y as f32 * k) as u32 + 1));
-        for x in 0..nw {
-            let (x0, x1) = ((x as f32 * k) as u32, (((x + 1) as f32 * k) as u32).min(w).max((x as f32 * k) as u32 + 1));
-            let mut acc = [0u32; 4];
-            let mut n = 0u32;
-            for sy in y0..y1 {
-                for sx in x0..x1 {
-                    let i = ((sy * w + sx) * 4) as usize;
-                    for c in 0..4 {
-                        acc[c] += rgba[i + c] as u32;
-                    }
-                    n += 1;
-                }
-            }
-            let o = ((y * nw + x) * 4) as usize;
-            for c in 0..4 {
-                out[o + c] = (acc[c] / n.max(1)) as u8;
-            }
-        }
-    }
-    (nw, nh, out)
-}
-
-fn cached(key: u64, load: impl FnOnce() -> Result<DecodedImage, String>) -> Result<DecodedImage, String> {
-    if let Some(r) = DECODED.with(|c| c.borrow().get(&key).cloned()) {
-        return r;
-    }
-    let r = load();
-    if let Err(e) = &r {
-        crate::ui::report_error(&format!("Bild: {e}"));
-    }
-    DECODED.with(|c| c.borrow_mut().insert(key, r.clone()));
-    r
-}
-
-fn from_decoded(key: u64, r: Result<DecodedImage, String>) -> Element {
-    match r {
-        Ok(d) => image_rgba(key, d.width, d.height, d.rgba),
-        // Fehlendes/defektes Bild: leere Fläche statt Absturz (Fehler steht im Hinweis).
-        Err(_) => image_rgba(key, 0, 0, Arc::new(Vec::new())),
+        (
+            ((w as f32 / k).round()).clamp(1.0, MAX_IMAGE_PX as f32),
+            ((h as f32 / k).round()).clamp(1.0, MAX_IMAGE_PX as f32),
+        )
     }
 }
 
-/// Eingebettetes PNG/JPEG, z. B. `image_bytes(include_bytes!("logo.png"))`.
+fn broken(msg: &str) -> Element {
+    report_once(&format!("Bild: {msg}"));
+    element(Src::Broken, (0.0, 0.0))
+}
+
+/// Eingebettetes Bild, z. B. `image_bytes(include_bytes!("logo.png"))`: PNG, JPEG, GIF, WebP
+/// oder SVG (mit Feature `svg`).
 pub fn image_bytes(bytes: &'static [u8]) -> Element {
-    let key = hash_of(&(0x494d_4221u64, bytes.as_ptr() as usize, bytes.len()));
-    from_decoded(key, cached(key, || decode_image(bytes)))
+    let key = hash_of(&(TAG_BYTES, bytes.as_ptr() as usize, bytes.len()));
+    let m = meta(key, || meta_of(bytes));
+    if m.format == Format::Svg {
+        return svg_or_broken(key, bytes);
+    }
+    raster(key, Input::Static(bytes), m.size)
 }
 
-/// PNG/JPEG von der Platte (`~` wird aufgelöst). Neu geladen, wenn sich die Datei ändert.
+/// Bild aus Bytes im Speicher (Download, Datenbank …): PNG, JPEG, GIF, WebP oder SVG.
+/// Gleicher Inhalt = gleiches Bild; ein `Arc<[u8]>` wird nicht bei jedem Rebuild neu gehasht.
+pub fn image_data(bytes: impl Into<Arc<[u8]>>) -> Element {
+    let data: Arc<[u8]> = bytes.into();
+    let key = content_key(TAG_DATA, &data);
+    let m = meta(key, || meta_of(&data));
+    if m.format == Format::Svg {
+        return svg_or_broken(key, &data);
+    }
+    raster(key, Input::Shared(data), m.size)
+}
+
+/// Bild von der Platte (`~` wird aufgelöst): PNG, JPEG, GIF, WebP oder SVG. Neu geladen,
+/// wenn sich die Datei ändert.
 pub fn image_file(path: impl AsRef<Path>) -> Element {
     let p = expand_home(path.as_ref());
     let stamp = std::fs::metadata(&p).ok().map(|m| (m.len(), m.modified().ok()));
-    let key = hash_of(&(0x494d_4646u64, p.to_string_lossy().as_ref(), format!("{stamp:?}")));
-    from_decoded(
-        key,
-        cached(key, || {
-            let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-            decode_image(&bytes)
-        }),
-    )
+    let key = hash_of(&(TAG_FILE, p.to_string_lossy().as_ref(), format!("{stamp:?}")));
+    let m = meta(key, || read_head(&p).map(|b| meta_of(&b)).unwrap_or(Meta { format: Format::Unknown, size: None }));
+    if m.format == Format::Svg {
+        return match std::fs::read(&p) {
+            Ok(b) => svg_or_broken(key, &b),
+            Err(e) => broken(&format!("{}: {e}", p.display())),
+        };
+    }
+    raster(key, Input::File(p), m.size)
+}
+
+/// Dateikopf lesen (64 KB; reicht für PNG/GIF/WebP und fast alle JPEGs, sonst 512 KB).
+fn read_head(p: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(p).ok()?;
+    let mut buf = Vec::with_capacity(64 << 10);
+    f.by_ref().take(64 << 10).read_to_end(&mut buf).ok()?;
+    if decode::sniff(&buf) == Format::Jpeg && decode::probe_size(&buf).is_none() && buf.len() == 64 << 10 {
+        f.take(448 << 10).read_to_end(&mut buf).ok()?;
+    }
+    Some(buf)
+}
+
+/// Bild aus RGBA8-Pixeln (Breite × Höhe × 4 Bytes, nicht vormultipliziert). Der Inhalt ist
+/// der Schlüssel – neue Pixel zeigen sich von selbst. Größer als [`MAX_IMAGE_PX`] wird verkleinert.
+pub fn image_rgba(width: u32, height: u32, rgba: impl Into<Arc<[u8]>>) -> Element {
+    let px: Arc<[u8]> = rgba.into();
+    let need = width as usize * height as usize * 4;
+    if width == 0 || height == 0 || px.len() < need {
+        return broken(&format!("image_rgba: {width}×{height} braucht {need} Bytes, bekommen {}", px.len()));
+    }
+    let key = hash_of(&(TAG_RGBA, content_key(TAG_RGBA, &px), width, height));
+    let img = crate::image_cache::ready(key).unwrap_or_else(|| {
+        let (w, h, rgba) = decode::downscale(width, height, px[..need].to_vec(), MAX_IMAGE_PX);
+        let d = Arc::new(Decoded::new(decode::Frames {
+            width: w,
+            height: h,
+            frames: vec![(rgba, 0)],
+            loops: None,
+            density: 1.0,
+        }));
+        crate::image_cache::insert(key, d.clone());
+        d
+    });
+    let natural = (img.width as f32, img.height as f32);
+    element(Src::Raster { key, input: None, ready: Some(img), relayout: false }, natural)
+}
+
+/// Bild, dessen Bytes `load` im Hintergrund holt (HTTP, Archiv, Datenbank …) – erst wenn es
+/// sichtbar wird, genau einmal je `key`. Grundlage für `cloud::image_url`.
+pub fn image_loader(key: impl Hash, load: impl Fn() -> Result<Vec<u8>, String> + Send + Sync + 'static) -> Element {
+    let key = hash_of(&(TAG_LOADER, hash_of(&key)));
+    raster(key, Input::Fetch(Arc::new(load)), None)
+}
+
+#[cfg(feature = "svg")]
+fn svg_or_broken(key: u64, bytes: &[u8]) -> Element {
+    match crate::svg::doc(key, || bytes.into()) {
+        Ok(doc) => crate::svg::element_for(doc),
+        Err(e) => broken(&format!("SVG: {e}")),
+    }
+}
+
+#[cfg(not(feature = "svg"))]
+fn svg_or_broken(_: u64, _: &[u8]) -> Element {
+    broken("SVG-Unterstützung ist abgeschaltet (Feature `svg`)")
+}
+
+#[cfg(feature = "svg")]
+pub(crate) fn svg_element(src: Src, natural: (f32, f32)) -> Element {
+    element(src, natural)
 }
 
 fn expand_home(p: &Path) -> PathBuf {
@@ -177,13 +358,43 @@ fn expand_home(p: &Path) -> PathBuf {
     }
 }
 
-/// Bild aus RGBA8-Bytes erstellen.
-pub fn image_rgba(id: u64, width: u32, height: u32, rgba: Arc<Vec<u8>>) -> Element {
-    Element::new(Kind::Image(ImageSpec { id, width, height, rgba, fit: ImageFit::Cover, tint: Color::WHITE }))
+impl Element {
+    /// Wie ein Bild/SVG seine Fläche füllt (Vorgabe [`ImageFit::Cover`]).
+    pub fn fit(mut self, fit: ImageFit) -> Self {
+        if let Kind::Image(s) = &mut self.kind {
+            s.fit = fit;
+        }
+        self
+    }
+
+    /// Bild/SVG einfarbig in `color` zeichnen (Silhouette aus dem Alphakanal) – z. B. für
+    /// einfarbige Logos und Symbole, die dem Theme folgen sollen.
+    pub fn tint(mut self, color: Color) -> Self {
+        if let Kind::Image(s) = &mut self.kind {
+            s.tint = Some(color);
+        }
+        self
+    }
+
+    /// Animation (GIF, WebP) abspielen (Vorgabe) oder anhalten – bleibt auf dem aktuellen Frame.
+    pub fn playing(mut self, on: bool) -> Self {
+        if let Kind::Image(s) = &mut self.kind {
+            s.playing = on;
+        }
+        self
+    }
+
+    /// Fest einen Frame einer Animation zeigen (0 = erster; zählt modulo Frame-Anzahl).
+    pub fn image_frame(mut self, n: u32) -> Self {
+        if let Kind::Image(s) = &mut self.kind {
+            s.frame = Some(n);
+        }
+        self
+    }
 }
 
 pub(crate) fn intrinsic_size(spec: &ImageSpec, avail: Size) -> Size {
-    let (w, h) = (spec.width as f32, spec.height as f32);
+    let (w, h) = spec.natural;
     if avail.w.is_finite() && w > 0.0 && h > 0.0 && w > avail.w {
         Size::new(avail.w, avail.w * (h / w))
     } else {
@@ -191,40 +402,359 @@ pub(crate) fn intrinsic_size(spec: &ImageSpec, avail: Size) -> Size {
     }
 }
 
+/// Zielrechteck eines `iw × ih`-Bildes in `dst` (zentriert).
+pub(crate) fn fit_rect(dst: Rect, iw: f32, ih: f32, fit: ImageFit) -> Rect {
+    if iw <= 0.0 || ih <= 0.0 || dst.w <= 0.0 || dst.h <= 0.0 || fit == ImageFit::Fill {
+        return dst;
+    }
+    let scale = match fit {
+        ImageFit::Cover => (dst.w / iw).max(dst.h / ih),
+        ImageFit::Contain => (dst.w / iw).min(dst.h / ih),
+        ImageFit::Fill => 1.0,
+    };
+    let (w, h) = (iw * scale, ih * scale);
+    Rect::new(dst.x + (dst.w - w) * 0.5, dst.y + (dst.h - h) * 0.5, w, h)
+}
+
+/// Auf ganze Pixel legen, solange nicht skaliert animiert wird (gestochen scharf bei 1:1).
+pub(crate) fn snap(r: Rect, animating_scale: bool) -> Rect {
+    if animating_scale {
+        return r;
+    }
+    let (x, y) = (r.x.round(), r.y.round());
+    Rect::new(x, y, (r.x + r.w).round() - x, (r.y + r.h).round() - y)
+}
+
+// ------------------------------------------------------------------ Zeichnen
+
+/// Alles Nötige zum Zeichnen eines Bild-Elements.
+pub(crate) struct ImagePaint<'a> {
+    pub id: u64,
+    pub spec: &'a ImageSpec,
+    pub xf: &'a Transform,
+    /// Inhaltsfläche im Layout (pt, ohne Transform).
+    pub inner: Rect,
+    /// Elementfläche (physische Pixel) – für Platzhalter und Beschnitt.
+    pub pr: Rect,
+    pub radii: Corners,
+    pub smoothing: f32,
+    pub clip: Clip,
+    pub opacity: f32,
+    /// Für `currentColor` in SVGs.
+    #[cfg_attr(not(feature = "svg"), allow(dead_code))]
+    pub text_color: Color,
+}
+
+pub(crate) fn paint_image(cx: &mut PaintCx, p: ImagePaint) {
+    let s = cx.scale;
+    let img_clip = Clip { rect: p.pr.intersect(&p.clip.rect), radius: p.radii.max() };
+    let boxr = p.xf.apply_rect(&p.inner).scale(s);
+    let scaling = (p.xf.scale - 1.0).abs() > 1e-4;
+    match &p.spec.src {
+        Src::Raster { key, input, ready, relayout } => {
+            let (img, fade) = match ready {
+                Some(img) => (img.clone(), 1.0),
+                None => {
+                    let Some(input) = input else { return };
+                    match crate::image_cache::request(*key, input, *relayout, cx.now) {
+                        State::Ready { img, ready_at } => {
+                            let t = ready_at.map_or(1.0, |r| {
+                                cx.now.saturating_duration_since(r).as_secs_f32() / FADE.as_secs_f32()
+                            });
+                            (img, t.min(1.0))
+                        }
+                        State::Pending => {
+                            placeholder(cx, &p, 1.0, true);
+                            return;
+                        }
+                        State::Failed(_) => {
+                            placeholder(cx, &p, 1.0, false);
+                            return;
+                        }
+                    }
+                }
+            };
+            let dst = snap(fit_rect(boxr, img.width as f32, img.height as f32, p.spec.fit), scaling);
+            let fi = frame_index(cx, p.id, p.spec, &img);
+            let mask = p.spec.tint.is_some();
+            // Passende Mip-Stufe – oder eine kleinere, wenn der Frame sein Atlas-Budget schon aufgebraucht hat.
+            let levels = &img.frames[0].levels;
+            let mut li = img.level_for(dst.w, dst.h);
+            while li + 1 < levels.len() && !reserve_atlas(cx.now, levels[li].w, levels[li].h, !mask) {
+                li += 1;
+            }
+            let entry = if img.animated() {
+                anim_entry(cx.atlas, hash_of(&(TAG_ANIM, *key, li, p.id, mask)), &img, fi, li, mask, cx.now)
+            } else {
+                let level = &img.frames[0].levels[li];
+                cx.atlas.get_or_insert(hash_of(&(TAG_ATLAS, *key, li, mask)), || Some(bitmap(level, mask)))
+            };
+            let a = ease_out(fade);
+            if a < 1.0 {
+                placeholder(cx, &p, 1.0 - a, false);
+                cx.animating = true;
+            }
+            if let Some(e) = entry {
+                let color = p.spec.tint.unwrap_or(Color::WHITE).fade(p.opacity * a);
+                cx.scene.glyph(dst, inner_uv(&e), color, !mask, img_clip);
+            }
+        }
+        #[cfg(feature = "svg")]
+        Src::Svg(doc) => {
+            let layout_px = Rect::new(boxr.x, boxr.y, p.inner.w * s, p.inner.h * s);
+            crate::svg::paint_doc(cx, doc, p.spec, boxr, layout_px, scaling, img_clip, p.opacity, p.text_color);
+        }
+        Src::Broken => placeholder(cx, &p, 1.0, false),
+    }
+}
+
+fn ease_out(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    1.0 - (1.0 - t).powi(3)
+}
+
+/// Ruhige Fläche in `muted` – beim Laden sanft pulsierend.
+fn placeholder(cx: &mut PaintCx, p: &ImagePaint, alpha: f32, pulse: bool) {
+    let mut a = alpha * p.opacity;
+    if pulse {
+        a *= 0.55 + 0.45 * (cx.time * 3.2).sin().abs();
+        cx.animating = true;
+    }
+    if a <= 0.002 || p.pr.is_empty() {
+        return;
+    }
+    let c = cx.theme.muted.fade(a);
+    cx.scene.quad(p.pr, p.radii, p.smoothing, Fill::Solid(c), 0.0, Color::TRANSPARENT, p.clip);
+}
+
+/// Pixel einer Mip-Stufe für den Atlas: mit Rand ([`padded`]), als Maske nur Alpha.
+fn pixels(level: &crate::image_cache::Level, mask: bool) -> Vec<u8> {
+    if mask {
+        let a: Vec<u8> = level.px.chunks_exact(4).map(|p| p[3]).collect();
+        decode::pad_edges(level.w, level.h, &a, 1)
+    } else {
+        decode::pad_edges(level.w, level.h, &level.px, 4)
+    }
+}
+
+fn bitmap(level: &crate::image_cache::Level, mask: bool) -> GlyphBitmap {
+    GlyphBitmap { left: 0, top: 0, width: level.w + 2, height: level.h + 2, color: !mask, data: pixels(level, mask) }
+}
+
+/// Atlas-Bitmap mit einem Pixel wiederholtem Rand – gezeichnet wird mit [`inner_uv`].
+#[cfg(feature = "svg")]
+pub(crate) fn padded(w: u32, h: u32, data: &[u8], color: bool) -> GlyphBitmap {
+    let data = decode::pad_edges(w, h, data, if color { 4 } else { 1 });
+    GlyphBitmap { left: 0, top: 0, width: w + 2, height: h + 2, color, data }
+}
+
+/// UV des Inhalts eines gepolsterten Atlas-Eintrags (ohne den wiederholten Rand).
+pub(crate) fn inner_uv(e: &AtlasEntry) -> [f32; 4] {
+    let (fx, fy) = (e.uv[2] / e.width.max(1) as f32, e.uv[3] / e.height.max(1) as f32);
+    [e.uv[0] + fx, e.uv[1] + fy, e.uv[2] - 2.0 * fx, e.uv[3] - 2.0 * fy]
+}
+
+/// Abspielzustand je Element: Start und – angehalten – erreichte Zeit.
+struct Playback {
+    start: Instant,
+    paused_at: Option<Duration>,
+    seen: Instant,
+}
+
+/// Aktueller Frame; weckt die UI genau zum nächsten Wechsel (kein Dauer-Rendern, unsichtbar = nichts).
+fn frame_index(cx: &mut PaintCx, id: u64, spec: &ImageSpec, img: &Decoded) -> usize {
+    if !img.animated() {
+        return 0;
+    }
+    if let Some(n) = spec.frame {
+        return n as usize % img.frames.len();
+    }
+    let now = cx.now;
+    let playing = spec.playing && !crate::ui::window_metrics().reduce_motion;
+    let (fi, next) = PLAYBACK.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.len() > 256 {
+            m.retain(|_, p| now.saturating_duration_since(p.seen) < Duration::from_secs(30));
+        }
+        let pb = m.entry(id).or_insert(Playback { start: now, paused_at: None, seen: now });
+        pb.seen = now;
+        let elapsed = match (playing, pb.paused_at) {
+            (true, Some(at)) => {
+                pb.start = now - at;
+                pb.paused_at = None;
+                at
+            }
+            (true, None) => now.saturating_duration_since(pb.start),
+            (false, Some(at)) => at,
+            (false, None) => {
+                let at = now.saturating_duration_since(pb.start);
+                pb.paused_at = Some(at);
+                at
+            }
+        };
+        let (fi, next) = img.frame_at(elapsed.as_millis() as u64);
+        (fi, if playing { next } else { None })
+    });
+    if let Some(ms) = next {
+        let t = now + Duration::from_millis(ms.max(1));
+        cx.wakeup = Some(cx.wakeup.map_or(t, |w| w.min(t)));
+    }
+    fi
+}
+
+/// Ein Atlas-Platz je animiertem Element: neuer Frame = Pixel an Ort und Stelle ersetzen.
+fn anim_entry(
+    atlas: &mut GlyphAtlas,
+    slot: u64,
+    img: &Decoded,
+    fi: usize,
+    li: usize,
+    mask: bool,
+    now: Instant,
+) -> Option<AtlasEntry> {
+    let level = &img.frames[fi].levels[li];
+    let shown = ANIM_SLOTS.with(|s| s.borrow().get(&slot).map(|(f, _)| *f));
+    if shown != Some(fi) {
+        // Fehlt der Platz (neu oder Atlas geleert), legt `get_or_insert` ihn mit diesem Frame an.
+        let _ = atlas.update(slot, pixels(level, mask));
+    }
+    ANIM_SLOTS.with(|s| {
+        let mut s = s.borrow_mut();
+        if s.len() > 256 {
+            s.retain(|_, (_, seen)| now.saturating_duration_since(*seen) < Duration::from_secs(30));
+        }
+        s.insert(slot, (fi, now));
+    });
+    atlas.get_or_insert(slot, || Some(bitmap(level, mask)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::decode::tests::png_bytes;
 
-    fn png_bytes(w: u32, h: u32) -> Vec<u8> {
-        let mut out = Vec::new();
-        {
-            let mut enc = png::Encoder::new(&mut out, w, h);
-            enc.set_color(png::ColorType::Rgb);
-            enc.set_depth(png::BitDepth::Eight);
-            let mut wr = enc.write_header().unwrap();
-            let data: Vec<u8> = (0..w * h).flat_map(|i| [(i % 256) as u8, 40, 200]).collect();
-            wr.write_image_data(&data).unwrap();
-        }
-        out
+    #[test]
+    fn fit_math_covers_contains_and_fills() {
+        let dst = Rect::new(10.0, 20.0, 200.0, 100.0);
+        // 100×100-Bild: Cover füllt die Breite (200×200, oben/unten abgeschnitten).
+        assert_eq!(fit_rect(dst, 100.0, 100.0, ImageFit::Cover), Rect::new(10.0, -30.0, 200.0, 200.0));
+        // Contain passt die Höhe ein (100×100, mittig).
+        assert_eq!(fit_rect(dst, 100.0, 100.0, ImageFit::Contain), Rect::new(60.0, 20.0, 100.0, 100.0));
+        assert_eq!(fit_rect(dst, 100.0, 100.0, ImageFit::Fill), dst);
+        assert_eq!(fit_rect(dst, 0.0, 100.0, ImageFit::Cover), dst, "unbekannte Größe: ganze Fläche");
+        assert_eq!(snap(Rect::new(10.4, 20.6, 99.5, 50.2), false), Rect::new(10.0, 21.0, 100.0, 50.0));
+        assert_eq!(snap(Rect::new(10.4, 20.6, 99.5, 50.2), true), Rect::new(10.4, 20.6, 99.5, 50.2));
     }
 
     #[test]
-    fn decodes_png_and_downscales_large_images() {
-        let small = decode_image(&png_bytes(8, 4)).unwrap();
-        assert_eq!((small.width, small.height), (8, 4));
-        assert_eq!(&small.rgba[..4], &[0, 40, 200, 255]);
-        let big = decode_image(&png_bytes(2400, 1200)).unwrap();
-        assert_eq!((big.width, big.height), (1000, 500));
+    fn natural_size_and_aspect_come_from_the_header() {
+        let png: &'static [u8] = Box::leak(png_bytes(300, 150).into_boxed_slice());
+        let e = image_bytes(png);
+        let Kind::Image(spec) = &e.kind else { panic!() };
+        assert_eq!(spec.natural, (300.0, 150.0));
+        assert_eq!(e.layout.aspect, Some(2.0), "`.w(x)` allein → Höhe folgt");
+        assert_eq!(intrinsic_size(spec, Size::new(120.0, f32::INFINITY)), Size::new(120.0, 60.0));
+        assert_eq!(intrinsic_size(spec, Size::new(f32::INFINITY, f32::INFINITY)), Size::new(300.0, 150.0));
+        let big: &'static [u8] = Box::leak(png_bytes(3000, 1000).into_boxed_slice());
+        let Kind::Image(spec) = &image_bytes(big).kind else { panic!() };
+        assert_eq!(spec.natural, (1000.0, 333.0), "wie nach dem Verkleinern");
+    }
+
+    #[test]
+    fn rgba_content_is_the_key() {
+        let a: Arc<[u8]> = vec![255u8; 2 * 2 * 4].into();
+        let b: Arc<[u8]> = vec![255u8; 2 * 2 * 4].into();
+        let c: Arc<[u8]> = vec![0u8; 2 * 2 * 4].into();
+        let key = |e: &Element| match &e.kind {
+            Kind::Image(ImageSpec { src: Src::Raster { key, .. }, .. }) => *key,
+            _ => panic!(),
+        };
+        let ka = key(&image_rgba(2, 2, a.clone()));
+        assert_eq!(ka, key(&image_rgba(2, 2, a)), "gleiche Allokation");
+        assert_eq!(ka, key(&image_rgba(2, 2, b)), "gleicher Inhalt, andere Allokation");
+        assert_ne!(ka, key(&image_rgba(2, 2, c)), "anderer Inhalt");
+        assert_ne!(ka, key(&image_rgba(1, 4, vec![255u8; 16])), "andere Form");
+        let short = image_rgba(4, 4, vec![0u8; 3]);
+        assert!(matches!(&short.kind, Kind::Image(ImageSpec { src: Src::Broken, .. })));
+    }
+
+    #[test]
+    fn decode_image_matches_image_rgba() {
+        let d = decode_image(&png_bytes(5, 3)).unwrap();
+        assert_eq!((d.width, d.height, d.rgba.len()), (5, 3, 60));
+        let Kind::Image(spec) = &image_rgba(d.width, d.height, d.rgba).kind else { panic!() };
+        assert_eq!(spec.natural, (5.0, 3.0));
         assert!(decode_image(b"GIF89a").is_err());
     }
 
-    #[cfg(feature = "jpeg")]
     #[test]
-    fn decodes_jpeg() {
-        const JPG: &[u8] = include_bytes!("testdata/tiny.jpg");
-        let img = decode_image(JPG).unwrap();
-        assert_eq!((img.width, img.height), (16, 8));
-        assert_eq!(img.rgba.len(), 16 * 8 * 4);
-        assert_eq!(img.rgba[3], 255);
+    fn builders_set_fit_tint_and_playback() {
+        let png: &'static [u8] = Box::leak(png_bytes(4, 4).into_boxed_slice());
+        let e = image_bytes(png).fit(ImageFit::Contain).tint(Color::BLACK).playing(false).image_frame(3);
+        let Kind::Image(s) = &e.kind else { panic!() };
+        assert_eq!((s.fit, s.tint, s.playing, s.frame), (ImageFit::Contain, Some(Color::BLACK), false, Some(3)));
+        // Auf anderen Elementen wirkungslos.
+        let _ = crate::element::col().fit(ImageFit::Fill).tint(Color::WHITE);
+    }
+
+    #[test]
+    fn broken_images_report_once() {
+        let n = std::rc::Rc::new(Cell::new(0));
+        let seen = n.clone();
+        crate::ui::set_error_hook(move |_| seen.set(seen.get() + 1));
+        for _ in 0..3 {
+            let e = image_rgba(4, 4, vec![0u8; 3]); // jeder Rebuild baut das Element neu
+            assert!(matches!(&e.kind, Kind::Image(ImageSpec { src: Src::Broken, .. })));
+        }
+        assert_eq!(n.get(), 1, "derselbe Fehler nur einmal an den Hook");
+        let _ = image_rgba(5, 5, vec![0u8; 3]);
+        assert_eq!(n.get(), 2, "ein anderer Fehler wird gemeldet");
+    }
+
+    #[test]
+    fn atlas_budget_is_per_frame_and_per_side() {
+        let (t0, t1) = (Instant::now(), Instant::now() + Duration::from_millis(16));
+        // Ein Viertel der Farbseite passt zweimal, ein drittes Mal nicht mehr (Budget: die Hälfte).
+        let q = COLOR_ATLAS_SIZE / 2 - 2;
+        assert!(reserve_atlas(t0, q, q, true));
+        assert!(reserve_atlas(t0, q, q, true));
+        assert!(!reserve_atlas(t0, q, q, true), "Budget des Frames erschöpft");
+        assert!(reserve_atlas(t0, 16, 16, false), "die Maskenseite zählt getrennt");
+        assert!(reserve_atlas(t1, q, q, true), "neuer Frame, neues Budget");
+    }
+
+    #[cfg(feature = "gif")]
+    #[test]
+    fn animations_only_wake_while_visible_and_playing() {
+        use crate::element::{col, div, scroll};
+        use crate::ui::{Cx, Ui};
+        use velt_render::Scene;
+
+        let gif = crate::decode::tests::gif_bytes(&[[255, 0, 0], [0, 255, 0]], 10, gif::Repeat::Infinite);
+        let gif: &'static [u8] = Box::leak(gif.into_boxed_slice());
+        // Nächstes Wecken (relativ zu jetzt) nach zwei Frames.
+        let wake = |playing: bool, hidden: bool| {
+            let mut ui = Ui::new(velt_text::TextSystem::new_fast());
+            ui.fixed_dt = Some(1.0 / 60.0);
+            ui.set_viewport(Size::new(400.0, 300.0), 2.0);
+            let (mut scene, mut atlas) = (Scene::new(), GlyphAtlas::new());
+            let mut view = move |_: &mut Cx| {
+                let img = image_bytes(gif).size(40.0, 20.0).playing(playing);
+                if hidden {
+                    // Weit unterhalb des sichtbaren Scrollbereichs.
+                    col().full().child(scroll().w(200.0).h(100.0).child(col().child(div().h(500.0)).child(img)))
+                } else {
+                    col().full().child(img)
+                }
+            };
+            ui.frame(&mut view, &mut scene, &mut atlas);
+            ui.frame(&mut view, &mut scene, &mut atlas);
+            let now = Instant::now();
+            ui.next_wakeup().map(|t| t.saturating_duration_since(now))
+        };
+        let next = wake(true, false).expect("spielt: weckt zum nächsten Frame");
+        assert!(next <= Duration::from_millis(100), "Frame dauert 100 ms: {next:?}");
+        assert_eq!(wake(false, false), None, "angehalten: kein Wecken");
+        assert_eq!(wake(true, true), None, "unsichtbar: kein Wecken");
     }
 }

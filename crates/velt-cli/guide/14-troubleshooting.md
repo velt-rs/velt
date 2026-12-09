@@ -114,6 +114,11 @@ Elements are built, not cloned. Call the function that builds them twice.
 Feature-gated: add `features = ["cloud"]`, `["updater"]` or `["secrets"]` to the `velt`
 dependency.
 
+### "cannot find function `svg`" (or `lucide`, `VectorPath`, `Stroke`)
+
+Feature-gated as well: `svg`, `icons` and `vector`, or all media features at once with
+`features = ["media"]`.
+
 ## Runtime mistakes
 
 | Symptom | Cause | Fix |
@@ -138,6 +143,9 @@ dependency.
 | Other shortcuts stop working | an `on_key` handler returns `true` for keys it ignores | return `false` for unhandled keys |
 | Handler panicked, red banner appears | panic caught by Velt | read stderr or `set_error_hook`; keep `panic = "unwind"` in release |
 | Window stays blank on Linux | no Vulkan driver | install the GPU's Vulkan driver (`mesa-vulkan-drivers`) |
+| An image stays an empty gray box | it could not be decoded — the red banner says why (often GIF, WebP or SVG without its feature) | enable `gif`, `webp` or `svg`, or convert the file (AVIF, HEIC, BMP and TIFF are not supported) |
+| Text inside an SVG is missing | SVG `<text>` is not rendered | convert text to paths when exporting the SVG |
+| A large photo looks soft | images are limited to 1000 px per side, and a frame with many large images falls back to smaller mip levels | use SVG for large artwork; show fewer full-size images at once |
 
 ### Headless runs
 
@@ -166,8 +174,12 @@ not:
 - **Debug builds**: text shaping is slow at `opt-level = 0`. Keep the
   `[profile.dev.package.swash] opt-level = 1` section from `velt new`, and measure with
   `--release`.
-- **Images**: `image_file`/`image_bytes` decode once and cache; don't create new RGBA buffers
-  every build (`image_rgba`) unless the pixels changed.
+- **Images**: images decode once in the background and stay cached. `image_rgba` and
+  `image_data` use their content as the key: passing the same `Arc<[u8]>` again is free,
+  a new `Vec` with the same bytes costs one hash per build — keep large buffers in an `Arc`.
+  Animated GIF/WebP wake the UI only when a frame changes; `.playing(false)` stops them.
+- **Animated vector paths**: a `VectorPath` that changes every frame is rasterized every
+  frame. For charts with many points, `c.polyline` / `c.smooth_curve` are cheaper.
 
 Measuring: the inspector (⌘⇧I / Ctrl+Shift+I / F12) shows fps, CPU time per frame and the build/layout/paint split;
 `VELT_TRACE=1` prints startup timings; `VELT_BENCH=5` runs the app for five seconds and prints

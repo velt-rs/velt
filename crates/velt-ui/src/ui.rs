@@ -476,6 +476,8 @@ impl Ui {
         self.last_frame = Some(now);
         self.needs_paint = false;
         devtools_impl::before_frame(self);
+        // Headless/Tests: Bilder synchron dekodieren – der erste Screenshot zeigt sie schon.
+        crate::image_cache::set_sync(self.fixed_dt.is_some());
         WANT_FRAME.with(|w| w.set(false));
         if TOGGLE_INSPECTOR.with(|t| t.replace(false)) {
             self.inspector = !self.inspector;

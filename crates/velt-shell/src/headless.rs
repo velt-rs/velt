@@ -179,7 +179,10 @@ impl Host for Offscreen {
         }
         self.ui.frame(&mut *self.view, &mut self.scene, &mut self.renderer.atlas);
         if self.renderer.atlas.take_overflow() {
+            // Wie im Fenster: Atlas leeren und den Frame gleich nochmal zeichnen – sonst zeigte
+            // die Szene auf Atlas-Plätze, deren Pixel mit dem Leeren verworfen wurden.
             self.renderer.atlas.clear();
+            self.ui.frame(&mut *self.view, &mut self.scene, &mut self.renderer.atlas);
         }
         let t = Instant::now();
         let stats = self.renderer.render(&self.scene, &self.target, self.w, self.h);

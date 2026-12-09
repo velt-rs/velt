@@ -2,6 +2,8 @@
 //!
 //! Werden direkt als feine GPU-Primitive gezeichnet – null Font-Abhängigkeit,
 //! bei jeder Größe und DPI gestochen scharf, übernehmen automatisch die Textfarbe.
+//! Dazu kommen SVG-Icons ([`Icon::Svg`]): eigene über `Icon::svg` (Feature `svg`) und das
+//! ganze Lucide-Set über `lucide::…` (Feature `icons`).
 
 use velt_core::{Color, Corners, Point, Rect};
 use velt_render::{Clip, Fill, Scene};
@@ -42,6 +44,46 @@ pub enum Icon {
     ExternalLink,
     MoreHorizontal,
     Loader,
+    /// SVG-Icon: eigenes über `Icon::svg(name, quelle)` (Feature `svg`) oder aus dem
+    /// Lucide-Set über `lucide::house()` usw. (Feature `icons`).
+    Svg(SvgIcon),
+}
+
+/// Quelle eines SVG-Icons (`'static`, einmal geparst, je Pixelgröße einmal gerastert).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SvgIcon {
+    name: &'static str,
+    src: &'static str,
+    /// Nur der Inhalt eines Lucide-`<svg>` (24×24, Strich in `currentColor`, Breite aus `.icon_stroke`).
+    lucide: bool,
+}
+
+impl SvgIcon {
+    /// Name des Icons (z. B. `"house"`) – für Fehlermeldungen und Tests.
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// Lucide-Icon aus dem Inhalt seines `<svg>`-Elements (generiert in `lucide`).
+    #[cfg(any(feature = "icons", all(test, feature = "svg")))]
+    pub(crate) const fn lucide(name: &'static str, body: &'static str) -> Self {
+        SvgIcon { name, src: body, lucide: true }
+    }
+
+    #[cfg_attr(not(feature = "svg"), allow(dead_code))]
+    pub(crate) fn source(&self) -> (&'static str, bool) {
+        (self.src, self.lucide)
+    }
+}
+
+impl Icon {
+    /// Eigenes SVG als Icon, z. B. `icon(Icon::svg("logo", include_str!("logo.svg")))`:
+    /// quadratisch eingepasst, `currentColor` = Textfarbe. Einfarbige SVGs (nur `currentColor`)
+    /// folgen Farbe, Hover und Theme ohne neues Rastern.
+    #[cfg(feature = "svg")]
+    pub const fn svg(name: &'static str, source: &'static str) -> Icon {
+        Icon::Svg(SvgIcon { name, src: source, lucide: false })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -334,5 +376,7 @@ pub(crate) fn paint_icon(
                 );
             }
         }
+        // Über den Atlas gezeichnet (`svg::paint_icon`), nicht aus GPU-Primitiven.
+        Icon::Svg(_) => {}
     }
 }

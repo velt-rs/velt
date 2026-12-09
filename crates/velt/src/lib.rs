@@ -68,6 +68,7 @@
 //! | [Recipes](guide::recipes) | 20+ copy-paste solutions |
 //! | [Troubleshooting](guide::troubleshooting) | Compiler errors, runtime mistakes, performance |
 //! | [API index](guide::api_index) | Every prelude item in one line |
+//! | [Images and vector graphics](guide::images_and_vector) | PNG/JPEG/GIF/WebP, SVG, Lucide icons, vector paths |
 //!
 //! ## Crate features
 //!
@@ -78,7 +79,13 @@
 //! | `cloud` | no | `cloud::http_get`, `cloud::http_post_json`, JSON prefs (`cloud::pref_get_str` …) |
 //! | `updater` | no | Signed Ed25519 + bsdiff delta updater (`App::updater`, `update_status()` …) |
 //! | `secrets` | no | API keys and tokens in the OS keychain (`velt::secrets`) |
-//! | `full` | no | `cloud` + `updater` + `secrets` |
+//! | `vector` | no | Vector paths in `canvas` (`VectorPath`, `fill_path`, `stroke_path`) |
+//! | `svg` | no | `svg(…)`, `svg_file(…)`, SVG in `image_*`, own SVG icons (`Icon::svg`); includes `vector` |
+//! | `icons` | no | The Lucide icon set (2000+ icons) as `lucide::house()` …; includes `svg` |
+//! | `gif` | no | GIF images, animated ones included |
+//! | `webp` | no | WebP images (lossy, lossless, animated) |
+//! | `media` | no | `svg` + `icons` + `gif` + `webp` |
+//! | `full` | no | `cloud` + `updater` + `secrets` + `media` |
 //!
 //! ## Crate map
 //!
@@ -129,7 +136,15 @@ pub mod prelude {
         set_auto_download, update_configured, update_current_version, update_status,
     };
     pub use velt_text::{FontFamily, TextAlign};
-    pub use velt_ui::{A11yAction, A11yNode, A11yTree, Role, image_bytes, image_file, report_error, set_error_hook};
+    pub use velt_ui::{A11yAction, A11yNode, A11yTree, Role, report_error, set_error_hook};
+    // Bilder & Vektorgrafik.
+    #[cfg(feature = "icons")]
+    pub use velt_ui::lucide;
+    #[cfg(feature = "vector")]
+    pub use velt_ui::{Stroke, StrokeCap, StrokeJoin, VectorPath};
+    pub use velt_ui::{image_bytes, image_data, image_file, image_loader};
+    #[cfg(feature = "svg")]
+    pub use velt_ui::{svg, svg_bytes, svg_file};
     // Navigation, Formulare & Übersetzungen.
     pub use velt_ui::i18n;
     pub use velt_ui::t;
@@ -212,5 +227,19 @@ macro_rules! __doc_secrets {
 #[macro_export]
 #[cfg(not(feature = "secrets"))]
 macro_rules! __doc_secrets {
+    ($($t:tt)*) => {};
+}
+
+#[doc(hidden)]
+#[macro_export]
+#[cfg(feature = "media")]
+macro_rules! __doc_media {
+    ($($t:tt)*) => { $($t)* };
+}
+
+#[doc(hidden)]
+#[macro_export]
+#[cfg(not(feature = "media"))]
+macro_rules! __doc_media {
     ($($t:tt)*) => {};
 }

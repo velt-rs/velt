@@ -13,12 +13,14 @@ pub mod charts;
 /// Zwischenablage (Text) – `clipboard::get()` / `clipboard::set(..)`.
 pub mod clipboard;
 mod component;
+mod decode;
 pub mod devtools;
 mod element;
 pub mod form;
 pub mod i18n;
 mod icons;
 mod image;
+mod image_cache;
 mod input;
 mod inspector;
 mod layout;
@@ -31,11 +33,20 @@ pub mod router;
 mod scroll_handle;
 mod state;
 mod style;
+#[cfg(feature = "svg")]
+mod svg;
 mod theme;
 mod tw;
 mod tw_palette;
 mod ui;
+#[cfg(feature = "vector")]
+mod vector;
 pub mod widgets;
+
+/// Lucide-Icons (ISC-Lizenz, <https://lucide.dev>) als `Icon`: `icon(lucide::house())`.
+/// Feature `icons`; nur die benutzten Icons landen im Binary.
+#[cfg(feature = "icons")]
+pub mod lucide;
 
 pub use a11y::{A11yAction, A11yNode, A11yTree, Role};
 pub use charts::{area_chart, bar_chart, donut_chart, line_chart, ring_gauge, sparkline_curve};
@@ -47,8 +58,11 @@ pub use element::{
 };
 pub use form::{Form, Rule, form_valid, use_form, validate};
 pub use i18n::{format_number, locale, set_locale, tr, tr_n};
-pub use icons::{Icon, IconSpec, icon};
-pub use image::{DecodedImage, ImageFit, ImageSpec, MAX_IMAGE_PX, decode_image, image_bytes, image_file, image_rgba};
+pub use icons::{Icon, IconSpec, SvgIcon, icon};
+pub use image::{
+    DecodedImage, ImageFit, ImageSpec, MAX_IMAGE_PX, decode_image, image_bytes, image_cache_usage, image_data,
+    image_file, image_loader, image_rgba, set_image_cache_budget,
+};
 pub use input::{
     ControlsSide, DragPhase, EventCx, Key, KeyEvent, Modifiers, MouseButton, ScrollPhase, WindowAction, WindowMetrics,
 };
@@ -61,6 +75,8 @@ pub use style::{
     Align, Background, Cursor, Direction, Effect, Glass, HAIRLINE, Inset, Justify, LayoutStyle, Length, Shadow,
     TextProps, TextTransform, Visual, sides,
 };
+#[cfg(feature = "svg")]
+pub use svg::{svg, svg_bytes, svg_file};
 pub use theme::{
     BaseColor, Theme, ThemeMode, base_color, is_dark, palette, parse_css_color, set_base_color, set_dark,
     set_system_dark, set_system_dark_instant, set_theme, set_theme_instant, set_theme_mode, set_theme_recipe,
@@ -70,6 +86,8 @@ pub use ui::{
     Cx, FrameStats, Ui, report_error, request_frame, request_rebuild, set_error_hook, set_timeout, toggle_inspector,
     window_action, window_metrics,
 };
+#[cfg(feature = "vector")]
+pub use vector::{Stroke, StrokeCap, StrokeJoin, VectorPath};
 
 #[cfg(test)]
 mod hot_registry_tests {

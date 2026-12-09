@@ -1,6 +1,6 @@
 # API index
 
-> Every item in `velt::prelude` with a one-line description, grouped by topic. Items marked *kit* need the default `kit` feature, *updater* the `updater` feature.
+> Every item in `velt::prelude` with a one-line description, grouped by topic. Items marked *kit* need the default `kit` feature, *updater*, *vector*, *svg* and *icons* the feature of that name.
 
 `use velt::prelude::*;` brings all of these into scope. Signatures and details are on the
 item pages of the API reference; the chapters linked per group explain how the pieces fit.
@@ -24,7 +24,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `FrameStats` | timings of the last frame (build, layout, paint, fps) |
 | `report_error(msg)` | show an error banner and pass the message to the error hook |
 | `set_error_hook(f)` | receive every caught panic and reported error (logging) |
-| `cloud` | module: `spawn_bg`, and with feature `cloud`: `http_get`, `http_post_json`, `pref_*`, `prefs_*` |
+| `cloud` | module: `spawn_bg`, and with feature `cloud`: `http_get`, `http_get_bytes`, `http_post_json`, `image_url`, `pref_*`, `prefs_*` |
 | `os` | module: native file dialogs, `open_path`, dropped files, `haptic` |
 
 ## State and hooks
@@ -232,10 +232,16 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `glyph(g, size, color)` | *kit* extra icon (folder, file, trash, user, mail …) |
 | `Glyph` | *kit* the extra icon set |
 | `Symbol` | *kit* an `Icon` or a `Glyph` (parameters take `impl Into<Symbol>`) |
-| `image_file(path)` | PNG/JPEG from disk, reloaded when the file changes |
-| `image_bytes(bytes)` | embedded PNG/JPEG (`include_bytes!`) |
-| `image_rgba(id, w, h, pixels)` | image from raw RGBA8 pixels (`Arc<Vec<u8>>`, `id` identifies the content) |
-| `ImageFit` | how an image fills its box |
+| `image_file(path)` | image from disk (PNG, JPEG; GIF, WebP, SVG with their features), reloaded when the file changes |
+| `image_bytes(bytes)` | embedded image (`include_bytes!`) |
+| `image_data(bytes)` | encoded image bytes from memory (`Vec<u8>`, `Arc<[u8]>` …); the content is the key |
+| `image_rgba(w, h, pixels)` | image from raw RGBA8 pixels; the content is the key |
+| `image_loader(key, load)` | image from a slow source, loaded on a worker thread behind a placeholder |
+| `ImageFit` | how an image fills its box: `.fit(ImageFit::Cover / Contain / Fill)`; also `.tint(..)`, `.playing(..)`, `.image_frame(n)` |
+| `svg(source)`, `svg_bytes(bytes)`, `svg_file(path)` | *svg* SVG image, rasterized at the size on screen |
+| `lucide` | *icons* the Lucide icon set: `icon(lucide::house())` |
+| `VectorPath` | *vector* lines, Béziers, arcs and shapes for `c.fill_path` / `c.stroke_path` in `canvas` |
+| `Stroke`, `StrokeCap`, `StrokeJoin` | *vector* stroke width, caps, joins and dashes |
 
 ## Cards and layout helpers
 
@@ -418,6 +424,8 @@ item pages of the API reference; the chapters linked per group explain how the p
 ## Outside the prelude
 
 `velt::ui::clipboard` (`set`, `get`), `velt::ui::raw_input` (unstyled text field),
-`velt::ui::form::parse_number`, `velt::secrets` (feature `secrets`), `velt::update`
+`velt::ui::form::parse_number`, `velt::ui::decode_image` (pixels of an encoded image),
+`velt::ui::set_image_cache_budget` and `velt::ui::image_cache_usage` (image memory),
+`velt::secrets` (feature `secrets`), `velt::update`
 (feature `updater`: the low-level update crate), `velt::kit` (the whole component kit),
 and the engine crates `velt::core`, `velt::ui`, `velt::render`, `velt::text_engine`.

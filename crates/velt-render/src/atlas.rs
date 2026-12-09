@@ -4,7 +4,8 @@
 use velt_core::FxHashMap;
 
 pub const MASK_ATLAS_SIZE: u32 = 2048;
-pub const COLOR_ATLAS_SIZE: u32 = 1024;
+/// 2048² RGBA (16 MB): Platz für Emoji, Bilder, farbige SVGs und Verläufe in Vektorpfaden.
+pub const COLOR_ATLAS_SIZE: u32 = 2048;
 const PAD: u32 = 1;
 
 /// Fertig gerasterte Glyphe.
@@ -147,6 +148,19 @@ impl GlyphAtlas {
         };
         self.map.insert(key, entry);
         entry
+    }
+
+    /// Überschreibt die Pixel eines vorhandenen Eintrags gleicher Größe an Ort und Stelle
+    /// (z. B. nächster GIF-Frame). `false`, wenn der Schlüssel fehlt oder `data` nicht passt.
+    pub fn update(&mut self, key: u64, data: Vec<u8>) -> bool {
+        let Some(Some(e)) = self.map.get(&key).copied() else { return false };
+        let (bpp, size) = if e.color { (4, COLOR_ATLAS_SIZE) } else { (1, MASK_ATLAS_SIZE) };
+        if data.len() != (e.width * e.height) as usize * bpp {
+            return false;
+        }
+        let (x, y) = ((e.uv[0] * size as f32).round() as u32, (e.uv[1] * size as f32).round() as u32);
+        self.uploads.push(Upload { color: e.color, x, y, w: e.width, h: e.height, data });
+        true
     }
 
     /// War der Atlas in diesem Frame voll? Dann leeren und neu zeichnen.

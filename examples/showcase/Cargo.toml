@@ -1,10 +1,10 @@
 [package]
 name = "showcase"
-description = "Velt Showcase – Komponenten, Motion, 1M-Liste, Typografie, Glas"
+description = "Velt Showcase – Komponenten, Motion, 1M-Liste, Typografie, Glas, Medien"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
 
 [dependencies]
-velt.workspace = true
+velt = { workspace = true, features = ["media"] }

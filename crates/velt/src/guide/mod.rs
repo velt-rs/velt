@@ -1,6 +1,6 @@
 //! # The Velt guide
 //!
-//! Everything you need to build desktop apps with Velt, in fifteen chapters. Every Rust sample is
+//! Everything you need to build desktop apps with Velt, chapter by chapter. Every Rust sample is
 //! compiled as a doctest, so the code you see here works with this exact version of Velt.
 //!
 //! New to Velt? Read [Quickstart](crate::guide::quickstart) and
@@ -24,6 +24,7 @@
 //! | 13 | [Recipes](crate::guide::recipes) | Copy-paste solutions for common app features |
 //! | 14 | [Troubleshooting](crate::guide::troubleshooting) | Compiler errors, runtime mistakes, performance pitfalls |
 //! | 15 | [API index](crate::guide::api_index) | Every item of `velt::prelude` with a one-line description |
+//! | 17 | [Images and vector graphics](crate::guide::images_and_vector) | PNG, JPEG, GIF, WebP, SVG, Lucide icons and vector paths in `canvas` |
 //!
 //! The same text is available offline with `velt docs`, and as one file for language models at
 //! <https://velt.edgarkessler.de/llms-full.txt>.
@@ -61,3 +62,4 @@ chapter!(packaging_and_updates, "12-packaging-and-updates.md");
 chapter!(recipes, "13-recipes.md");
 chapter!(troubleshooting, "14-troubleshooting.md");
 chapter!(api_index, "15-api-index.md");
+chapter!(images_and_vector, "17-images-and-vector.md");
