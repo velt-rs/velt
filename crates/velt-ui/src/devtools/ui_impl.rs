@@ -947,6 +947,8 @@ impl Ui {
     /// `use_state`-Hooks mit Aufrufstelle und übrige darstellbare Signals (höchstens `limit`).
     /// An Passwortfelder gebundene Werte und Namen wie `password`/`token` bleiben verborgen.
     pub fn devtools_state(&self, limit: usize) -> Json {
+        // Weitere Fenster: deren Hook-Zustand zeigen.
+        let _hooks = self.hooks.as_ref().map(crate::component::Parked::enter);
         let mut secure = HashSet::new();
         if let Some(root) = &self.root {
             collect_secure(root, &mut secure);
@@ -1009,6 +1011,7 @@ impl Ui {
 
     /// Performance: letzter Frame, Verteilung der CPU-Zeit, Zähler seit Start/Reset.
     pub fn devtools_perf(&self) -> Json {
+        let _hooks = self.hooks.as_ref().map(crate::component::Parked::enter);
         let s = &self.stats;
         let c = devtools::counters();
         let mut hist: Vec<f32> = self.history.iter().copied().collect();

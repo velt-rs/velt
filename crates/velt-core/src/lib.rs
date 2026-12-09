@@ -19,5 +19,6 @@ pub use geom::{Corners, Edges, Point, Rect, Size, Transform};
 pub use hash::{FxHashMap, combine, hash_of};
 pub use motion::{Animatable, Animated, Spring};
 pub use signal::{
-    Signal, begin_track, deps_changed, end_track, is_dirty, mark_dirty, record_deps, signal_count, take_dirty,
+    Signal, begin_track, deps_changed, dirty_epoch, end_track, is_dirty, mark_dirty, record_deps, signal_count,
+    take_dirty,
 };

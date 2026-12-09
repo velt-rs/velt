@@ -42,6 +42,7 @@ mod ui;
 #[cfg(feature = "vector")]
 mod vector;
 pub mod widgets;
+mod window;
 
 /// Lucide-Icons (ISC-Lizenz, <https://lucide.dev>) als `Icon`: `icon(lucide::house())`.
 /// Feature `icons`; nur die benutzten Icons landen im Binary.
@@ -89,6 +90,11 @@ pub use ui::{
 };
 #[cfg(feature = "vector")]
 pub use vector::{Stroke, StrokeCap, StrokeJoin, VectorPath};
+pub use window::{Window, WindowHandle, current_window, open_window};
+#[doc(hidden)]
+pub use window::{
+    WindowParts, WindowRequest, WindowView, has_window_requests, open_windows, take_window_requests, window_closed,
+};
 
 #[cfg(test)]
 mod hot_registry_tests {

@@ -49,6 +49,8 @@ impl Arena {
 thread_local! {
     static ARENA: RefCell<Arena> = const { RefCell::new(Arena { entries: Vec::new(), free: Vec::new(), live: 0 }) };
     static DIRTY: Cell<bool> = const { Cell::new(false) };
+    /// Zählt jedes `mark_dirty` – mehrere Fenster vergleichen je ihren zuletzt gebauten Stand.
+    static DIRTY_EPOCH: Cell<u64> = const { Cell::new(0) };
     static TRACK_STACK: RefCell<Vec<Vec<(u32, u64)>>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -108,10 +110,19 @@ fn record_read(idx: u32, ver: u64) {
     });
 }
 
-/// Markiert die UI als veraltet → nächster Frame baut den View neu.
+/// Markiert die UI als veraltet → nächster Frame baut den View neu (in jedem offenen Fenster).
 #[inline]
 pub fn mark_dirty() {
     DIRTY.with(|d| d.set(true));
+    DIRTY_EPOCH.with(|e| e.set(e.get().wrapping_add(1)));
+}
+
+/// Stand der Änderungen: steigt mit jedem [`mark_dirty`]. Jedes Fenster merkt sich den Stand, mit
+/// dem es zuletzt gebaut hat – anders als [`take_dirty`] verbraucht das Lesen nichts, mehrere
+/// Fenster sehen also dieselbe Änderung.
+#[inline]
+pub fn dirty_epoch() -> u64 {
+    DIRTY_EPOCH.with(|e| e.get())
 }
 
 /// Liefert und löscht das Dirty-Flag (von der Shell pro Frame aufgerufen).
@@ -123,6 +134,13 @@ pub fn take_dirty() -> bool {
 #[inline]
 pub fn is_dirty() -> bool {
     DIRTY.with(|d| d.get())
+}
+
+/// Gibt es die Signal-Arena dieses Threads noch? (Beim Abbau des Threads nicht mehr – wer dann
+/// Signals freigeben will, lässt es.)
+#[doc(hidden)]
+pub fn arena_alive() -> bool {
+    ARENA.try_with(|_| ()).is_ok()
 }
 
 /// Anzahl lebender Signals (Inspector, Tests, Suche nach Lecks).
