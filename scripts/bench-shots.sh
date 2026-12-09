@@ -40,7 +40,7 @@ render "$A" "$OUT/a"
 echo "Rendere B ($B) …" >&2
 render "$B" "$OUT/b"
 
-python3 -I - "$OUT/a" "$OUT/b" <<'PY'
+python3 -E - "$OUT/a" "$OUT/b" <<'PY'
 import sys, os
 from PIL import Image, ImageChops
 

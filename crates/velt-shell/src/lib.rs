@@ -623,10 +623,11 @@ impl Bench {
         let tq = |p: f32| thread_cpu[((thread_cpu.len() - 1) as f32 * p) as usize];
         let clock = if perf::has_thread_clock() { "Thread-CPU" } else { "Wanduhr (keine Thread-Uhr)" };
         eprintln!(
-            "  {clock} pro Frame: p50 {:.3} ms · p95 {:.3} · p99 {:.3}",
+            "  {clock} pro Frame: p50 {:.3} ms · p95 {:.3} · p99 {:.3} · max {:.3}",
             tq(0.5) as f32 / 1000.0,
             tq(0.95) as f32 / 1000.0,
-            tq(0.99) as f32 / 1000.0
+            tq(0.99) as f32 / 1000.0,
+            tq(1.0) as f32 / 1000.0
         );
         eprintln!("────────────────────────────────────────────────────────────");
         // Maschinenlesbar (scripts/bench.sh): eine Zeile, key=value.
@@ -634,11 +635,12 @@ impl Bench {
         let mem = perf::memory().unwrap_or_default();
         let rebuilt = self.samples.iter().filter(|s| s.rebuilt).count();
         eprintln!(
-            "velt-bench: frames={n} cpu_p50_us={} cpu_p95_us={} wall_p50_us={} wall_p95_us={} build_p50_us={} \
-             layout_p50_us={} paint_p50_us={} submit_p50_us={} rebuilt={rebuilt} elements={} instances={} \
-             draw_calls={} rss_kb={} footprint_kb={}",
+            "velt-bench: frames={n} cpu_p50_us={} cpu_p95_us={} cpu_max_us={} wall_p50_us={} wall_p95_us={} \
+             build_p50_us={} layout_p50_us={} paint_p50_us={} submit_p50_us={} rebuilt={rebuilt} elements={} \
+             instances={} draw_calls={} rss_kb={} footprint_kb={}",
             tq(0.5),
             tq(0.95),
+            tq(1.0),
             us(pct(0.5)),
             us(pct(0.95)),
             med(|s| s.build_us),
