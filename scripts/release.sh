@@ -2,9 +2,11 @@
 # Release-Werkzeug für Velt – Anleitung: docs/release.md
 #
 #   scripts/release.sh check [<version>] [--tag] [--no-package]
-#       Vorabprüfung: Repo-Slug (Cargo.toml ↔ install.sh/install.ps1), MSRV, Versionen der
-#       internen Abhängigkeiten, CHANGELOG-Abschnitt, Vorlagen im velt-cli-Paket und
-#       `cargo package` (baut jedes Crate so, wie crates.io es bekäme).
+#       Vorabprüfung: Repo-Slug (Cargo.toml ↔ install.sh/install.ps1), MSRV (Cargo.toml ↔
+#       Installer, Cloud-Setup, Guide), Versionen der internen Abhängigkeiten,
+#       CHANGELOG-Abschnitt, Guide-Kopien für `velt docs` und llms.txt (scripts/build-llms.sh
+#       --check), Vorlagen im velt-cli-Paket und `cargo package` (baut jedes Crate so, wie
+#       crates.io es bekäme).
 #       --tag: es ist das Release selbst (CHANGELOG-Datum gesetzt, Version = <version>).
 #   scripts/release.sh <version> [--no-tag] [--no-package] [--allow-dirty]
 #       Version setzen (Workspace + alle internen Abhängigkeiten + Cargo.lock), CHANGELOG
@@ -189,13 +191,17 @@ check() {
         fail "GitHub-Repo uneinheitlich: Cargo.toml '$slug', install.sh '$sh_repo', install.ps1 '$ps_repo'"
     fi
 
+    # MSRV: Installer, Cloud-Setup und Guide (Schnellstart) nennen dieselbe Version wie Cargo.toml.
     msrv=$(workspace_field rust-version)
     sh_msrv=$(sed -n 's/^MSRV="\([^"]*\)".*/\1/p' install.sh)
     ps_msrv=$(sed -n "s/^ *\$msrv = '\([^']*\)'.*/\1/p" install.ps1)
-    if [ -n "$msrv" ] && [ "$msrv" = "$sh_msrv" ] && [ "$msrv" = "$ps_msrv" ]; then
+    cs_msrv=$(sed -n 's/^MSRV="\([^"]*\)".*/\1/p' scripts/cloud-setup.sh)
+    gd_msrv=$(sed -n 's/^- Rust \([0-9.]*\) or newer.*/\1/p' crates/velt/src/guide/01-quickstart.md)
+    if [ -n "$msrv" ] && [ "$msrv" = "$sh_msrv" ] && [ "$msrv" = "$ps_msrv" ] &&
+        [ "$msrv" = "$cs_msrv" ] && [ "$msrv" = "$gd_msrv" ]; then
         ok "MSRV überall $msrv"
     else
-        fail "MSRV uneinheitlich: Cargo.toml '$msrv', install.sh '$sh_msrv', install.ps1 '$ps_msrv'"
+        fail "MSRV uneinheitlich: Cargo.toml '$msrv', install.sh '$sh_msrv', install.ps1 '$ps_msrv', scripts/cloud-setup.sh '$cs_msrv', Guide-Schnellstart '$gd_msrv'"
     fi
 
     # Versionen: alle veröffentlichten Crates = Workspace-Version, interne Abhängigkeiten passend.
@@ -220,6 +226,15 @@ check() {
     fi
 
     check_changelog "$version" "$for_tag"
+
+    # Guide: `velt docs` bettet die Kopien in crates/velt-cli/guide ein, website/llms*.txt gehen
+    # auf die Website – beides muss zum Guide (crates/velt/src/guide) passen.
+    if llms=$(scripts/build-llms.sh --check 2>&1); then
+        ok "Guide-Kopien (velt docs) und llms.txt aktuell"
+    else
+        printf '%s\n' "$llms" >&2
+        fail "Guide-Kopien/llms.txt veraltet – scripts/build-llms.sh ausführen und einchecken"
+    fi
 
     # Vorlagen: alles unter templates/ muss im velt-cli-Paket landen (Wurzel-.gitignore ignoriert *.png!)
     if [ -d crates/velt-cli/templates ]; then

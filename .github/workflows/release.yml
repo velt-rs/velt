@@ -46,7 +46,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
           echo "### Velt $version – veröffentlichen: $publish" >> "$GITHUB_STEP_SUMMARY"
-      - name: Release-Prüfung (Repo, MSRV, Versionen, CHANGELOG, Vorlagen)
+      - name: Release-Prüfung (Repo, MSRV, Versionen, CHANGELOG, Guide-Kopien, Vorlagen)
         env:
           PUBLISH: ${{ steps.meta.outputs.publish }}
         run: |
@@ -115,7 +115,8 @@ jobs:
       - name: Packen
         shell: bash
         run: scripts/release-package.sh archive "$TARGET" "$EXE" dist
-      # Installer-Probe: der Einzeiler wie beim Nutzer, gegen dieses Archiv auf einem lokalen Server.
+      # Installer-Probe: der Einzeiler wie beim Nutzer, gegen dieses Archiv auf einem lokalen Server,
+      # danach `velt self-update --check` gegen denselben Server (muss „ist aktuell“ melden).
       # x86_64-apple-darwin entsteht auf einem arm64-Runner – der Installer holte dort das arm64-Archiv.
       - name: Installer-Probe (install.sh)
         if: runner.os != 'Windows' && matrix.target != 'x86_64-apple-darwin'
@@ -132,6 +133,9 @@ jobs:
           curl -fsSL "$VELT_INSTALL_BASE/install.sh" | sh -s -- -y
           got=$("$VELT_INSTALL_DIR/velt" --version)
           [ "$got" = "velt $VERSION" ] || { echo "::error::Installer-Probe: erwartet velt $VERSION, erhalten: $got"; exit 1; }
+          upd=$("$VELT_INSTALL_DIR/velt" self-update --check)
+          echo "$upd"
+          case "$upd" in *"ist aktuell"*) ;; *) echo "::error::velt self-update --check: erwartet 'ist aktuell', erhalten: $upd"; exit 1 ;; esac
           echo "Installer-Probe ok: $got"
       - name: Installer-Probe (install.ps1, Windows PowerShell 5.1, irm | iex)
         if: runner.os == 'Windows'
@@ -152,8 +156,12 @@ jobs:
           $env:VELT_INSTALL_BASE = 'http://127.0.0.1:8765'
           $env:VELT_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'velt-bin'
           irm http://127.0.0.1:8765/install.ps1 | iex
-          $got = & (Join-Path $env:VELT_INSTALL_DIR 'velt.exe') --version
+          $velt = Join-Path $env:VELT_INSTALL_DIR 'velt.exe'
+          $got = & $velt --version
           if ($got -ne "velt $env:VERSION") { throw "Installer-Probe: erwartet velt $env:VERSION, erhalten: $got" }
+          $upd = (& $velt self-update --check) -join ' '
+          Write-Host $upd
+          if ($upd -notmatch 'ist aktuell') { throw "velt self-update --check: erwartet 'ist aktuell', erhalten: $upd" }
           Write-Host "Installer-Probe ok: $got"
       - uses: actions/upload-artifact@v4
         with:

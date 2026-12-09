@@ -149,10 +149,17 @@ fn initialize_list_and_call_velt_tree() {
     let list = mcp.request("tools/list", json!({}));
     let tools = list["result"]["tools"].as_array().expect("tools");
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
-    for want in ["velt_build", "velt_run", "velt_tree", "velt_screenshot", "velt_click", "velt_run_script"] {
+    for want in ["velt_build", "velt_run", "velt_tree", "velt_screenshot", "velt_click", "velt_run_script", "velt_docs"]
+    {
         assert!(names.contains(&want), "{want} fehlt in {names:?}");
     }
     assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
+
+    // velt_docs braucht keine App: die Guide-Suche der CLI, offline.
+    let docs = mcp.request("tools/call", json!({"name": "velt_docs", "arguments": {"query": "modal form"}}));
+    assert_eq!(docs["result"]["isError"], false, "{docs}");
+    let text = docs["result"]["content"][0]["text"].as_str().expect("Text");
+    assert!(text.contains("velt_docs {\"chapter\"") && text.contains("dialog"), "{text}");
 
     // velt_tree dockt an die laufende App des Projekts an und liefert ihren Baum.
     let call = mcp.request("tools/call", json!({"name": "velt_tree", "arguments": {}}));

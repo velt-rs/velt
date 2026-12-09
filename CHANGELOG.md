@@ -38,6 +38,20 @@ First public release.
   blocks building.
 - `velt self-update` updates `velt` the way it was installed (installer, `cargo install` or checkout);
   `--check` only looks for a newer version.
+- `velt docs`: the guide offline and matching the CLI version – chapters, `--search`, `--llms` (the
+  whole guide for AI agents, also as `llms.txt`/`llms-full.txt` on the website) and `--quick` cheat
+  sheets.
+- `velt devtools` and `velt mcp`: look at and drive a running app – in a window or headless
+  (`--headless`, `VELT_HEADLESS=1`) – from the terminal or as an AI agent over the Model Context
+  Protocol: UI tree, screenshots, click/type/press/scroll, wait, logs that name the element behind an
+  error, performance, scripts, tests and a guide search. Devtools are on under `velt dev` and otherwise
+  only with `VELT_DEVTOOLS=1` (local socket with a token).
+- New projects get `AGENTS.md` and `CLAUDE.md` for coding agents, `.mcp.json`, a CI workflow with
+  headless dark/light screenshots on Linux and a dev container.
+- Headless rendering without a GPU: Mesa's lavapipe/llvmpipe are picked automatically,
+  `VELT_GPU=software` forces them. A dev image (`docker/dev/Dockerfile`) and `scripts/cloud-setup.sh`
+  for containers, Codespaces and cloud agents.
+- `velt <command> --help` and `velt help <command>` explain every command and option.
 - `velt-kit`, the component kit, as its own crate (default feature `kit` of `velt`): toasts, context and
   dropdown menus, combobox, calendar and date picker, sheet/drawer, hover card, tree view, breadcrumb,
   pagination, stepper, radio and toggle groups, tag input, number field, rating, empty state.
@@ -69,6 +83,10 @@ First public release.
   always compiling; `./install.sh --from-source` builds the checkout.
 - The component kit moved from `velt-ui` into the new `velt-kit` crate.
 - Release builds use `panic = "unwind"` so that panics in handlers stay recoverable.
+- The minimum supported Rust version is 1.89 (required by cosmic-text 0.19); a CI job checks it.
+- `velt dev` stops the app and deletes its temporary patch file on Ctrl+C, SIGTERM or a closed
+  terminal, ends when the window is closed, and runs `examples/demo.rs` of UI packages without a
+  binary.
 - `velt bundle` takes the binary name from `[package] name`; on Linux and Windows it explains that
   bundling is macOS-only for now and how to build a release binary instead.
 

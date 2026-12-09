@@ -63,17 +63,19 @@ RUN set -eux; \
     git config --system --add safe.directory '*'
 
 # ============================================================================ cli: velt-CLI bauen
+# VELT_BUILD_CHECKOUT wie bei `install.sh --from-source`: `velt new` nimmt dann /opt/velt/crates/velt
+# als velt-Quelle (Pfad-Abhängigkeit) – genau die Crates, die unten vorkompiliert werden.
 FROM base AS cli
 WORKDIR /opt/velt
 COPY . .
-RUN cargo build --release --locked -p velt-cli \
+RUN VELT_BUILD_CHECKOUT=/opt/velt cargo build --release --locked -p velt-cli \
     && install -m 0755 target/release/velt /usr/local/bin/velt
 
 # =========================================================================== dev: das fertige Image
 FROM base AS dev
 
 # Quelltext unter demselben Pfad wie beim CLI-Build: `velt new` findet darüber `crates/velt`
-# (Pfad-Abhängigkeit, solange Velt nicht auf crates.io liegt).
+# (VELT_BUILD_CHECKOUT, siehe oben; `--velt-version`/`--velt-git` oder VELT_SOURCE wählen anders).
 COPY . /opt/velt
 COPY --from=cli /usr/local/bin/velt /usr/local/bin/velt
 

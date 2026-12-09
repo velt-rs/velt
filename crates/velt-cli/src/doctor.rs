@@ -720,6 +720,24 @@ pub fn to_json(checks: &[Check], os: &str) -> serde_json::Value {
     })
 }
 
+/// Hilfe für `velt doctor --help`.
+pub fn print_help() {
+    println!(
+        r#"velt doctor – prüfen, ob dieses System Velt-Apps bauen und starten kann
+
+AUFRUF:
+  velt doctor [--json]
+
+  --json   Bericht als JSON (für Skripte und KI-Agents)
+
+Geprüft werden Rust (mindestens {MSRV}) und Cargo, C-Toolchain und Linker (Xcode Command Line
+Tools, MSVC Build Tools), Systembibliotheken unter Linux, GPU bzw. Software-Rendering, git,
+freier Platz, PATH und woher `velt new` die Crate velt nimmt. Jede Warnung nennt die Lösung.
+
+Exit-Code: 0 bereit (Warnungen möglich) · 1 etwas blockiert das Bauen oder Starten"#
+    );
+}
+
 pub fn cmd_doctor(args: &[String]) -> Result<(), String> {
     let json = match args {
         [] => false,
@@ -830,33 +848,65 @@ mod tests {
     fn versions_are_compared_numerically() {
         assert_eq!(parse_version("rustc 1.95.0 (59807616e 2026-04-14)"), Some((1, 95, 0)));
         assert_eq!(parse_version("rustc 1.90.0-nightly (abc 2025-01-01)"), Some((1, 90, 0)));
-        assert_eq!(parse_version("1.88"), Some((1, 88, 0)));
-        assert!(parse_version("1.100.0") > parse_version("1.88"), "keine Textvergleiche");
+        assert_eq!(parse_version("1.89"), Some((1, 89, 0)));
+        assert!(parse_version("1.100.0") > parse_version("1.89"), "keine Textvergleiche");
         assert_eq!(parse_version("rustc"), None);
     }
 
     #[test]
     fn rust_missing_old_and_fine() {
         let none = Fake::default();
-        let c = check_rust(&none, Os::Linux, "1.88");
+        let c = check_rust(&none, Os::Linux, MSRV);
         assert_eq!(find(&c, "rust").level, Level::Error);
         assert!(find(&c, "rust").fix.as_ref().unwrap().contains("sh.rustup.rs"));
-        assert!(check_rust(&none, Os::Windows, "1.88")[0].fix.as_ref().unwrap().contains("winget"));
+        assert!(check_rust(&none, Os::Windows, MSRV)[0].fix.as_ref().unwrap().contains("winget"));
 
         let old = Fake::default()
             .cmd("rustc --version", "rustc 1.80.1 (3f5fd8dd4 2024-08-06)\n")
             .cmd("cargo --version", "cargo 1.80.1\n")
             .cmd("rustup --version", "rustup 1.27.1\n");
-        let c = check_rust(&old, Os::Macos, "1.88");
+        let c = check_rust(&old, Os::Macos, MSRV);
         assert_eq!(find(&c, "rust").level, Level::Error);
         assert_eq!(find(&c, "rust").fix.as_deref(), Some("rustup update stable"));
+
+        // Eine Minor-Version unter der MSRV ist zu alt (cosmic-text 0.19 braucht 1.89).
+        let (_, minor, _) = parse_version(MSRV).expect("MSRV lesbar");
+        assert!(minor >= 89, "cosmic-text 0.19 braucht Rust 1.89, rust-version sagt {MSRV}");
+        let below = format!("rustc 1.{}.0 (0000000 2025-01-01)\n", minor - 1);
+        let just_below = Fake::default()
+            .cmd("rustc --version", &below)
+            .cmd("cargo --version", "cargo\n")
+            .cmd("rustup --version", "rustup 1.28.2\n");
+        assert_eq!(find(&check_rust(&just_below, Os::Macos, MSRV), "rust").level, Level::Error);
 
         let fine = Fake::default()
             .cmd("rustc --version", "rustc 1.95.0 (59807616e 2026-04-14)\n")
             .cmd("cargo --version", "cargo 1.95.0\n");
-        let c = check_rust(&fine, Os::Macos, "1.88");
+        let c = check_rust(&fine, Os::Macos, MSRV);
         assert_eq!(find(&c, "rust").level, Level::Ok);
         assert_eq!(find(&c, "rustup").level, Level::Warn, "Rust ohne rustup ist ein Hinweis");
+    }
+
+    /// Installer, Cloud-Setup und Doku nennen dieselbe MSRV wie `rust-version` in Cargo.toml
+    /// (den Guide prüft `docs::tests::quickstart_names_the_msrv`). Im veröffentlichten Paket
+    /// fehlen die Dateien – dort gibt es nichts zu vergleichen.
+    #[test]
+    fn msrv_is_the_same_everywhere() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        if !root.join("install.sh").is_file() {
+            return;
+        }
+        let wanted = [
+            ("install.sh", format!("MSRV=\"{MSRV}\"")),
+            ("install.ps1", format!("$msrv = '{MSRV}'")),
+            ("scripts/cloud-setup.sh", format!("MSRV=\"{MSRV}\"")),
+            ("AGENTS.md", format!("MSRV {MSRV}")),
+            ("docs/ai/cloud-agents.md", format!("stable ≥ {MSRV}")),
+        ];
+        for (file, needle) in wanted {
+            let text = std::fs::read_to_string(root.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+            assert!(text.contains(&needle), "{file} nennt nicht „{needle}“ – MSRV überall mitziehen");
+        }
     }
 
     #[test]

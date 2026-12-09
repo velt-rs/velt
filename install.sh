@@ -32,7 +32,7 @@ set -eu
 # ↓ Muss zu `repository` in Cargo.toml passen – scripts/release.sh prüft das vor jedem Release.
 DEFAULT_REPO="velt-rs/velt"
 # ↓ rust-version aus Cargo.toml
-MSRV="1.88"
+MSRV="1.89"
 
 say() { printf '%s\n' "$*"; }
 info() { printf '→ %s\n' "$*"; }

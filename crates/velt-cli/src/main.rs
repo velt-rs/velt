@@ -1,32 +1,27 @@
-//! `velt` – Ein-Werkzeug-CLI für Velt Desktop-Apps:
+//! `velt` – Ein-Werkzeug-CLI für Velt Desktop-Apps (Übersicht: `velt --help`):
 //!
-//! - `velt new <name>`            Neues Velt + shadcn/ui Projekt anlegen
-//! - `velt dev [--bin <name>]`    Live-Watch & Auto-Rebuild beim Speichern
-//! - `velt bundle [Optionen]`     Release bauen, macOS `.app`-Bundle + Icon + Signatur
-//!   (+ `--dmg`, `--sign "Developer ID Application: …"`, `--notarize <profil>`)
-//! - `velt install [Optionen]`    Bauen & direkt in `/Applications` (bzw. `~/Applications`) installieren
-//! - `velt keygen [--out <pfad>]` Ed25519-Signierschlüssel für Delta-Updates erzeugen
-//! - `velt release [Optionen]`    Signiertes Update-Verzeichnis (`manifest.json`, `.sig`, `bsdiff`-Patches) bauen
-//! - `velt doctor [--json]`       Prüft Rust, C-Toolchain, Systembibliotheken, GPU & Umgebung
-//! - `velt self-update`           Neueste CLI auf demselben Weg holen, auf dem sie kam
-//! - `velt devtools <befehl>`     Laufende App sehen & steuern (tree, screenshot, click, logs …)
-//! - `velt mcp`                   MCP-Server für KI-Agents (stdio)
+//! - Projekt: `new` (Templates + Projekt-Extras), `add`/`list`/`search` (UI-Pakete, Kit, Plugins)
+//! - Entwickeln & Testen: `dev` (dev.rs: Hot-Patch/Neubau), `docs` (docs.rs: Guide offline),
+//!   `devtools` (devtools_cli.rs: laufende App steuern), `mcp` (mcp.rs: MCP-Server für KI-Agents),
+//!   `doctor` (doctor.rs: Systemprüfung)
+//! - Ausliefern: `bundle`/`install` (macOS .app/.dmg, Signatur, Notarisierung), `keygen` und
+//!   `release` (signierte Delta-Updates) – alle hier in main.rs
+//! - CLI: `self-update` (selfupdate.rs)
 
 use std::collections::HashMap;
 use std::env;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitCode};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-
-use velt_core::hot::{DiffResult, PatchEntry as HotPatchEntry, diff_file, encode_patches};
+use std::process::{Command, ExitCode};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use velt_update::{
     EntryKind, FORMAT, FileEntry, Manifest, PatchEntry, SigningKey, diff_patch_bytes, format_bytes, plist_string,
     rfc3339, scan_bundle, sha256_hex,
 };
 
+mod dev;
 mod devtools_cli;
 mod docs;
 mod doctor;
@@ -41,16 +36,28 @@ mod selfupdate;
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
-    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help" | "help") {
-        print_help();
+    if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help") {
+        println!("{HELP}");
         return ExitCode::SUCCESS;
     }
     if matches!(args[0].as_str(), "-V" | "--version" | "version") {
         println!("velt {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
+    // `velt help [befehl]`
+    if args[0] == "help" {
+        match args.get(1).map(String::as_str) {
+            None => println!("{HELP}"),
+            Some(cmd) if COMMANDS.contains(&cmd) => print_command_help(cmd),
+            Some(other) => {
+                eprintln!("velt fehler: Unbekannter Befehl '{other}'. Hilfe mit `velt --help`.");
+                return ExitCode::FAILURE;
+            }
+        }
+        return ExitCode::SUCCESS;
+    }
     // `velt <befehl> --help` zeigt nur Hilfe – und startet nie einen Build o. Ä.
-    if args[1..].iter().any(|a| a == "-h" || a == "--help") {
+    if COMMANDS.contains(&args[0].as_str()) && args[1..].iter().any(|a| a == "-h" || a == "--help") {
         print_command_help(&args[0]);
         return ExitCode::SUCCESS;
     }
@@ -60,7 +67,7 @@ fn main() -> ExitCode {
         "list" => registry::cmd_list(),
         "search" => registry::cmd_search(&args[1..]),
         "docs" => docs::cmd_docs(&args[1..]),
-        "dev" => cmd_dev(&args[1..]),
+        "dev" => dev::cmd_dev(&args[1..]),
         "bundle" => cmd_bundle(&args[1..], false),
         "install" => cmd_bundle(&args[1..], true),
         "keygen" => cmd_keygen(&args[1..]),
@@ -80,42 +87,73 @@ fn main() -> ExitCode {
     }
 }
 
-fn print_help() {
-    println!(
-        r#"velt – GPU-native Desktop-Apps in Rust (shadcn/ui, 120 FPS, Delta-Updates)
+/// Alle Befehle: `velt help <befehl>`, `velt <befehl> --help` und der Test der Hilfe prüfen dagegen.
+const COMMANDS: &[&str] = &[
+    "new",
+    "add",
+    "list",
+    "search",
+    "dev",
+    "docs",
+    "devtools",
+    "mcp",
+    "doctor",
+    "bundle",
+    "install",
+    "keygen",
+    "release",
+    "self-update",
+];
 
-BEFEHLE:
+const HELP: &str = r#"velt – GPU-native Desktop-Apps in Rust (shadcn/ui, 120 FPS, signierte Delta-Updates)
+
+AUFRUF:
+  velt <befehl> [optionen]              Details: velt <befehl> --help  (oder: velt help <befehl>)
+
+PROJEKT:
   velt new <name> [--template minimal|dashboard|ai-chat|plugin] [--velt-path <ordner> | --velt-git <url>]
-                                        Neues Projekt, startet sofort mit `cargo run` (Details: `velt new --help`)
+                                        Neues Projekt, startet sofort mit `cargo run`; mit AGENTS.md,
+                                        CLAUDE.md, .mcp.json, CI und Devcontainer
                                         (plugin = eigenes UI-Paket `velt-<name>` zum Veröffentlichen)
   velt add <paket…> [--force]           Fertige UI-Pakete installieren/aktualisieren (eigene Änderungen
                                         bleiben erhalten; --force sichert sie als .bak und überschreibt)
   velt add kit                          Komponenten-Kit (Paket velt-kit) aktivieren
   velt add <name>                       Plugin `velt-<name>` von crates.io installieren (wie npm install)
-  velt search <begriff>                 Velt-Plugins auf crates.io suchen
   velt add --crate <crate…>             Beliebige Cargo-Crates hinzufügen (cargo add)
   velt list                             Alle installierbaren Velt-Pakete & Templates
-  velt docs [kapitel|--search <begriffe>|--llms]
-                                        Velt-Guide offline (Englisch): Kapitel, Suche, alles für KI-Agents
-  velt dev [--bin <name>]               Starten & bei Dateiänderungen automatisch neu bauen
+  velt search <begriff…>                Velt-Plugins auf crates.io suchen
+
+ENTWICKELN & TESTEN:
+  velt dev [--bin <paket>]              Starten & bei Dateiänderungen live nachziehen (Hot-Patch oder
+                                        Neubau); die App läuft mit Devtools
+  velt docs [kapitel | --search <begriffe> | --llms | --quick [thema]]
+                                        Velt-Guide offline (Englisch): Kapitel, Suche, alles für KI-Agents,
+                                        deutsche Spickzettel
+  velt devtools <befehl>                Laufende App sehen & steuern: tree, screenshot, click, type,
+                                        logs … (Details: `velt devtools --help`)
+  velt mcp [--project <ordner>] [--headless]
+                                        MCP-Server (stdio) für KI-Agents: bauen, starten, sehen, klicken
+  velt doctor [--json]                  Prüft Rust, C-Toolchain, Bibliotheken, GPU & Umgebung
+                                        (Exit-Code 1, wenn etwas das Bauen/Starten blockiert)
+
+AUSLIEFERN:
   velt bundle [--bin <name>] [--name <Titel>] [--version <0.1.0>] [--id <bundle.id>] [--dmg]
               [--sign <Identität>] [--entitlements <datei>] [--notarize <profil>]
                                         Release-Binary als macOS .app-Bundle (+ optional .dmg) bauen,
                                         signieren & notarisieren (Details: `velt bundle --help`)
   velt install [--bin <name>] [--name <Titel>]
                                         Als macOS .app-Bundle bauen & direkt installieren
-  velt keygen [--out <pfad>] [--force]  Ed25519-Schlüsselpaar für signierte Updates erzeugen
+  velt keygen [--out <datei>] [--id <app.id>] [--force]
+                                        Ed25519-Schlüssel für signierte Updates erzeugen
                                         (überschreibt einen vorhandenen nur mit --force)
-  velt release --app <Neu.app> --version <v> --key <key> --out <dir> [--prev <Alt.app>]
+  velt release --app <Neu.app> --version <v> --key <datei> [--prev <Alt.app>] [--out <ordner>]
+               [--notes <text>] [--id <app.id>]
                                         Signiertes Delta-Release (bsdiff + Ed25519) bauen
-  velt doctor [--json]                  Prüft Rust, C-Toolchain, Bibliotheken, GPU & Umgebung
-                                        (Exit-Code ≠ 0, wenn etwas das Bauen/Starten blockiert)
-  velt self-update [--check]            velt auf die neueste Version bringen
-  velt devtools <befehl>                Laufende App sehen & steuern: tree, screenshot, click, type,
-                                        logs … (Details: `velt devtools --help`)
-  velt mcp                              MCP-Server für KI-Agents (bauen, starten, sehen, klicken)"#
-    );
-}
+
+CLI:
+  velt self-update [--check] [--version <v>] [--force] [--dry-run]
+                                        velt auf demselben Weg aktualisieren, auf dem es kam
+  velt --version                        Version anzeigen"#;
 
 fn print_command_help(cmd: &str) {
     match cmd {
@@ -144,12 +182,17 @@ Gatekeeper die App. Notar-Profil einmalig anlegen:
 Prüfen: spctl -a -vv "dist/<Titel>.app""#,
             install = if cmd == "install" { " und nach /Applications (bzw. ~/Applications) installieren" } else { "" },
         ),
-        "docs" => docs::print_help(),
+        "add" | "list" | "search" => registry::print_help(cmd),
         "new" => new::print_help(),
-        "self-update" => selfupdate::print_help(),
+        "dev" => dev::print_help(),
+        "docs" => docs::print_help(),
         "devtools" => devtools_cli::print_help(),
         "mcp" => mcp::print_help(),
-        _ => print_help(),
+        "doctor" => doctor::print_help(),
+        "keygen" => print_keygen_help(),
+        "release" => print_release_help(),
+        "self-update" => selfupdate::print_help(),
+        _ => println!("{HELP}"),
     }
 }
 
@@ -159,200 +202,6 @@ fn flag_val(args: &[String], name: &str) -> Option<String> {
 
 fn has_flag(args: &[String], name: &str) -> bool {
     args.iter().any(|a| a == name)
-}
-
-// ====================================================================== dev
-
-fn cmd_dev(args: &[String]) -> Result<(), String> {
-    let bin = flag_val(args, "--bin");
-    let watch_root = env::current_dir().map_err(|e| e.to_string())?;
-    let patch_path = env::temp_dir().join(format!("velt-hot-{}.patch", std::process::id()));
-    let _ = fs::write(&patch_path, "");
-
-    println!(
-        "velt dev: beobachte {} (Live Hot-Patch ohne Neustart für Abstände/Texte/Styles · Strg+C zum Beenden)",
-        watch_root.display()
-    );
-
-    let t0 = Instant::now();
-    if !build_dev(bin.as_deref())? {
-        return Err("Erstbuild fehlgeschlagen".into());
-    }
-    println!("velt dev: Erstbuild bereit in {:.2} s", t0.elapsed().as_secs_f32());
-
-    let mut baseline = collect_rs_sources(&watch_root);
-    let mut last_seen = collect_watch_stamps(&watch_root);
-    let mut child: Option<Child> = Some(spawn_dev_app(&watch_root, bin.as_deref(), &patch_path)?);
-
-    loop {
-        std::thread::sleep(Duration::from_millis(60));
-        let now_stamps = collect_watch_stamps(&watch_root);
-        let changed_files: Vec<PathBuf> = now_stamps
-            .iter()
-            .filter(|(p, stamp)| last_seen.get(*p) != Some(*stamp))
-            .map(|(p, _)| p.clone())
-            .chain(last_seen.keys().filter(|p| !now_stamps.contains_key(*p)).cloned())
-            .collect();
-
-        if changed_files.is_empty() {
-            continue;
-        }
-        last_seen = now_stamps;
-
-        let all_rs = changed_files.iter().all(|p| p.extension().and_then(|s| s.to_str()) == Some("rs") && p.exists());
-
-        if all_rs {
-            let patch_t0 = Instant::now();
-            let mut needs_rebuild = false;
-            let mut combined: Vec<HotPatchEntry> = Vec::new();
-
-            for (rel_path, base_src) in &baseline {
-                let abs = watch_root.join(rel_path);
-                let Ok(cur_src) = fs::read_to_string(&abs) else {
-                    needs_rebuild = true;
-                    break;
-                };
-                if &cur_src == base_src {
-                    continue;
-                }
-                let rel_str = rel_path.to_string_lossy();
-                match diff_file(&rel_str, base_src, &cur_src) {
-                    DiffResult::Unchanged => {}
-                    DiffResult::Patched(mut ps) => combined.append(&mut ps),
-                    DiffResult::NeedsRebuild => {
-                        needs_rebuild = true;
-                        break;
-                    }
-                }
-            }
-
-            if !needs_rebuild {
-                // Neue .rs-Datei außerhalb der Baseline? → Rebuild nötig.
-                if changed_files
-                    .iter()
-                    .any(|abs| abs.strip_prefix(&watch_root).map(|r| !baseline.contains_key(r)).unwrap_or(true))
-                {
-                    needs_rebuild = true;
-                }
-            }
-
-            if !needs_rebuild {
-                write_atomic(&patch_path, &encode_patches(&combined))?;
-                println!(
-                    "⚡ Hot-Patch in {:.1} ms ({} Anpassungen – Dialog, Eingaben & Fokus bleiben erhalten)",
-                    patch_t0.elapsed().as_secs_f32() * 1000.0,
-                    combined.len()
-                );
-                continue;
-            }
-        }
-
-        println!("velt dev: Strukturänderung erkannt – baue im Hintergrund neu (Fenster bleibt offen) …");
-        let build_t0 = Instant::now();
-        if build_dev(bin.as_deref())? {
-            baseline = collect_rs_sources(&watch_root);
-            let _ = write_atomic(&patch_path, "");
-            if let Some(mut c) = child.take() {
-                let _ = c.kill();
-                let _ = c.wait();
-            }
-            child = Some(spawn_dev_app(&watch_root, bin.as_deref(), &patch_path)?);
-            println!("✓ Neu gebaut & gestartet in {:.2} s", build_t0.elapsed().as_secs_f32());
-        } else {
-            eprintln!("velt dev: Build fehlgeschlagen – bestehendes Fenster läuft weiter bis zum nächsten Speichern.");
-        }
-    }
-}
-
-fn build_dev(bin: Option<&str>) -> Result<bool, String> {
-    let mut build = Command::new("cargo");
-    build.arg("build");
-    if let Some(b) = bin {
-        build.args(["-p", b]);
-    }
-    let status = build.status().map_err(|e| format!("cargo build: {e}"))?;
-    Ok(status.success())
-}
-
-fn infer_package_name(watch_root: &Path) -> Option<String> {
-    let cargo = fs::read_to_string(watch_root.join("Cargo.toml")).ok()?;
-    let mut in_pkg = false;
-    for raw in cargo.lines() {
-        let t = raw.trim();
-        if t.starts_with('[') {
-            in_pkg = t == "[package]";
-            continue;
-        }
-        if in_pkg && let Some(rest) = t.strip_prefix("name") {
-            let val = rest.trim_start().strip_prefix('=')?.trim().trim_matches('"');
-            if !val.is_empty() {
-                return Some(val.to_string());
-            }
-        }
-    }
-    None
-}
-
-fn spawn_dev_app(watch_root: &Path, bin: Option<&str>, patch_path: &Path) -> Result<Child, String> {
-    let exe_name = bin.map(str::to_string).or_else(|| infer_package_name(watch_root));
-    if let Some(name) = &exe_name {
-        let candidate =
-            watch_root.join("target/debug").join(if cfg!(windows) { format!("{name}.exe") } else { name.clone() });
-        if candidate.exists() {
-            return Command::new(&candidate)
-                .env("VELT_HOT_PATCH", patch_path)
-                .spawn()
-                .map_err(|e| format!("{}: {e}", candidate.display()));
-        }
-    }
-    let mut run = Command::new("cargo");
-    run.arg("run").env("VELT_HOT_PATCH", patch_path);
-    if let Some(b) = bin {
-        run.args(["-p", b]);
-    }
-    run.spawn().map_err(|e| format!("cargo run: {e}"))
-}
-
-fn write_atomic(path: &Path, body: &str) -> Result<(), String> {
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, body).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, path).map_err(|e| e.to_string())
-}
-
-fn walk_sources(dir: &Path, exts: &[&str], out: &mut Vec<(PathBuf, SystemTime)>) {
-    let Ok(rd) = fs::read_dir(dir) else { return };
-    for entry in rd.flatten() {
-        let p = entry.path();
-        let name = entry.file_name();
-        if matches!(name.to_str(), Some("target" | ".git" | "dist" | "docs")) {
-            continue;
-        }
-        if p.is_dir() {
-            walk_sources(&p, exts, out);
-        } else if p.extension().and_then(|s| s.to_str()).is_some_and(|e| exts.contains(&e))
-            && let Ok(m) = entry.metadata().and_then(|m| m.modified())
-        {
-            out.push((p, m));
-        }
-    }
-}
-
-fn collect_rs_sources(watch_root: &Path) -> HashMap<PathBuf, String> {
-    let mut files = Vec::new();
-    walk_sources(watch_root, &["rs"], &mut files);
-    let mut map = HashMap::with_capacity(files.len());
-    for (abs, _) in files {
-        if let (Ok(rel), Ok(src)) = (abs.strip_prefix(watch_root), fs::read_to_string(&abs)) {
-            map.insert(rel.to_path_buf(), src);
-        }
-    }
-    map
-}
-
-fn collect_watch_stamps(watch_root: &Path) -> HashMap<PathBuf, SystemTime> {
-    let mut files = Vec::new();
-    walk_sources(watch_root, &["rs", "toml", "wgsl", "css"], &mut files);
-    files.into_iter().collect()
 }
 
 // ====================================================================== bundle & install
@@ -1005,6 +854,49 @@ fn write_dmg_background_png(path: &Path, w: u32, h: u32) -> Result<(), String> {
 
 // ====================================================================== keygen & release
 
+fn print_keygen_help() {
+    println!(
+        r#"velt keygen – Ed25519-Schlüssel für signierte Updates erzeugen (einmal je App)
+
+AUFRUF:
+  velt keygen [--out <datei>] [--id <app.id>] [--force]
+
+  --out <datei>    Schlüsseldatei (Vorgabe: keys/velt-signing.key)
+  --id <app.id>    App-Kennung im Kopf der Datei (Vorgabe: com.example.<paket> aus ./Cargo.toml)
+  --force          vorhandene Datei ersetzen – ausgelieferte Versionen vertrauen nur dem alten
+                   Schlüssel und nehmen danach keine Updates mehr an
+
+Gibt den Public Key (Base64) aus: er gehört in die App (`App::updater(..)`). Den geheimen
+Schlüssel sichern und nie einchecken (`velt new` ignoriert keys/ und *.key). Weiter mit
+`velt release`."#
+    );
+}
+
+fn print_release_help() {
+    println!(
+        r#"velt release – signiertes Update-Verzeichnis für den Delta-Updater bauen
+
+AUFRUF:
+  velt release --app <Neu.app> --version <v> --key <datei> [optionen]
+
+  --app <Neu.app>      die neue App (z. B. aus `velt bundle`)
+  --version <v>        Version dieses Releases, z. B. 1.1.0
+  --key <datei>        geheimer Schlüssel aus `velt keygen`
+  --prev <Alt.app>     die zuletzt ausgelieferte App: geänderte Dateien kommen als bsdiff-Patch,
+                       unveränderte gar nicht (ohne: nur volle Dateien)
+  --out <ordner>       Ziel (Vorgabe: dist/release-<v>)
+  --notes <text>       Release-Notes, die die App im Update-Dialog zeigt
+  --id <app.id>        App-Kennung (Vorgabe: CFBundleIdentifier aus der Info.plist der App)
+
+Ergebnis: manifest.json + manifest.json.sig (Ed25519), files/ und patches/ – alles relativ,
+also auf jeden statischen Host hochladen, sodass manifest.json unter der Feed-URL liegt.
+
+BEISPIEL:
+  velt release --app dist/Notes.app --prev releases/1.0.0/Notes.app \
+    --version 1.1.0 --key keys/velt-signing.key --notes "Schnellere Suche""#
+    );
+}
+
 fn cmd_keygen(args: &[String]) -> Result<(), String> {
     let out = PathBuf::from(flag_val(args, "--out").unwrap_or_else(|| "keys/velt-signing.key".into()));
     let app_id = flag_val(args, "--id")
@@ -1239,5 +1131,36 @@ mod tests {
         assert!(check_bundle_flags(&args(&["--bin", "demo", "--dmg", "--sign", ID, "--notarize", "p"])).is_ok());
         assert!(check_bundle_flags(&args(&["--sing", ID])).is_err(), "Tippfehler darf nicht still unsigniert bauen");
         assert!(check_bundle_flags(&args(&["demo"])).is_err());
+    }
+
+    #[test]
+    fn help_names_every_command_and_option() {
+        for cmd in COMMANDS {
+            assert!(HELP.contains(&format!("\n  velt {cmd}")), "`velt --help` nennt `velt {cmd}` nicht");
+        }
+        // Optionen, die die Befehle kennen – die Übersicht darf keine verschweigen.
+        for opt in [
+            "--template",
+            "--velt-path",
+            "--force",
+            "--crate",
+            "--bin <paket>",
+            "--quick",
+            "--search",
+            "--llms",
+            "--project",
+            "--headless",
+            "--json",
+            "--dmg",
+            "--out <datei>",
+            "--id <app.id>",
+            "--prev",
+            "--out <ordner>",
+            "--notes",
+            "--check",
+            "--dry-run",
+        ] {
+            assert!(HELP.contains(opt), "`velt --help` nennt {opt} nicht");
+        }
     }
 }

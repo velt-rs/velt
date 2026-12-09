@@ -35,7 +35,7 @@ cargo run -- --screenshot /tmp/flow.png \
 | Building (windowing, keyboard, screen reader, keychain crates) | `build-essential pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libdbus-1-dev` |
 | Software rendering | `mesa-vulkan-drivers libvulkan1 libegl1 libegl-mesa0 libgl1-mesa-dri` (+ `vulkan-tools` for `vulkaninfo`) |
 | Fonts | `fonts-inter fonts-noto-core fonts-noto-color-emoji fonts-noto-cjk fonts-dejavu-core` |
-| Rust | stable ≥ 1.88 with `rustfmt` and `clippy` |
+| Rust | stable ≥ 1.89 with `rustfmt` and `clippy` |
 
 On Linux Velt's text engine uses **Inter** for the sans family (then Noto Sans, then DejaVu Sans),
 Noto Serif / DejaVu Serif for serif, DejaVu Sans Mono for monospace, and Noto for symbols, colour
@@ -65,8 +65,10 @@ screenshots and drive apps with nothing else to install:
 - Mesa 25 software rendering (lavapipe + llvmpipe), `vulkaninfo`
 - the fonts and Linux build dependencies listed above, `git`, `jq`; on arm64 `mold` as linker
   (x86_64 already links with Rust's bundled lld)
-- the `velt` CLI and the Velt sources in `/opt/velt` (`velt new` apps depend on them by path until
-  Velt is on crates.io)
+- the `velt` CLI and the Velt sources in `/opt/velt`: `velt new` inside the image depends on them
+  by path – exactly the crates that are pre-compiled. For a project you commit and build
+  elsewhere pick a portable source: `velt new app --velt-git <url>` or, once Velt is on crates.io,
+  `--velt-version 0.2`
 - a pre-warmed cargo registry and **pre-compiled dependencies** (debug profile): the first build of
   a new Velt app compiles only the app itself
 - linux/amd64 and linux/arm64; user `root` by default, plus `velt` (uid 1000, password-less sudo)
@@ -176,7 +178,7 @@ assertions and `--dump-tree` give text results an agent can check without lookin
 - **Apps:** [`crates/velt-cli/templates/project-extras/`](../../crates/velt-cli/templates/project-extras)
   holds a `.devcontainer/devcontainer.json` for Velt apps: it uses the published image
   `ghcr.io/velt-rs/velt-dev:<velt version>` and runs `cargo build` once on creation. `velt new`
-  does not write it yet – copy it and replace `{{name}}` and `{{velt_version}}`.
+  writes it into every new project, with name and version filled in.
 
 Both set `VELT_GPU=software`, so screenshots look the same on every machine, and use the
 non-root user `velt`.
@@ -185,7 +187,7 @@ non-root user `velt`.
 
 The app template [`project-extras/.github/workflows/ci.yml`](../../crates/velt-cli/templates/project-extras/.github/workflows/ci.yml)
 runs format, clippy, tests and dark/light screenshots on `ubuntu-latest` and uploads them as the
-`screenshots` artifact (like the dev container file, copy it by hand for now). The essential part:
+`screenshots` artifact; `velt new` writes it into every new project. The essential part:
 
 ```yaml
 - name: System packages
@@ -216,8 +218,9 @@ jobs:
       - run: cargo run -- --screenshot shot.png
 ```
 
-This repository's own CI renders the showcase on Linux with lavapipe (`headless-linux` in
-`.github/workflows/ci.yml`), runs click tests and fails on empty or black screenshots.
+This repository's own CI renders the showcase on Linux with lavapipe (the Linux leg of the
+`headless` job in `.github/workflows/ci.yml`), runs click tests and fails on empty or black
+screenshots.
 
 ## Environment variables
 
@@ -253,7 +256,7 @@ app --dump-tree tree.json                   # no image, just the UI tree
   **2** script error (nothing ran).
 - Look at the image: Claude Code opens PNGs with its file reader; in CI upload them as artifacts.
   Check that text is real glyphs (not boxes), the frame is not black, and shadows/glass are there.
-- A cheap automated "not empty" check is in the `headless-linux` job of `.github/workflows/ci.yml`
+- A cheap automated "not empty" check is in the `headless` job of `.github/workflows/ci.yml`
   (counts distinct pixel rows; a frame that shows only the background fails).
 - Compare screenshots only with baselines from the same environment: fonts and rasterisation
   differ between macOS (SF Pro, Metal) and Linux (Inter, lavapipe).
@@ -262,7 +265,10 @@ app --dump-tree tree.json                   # no image, just the UI tree
 
 - **No window without a display.** Plain `cargo run` (no headless flags) and `velt dev` (hot
   reload) open a window and stop with "Kein Bildschirm verfügbar" in a container. Use the headless
-  flags; the dev image deliberately ships no Xvfb/VNC.
+  flags; the dev image deliberately ships no Xvfb/VNC. To keep an app running and drive it like a
+  user, start it headless with devtools – `VELT_HEADLESS=1 cargo run` (or `app --headless`) – and
+  use `velt devtools tree|click|type|screenshot …` ([devtools.md](devtools.md)); `velt mcp` does
+  that by itself when there is no display ([mcp.md](mcp.md)).
 - **Software rendering is CPU work.** The cost grows with pixels × frames, not with the app: the
   default (1280×820 at scale 2 = 2560×1640, 90 frames) took 10–25 s per screenshot on the busy
   test machine, the glass page 35 s, while `--size 860x580 --scale 1 --frames 30` took 1 s. Fewer

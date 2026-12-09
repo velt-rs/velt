@@ -18,8 +18,12 @@ Platzhalter (in Pfad und Inhalt; Binärdateien bleiben unverändert):
 | `{{crate_name}}`   | `meine_app`          | `velt_kpi`                       |
 | `{{velt_version}}` | Version der CLI, z. B. `0.2.0` | dito                   |
 | `{{template}}`     | `minimal`            | `plugin`                         |
+| `{{run}}`          | `cargo run`          | `cargo run --example demo`       |
 
 Andere `{{…}}` bleiben stehen – `${{ matrix.os }}` in GitHub-Workflows funktioniert also.
+
+Die Extras sind englisch (sie landen in Projekten auf der ganzen Welt) und gelten für alle
+Templates – Befehle zum Starten daher als `{{run}} -- --screenshot …`, nie fest `cargo run`.
 
 Regeln:
 

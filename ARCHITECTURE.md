@@ -12,7 +12,7 @@ zusammenspielen und warum sie so gebaut sind.
            └──────────────────────────────────────────────┘
            ┌─────────────── velt (Fassade / prelude) ──────┐
            │ velt-shell   Fenster, Event-Loop, Frame-Pacing,│  winit
-           │              Headless, Bench, Trace            │
+           │              Headless, Devtools, Bench, Trace  │
            │ velt-ui      Element → Layout → Paint → Events │
            │              Federn, Widgets, Theme, Inspector │
            │ velt-text    Shaping + Layout-Cache            │  cosmic-text
@@ -22,9 +22,13 @@ zusammenspielen und warum sie so gebaut sind.
 ```
 
 Abhängigkeiten zeigen nur nach unten. `velt-core` hat null Dependencies und kompiliert in
-Sekunden; die schweren Crates (wgpu, cosmic-text) werden im Dev-Profil mit `opt-level = 3`
-gebaut, der eigene Code mit `opt-level = 1` – schneller Edit-Compile-Loop, trotzdem flüssige
-Debug-Builds.
+Sekunden. Daneben: `velt-kit` (Komponenten-Kit, Feature `kit`), `velt-update` (signierte
+Delta-Updates, Feature `updater`) und `velt-cli` (das Werkzeug `velt`, siehe unten).
+
+Das Dev-Profil baut alles mit `opt-level = 0` – kein LLVM-Optimieren von 100+ Crates, schneller
+Kalt-Build und Edit-Compile-Loop; nur der Glyphen-Rasterer swash bekommt `opt-level = 1`, damit
+das erste Shaping flüssig bleibt. Release: thin LTO, `panic = "unwind"` (Panics in Handlern
+werden abgefangen und angezeigt statt die App zu beenden).
 
 ## Ein Frame
 
@@ -137,6 +141,47 @@ GPU → erster Frame → Fenster zeigen (kein weißer Blitz). Auf macOS: transpa
 mit Inhalt darunter, Ampel-Buttons bleiben; `.drag_window()` macht eigene Flächen ziehbar.
 Event-Loop schläft mit `ControlFlow::Wait`/`WaitUntil`; gerendert wird nur bei Bedarf.
 
+## Headless, Devtools & KI-Agents
+
+- **Offscreen-GPU** (`velt-render/offscreen.rs`): Headless-Läufe (`--screenshot`, `--script`,
+  `--dump-tree`, `--headless`) rendern auf demselben Pfad wie das Fenster in eine Textur. Echte
+  GPUs gehen vor; ohne GPU (CI, Container, Cloud-Agents) rendert Mesa lavapipe bzw. llvmpipe auf
+  der CPU, `VELT_GPU=software` erzwingt das für überall gleiche Bilder. Kein X11/Wayland nötig.
+- **Ein Befehls-Ausführer** (`velt-shell/devtools_exec.rs`) für Script-Schritte und Live-Befehle:
+  jeder Befehl ist eine kleine Zustandsmaschine (`Exec::poll`), Warten blockiert die Event-Loop
+  nie. Ziele (test_id, Text, Rolle, Knoten, Punkt) löst `velt-ui/devtools.rs` im zuletzt
+  gezeichneten Baum auf.
+- **Devtools-Endpunkt** (`velt-shell/devtools.rs`, Entdeckung in `velt-core/devtools.rs`):
+  JSON-Zeilen über einen Unix-Socket (Windows: `127.0.0.1`) mit 128-Bit-Token aus einer privaten
+  Entdeckungsdatei; ausgeführt wird auf dem UI-Thread. An unter `velt dev` (Debug-Build), mit
+  `VELT_DEVTOOLS=1` und im Headless-Server (`VELT_HEADLESS=1`) – sonst kein Thread, kein Socket.
+- **Clients** in der CLI: `velt devtools` (ein Befehl je Aufruf, für Menschen und Skripte) und
+  `velt mcp` (MCP-Server über stdio: baut mit Cargo, startet die App oder dockt an ein laufendes
+  `velt dev` an und reicht Werkzeugaufrufe als Devtools-Befehle durch). Doku: `docs/ai/`.
+
+## Die CLI (`velt-cli`)
+
+Ein Binary ohne GPU- und Fenster-Abhängigkeiten (nur `velt-core`, `velt-update`, `serde_json`,
+`png`). Hilfe und Meldungen sind deutsch; der Guide und die Projekt-Extras (README, AGENTS.md,
+CI, Devcontainer) englisch, weil Agents und Mitwirkende sie weltweit lesen.
+
+| Modul | Aufgabe |
+|---|---|
+| `new.rs`, `extras.rs`, `templates/project-extras/` | `velt new`: Template plus Projekt-Extras (AGENTS.md, CLAUDE.md, .mcp.json, CI, Devcontainer), per `build.rs` eingebettet; Platzhalter wie `{{name}}`, `{{run}}` |
+| `registry.rs`, `plugin.rs` | `velt add/list/search`: Quellcode-Pakete mit Lock-Datei (eigene Änderungen bleiben), Kit, Plugins `velt-*`; Template `plugin` |
+| `dev.rs` | `velt dev`: beobachtet Dateien; ändern sich nur Literale, landet ein Hot-Patch (`velt-core/hot.rs`) in der Datei aus `VELT_HOT_PATCH`, sonst Neubau im Hintergrund. Strg+C/SIGTERM beenden die App mit und löschen die Patch-Datei |
+| `docs.rs`, `guide/` | `velt docs`: der Guide (`velt::guide`, Quelle der Wahrheit, doc-getestet) als eingebettete Kopien; `scripts/build-llms.sh` erzeugt sie und `website/llms*.txt` |
+| `devtools_cli.rs`, `mcp.rs`, `mcp/` | `velt devtools`, `velt mcp` (siehe oben) |
+| `doctor.rs` | `velt doctor`: Rust (MSRV = `rust-version`), C-Toolchain, Linux-Bibliotheken, GPU, PATH, velt-Quelle – Text oder `--json` |
+| `selfupdate.rs` | `velt self-update`: erkennt den Installationsweg (Installer, `cargo install`, Checkout) und aktualisiert auf demselben |
+| `main.rs` | Befehle und Hilfe, `bundle`/`install` (macOS .app/.dmg, Signatur, Notarisierung), `keygen`/`release` (Ed25519 + bsdiff über `velt-update`) |
+
+Ausgeliefert wird über `scripts/release.sh` (prüfen, Version setzen, taggen) und
+`.github/workflows/release.yml` (Binaries für fünf Plattformen, Installer-Probe, crates.io,
+GitHub-Release mit `install.sh`/`install.ps1`); `scripts/release-rehearsal.sh` spielt das Ganze
+lokal als frischer Nutzer durch. Das Dev-Image für Container und Cloud-Agents baut
+`docker/dev/Dockerfile` (`.github/workflows/docker.yml`).
+
 ## Werkzeuge
 
 | Werkzeug | Zweck |
@@ -144,15 +189,18 @@ Event-Loop schläft mit `ControlFlow::Wait`/`WaitUntil`; gerendert wird nur bei 
 | Inspector (⌘⇧I) | FPS, CPU-Zeit je Phase, Sparkline gegen das 120-Hz-Budget, Instanzen, Draw-Calls, Atlas, Caches |
 | ⌘⇧B | Layout-Rahmen aller Elemente |
 | `--screenshot` + `--script` | Headless rendern mit abgespielten Eingaben – Basis für visuelle Regressionstests |
+| `velt devtools`, `velt mcp` | Laufende App (Fenster oder headless) sehen und steuern – Menschen, Skripte, KI-Agents |
 | `VELT_BENCH`, `VELT_BENCH_GPU`, `VELT_BENCH_REBUILD`, `VELT_NO_VSYNC` | Messung im echten Fenster |
 | `VELT_TRACE` | Dauer jeder Startphase |
 | `examples/gpu_bench`, `shader_check`, `msl_dump` | GPU-Kosten je Primitiv, WGSL-Validierung, erzeugtes Metal ansehen |
 
-## Bekannte Grenzen (v0.1)
+## Bekannte Grenzen
 
 - Ganze View-Funktion wird bei jeder Signal-Änderung neu gebaut (bei 2.000 Elementen ~0,8 ms).
   Fine-grained Updates nur der betroffenen Teilbäume sind der nächste Schritt.
 - Blur läuft über das ganze Fenster, auch für kleine Glasflächen.
-- Keine Austritts-Animationen (Elemente verschwinden sofort), keine Bilder/SVG, kein IME-Composing.
-- Zwischenablage über `pbcopy`/`pbpaste` (macOS); native APIs folgen.
-- Getestet auf macOS (Metal). Windows/Linux sind vorgesehen, aber noch nicht geprüft.
+- Keine Austritts-Animationen (Elemente verschwinden sofort), kein SVG (nur Rasterbilder).
+- Zwischenablage über Systemwerkzeuge (`pbcopy`/`pbpaste`, `wl-copy`/`xclip`/`xsel` …) statt
+  nativer APIs.
+- Im Fenster vor allem auf macOS (Metal) erprobt. Windows und Linux bauen und testen in der CI;
+  Linux rendert dort headless per Software (lavapipe).

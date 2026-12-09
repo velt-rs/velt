@@ -5,8 +5,9 @@
 //!   `--velt-path <ordner>`, `--velt-git <url> [--velt-branch|--velt-tag|--velt-rev …]`,
 //!   `--velt-version <anforderung>` oder `VELT_SOURCE=path:<ordner> | git:<url>[#tag=v0.2.0] | crates[:0.2]`.
 //! - Funktioniert in jedem Ordner, auch in fremden Cargo-Workspaces (dann eigenständig).
-//! - Schreibt Cargo.toml, `src/main.rs`, README.md, AGENTS.md, .gitignore und alle Projekt-Extras
-//!   (`templates/project-extras/`, siehe [`crate::extras`]) und legt ein Git-Repo an, wenn es git gibt.
+//! - Schreibt Cargo.toml, `src/main.rs`, README.md, .gitignore und alle Projekt-Extras
+//!   (`templates/project-extras/`, siehe [`crate::extras`]: AGENTS.md, CLAUDE.md, .mcp.json,
+//!   CI-Workflow, Dev Container) und legt ein Git-Repo an, wenn es git gibt.
 
 use std::env;
 use std::fs;
@@ -419,10 +420,10 @@ fn members_include(manifest: &str, rel: &str) -> bool {
 // ---------------------------------------------------------------- Dateien
 
 const APP_GITIGNORE: &str =
-    "/target\n/dist\n# Update-Signierschlüssel (`velt keygen`) – nie einchecken\n/keys\n*.key\n.DS_Store\n";
+    "/target\n/dist\n# update signing key (`velt keygen`) – never commit it\n/keys\n*.key\n.DS_Store\n";
 
 const PROFILES: &str = r#"
-# Schneller Erstbuild & Dev-Loop: alles auf opt-level 0, nur der Glyphen-Rasterer bekommt Stufe 1.
+# Fast first build and dev loop: everything at opt-level 0, only the glyph rasterizer gets level 1.
 [profile.dev]
 opt-level = 0
 debug = "line-tables-only"
@@ -434,7 +435,7 @@ opt-level = 1
 lto = "thin"
 codegen-units = 4
 strip = true
-# "unwind": Velt fängt Panics in Handlern ab (Fehlerhinweis statt Absturz).
+# "unwind": Velt catches panics in event handlers (error banner instead of a crash).
 panic = "unwind"
 "#;
 
@@ -452,7 +453,7 @@ pub fn app_cargo_toml(name: &str, source: &VeltSource, ws: &Workspace) -> String
         Workspace::Foreign(root) => {
             out.push_str(PROFILES);
             out.push_str(&format!(
-                "\n# Eigenständiges Projekt, obwohl {} ein Cargo-Workspace ist.\n[workspace]\n",
+                "\n# Standalone project, although {} is a Cargo workspace.\n[workspace]\n",
                 root.display()
             ));
         }
@@ -460,30 +461,32 @@ pub fn app_cargo_toml(name: &str, source: &VeltSource, ws: &Workspace) -> String
     out
 }
 
+/// README des neuen Projekts – englisch wie die Projekt-Extras (AGENTS.md, CI).
 fn app_readme(name: &str, template: &str) -> String {
     format!(
         r#"# {name}
 
-Desktop-App mit [Velt]({home}) – GPU-native UI in reinem Rust, ohne WebView.
+A desktop app built with [Velt]({home}) – GPU-native UI in pure Rust, no WebView.
 
-## Starten
-
-```bash
-cargo run          # bauen und starten (der erste Build dauert ein paar Minuten)
-velt dev           # mit Hot-Reload: Abstände, Farben und Texte ändern sich live
-```
-
-## Weiter
+## Run
 
 ```bash
-velt add command-palette            # fertige Bausteine nach src/components/ (Liste: velt list)
-velt docs                           # kompakte API-Referenz
-cargo run -- --screenshot app.png   # headless rendern – auch für UI-Tests in der CI
-velt bundle --dmg                   # macOS-App (.app/.dmg) bauen
-velt doctor                         # Systemprüfung, wenn etwas nicht baut
+cargo run          # build and start (the first build takes a few minutes)
+velt dev           # with hot reload: spacing, colors and texts change live
 ```
 
-Der Code steht in `src/main.rs` (Template `{template}`).
+## Next steps
+
+```bash
+velt add command-palette            # ready-made components into src/components/ (all: velt list)
+velt docs --search "modal form"     # the Velt guide, offline (chapters: velt docs)
+cargo run -- --screenshot app.png   # render headless – also for UI tests in CI
+velt bundle --dmg                   # build the macOS app (.app/.dmg)
+velt doctor                         # check the system when something does not build
+```
+
+The code is in `src/main.rs` (template `{template}`). Coding agents start with `AGENTS.md`;
+`.mcp.json` connects MCP clients such as Claude Code to `velt mcp`.
 "#,
         home = env!("CARGO_PKG_HOMEPAGE"),
     )
@@ -566,7 +569,7 @@ pub fn create_project(
             let manifest = dir.join("Cargo.toml");
             let text = fs::read_to_string(&manifest).map_err(|e| format!("{} lesen: {e}", manifest.display()))?;
             let standalone = format!(
-                "{text}\n# Eigenständiges Paket, obwohl {} ein Cargo-Workspace ist.\n[workspace]\n",
+                "{text}\n# Standalone package, although {} is a Cargo workspace.\n[workspace]\n",
                 root.display()
             );
             write(&manifest, &standalone)?;
@@ -576,7 +579,6 @@ pub fn create_project(
         write(&dir.join("Cargo.toml"), &app_cargo_toml(name, source, &workspace))?;
         write(&dir.join("src/main.rs"), &registry::template_main_rs(name, template))?;
         write(&dir.join("README.md"), &app_readme(name, template))?;
-        write(&dir.join("AGENTS.md"), &registry::agents_md(name, template))?;
         write(&dir.join(".gitignore"), APP_GITIGNORE)?;
         name.to_string()
     };
@@ -587,6 +589,7 @@ pub fn create_project(
         crate_name: &crate_name,
         velt_version: env!("CARGO_PKG_VERSION"),
         template,
+        run: if template == "plugin" { "cargo run --example demo" } else { "cargo run" },
     };
     let extras = extras::apply(dir, extras::EXTRAS, &vars)?;
     let git = init_git.then(|| git_init(dir));
@@ -683,8 +686,15 @@ UMGEBUNG:
 Ohne Angabe: Velt-Checkout im aktuellen Ordner, sonst der Checkout, aus dem diese CLI gebaut
 wurde (`install.sh --from-source`), sonst crates.io (velt = "{req}").
 
-Angelegt werden Cargo.toml, src/main.rs, README.md, AGENTS.md, .gitignore und die Projekt-Extras
-(z. B. CI-Workflow); `git init`, wenn git installiert ist."#,
+Angelegt werden Cargo.toml, src/main.rs (plugin: src/lib.rs + examples/demo.rs), README.md,
+.gitignore und die Projekt-Extras: AGENTS.md und CLAUDE.md für KI-Agents, .mcp.json (`velt mcp`),
+.github/workflows/ci.yml (Linux, headless Screenshots) und .devcontainer/devcontainer.json;
+dazu `git init`, wenn git installiert ist.
+
+BEISPIELE:
+  velt new notizen
+  velt new crm --template dashboard
+  velt new demo --velt-path ~/velt        # gegen einen lokalen Velt-Checkout"#,
         req = default_req(),
     );
 }
@@ -903,9 +913,27 @@ mod tests {
         let created = create_project(&dir, "demo", "dashboard", &source, true).unwrap();
         assert_eq!(created.package, "demo");
         assert_eq!(created.workspace, Workspace::Foreign(tmp.0.clone()));
-        for f in ["Cargo.toml", "src/main.rs", "README.md", "AGENTS.md", ".gitignore"] {
+        for f in [
+            "Cargo.toml",
+            "src/main.rs",
+            "README.md",
+            "AGENTS.md",
+            "CLAUDE.md",
+            ".gitignore",
+            ".mcp.json",
+            ".devcontainer/devcontainer.json",
+            ".github/workflows/ci.yml",
+        ] {
             assert!(dir.join(f).is_file(), "{f} fehlt");
         }
+        assert!(!dir.join(".gitkeep").exists(), "Platzhalter landen nie im Projekt");
+        // Genau eine AGENTS.md: die englische aus den Extras, Platzhalter ersetzt.
+        let agents = fs::read_to_string(dir.join("AGENTS.md")).unwrap();
+        assert!(agents.starts_with("# AGENTS.md — demo\n"), "{agents}");
+        assert!(agents.contains("cargo run -- --screenshot") && !agents.contains("{{"), "{agents}");
+        let ci = fs::read_to_string(dir.join(".github/workflows/ci.yml")).unwrap();
+        assert!(ci.contains("cargo run -- --screenshot shots/demo-dark.png") && !ci.contains("{{"), "{ci}");
+        assert!(fs::read_to_string(dir.join(".mcp.json")).unwrap().contains("\"mcp\""));
         let manifest = fs::read_to_string(dir.join("Cargo.toml")).unwrap();
         assert!(manifest.contains(&source.app_dep()), "{manifest}");
         assert!(manifest.contains(&format!("rust-version = \"{}\"", env!("CARGO_PKG_RUST_VERSION"))));
@@ -942,5 +970,10 @@ mod tests {
         let manifest = fs::read_to_string(plug.join("Cargo.toml")).unwrap();
         assert!(manifest.contains("velt = { version = \"0.2\", default-features = false"), "{manifest}");
         cargo_reads_manifest(&plug).unwrap();
+        // Ein UI-Paket hat kein Binary: CI und AGENTS.md starten die Demo.
+        let ci = fs::read_to_string(plug.join(".github/workflows/ci.yml")).unwrap();
+        assert!(ci.contains("cargo run --example demo -- --screenshot shots/kpi-dark.png"), "{ci}");
+        let ignore = fs::read_to_string(plug.join(".gitignore")).unwrap();
+        assert!(ignore.contains("/Cargo.lock"), "{ignore}");
     }
 }

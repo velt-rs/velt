@@ -1,20 +1,20 @@
-// Dev Container für {{name}} – GitHub Codespaces, VS Code Dev Containers und Cloud-Agents.
+// Dev container for {{name}} – GitHub Codespaces, VS Code Dev Containers and cloud agents.
 //
-// Das Velt-Dev-Image bringt alles mit: Rust stable (rustfmt, clippy), Mesa-Software-Rendering
-// für headless Screenshots ohne GPU und Bildschirm, passende Schriften, die velt-CLI und
-// vorkompilierte Velt-Abhängigkeiten (der erste `cargo build` übersetzt nur noch diese App).
+// The Velt dev image has everything: Rust stable (rustfmt, clippy), Mesa software rendering for
+// headless screenshots without a GPU or display, matching fonts, the velt CLI and precompiled
+// Velt dependencies (the first `cargo build` only compiles this project).
 //
-//   cargo run -- --screenshot shot.png                     # rendern, dann das PNG ansehen
-//   cargo run -- --screenshot shot.png --script "click-id <test-id>; wait 10; assert-text <Text>"
+//   {{run}} -- --screenshot shot.png                     # render, then look at the PNG
+//   {{run}} -- --screenshot shot.png --script "click-id <test-id>; wait 10; assert-text <text>"
 //
-// Mehr: docs/ai/cloud-agents.md im Velt-Repository.
+// More: docs/ai/cloud-agents.md in the Velt repository.
 {
   "name": "{{name}}",
   "image": "ghcr.io/velt-rs/velt-dev:{{velt_version}}",
   "remoteUser": "velt",
   "updateRemoteUserUID": true,
   "containerEnv": {
-    // Software-Rendering erzwingen: Screenshots sehen überall gleich aus (auch mit GPU im Host).
+    // Force software rendering: screenshots look the same everywhere (even with a GPU on the host).
     "VELT_GPU": "software"
   },
   "postCreateCommand": "cargo build",

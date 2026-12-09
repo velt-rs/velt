@@ -8,7 +8,8 @@
 #   scripts/release-rehearsal.sh run [--no-rust] [--install-only] [--keep] [--no-bundle] [--no-dev]
 #       Frischer Nutzer (neues HOME und CARGO_HOME, kein Zugriff aufs Repo), alles automatisch mit
 #       Zeiten: Einzeiler-Installation, velt doctor, velt new demo, cargo build, Screenshot per
-#       cargo run, velt dev (Start + Hot-Patch), velt add, velt bundle, velt self-update --check.
+#       cargo run, velt dev (Start + Hot-Patch + Aufräumen nach Strg+C), velt add, velt bundle,
+#       velt self-update --check.
 #       --no-rust: Nutzer ohne Rust – der Installer installiert „rustup“ (eine Attrappe, die die
 #       vorhandene Toolchain verlinkt, statt 250 MB zu laden). --install-only: nach velt new aufhören.
 #   scripts/release-rehearsal.sh shell [--no-rust]
@@ -253,6 +254,8 @@ make_fresh() { # <no_rust>
 as_user() { # <ordner> <befehl …>
     dir=$1
     shift
+    # Absicht: $HOME und $1 wertet erst die innere Shell aus.
+    # shellcheck disable=SC2016
     env -i HOME="$FRESH/home" CARGO_HOME="$FRESH/home/.cargo" RUSTUP_HOME="$RUSTUP_HOME_USED" \
         PATH="$FRESH_PATH" SHELL="${SHELL:-/bin/sh}" TERM="${TERM:-xterm-256color}" LANG="${LANG:-en_US.UTF-8}" \
         USER="${USER:-probe}" LOGNAME="${LOGNAME:-probe}" TMPDIR="$TMPBASE" \
@@ -278,10 +281,12 @@ one_liner() {
     base="http://127.0.0.1:$(port)"
     if [ "$NO_RUST" = 1 ]; then
         say "\$ curl -fsSL $base/install.sh | VELT_INSTALL_BASE=$base sh -s -- -y"
+        # shellcheck disable=SC2016
         as_user "$FRESH/work" env VELT_RUSTUP_URL="$base/rustup-init.sh" VELT_INSTALL_BASE="$base" \
             sh -c 'curl -fsSL "$VELT_INSTALL_BASE/install.sh" | sh -s -- -y'
     else
         say "\$ curl -fsSL $base/install.sh | VELT_INSTALL_BASE=$base sh"
+        # shellcheck disable=SC2016
         as_user "$FRESH/work" env VELT_INSTALL_BASE="$base" sh -c 'curl -fsSL "$VELT_INSTALL_BASE/install.sh" | sh'
     fi
 }
@@ -354,9 +359,28 @@ dev_session() {
         sleep 0.1
         i=$((i + 1))
     done
-    kill "$dev_pid" 2>/dev/null || true
-    pkill -f "$FRESH/work/demo/target/debug/demo" 2>/dev/null || true
-    wait "$dev_pid" 2>/dev/null || true
+    # Beenden wie mit Strg+C: velt dev muss die App mitnehmen und seine Patch-Datei löschen.
+    kill -INT "$dev_pid" 2>/dev/null || true
+    i=0
+    while kill -0 "$dev_pid" 2>/dev/null && [ "$i" -lt 100 ]; do
+        sleep 0.1
+        i=$((i + 1))
+    done
+    left=""
+    if kill -0 "$dev_pid" 2>/dev/null; then
+        left="velt dev läuft noch"
+        kill "$dev_pid" 2>/dev/null || true
+    fi
+    if pgrep -f "$FRESH/work/demo/target/debug/demo" >/dev/null 2>&1; then
+        left="${left:+$left, }App läuft noch"
+        pkill -f "$FRESH/work/demo/target/debug/demo" 2>/dev/null || true
+    fi
+    [ ! -e "$TMPBASE/velt-hot-$dev_pid.patch" ] || left="${left:+$left, }$TMPBASE/velt-hot-$dev_pid.patch liegt noch"
+    if [ -n "$left" ]; then
+        warn "Nach Strg+C nicht aufgeräumt: $left – Log: $log"
+        return 1
+    fi
+    # Ausgabe in zeitlicher Reihenfolge: erst der Hot-Patch, dann das Aufräumen.
     case "$result" in
         patched) grep -m1 "Hot-Patch in [0-9]" "$log" | sed 's/^/    /' ;;
         rebuilt)
@@ -368,6 +392,7 @@ dev_session() {
             return 1
             ;;
     esac
+    say "    Strg+C: App beendet, Patch-Datei gelöscht"
 }
 
 run() {
@@ -491,5 +516,5 @@ case "$cmd" in
     status) status ;;
     stop) stop_server ;;
     clean) clean ;;
-    *) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

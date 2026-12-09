@@ -5,6 +5,8 @@
 //! Bauen eingebettet. `velt docs --llms` gibt exakt `website/llms-full.txt` aus.
 //!
 //! Die Ausgabe ist Englisch wie der Guide selbst; sie richtet sich an Menschen und KI-Agents.
+//! Dieselbe Suche steckt hinter dem MCP-Werkzeug `velt_docs` ([`index_text`], [`search_text`],
+//! [`chapter_text`]).
 
 use std::io::Write;
 
@@ -68,34 +70,35 @@ impl Chapter {
 /// Einstieg aus `main.rs`: `velt docs [kapitel] | --search <begriffe> | --llms | --quick [thema]`.
 pub fn cmd_docs(args: &[String]) -> Result<(), String> {
     let Some(first) = args.first() else {
-        print_index();
+        emit(&index_text(Via::Cli));
         return Ok(());
     };
     match first.as_str() {
-        "--list" => print_index(),
+        "--list" => emit(&index_text(Via::Cli)),
         "--llms" | "--all" => emit(&llms_full()),
         "--search" | "-s" => {
             let query = args[1..].join(" ");
             if query.trim().is_empty() {
-                return Err("Please give search terms, e.g. `velt docs --search \"modal form\"`".into());
+                return Err("Bitte Suchbegriffe angeben, z. B. `velt docs --search \"modal form\"`".into());
             }
-            print_search(&query);
+            emit(&search_text(&query, Via::Cli));
         }
         // Die alten, kurzen Spickzettel (deutsch) bleiben erreichbar.
-        "--quick" => return crate::registry::cmd_docs(&args[1..]),
+        "--quick" => return crate::registry::cmd_docs_quick(&args[1..]),
         flag if flag.starts_with('-') => {
             return Err(format!(
-                "Unknown option '{flag}' for `velt docs` (allowed: --search <terms>, --llms, --quick [topic], --list)"
+                "Unbekannte Option '{flag}' für `velt docs` (erlaubt: --search <begriffe>, --llms, --quick [thema], --list)"
             ));
         }
         _ => {
             let query = args.join(" ");
-            match find_chapter(&query) {
-                Some(ch) => emit(ch.text),
-                None => {
-                    emit(&format!("No chapter named \"{query}\" – best matching sections:\n\n"));
-                    print_search(&query);
-                }
+            match chapter_text(&query) {
+                Some(text) => emit(text),
+                None => emit(&format!(
+                    "No chapter named \"{}\" – best matching sections:\n\n{}",
+                    query.trim(),
+                    search_text(&query, Via::Cli)
+                )),
             }
         }
     }
@@ -105,16 +108,17 @@ pub fn cmd_docs(args: &[String]) -> Result<(), String> {
 /// Hilfe für `velt docs --help`.
 pub fn print_help() {
     println!(
-        r#"velt docs – the Velt guide, offline and matching this CLI version
+        r#"velt docs – der Velt-Guide offline, passend zu dieser CLI-Version (Inhalt auf Englisch)
 
-USAGE:
-  velt docs                     list the chapters
-  velt docs <number|name>       print one chapter, e.g. `velt docs 13` or `velt docs recipes`
-  velt docs --search <terms>    print the best-matching sections, e.g. `velt docs --search "modal form"`
-  velt docs --llms              the whole guide as one Markdown file (same as llms-full.txt)
-  velt docs --quick [topic]     short cheat sheets (German): layout, theme, chart, modal, updater, cloud, ai
+AUFRUF:
+  velt docs                       Kapitel auflisten
+  velt docs <nummer|name>         ein Kapitel ausgeben, z. B. `velt docs 13` oder `velt docs recipes`
+  velt docs --search <begriffe>   die passendsten Abschnitte, z. B. `velt docs --search "modal form"`
+  velt docs --llms                der ganze Guide als eine Markdown-Datei (= llms-full.txt)
+  velt docs --quick [thema]       kurze Spickzettel (deutsch): layout, theme, chart, modal, updater, cloud, ai
 
-Words that are not a chapter name are searched. Online: {ONLINE}"#
+Wörter, die kein Kapitelname sind, werden gesucht. KI-Agents mit `velt mcp` nutzen dieselbe
+Suche über das Werkzeug velt_docs. Online: {ONLINE}"#
     );
 }
 
@@ -134,18 +138,48 @@ fn llms_full() -> String {
     s
 }
 
-fn print_index() {
-    let mut s = format!("Velt guide – {} chapters. Read one with `velt docs <number|name>`.\n\n", CHAPTERS.len());
+/// Wer liest: das Terminal (`velt docs recipes`) oder ein KI-Agent über MCP (`velt_docs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Via {
+    Cli,
+    Mcp,
+}
+
+impl Via {
+    /// So liest man auf diesem Weg ein Kapitel (`slug` = Name oder `<number|name>`).
+    fn read(self, slug: &str) -> String {
+        match self {
+            Via::Cli => format!("velt docs {slug}"),
+            Via::Mcp => format!("velt_docs {{\"chapter\": \"{slug}\"}}"),
+        }
+    }
+}
+
+/// Kapitelliste mit Zusammenfassungen und dem Hinweis, wie man weiterliest.
+pub fn index_text(via: Via) -> String {
+    let mut s = format!("Velt guide – {} chapters. Read one with `{}`.\n\n", CHAPTERS.len(), via.read("<number|name>"));
     for ch in CHAPTERS {
         s.push_str(&format!("  {:>2}  {:<30} {}\n", ch.number(), ch.slug(), shorten(ch.summary(), 96)));
     }
-    s.push_str(&format!(
-        "\nSearch:        velt docs --search \"modal form\"\
-         \nEverything:    velt docs --llms   (one Markdown file, same as {LLMS_FULL_URL})\
-         \nCheat sheets:  velt docs --quick [layout|theme|chart|modal|updater|cloud|ai]\
-         \nOnline:        {ONLINE}\n"
-    ));
-    emit(&s);
+    match via {
+        Via::Cli => s.push_str(&format!(
+            "\nSearch:        velt docs --search \"modal form\"\
+             \nEverything:    velt docs --llms   (one Markdown file, same as {LLMS_FULL_URL})\
+             \nCheat sheets:  velt docs --quick [layout|theme|chart|modal|updater|cloud|ai]\
+             \nOnline:        {ONLINE}\n"
+        )),
+        Via::Mcp => s.push_str(&format!(
+            "\nSearch:        velt_docs {{\"query\": \"modal form\"}}\
+             \nEverything:    {LLMS_FULL_URL} (or `velt docs --llms` in a shell)\
+             \nOnline:        {ONLINE}\n"
+        )),
+    }
+    s
+}
+
+/// Ein ganzes Kapitel per Nummer, Name oder eindeutigem Namensanfang.
+pub fn chapter_text(query: &str) -> Option<&'static str> {
+    find_chapter(query).map(|c| c.text)
 }
 
 fn shorten(s: &str, max: usize) -> String {
@@ -292,19 +326,23 @@ fn search(query: &str) -> Vec<Section> {
 const SHOW_FULL: usize = 3;
 const SHOW_MORE: usize = 6;
 
-fn print_search(query: &str) {
+/// Die besten Abschnitte ganz, die nächsten als Verweis (`velt docs --search`, MCP `velt_docs`).
+pub fn search_text(query: &str, via: Via) -> String {
     let hits = search(query);
     if hits.is_empty() {
-        emit(&format!("Nothing found for \"{}\". List the chapters with `velt docs`.\n", query.trim()));
-        return;
+        let list = match via {
+            Via::Cli => "velt docs",
+            Via::Mcp => "velt_docs {}",
+        };
+        return format!("Nothing found for \"{}\". List the chapters with `{list}`.\n", query.trim());
     }
     let mut s = String::new();
     for sec in hits.iter().take(SHOW_FULL) {
         s.push_str(&format!(
-            "──── {:02} · {}   (velt docs {})\n\n",
+            "──── {:02} · {}   ({})\n\n",
             sec.chapter.number(),
             sec.path,
-            sec.chapter.slug()
+            via.read(sec.chapter.slug())
         ));
         s.push_str(sec.text.trim_end());
         s.push_str("\n\n");
@@ -313,10 +351,10 @@ fn print_search(query: &str) {
     if !more.is_empty() {
         s.push_str("More matches:\n");
         for sec in more {
-            s.push_str(&format!("  {:02} · {}   (velt docs {})\n", sec.chapter.number(), sec.path, sec.chapter.slug()));
+            s.push_str(&format!("  {:02} · {}   ({})\n", sec.chapter.number(), sec.path, via.read(sec.chapter.slug())));
         }
     }
-    emit(&s);
+    s
 }
 
 #[cfg(test)]
@@ -369,6 +407,26 @@ mod tests {
         assert!(full.contains("\n---\n\n# Quickstart"));
         assert!(CHAPTERS.last().is_some_and(|c| full.ends_with(c.text)));
         assert!(!full.contains("crate::guide"), "Intra-Doc-Links müssen bereinigt sein");
+    }
+
+    #[test]
+    fn texts_for_terminal_and_mcp() {
+        let cli = index_text(Via::Cli);
+        assert!(cli.contains("velt docs --search") && cli.contains("recipes"), "{cli}");
+        let mcp = index_text(Via::Mcp);
+        assert!(mcp.contains("velt_docs {\"query\"") && !mcp.contains("velt docs --quick"), "{mcp}");
+        let hit = search_text("modal form", Via::Mcp);
+        assert!(hit.contains("velt_docs {\"chapter\": \"") && hit.contains("```"), "{hit}");
+        assert!(search_text("zzzz-nothing", Via::Mcp).starts_with("Nothing found"));
+        assert!(chapter_text("recipes").is_some_and(|t| t.starts_with("# Recipes")));
+        assert!(chapter_text("gibt-es-nicht").is_none());
+    }
+
+    /// Der Schnellstart nennt die MSRV aus `rust-version` (cosmic-text braucht sie).
+    #[test]
+    fn quickstart_names_the_msrv() {
+        let msrv = env!("CARGO_PKG_RUST_VERSION");
+        assert!(CHAPTERS[0].text.contains(&format!("Rust {msrv} or newer")), "Kapitel 01 nennt nicht Rust {msrv}");
     }
 
     #[test]
