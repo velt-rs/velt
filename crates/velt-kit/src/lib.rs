@@ -8,13 +8,21 @@
 //! komplett auf Design-Tokens (`theme()`) und denselben Feder-Mikrointeraktionen wie
 //! das Basis-Kit in [`velt_ui::widgets`]:
 //!
-//! - **Feedback:** [`toast`] / [`toaster`] (Sonner-Stapel), [`empty_state`]
-//! - **Menüs:** [`context_menu`], [`dropdown_menu`] mit Tastatur-Navigation
-//! - **Eingaben:** [`radio_group`], [`radio_cards`], [`toggle_group`], [`number_input`],
-//!   [`rating`], [`combobox`], [`tag_input`], [`chip`]
-//! - **Datum:** [`calendar`], [`date_picker`] (eigene Kalender-Mathematik, ohne `chrono`)
-//! - **Navigation:** [`breadcrumb`], [`pagination`], [`steps`], [`tree_view`]
-//! - **Overlays:** [`sheet`], [`drawer`], [`hover_card`]
+//! - **Feedback:** [`toast`] / [`toaster`] (Sonner-Stapel), [`empty_state`], [`progress_circle`],
+//!   [`avatar_group`], [`drop_zone`]
+//! - **Menüs:** [`context_menu`], [`dropdown_menu`], [`menubar`] mit Tastatur-Navigation,
+//!   Befehlspalette [`command`] / [`command_dialog`]
+//! - **Eingaben:** [`radio_group`], [`radio_cards`], [`toggle_group`], [`toggle_button`],
+//!   [`button_group`], [`number_input`], [`rating`], [`combobox`], [`tag_input`], [`chip`],
+//!   [`slider_with`], [`slider_range`], [`input_group`], [`input_otp`], [`color_picker`]
+//! - **Datum & Zeit:** [`calendar`], [`date_picker`], [`calendar_range`], [`date_range_picker`],
+//!   [`time_picker`] (eigene Kalender-Mathematik, ohne `chrono`)
+//! - **Daten:** [`DataTable`] (virtuell, sortier- und filterbar), [`Table`], [`PropertyGrid`]
+//! - **Navigation:** [`breadcrumb`], [`pagination`], [`steps`], [`tree_view`],
+//!   [`navigation_menu`], [`sidebar`]
+//! - **Layout:** [`resizable_h`] / [`resizable_v`], [`carousel`], [`collapsible`], [`item`],
+//!   [`toolbar`], [`status_bar`]
+//! - **Overlays:** [`sheet`], [`drawer`], [`hover_card`], [`alert_dialog`]
 //!
 //! ```ignore
 //! use velt::prelude::*;
