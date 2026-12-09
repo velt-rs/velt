@@ -37,6 +37,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `use_state(init)` | component-local signal, identified by call site |
 | `use_memo(deps, compute)` | cached derived value; recomputed only when `deps` or a signal read inside changes |
 | `use_resource(key, work)` | run blocking `work` on a background thread; reruns when `key` changes |
+| `resource_cancelled()` | inside `use_resource` work: `true` once the run is overtaken (new key, `refetch`) or its component is gone — stop early |
 | `Resource<T, E>` | result of `use_resource`: `get`, `with`, `value`, `is_loading`, `refetch` |
 | `ResourceState<T, E>` | `Loading(previous value)`, `Ready(value)`, `Error(error)` |
 | `with_key(key, f)` | run hooks in `f` under a stable key (lists, conditionals) |

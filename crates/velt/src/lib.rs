@@ -188,6 +188,8 @@ pub mod prelude {
         Form, Router, Rule, form_valid, format_number, locale, parse_number, set_locale, tr, tr_n, use_form, validate,
     };
     pub use velt_ui::{card_box, hstack, vstack, zstack};
+    // Arbeit in `use_resource` früh beenden, wenn ihr Ergebnis nicht mehr gebraucht wird.
+    pub use velt_ui::resource_cancelled;
     // Komponenten-Kit (Feature `kit`, Paket `velt-kit`) – explizit, damit nichts mehrdeutig wird.
     #[cfg(feature = "kit")]
     pub use velt_kit::{

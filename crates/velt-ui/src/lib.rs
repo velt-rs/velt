@@ -74,7 +74,7 @@ pub use input::{
 };
 pub use overlay::{Anchor, Placement, PortalSpec, anchored_portal, point_portal, portal, viewport_portal};
 pub use paint::CanvasCx;
-pub use resource::{Resource, ResourceState, use_resource};
+pub use resource::{Resource, ResourceState, resource_cancelled, use_resource};
 pub use router::Router;
 pub use scroll_handle::{ScrollHandle, use_scroll_handle};
 pub use style::{

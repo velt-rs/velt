@@ -12,6 +12,10 @@ appends a bullet under its area: what changed, the migration in one line, and th
   `try_get`/`try_with` where a signal may already be gone (timers). `size_of::<Signal<T>>()` is 8
   bytes (was 4). (state)
 - `Signal::live_count()` is deprecated; use `velt::core::signal_count()`. (state)
+- New `resource_cancelled()` (prelude): inside `use_resource` work it turns `true` once the run is
+  overtaken (new key, `refetch()`) or its component is gone, so long work can stop early instead
+  of running to the end. `refetch()` now also drops a result of the old run that arrives before
+  the next build (it used to show up as the previous value). (core-review)
 
 ## Theme
 - `App::theme(t)` now really keeps `t` in windowed mode (before, the start-up light/dark sync
@@ -67,6 +71,13 @@ appends a bullet under its area: what changed, the migration in one line, and th
 - `image_rgba(id, w, h, Arc<Vec<u8>>)` is now `image_rgba(w, h, impl Into<Arc<[u8]>>)`: the content
   is the cache key, no ids. (media)
 - `Icon` has a new variant `Icon::Svg`; exhaustive `match`es over `Icon` need a wildcard arm. (media)
+
+## Settings (`cloud`)
+- New `cloud::prefs_update(app_id, |prefs| ..)`: one locked read-modify-write of `prefs.json`.
+  `pref_set_str`, `prefs_update` and `prefs_save` now lock the file (a mutex in the process plus a
+  `.prefs.json.lock` file next to it; another process is waited for at most 5 s), so concurrent
+  writers no longer lose each other's changes. Saving inside the `prefs_update` closure returns an
+  error. Migration: replace `prefs_load` + insert + `prefs_save` with `prefs_update`. (core-review)
 
 ## CLI and templates
 - `velt docs chart|theme|…` cheat sheets moved to `velt docs --quick`; plain words now search the guide. (docs)
