@@ -438,7 +438,7 @@ fn collect_secure(el: &Element, out: &mut HashSet<u32>) {
 // ====================================================================== Inspektion
 
 fn r1(v: f32) -> f64 {
-    ((v * 10.0).round() / 10.0) as f64
+    (f64::from(v) * 10.0).round() / 10.0
 }
 
 fn hex(c: Color) -> String {

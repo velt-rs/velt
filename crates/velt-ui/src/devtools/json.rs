@@ -430,7 +430,7 @@ impl<T: Into<Json>> From<Option<T>> for Json {
 
 /// `[x, y, w, h]` mit einer Nachkommastelle.
 pub fn rect(r: velt_core::Rect) -> Json {
-    let r1 = |v: f32| ((v * 10.0).round() / 10.0) as f64;
+    let r1 = |v: f32| (f64::from(v) * 10.0).round() / 10.0;
     Json::Arr(vec![Json::Num(r1(r.x)), Json::Num(r1(r.y)), Json::Num(r1(r.w)), Json::Num(r1(r.h))])
 }
 

@@ -63,7 +63,7 @@ pub fn short_id(id: u64) -> u64 {
 }
 
 fn r1(v: f32) -> f64 {
-    ((v * 10.0).round() / 10.0) as f64
+    (f64::from(v) * 10.0).round() / 10.0
 }
 
 impl DevNode {
@@ -518,8 +518,11 @@ pub fn similar<'a>(word: &str, candidates: impl Iterator<Item = &'a str>, n: usi
         .filter(|c| !c.trim().is_empty())
         .filter_map(|c| {
             let cl = c.to_lowercase();
-            let d = if cl.contains(&w) || w.contains(&cl) { 1 } else { edit_distance(&w, &cl) + 1 };
-            (d <= 3.max(c.chars().count() / 3)).then_some((d, c))
+            let (lw, lc) = (w.chars().count(), cl.chars().count());
+            // Kandidat im Suchwort enthalten zählt nur, wenn er nicht winzig ist („mi“ in „submit“).
+            let part = cl.contains(&w) || (w.contains(&cl) && lc >= 3 && lc * 2 >= lw);
+            let d = if part { 1 } else { edit_distance(&w, &cl) + 1 };
+            (d <= 1 + (lw.max(lc) / 3).max(1)).then_some((d, c))
         })
         .collect();
     scored.sort_by_key(|(d, _)| *d);
@@ -652,6 +655,10 @@ mod tests {
         assert_eq!(closest("sav-btn", ids.iter().copied()), Some("save-btn"));
         assert_eq!(similar("save", ids.iter().copied(), 3), vec!["save-btn".to_string()]);
         assert!(similar("zzzz", ids.iter().copied(), 3).is_empty());
+        // Winzige Teilwörter sind keine Vorschläge („Mi“ steckt in „Submit“).
+        let labels = ["Mi", "Absenden", "Speichern"];
+        assert!(similar("Submit", labels.iter().copied(), 3).is_empty());
+        assert_eq!(similar("Speichen", labels.iter().copied(), 3), vec!["Speichern".to_string()]);
         assert_eq!(edit_distance("assret-id", "assert-id"), 1);
     }
 }
