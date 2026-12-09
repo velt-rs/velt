@@ -30,9 +30,10 @@ signal handles are `!Send` and slots retire before generation wrap.
   and dirty mark are skipped. Use an unwind guard armed after the mutable borrow; in `set`, drop the old
   value after releasing the borrow so its destructor may read the signal.
   **Done** in `a1fc0d4`: a guard armed after the borrow bumps the version and marks dirty even on unwind; `set` drops the old value after the borrow (two regression tests in `signal.rs`).
-- [ ] 6. **Race – concurrent preference edits lose updates** (`crates/velt-shell/src/cloud.rs:133`): two
+- [x] 6. **Race – concurrent preference edits lose updates** (`crates/velt-shell/src/cloud.rs:133`): two
   `pref_set_str` calls can read the same JSON snapshot and each replace it. Lock the whole
   read-modify-write per preference file (inter-process lock if processes share it).
+  **Done** in `74e0e76`: new `cloud::prefs_update` holds an in-process mutex plus a `.prefs.json.lock` file lock (other instances of the app share the file) from read to write; `pref_set_str` uses it, `prefs_save` locks too.
 - [x] 7. **Leak – dropped tickets leave continuations queued** (`crates/velt-core/src/wake.rs:66`):
   `Deliver::drop` posts a cancellation without waking the consumer, so captures stay alive until unrelated
   activity. Notify on cancellation without setting the rebuild bit; drain mail on notify-only wakes in
