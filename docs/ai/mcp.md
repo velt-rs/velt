@@ -84,6 +84,14 @@ Action tools (`velt_click`, `velt_type`, `velt_press`, `velt_scroll`) wait until
 report handler errors in their result, and accept `"screenshot": true` to return an image of the
 result in the same call.
 
+**Several windows.** An app may open more windows (`velt::open_window`). The app tools
+(`velt_screenshot`, `velt_tree`, `velt_click`, `velt_type`, `velt_press`, `velt_scroll`,
+`velt_wait`, `velt_inspect`, `velt_perf`, `velt_run_script`, `velt_command`) take an optional
+`window`: `"main"`, the `Window::id` (`"settings"`), the title or the number (`"#1"`). Without it
+they work on the focused window – a newly opened window comes to the front, so after a click that
+opens one, the next tool already sees it. An action that opens or closes a window lists the open
+windows in its result; `velt_command {"cmd": "info"}` lists them at any time.
+
 | Tool | Does | Example arguments |
 | --- | --- | --- |
 | `velt_build` | `cargo build`, compact errors/warnings (`file:line:col` + snippet), executable paths | `{}` · `{"bin": "showcase"}` · `{"release": true}` |
@@ -151,6 +159,10 @@ drives it and sees the same state. Code edits hot-patch (or restart) the window 
 
 **Performance.** `velt_perf {"reset": true}`, perform the interaction, `velt_perf {}`. Debug builds
 are 5–20× slower (`debug_build: true`); measure with `velt_run {"release": true}`.
+
+**A second window.** `velt_click {"text": "Settings …"}` → the result lists `"windows"`;
+`velt_tree {}` now shows the settings window; `velt_screenshot {"window": "main"}` looks at the
+main window in between; `velt_click {"text": "Done", "window": "settings"}` closes it again.
 
 ## Protocol
 

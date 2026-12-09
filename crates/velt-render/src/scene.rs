@@ -129,9 +129,14 @@ pub struct Scene {
     pub backdrops: Vec<u32>,
     pub clear_color: Color,
     pub stats: SceneStats,
-    /// Erhöht sich bei jedem `reset` – der Renderer lädt nur geänderte Szenen hoch.
+    /// Neu bei jedem `reset`, über alle Szenen des Prozesses eindeutig (mehrere Fenster teilen
+    /// sich einen Renderer) – der Renderer lädt nur geänderte Szenen hoch.
     pub version: u64,
 }
+
+/// Quelle für [`Scene::version`]: eindeutig über alle Szenen, damit zwei Fenster nie denselben
+/// Stand melden.
+static NEXT_VERSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl Scene {
     pub fn new() -> Self {
@@ -143,7 +148,7 @@ impl Scene {
         self.backdrops.clear();
         self.clear_color = clear;
         self.stats = SceneStats::default();
-        self.version = self.version.wrapping_add(1);
+        self.version = NEXT_VERSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
     #[inline]

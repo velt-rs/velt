@@ -26,6 +26,7 @@
 - [API index](https://docs.rs/velt/latest/velt/guide/api_index/index.html): Every item in `velt::prelude` with a one-line description, grouped by topic. Items marked *kit* need the default `kit` feature, *updater*, *vector*, *svg* and *icons* the feature of that name, *testing* the `testing` feature (`velt::testing`, outside the prelude).
 - [Desktop integration](https://docs.rs/velt/latest/velt/guide/desktop_integration/index.html): Tray icons, native notifications, single instance, deep links, global shortcuts, launch at login, remembered window state and native dialogs on macOS, Windows and Linux — each an optional feature with a small API on `App` and in `velt::os`.
 - [Images and vector graphics](https://docs.rs/velt/latest/velt/guide/images_and_vector/index.html): PNG, JPEG, GIF and WebP (animated too), SVG, the Lucide icon set and vector paths in `canvas`: loading in the background, fit modes, tinting, caching, feature flags and what they cost.
+- [Multiple windows](https://docs.rs/velt/latest/velt/guide/multiple_windows/index.html): Settings, inspector and document windows next to the main one: `open_window` gives every window its own view, layout, focus and screen-reader tree, while all windows share signals, theme, language and the GPU — and devtools, scripts and `velt::testing` can drive each of them.
 
 ## Reference
 

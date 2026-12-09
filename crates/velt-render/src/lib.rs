@@ -19,6 +19,6 @@ mod scene;
 
 pub use atlas::{AtlasEntry, COLOR_ATLAS_SIZE, GlyphAtlas, GlyphBitmap, MASK_ATLAS_SIZE};
 pub use offscreen::{OffscreenGpu, offscreen_gpu};
-pub use renderer::{RenderStats, Renderer};
+pub use renderer::{RenderStats, RenderTarget, Renderer};
 pub use scene::{Clip, Fill, Instance, Scene, SceneStats};
 pub use wgpu;

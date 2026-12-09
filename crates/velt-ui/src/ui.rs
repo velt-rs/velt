@@ -22,6 +22,7 @@ use crate::paint::{Ctx, PaintCx, paint};
 use crate::state::StateStore;
 use crate::style::{Cursor, TextProps};
 use crate::theme::{self, Theme};
+use crate::window::{self, WindowHandle};
 
 #[path = "devtools/ui_impl.rs"]
 mod devtools_impl;
@@ -103,39 +104,75 @@ impl Cx<'_> {
     }
 }
 
-type Timer = (Instant, Box<dyn FnOnce()>);
+/// Fälligkeit, Fenster (in dessen Kontext der Timer gestellt wurde), Funktion.
+type Timer = (Instant, u32, Box<dyn FnOnce()>);
 
 thread_local! {
     static TIMERS: RefCell<Vec<Timer>> = const { RefCell::new(Vec::new()) };
-    static WANT_FRAME: Cell<bool> = const { Cell::new(false) };
-    static ACTIONS: RefCell<Vec<WindowAction>> = const { RefCell::new(Vec::new()) };
-    static TOGGLE_INSPECTOR: Cell<bool> = const { Cell::new(false) };
+    /// Ein Bit je Fenster (Nummer modulo 64): dieses Fenster will den nächsten Frame. Teilen sich
+    /// zwei offene Fenster ein Bit, zeichnet eines schlimmstenfalls einen Frame zu viel.
+    static WANT_FRAME: Cell<u64> = const { Cell::new(0) };
+    /// Fenster-Aktionen mit dem Fenster, für das sie gedacht sind.
+    static ACTIONS: RefCell<Vec<(u32, WindowAction)>> = const { RefCell::new(Vec::new()) };
+    /// Inspector umschalten – in diesem Fenster.
+    static TOGGLE_INSPECTOR: Cell<Option<u32>> = const { Cell::new(None) };
     static WINDOW_METRICS: Cell<WindowMetrics> = Cell::new(WindowMetrics::default());
     static FOCUS_REQUEST: RefCell<Option<String>> = const { RefCell::new(None) };
     /// Ebenen über jeder App (`add_root_layer`).
     static ROOT_LAYERS: RefCell<Vec<(&'static str, LayerFn)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Aktuelle Fenster-Metriken (SafeArea, Traffic-Lights, Eckenradius, Fokus, Vollbild).
+#[inline]
+fn frame_bit(handle: u32) -> u64 {
+    1u64 << (handle & 63)
+}
+
+/// Aktuelle Fenster-Metriken (SafeArea, Traffic-Lights, Eckenradius, Fokus, Vollbild) – im Build
+/// und in Handlern die des Fensters, um das es gerade geht.
 pub fn window_metrics() -> WindowMetrics {
     WINDOW_METRICS.with(|m| m.get())
 }
 
-/// Inspector ein-/ausblenden (wie ⇧⌘I bzw. Strg+Umschalt+I oder F12).
+/// Für [`window::Scope`]: Metriken des betretenen Fensters setzen; liefert die vorigen, falls sie
+/// sich unterscheiden (sonst bleibt alles, wie es ist).
+pub(crate) fn swap_window_metrics(m: WindowMetrics) -> Option<WindowMetrics> {
+    WINDOW_METRICS.with(|w| {
+        let prev = w.get();
+        if prev == m {
+            None
+        } else {
+            w.set(m);
+            Some(prev)
+        }
+    })
+}
+
+/// Inspector ein-/ausblenden (wie ⇧⌘I bzw. Strg+Umschalt+I oder F12) – im aktuellen Fenster.
 pub fn toggle_inspector() {
-    TOGGLE_INSPECTOR.with(|t| t.set(true));
+    TOGGLE_INSPECTOR.with(|t| t.set(Some(window::current_raw())));
     request_frame();
 }
 
 /// Funktion nach `after` auf dem UI-Thread ausführen. Ändert sie ein Signal, baut der nächste Frame
-/// neu; die Shell wacht zur Fälligkeit auf (Fenster und headless), auch ohne Eingabe.
+/// neu; die Shell wacht zur Fälligkeit auf (Fenster und headless), auch ohne Eingabe. Läuft im
+/// Kontext des Fensters, in dem sie gestellt wurde ([`crate::current_window`]).
 pub fn set_timeout(after: Duration, f: impl FnOnce() + 'static) {
-    TIMERS.with(|t| t.borrow_mut().push((velt_core::clock::now() + after, Box::new(f))));
+    let at = velt_core::clock::now() + after;
+    TIMERS.with(|t| t.borrow_mut().push((at, window::current_raw(), Box::new(f))));
 }
 
-/// Nächsten Frame anfordern (ohne Rebuild).
+/// Frühester gestellter Timer (aller Fenster). Timer gehören der App, nicht einem Frame: Die Shell
+/// hält diese Frist auch dann gestellt, wenn ein Fenster gerade zeichnen will – ein verdecktes
+/// Fenster bekommt evtl. nie ein `RedrawRequested`.
+#[doc(hidden)]
+pub fn next_timer() -> Option<Instant> {
+    TIMERS.with(|t| t.borrow().iter().map(|(at, ..)| *at).min())
+}
+
+/// Nächsten Frame anfordern (ohne Rebuild) – für das aktuelle Fenster.
 pub fn request_frame() {
-    WANT_FRAME.with(|w| w.set(true));
+    let bit = frame_bit(window::current_raw());
+    WANT_FRAME.with(|w| w.set(w.get() | bit));
 }
 
 /// Tastaturfokus auf das Element mit dieser `.test_id(..)` legen – im nächsten Frame, also auch
@@ -184,9 +221,14 @@ pub fn request_rebuild() {
     velt_core::mark_dirty();
 }
 
-/// Fenster-Aktion auslösen (z. B. aus einem Button).
+/// Fenster-Aktion auslösen (z. B. aus einem Button) – für das Fenster, in dem der Handler läuft
+/// (außerhalb jedes Fensters: das Hauptfenster).
 pub fn window_action(a: WindowAction) {
-    ACTIONS.with(|q| q.borrow_mut().push(a));
+    push_window_action(window::current_raw(), a);
+}
+
+pub(crate) fn push_window_action(handle: u32, a: WindowAction) {
+    ACTIONS.with(|q| q.borrow_mut().push((handle, a)));
 }
 
 // ------------------------------------------------------------------ Absturzsicherheit
@@ -365,6 +407,16 @@ pub struct Ui {
     last_click: Option<(Instant, u64, u32)>,
     actions: Vec<WindowAction>,
     hot_gen: u64,
+    /// Welches Fenster diese UI ist (Hauptfenster: [`WindowHandle::MAIN`]).
+    handle: WindowHandle,
+    /// `velt_core::dirty_epoch()` beim letzten Build: jede Änderung danach baut neu.
+    seen_epoch: u64,
+    /// Theme-Stand beim letzten Build (ein anderes Fenster kann die Überblendung treiben).
+    theme_rev: u64,
+    /// Fensterbezogener Grund zum Neubau (Größe, Metriken) – betrifft andere Fenster nicht.
+    force_rebuild: bool,
+    /// Hook-Zustand eines weiteren Fensters; das Hauptfenster nutzt den des Threads.
+    hooks: Option<component::Parked>,
 }
 
 impl Ui {
@@ -417,7 +469,40 @@ impl Ui {
             last_click: None,
             actions: Vec::new(),
             hot_gen: velt_core::hot::generation(),
+            handle: WindowHandle::MAIN,
+            seen_epoch: 0,
+            theme_rev: 0,
+            force_rebuild: false,
+            hooks: None,
         }
+    }
+
+    /// UI für ein weiteres Fenster (von der Shell bzw. dem Test-Werkzeug): eigener Hook-Zustand
+    /// und eigene Element-IDs, damit sich gleich gebaute Fenster nichts teilen.
+    pub fn for_window(text: TextSystem, handle: WindowHandle) -> Self {
+        let mut ui = Self::new(text);
+        if !handle.is_main() {
+            ui.handle = handle;
+            ui.hooks = Some(component::Parked::new(velt_core::combine(ROOT_ID, handle.index() as u64)));
+        }
+        ui
+    }
+
+    /// Welches Fenster diese UI ist.
+    pub fn window_handle(&self) -> WindowHandle {
+        self.handle
+    }
+
+    /// Kontext dieses Fensters für Handler, View und Timer ([`crate::current_window`]).
+    fn scope(&self) -> window::Scope {
+        window::Scope::enter(self.handle, self.window)
+    }
+
+    /// IDs fester Wurzeln (Baum, Inspector, Tooltip, Fehlerhinweis): im Hauptfenster fest
+    /// (Golden-Files, gemerkte IDs), in weiteren Fenstern davon abgeleitet – gleiche Bäume in zwei
+    /// Fenstern bekommen verschiedene IDs.
+    fn id_base(&self, id: u64) -> u64 {
+        if self.handle.is_main() { id } else { velt_core::combine(id, self.handle.index() as u64) }
     }
 
     // ------------------------------------------------------------------ Zustand
@@ -427,7 +512,7 @@ impl Ui {
             self.resized = true;
             self.needs_paint = true;
             self.needs_layout = true;
-            velt_core::mark_dirty();
+            self.force_rebuild = true;
         }
         self.viewport = size;
         self.scale = scale;
@@ -437,10 +522,13 @@ impl Ui {
     pub fn set_window_metrics(&mut self, m: WindowMetrics) {
         if m != self.window {
             self.window = m;
-            WINDOW_METRICS.with(|w| w.set(m));
+            // Global nur, wenn gerade dieses Fenster dran ist (bzw. es das Hauptfenster ist).
+            if window::current_raw() == self.handle.index() {
+                WINDOW_METRICS.with(|w| w.set(m));
+            }
             self.needs_layout = true;
             self.needs_paint = true;
-            velt_core::mark_dirty();
+            self.force_rebuild = true;
         }
     }
 
@@ -458,23 +546,40 @@ impl Ui {
 
     /// Muss ein Frame gezeichnet werden?
     pub fn needs_frame(&self) -> bool {
+        let me = self.handle.index();
         self.needs_paint
             || self.animating
             || self.root.is_none()
-            || velt_core::is_dirty()
+            || self.force_rebuild
+            || velt_core::dirty_epoch() != self.seen_epoch
+            || theme::revision() != self.theme_rev
             || velt_core::wake::rebuild_pending()
             || velt_core::hot::generation() != self.hot_gen
-            || WANT_FRAME.with(|w| w.get())
-            || ACTIONS.with(|a| !a.borrow().is_empty())
+            || WANT_FRAME.with(|w| w.get() & frame_bit(me) != 0)
+            || ACTIONS.with(|a| a.borrow().iter().any(|(h, _)| *h == me))
+    }
+
+    /// Muss dieses Fenster jetzt zeichnen? [`Self::needs_frame`] oder ein fälliger Weckzeitpunkt
+    /// (Cursor-Blinken, Tooltip, eigener Timer). Die Timer anderer Fenster zählen nicht.
+    pub fn frame_due(&self, now: Instant) -> bool {
+        let me = self.handle.index();
+        self.needs_frame()
+            || self.wakeup.is_some_and(|t| t <= now)
+            || TIMERS.with(|t| t.borrow().iter().any(|(at, h, _)| *h == me && *at <= now))
     }
 
     /// Wann soll die Shell spätestens wieder aufwachen (Cursor-Blinken, Timer, Scrollbar)?
     pub fn next_wakeup(&self) -> Option<Instant> {
-        let timer = TIMERS.with(|t| t.borrow().iter().map(|(at, _)| *at).min());
-        match (self.wakeup, timer) {
+        match (self.wakeup, next_timer()) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
         }
+    }
+
+    /// Wann will dieses Fenster spätestens wieder zeichnen (Cursor-Blinken, Tooltip, Scrollbar,
+    /// Theme-Datei)? Ohne Timer – die gelten der ganzen App ([`next_timer`]).
+    pub fn paint_wakeup(&self) -> Option<Instant> {
+        self.wakeup
     }
 
     /// Was außerhalb von Ereignissen ansteht, jetzt erledigen: Weckrufe aus anderen Threads
@@ -494,10 +599,23 @@ impl Ui {
         &self.stats
     }
 
+    /// Fenster-Aktionen dieses Fensters abholen (die anderer Fenster bleiben liegen).
     pub fn take_actions(&mut self) -> Vec<WindowAction> {
         let mut out = std::mem::take(&mut self.actions);
-        ACTIONS.with(|q| out.append(&mut q.borrow_mut()));
+        let me = self.handle.index();
+        ACTIONS.with(|q| {
+            let mut q = q.borrow_mut();
+            if q.iter().any(|(h, _)| *h == me) {
+                out.extend(q.extract_if(.., |(h, _)| *h == me).map(|(_, a)| a));
+            }
+        });
         out
+    }
+
+    /// Alles neu zeichnen (z. B. nachdem der geteilte Glyphen-Atlas geleert wurde).
+    pub fn invalidate(&mut self) {
+        self.needs_paint = true;
+        self.needs_layout = true;
     }
 
     pub fn set_startup_ms(&mut self, ms: f32) {
@@ -527,17 +645,20 @@ impl Ui {
         };
         self.last_frame = Some(now);
         self.needs_paint = false;
+        let _scope = self.scope();
         devtools_impl::before_frame(self);
         // Headless/Tests: Bilder synchron dekodieren – der erste Screenshot zeigt sie schon.
         crate::image_cache::set_sync(self.fixed_dt.is_some());
-        WANT_FRAME.with(|w| w.set(false));
-        if TOGGLE_INSPECTOR.with(|t| t.replace(false)) {
+        let bit = frame_bit(self.handle.index());
+        WANT_FRAME.with(|w| w.set(w.get() & !bit));
+        if TOGGLE_INSPECTOR.with(|t| t.get()) == Some(self.handle.index()) {
+            TOGGLE_INSPECTOR.with(|t| t.set(None));
             self.inspector = !self.inspector;
         }
         self.pump(now);
 
         let theme_wake = theme::poll_theme_file(now);
-        let theme_anim = theme::step_theme(dt);
+        let theme_anim = theme::step_theme(dt, self.handle.index(), now);
         let (scroll_anim, virtual_scroll_anim, scroll_wake) = self.store.step_scrolls(dt, now);
         let time = now.duration_since(self.start).as_secs_f32();
 
@@ -545,10 +666,21 @@ impl Ui {
         let cur_hot_gen = velt_core::hot::generation();
         let hot_changed = cur_hot_gen != self.hot_gen;
         self.hot_gen = cur_hot_gen;
-        let rebuild = velt_core::take_dirty() || self.root.is_none() || theme_anim || hot_changed;
+        // Jede Änderung seit dem letzten eigenen Build zählt – auch wenn ein anderes Fenster sie
+        // schon gesehen hat. `take_dirty` hält nur das alte globale Flag aktuell.
+        let epoch = velt_core::dirty_epoch();
+        let _ = velt_core::take_dirty();
+        let theme_rev = theme::revision();
+        let forced = std::mem::take(&mut self.force_rebuild);
+        let rebuild =
+            epoch != self.seen_epoch || self.root.is_none() || theme_rev != self.theme_rev || hot_changed || forced;
+        self.seen_epoch = epoch;
+        self.theme_rev = theme_rev;
         self.stats.rebuilt = rebuild;
         if rebuild {
             let t = velt_core::clock::now();
+            // Weitere Fenster bauen mit ihrem eigenen Hook-Zustand.
+            let _hooks = self.hooks.as_ref().map(component::Parked::enter);
             component::begin_build();
             WINDOW_METRICS.with(|w| w.set(self.window));
             let mut cx = Cx { stats: &self.stats, viewport: self.viewport, window: self.window, time };
@@ -579,6 +711,8 @@ impl Ui {
         let t = velt_core::clock::now();
         self.store.frame += 1;
         let run_layout = rebuild || self.resized || virtual_scroll_anim || self.needs_layout;
+        let (root_id, overlay_id) = (self.id_base(ROOT_ID), self.id_base(OVERLAY_ID));
+        let (tip_id, banner_id) = (self.id_base(0x5449_5000), self.id_base(0x4552_5200));
         self.needs_layout = false;
         if run_layout {
             self.store.layout_frame = self.store.frame;
@@ -586,7 +720,7 @@ impl Ui {
         let mut lcx = LayoutCx::new(&mut self.text, &mut self.store);
         if run_layout {
             if let Some(root) = &mut self.root {
-                layout_root(root, self.viewport, ROOT_ID, &mut lcx);
+                layout_root(root, self.viewport, root_id, &mut lcx);
             }
             self.portals = std::mem::take(&mut lcx.portals);
             self.stats.elements = lcx.count as u32;
@@ -594,7 +728,7 @@ impl Ui {
         self.overlay = if self.inspector {
             let mut o = inspector::view(&self.stats, &self.history, self.window);
             resolve_text(&mut o, &TextProps::default());
-            layout_root(&mut o, self.viewport, OVERLAY_ID, &mut lcx);
+            layout_root(&mut o, self.viewport, overlay_id, &mut lcx);
             Some(o)
         } else {
             None
@@ -749,7 +883,7 @@ impl Ui {
                     sz,
                     self.viewport,
                 );
-                tip.id = 0x5449_5000;
+                tip.id = tip_id;
                 arrange(&mut tip, placed, &mut tlcx);
                 let mut tpcx = PaintCx {
                     scene,
@@ -797,7 +931,7 @@ impl Ui {
             resolve_text(&mut banner, &TextProps::default());
             let mut blcx = LayoutCx::new(&mut self.text, &mut self.store);
             let sz = measure_free(&mut banner, Size::new(420.0, self.viewport.h), &mut blcx);
-            banner.id = 0x4552_5200;
+            banner.id = banner_id;
             arrange(&mut banner, Rect::new(16.0, (self.viewport.h - sz.h - 16.0).max(0.0), sz.w, sz.h), &mut blcx);
             let mut bpcx = PaintCx {
                 scene,
@@ -869,7 +1003,11 @@ impl Ui {
         self.stats.text_cached = self.text.stats.cached as u32;
         self.stats.atlas_glyphs = atlas_count(atlas);
 
-        let want = WANT_FRAME.with(|w| w.replace(false));
+        let want = WANT_FRAME.with(|w| {
+            let v = w.get();
+            w.set(v & !bit);
+            v & bit != 0
+        });
         self.animating = theme_anim || scroll_anim || paint_anim || want || hover_changed;
         self.wakeup = [paint_wake, scroll_wake, theme_wake].into_iter().flatten().min();
         if self.inspector {
@@ -916,9 +1054,11 @@ impl Ui {
 
     fn run_timers(&mut self, now: Instant) {
         // Nur fällige Timer herausnehmen: ohne fälligen Timer wird nichts umkopiert oder alloziert.
-        let mut due: Vec<Timer> = TIMERS.with(|t| t.borrow_mut().extract_if(.., |(at, _)| *at <= now).collect());
-        due.sort_by_key(|(at, _)| *at);
-        for (_, f) in due {
+        let mut due: Vec<Timer> = TIMERS.with(|t| t.borrow_mut().extract_if(.., |(at, ..)| *at <= now).collect());
+        due.sort_by_key(|(at, ..)| *at);
+        for (_, handle, f) in due {
+            // Im Kontext des Fensters, in dem der Timer gestellt wurde (`current_window`, Aktionen).
+            let _scope = window::Scope::handle_only(handle);
             guard("Timer", f);
         }
     }
@@ -1139,6 +1279,7 @@ impl Ui {
     }
 
     pub fn pointer_move(&mut self, p: Point) {
+        let _scope = self.scope();
         self.pointer = Some(p);
         if let Some(pr) = &self.pressed {
             let region = pr.region.clone();
@@ -1178,6 +1319,7 @@ impl Ui {
     }
 
     pub fn pointer_leave(&mut self) {
+        let _scope = self.scope();
         if self.pressed.is_none() {
             self.pointer = None;
             if self.update_hover() {
@@ -1187,6 +1329,7 @@ impl Ui {
     }
 
     pub fn pointer_down(&mut self, button: MouseButton) {
+        let _scope = self.scope();
         let Some(p) = self.pointer else { return };
         self.hover_tip = None;
         if button == MouseButton::Right {
@@ -1264,6 +1407,7 @@ impl Ui {
     }
 
     pub fn pointer_up(&mut self, button: MouseButton) {
+        let _scope = self.scope();
         if button != MouseButton::Left {
             return;
         }
@@ -1283,6 +1427,7 @@ impl Ui {
 
     /// `delta` wie vom System geliefert (positiv = Inhalt nach unten/rechts).
     pub fn scroll(&mut self, delta: Point, precise: bool, phase: ScrollPhase) {
+        let _scope = self.scope();
         let Some(p) = self.pointer else { return };
         let now = velt_core::clock::now();
         // Shift+Mausrad scrollt waagerecht (macOS liefert das schon so, Windows/Linux nicht).
@@ -1350,6 +1495,7 @@ impl Ui {
 
     /// Tastatur. Rückgabe: verarbeitet?
     pub fn key(&mut self, ev: KeyEvent) -> bool {
+        let _scope = self.scope();
         let m = ev.modifiers;
         if (m.primary() && m.shift && ev.is_char("i")) || ev.key == Key::F(12) {
             self.inspector = !self.inspector;
@@ -1698,6 +1844,7 @@ impl Ui {
 
     /// IME-Vorschau (z. B. Japanisch/Chinesisch, noch nicht bestätigt) am Cursor zeigen.
     pub fn ime_preedit(&mut self, s: &str) {
+        let _scope = self.scope();
         if let Some(id) = self.focused
             && self.region_by_id(id).is_some_and(|r| r.input.is_some())
         {
@@ -1726,6 +1873,7 @@ impl Ui {
 
     /// Text aus der IME (z. B. Japanisch) einfügen.
     pub fn ime_commit(&mut self, s: &str) {
+        let _scope = self.scope();
         if let Some(id) = self.focused {
             self.store.input(id).preedit.clear();
             let ev =
@@ -1817,6 +1965,7 @@ impl Ui {
 
     /// Aktion einer Hilfstechnologie ausführen (VoiceOver „Drücken“, Fokus, Wert setzen).
     pub fn a11y_action(&mut self, id: u64, action: crate::a11y::A11yAction) -> bool {
+        let _scope = self.scope();
         use crate::a11y::A11yAction;
         let Some(r) = self.region_by_id(id).cloned() else { return false };
         match action {

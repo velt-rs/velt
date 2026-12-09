@@ -834,7 +834,17 @@ struct ThemeState {
     base: BaseColor,
     recipe: Option<Recipe>,
     watch: Option<Watch>,
+    /// Steigt bei jeder Änderung von `current` – Fenster bauen neu, wenn sich der Stand seit ihrem
+    /// letzten Build geändert hat (auch wenn ein anderes Fenster die Überblendung getrieben hat).
+    revision: u64,
+    /// Welches Fenster die Überblendung treibt und wann zuletzt (mehrere Fenster: sonst liefe sie
+    /// je Fenster einmal pro Frame, also doppelt so schnell).
+    driver: Option<(u32, Instant)>,
 }
+
+/// Übernimmt ein anderes Fenster die Überblendung, wenn der Treiber so lange keinen Frame hatte
+/// (geschlossen, versteckt, verdeckt).
+const DRIVER_TIMEOUT: Duration = Duration::from_millis(100);
 
 struct Watch {
     path: PathBuf,
@@ -860,7 +870,14 @@ thread_local! {
             next_check: Instant::now(),
             last_error: None,
         }),
+        revision: 0,
+        driver: None,
     });
+}
+
+/// Stand des aktuellen Themes (steigt bei jeder Änderung, auch während der Überblendung).
+pub(crate) fn revision() -> u64 {
+    THEME.with(|t| t.borrow().revision)
 }
 
 fn build_theme_for(s: &ThemeState, dark: bool) -> Theme {
@@ -909,6 +926,7 @@ pub fn set_theme_instant(new: Theme) {
         s.from = new;
         s.to = new;
         s.current = new;
+        s.revision += 1;
         s.t.snap_to(1.0);
     });
     velt_core::mark_dirty();
@@ -1077,19 +1095,32 @@ pub(crate) fn poll_theme_file(now: Instant) -> Option<Instant> {
     Some(next)
 }
 
-/// Ein Frame Theme-Animation. `true` = läuft noch.
-pub(crate) fn step_theme(dt: f32) -> bool {
+/// Ein Frame Theme-Animation im Fenster `window`. `true` = läuft noch.
+///
+/// Mehrere Fenster: nur eines (der Treiber) rechnet die Feder weiter, die anderen zeichnen den
+/// jeweils aktuellen Stand. Hat der Treiber [`DRIVER_TIMEOUT`] lang keinen Frame, übernimmt das
+/// nächste Fenster.
+pub(crate) fn step_theme(dt: f32, window: u32, now: Instant) -> bool {
     THEME.with(|t| {
         let mut s = t.borrow_mut();
         if !s.t.is_animating() {
+            s.driver = None;
             return false;
         }
+        if let Some((w, at)) = s.driver
+            && w != window
+            && now.saturating_duration_since(at) < DRIVER_TIMEOUT
+        {
+            return true;
+        }
+        s.driver = Some((window, now));
         let moving = s.t.step(dt);
         let k = s.t.value().clamp(0.0, 1.0);
         s.current = s.from.lerp(&s.to, k);
         if !moving {
             s.current = s.to;
         }
+        s.revision += 1;
         true
     })
 }

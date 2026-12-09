@@ -167,6 +167,12 @@ More queries: `text(t)`, `exists(t)`, `try_find(t)`, `focused()`, `tree()` (the 
 tree), `tree_text()`, `state()` (as `velt devtools state`), `inspect(t)` (layout, colors,
 handlers), `errors()` and `screenshot()`.
 
+Windows the app opens with `open_window` open offscreen too. Actions and queries go to the
+window in front — a newly opened one comes to the front, as on screen; `app.window("settings")`
+picks another (`main`, `Window::id`, title or `#1`), `app.main_window()` goes back, and
+`app.windows()` / `app.has_window(t)` tell what is open. See
+[Multiple windows](crate::guide::multiple_windows).
+
 A failure names the line of your test and says what was looked for, what is similar and what
 is visible (messages are German for now, like Velt's other diagnostics):
 
@@ -289,6 +295,9 @@ cargo run --release -- --script @tests/smoke.txt --screenshot shots/smoke.png
 cargo run -- --dump-tree - | jq '.root'
 ```
 
+An app with several windows renders all of them offscreen; `--screenshot` and `--dump-tree`
+show the window the script ended in (see the `window` step below).
+
 Apps that need these flag names themselves can opt out with `App::new(..).cli_flags(false)`.
 
 `--headless` (or the environment variable `VELT_HEADLESS=1`, which also works with
@@ -345,6 +354,7 @@ reported all at once (with "did you mean …?") and nothing runs.
 | `wait <n>ms` / `wait <n>s` | duration | real time, frames keep running — for timers, tooltips, hover delays |
 | `resize <w> <h>` | pt | resize the window |
 | `theme light\|dark\|system` | | switch the theme mode |
+| `window <name>` | `main`, `#1`, `Window::id` or title | the following steps go to this window; waits up to 5 s for one that is still opening |
 
 Matching is case-sensitive and by substring (`assert-text Saved` also matches "Saved 3 files").
 `click-id` and `assert-id` only see elements that are actually painted — scroll an element

@@ -8,6 +8,10 @@
 //! Antwort `{"req":1,"ok":true,"cmd":"click","result":{…}}` bzw.
 //! `{"req":1,"ok":false,"cmd":"click","error":"…","code":"not_found","hint":"…"}`.
 //!
+//! Mehrere Fenster: `"window":"settings"` (Kennung, Nummer, Titel oder `main`) richtet eine
+//! Anfrage an ein bestimmtes Fenster; ohne gilt sie dem zuletzt nach vorn gekommenen (fokussiert,
+//! neu geöffnet oder mit `WindowHandle::focus` geholt). `info` listet alle.
+//!
 //! Sicherheit: nur lokal – Unix-Socket im privaten Verzeichnis (`0700`, Socket `0600`), unter
 //! Windows `127.0.0.1` mit zufälligem Port. Jede Anfrage braucht das 128-Bit-Token aus der
 //! Entdeckungsdatei (`0600`). Passwortfelder bleiben überall maskiert, getippter Text wird nie
@@ -27,7 +31,7 @@ use velt_ui::Ui;
 use velt_ui::devtools::{self, Json, Level};
 use winit::event_loop::ActiveEventLoop;
 
-use crate::devtools_exec::{CmdError, Command, Exec, Host, Poll, logs_json};
+use crate::devtools_exec::{CmdError, Command, Exec, Host, Poll, WindowInfo, logs_json, select};
 
 /// Größte Anfragezeile (Scripts können lang sein).
 const MAX_LINE: usize = 4 * 1024 * 1024;
@@ -41,6 +45,8 @@ pub(crate) type Wake = Arc<dyn Fn() + Send + Sync>;
 struct Job {
     cmd: Command,
     settle: bool,
+    /// Zielfenster (`"window"` der Anfrage); `None` = zuletzt fokussiertes.
+    window: Option<String>,
     reply: Sender<Reply>,
 }
 
@@ -102,13 +108,16 @@ impl Live {
         if self.queue.is_empty() {
             return None;
         }
-        // Rechtecke aller Elemente mitschreiben (Grundlage für tree/click) – ein Screenreader-Wechsel
-        // setzt das nicht zurück, `set_a11y_active` verodert es mit den Devtools.
-        let ui = host.ui();
-        let a = ui.a11y_active();
-        ui.set_a11y_active(a);
         loop {
             let (job, exec) = self.queue.front_mut()?;
+            // Neuer Auftrag: sein Fenster wählen (und dessen Rechtecke mitschreiben lassen).
+            if exec.is_none()
+                && let Err(e) = select(host, job.window.as_deref())
+            {
+                let (job, _) = self.queue.pop_front()?;
+                let _ = job.reply.send(Reply { result: Err(e), ack: None });
+                continue;
+            }
             let exec = exec.get_or_insert_with(|| {
                 let e = Exec::new(job.cmd.clone(), true);
                 if job.settle { e } else { e.without_settle() }
@@ -319,8 +328,13 @@ fn handle(line: &str, token: &str, tx: &Sender<Job>, wake: &Wake) -> (String, Op
         _ => {}
     }
     let settle = req.get("settle").and_then(Json::as_bool).unwrap_or(true);
+    let window = match req.get("window") {
+        Some(Json::Str(w)) if !w.trim().is_empty() => Some(w.trim().to_string()),
+        Some(Json::Num(n)) if *n >= 0.0 && n.fract() == 0.0 => Some(format!("{n}")),
+        _ => None,
+    };
     let (rtx, rrx) = mpsc::channel();
-    if tx.send(Job { cmd, settle, reply: rtx }).is_err() {
+    if tx.send(Job { cmd, settle, window, reply: rtx }).is_err() {
         let e = CmdError::new("failed", "Die App beendet sich gerade");
         return (error_line(rid, Some(cmd_name), &e), None);
     }
@@ -417,8 +431,10 @@ pub(crate) fn pump_windowed(runner: &mut crate::Runner, el: &ActiveEventLoop) ->
     LIVE.with(|l| {
         let mut l = l.borrow_mut();
         let live = l.as_mut()?;
-        runner.ui.as_ref()?;
-        let mut host = WindowHost { r: runner, quit: false };
+        if runner.windows.is_empty() {
+            return None;
+        }
+        let mut host = WindowHost { r: runner, el, quit: false };
         let next = live.pump(&mut host);
         if host.quit {
             el.exit();
@@ -433,37 +449,53 @@ pub(crate) fn shutdown() {
     drop(live);
 }
 
+/// Die Fenster der App als Ausführungsort; Befehle gelten dem gewählten Fenster.
 struct WindowHost<'a> {
     r: &'a mut crate::Runner,
+    el: &'a ActiveEventLoop,
     quit: bool,
+}
+
+impl WindowHost<'_> {
+    fn slot(&mut self) -> &mut crate::windows::Slot {
+        let i = self.r.devtools_index();
+        &mut self.r.windows[i]
+    }
 }
 
 impl Host for WindowHost<'_> {
     fn ui(&mut self) -> &mut Ui {
-        self.r.ui.as_mut().expect("UI existiert (pump_windowed prüft das)")
+        &mut self.slot().ui
     }
 
     fn frame(&mut self) {
-        self.r.render();
+        // Ein gerade per Klick geöffnetes Fenster gleich anlegen – nicht erst im nächsten Durchlauf.
+        self.r.handle_window_requests(self.el);
+        let i = self.r.devtools_index();
+        self.r.render(i);
     }
 
     fn tick(&mut self) {}
 
     fn capture(&mut self) -> Result<(u32, u32, Vec<u8>), String> {
+        let i = self.r.devtools_index();
         let r = &mut *self.r;
         let gpu = r.gpu.as_mut().ok_or("keine GPU-Oberfläche")?;
-        let (w, h) = (gpu.config.width, gpu.config.height);
-        Ok((w, h, gpu.renderer.capture(&r.scene, w, h)))
+        let s = &mut r.windows[i];
+        let (w, h) = (s.surface.config.width, s.surface.config.height);
+        let px = match &mut s.target {
+            Some(t) => gpu.renderer.capture_to(t, &s.scene, w, h),
+            None => gpu.renderer.capture(&s.scene, w, h),
+        };
+        Ok((w, h, px))
     }
 
     fn resize(&mut self, w: f32, h: f32) {
-        if let Some(win) = &self.r.window {
-            let _ = win.request_inner_size(winit::dpi::LogicalSize::new(w, h));
-        }
+        let _ = self.slot().window.request_inner_size(winit::dpi::LogicalSize::new(w, h));
     }
 
     fn title(&self) -> String {
-        self.r.title.clone()
+        self.r.windows[self.r.devtools_index()].title.clone()
     }
 
     fn quit(&mut self) {
@@ -472,6 +504,14 @@ impl Host for WindowHost<'_> {
 
     fn headless(&self) -> bool {
         false
+    }
+
+    fn windows(&mut self) -> Vec<WindowInfo> {
+        self.r.window_infos()
+    }
+
+    fn select_window(&mut self, sel: Option<&str>) -> Result<(), CmdError> {
+        self.r.select_devtools_window(sel)
     }
 }
 

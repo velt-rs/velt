@@ -10,7 +10,7 @@ use velt_ui::{BaseColor, Cx, Element, Theme, ThemeMode};
 
 use crate::App;
 pub use crate::devtools_exec::{
-    CmdError, Command, Exec, Host, Outcome, Poll, ScriptError, ScriptRun, Step, parse_script,
+    CmdError, Command, Exec, Host, Outcome, Poll, ScriptError, ScriptRun, Step, WindowInfo, parse_script, pick_window,
 };
 
 /// Was `App::new(..)` und die Builder-Methoden festgelegt haben.

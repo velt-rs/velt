@@ -284,7 +284,7 @@ let ui = profile(user_id);
 
 - A new key starts a new run. Results of runs that were overtaken — by a newer key or
   `refetch()` — are dropped, so a slow old response never overwrites a newer one. The old
-  thread still runs to the end; debounce the key of expensive work (recipe "Search as you type").
+  thread keeps running until `work` returns; long work can stop early (see below).
 - `Resource` is `Copy` like a signal: move it into handlers. It is a hook — same identity
   rules as `use_state` — and goes away with its component; a result that arrives afterwards
   is ignored.
@@ -312,6 +312,44 @@ fn greeting(name: Signal<String>) -> Element {
 Libraries that need a Tokio runtime: keep one runtime for the app (for example in a
 `static OnceLock<tokio::runtime::Runtime>`) and call `runtime.block_on(..)` in the closure, or
 use the library's blocking API (`reqwest::blocking`, …).
+
+### Stopping overtaken work early
+
+Inside `work`, `resource_cancelled()` turns `true` as soon as the run is overtaken (new key,
+`refetch()`) or its component goes away. The result would be dropped anyway, so long work checks
+it now and then and returns whatever is cheapest:
+
+```rust
+use velt::prelude::*;
+
+fn count_matches(files: &[String], query: &str) -> Result<usize, String> {
+    let mut hits = 0;
+    for file in files {
+        if resource_cancelled() {
+            return Err("cancelled".into()); // nobody sees this: the result is dropped
+        }
+        hits += std::fs::read_to_string(file).map_or(0, |content| content.matches(query).count());
+    }
+    Ok(hits)
+}
+
+#[track_caller]
+fn match_count(query: Signal<String>, files: Vec<String>) -> Element {
+    let q = query.get();
+    // Every keystroke starts a new run and cancels the one before.
+    let hits = use_resource(q.clone(), move || count_matches(&files, &q));
+    text(match hits.get() {
+        ResourceState::Ready(n) => format!("{n} matches"),
+        ResourceState::Loading(_) => "Searching …".to_string(),
+        ResourceState::Error(e) => e,
+    })
+}
+```
+
+The check is one atomic load, cheap enough for tight loops. It answers on the thread that runs
+`work`; anywhere else (the UI thread, threads you spawn yourself) it is `false`. Work that can't
+stop halfway, such as one slow request, is better started less often: debounce the key (recipe
+"Search as you type").
 
 ## Background threads and channels
 
@@ -388,16 +426,27 @@ use velt::prelude::*;
 const APP_ID: &str = "dev.example.notes";
 let theme_name = cloud::pref_get_str(APP_ID, "theme").unwrap_or_else(|| "system".into());
 cloud::pref_set_str(APP_ID, "theme", "dark").expect("save prefs");
-let mut all = cloud::prefs_load(APP_ID); // serde_json::Map
-all.insert("window_width".into(), 1200.into());
-cloud::prefs_save(APP_ID, &all).expect("save prefs");
+// Several values, or values that are not strings: one locked read-modify-write.
+cloud::prefs_update(APP_ID, |prefs| {
+    // `prefs` is the whole file as a serde_json::Map.
+    prefs.insert("window_width".into(), 1200.into());
+    prefs.insert("sidebar_open".into(), true.into());
+})
+.expect("save prefs");
+let all = cloud::prefs_load(APP_ID); // read everything
 ```
 
 The file is `prefs.json` in the app's folder under the OS config directory
 (`cloud::prefs_path(app_id)`): `~/Library/Application Support/<app_id>/` on macOS,
 `%APPDATA%\<app_id>\` on Windows and `$XDG_CONFIG_HOME/<app_id>/` (default `~/.config/<app_id>/`)
-on Linux. `prefs_save` writes a temporary file next to it and renames it over the old one, so a
-crash never leaves a half-written file.
+on Linux. Saving writes a temporary file next to it and renames it over the old one, so a crash
+never leaves a half-written file.
+
+`pref_set_str` and `prefs_update` hold a lock from reading the file to writing it back, against
+other threads and against other running instances of the app (through a `.prefs.json.lock` file
+next to it), so two changes at the same time never overwrite each other. Don't save prefs inside
+the `prefs_update` closure — that returns an error. `prefs_save(app_id, &map)` replaces the whole
+file: use it for a map you built completely, and `prefs_update` to change values.
 
 For your own files use `velt::paths`: `app_config_dir`, `app_data_dir`, `app_state_dir` and
 `app_cache_dir` return the per-OS folder for an app id (`~/Library/Caches`, `%LOCALAPPDATA%`,

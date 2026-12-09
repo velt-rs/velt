@@ -47,6 +47,7 @@ mod ui;
 #[cfg(feature = "vector")]
 mod vector;
 pub mod widgets;
+mod window;
 
 /// Lucide-Icons (ISC-Lizenz, <https://lucide.dev>) als `Icon`: `icon(lucide::house())`.
 /// Feature `icons`; nur die benutzten Icons landen im Binary.
@@ -88,12 +89,19 @@ pub use theme::{
     set_system_dark, set_system_dark_instant, set_theme, set_theme_instant, set_theme_mode, set_theme_recipe,
     target_theme, theme, theme_file_error, theme_mode, watch_theme_file,
 };
+#[doc(hidden)]
+pub use ui::next_timer;
 pub use ui::{
     Cx, FrameStats, Ui, add_root_layer, focus, report_error, request_frame, request_rebuild, set_error_hook,
     set_timeout, toggle_inspector, window_action, window_metrics,
 };
 #[cfg(feature = "vector")]
 pub use vector::{Stroke, StrokeCap, StrokeJoin, VectorPath};
+pub use window::{Window, WindowHandle, current_window, open_window};
+#[doc(hidden)]
+pub use window::{
+    WindowParts, WindowRequest, WindowView, has_window_requests, open_windows, take_window_requests, window_closed,
+};
 
 #[cfg(test)]
 mod hot_registry_tests {

@@ -16,12 +16,16 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `request_rebuild()` | rebuild the view on the next frame |
 | `request_frame()` | repaint the next frame without rebuilding |
 | `set_timeout(after, f)` | run `f` once on the UI thread after a delay; a signal changed in `f` rebuilds on time, also when idle |
-| `window_metrics()` | current `WindowMetrics` |
+| `window_metrics()` | current `WindowMetrics` (of the window being built) |
 | `WindowMetrics` | safe area, title bar height, traffic-light rect, fullscreen, focus, system dark/accent, refresh rate, reduce motion |
-| `window_action(a)` | ask the window to drag, maximize, enter fullscreen, minimize or close |
+| `window_action(a)` | ask the window (the one whose handler runs) to drag, maximize, enter fullscreen, minimize or close |
 | `WindowAction` | `Drag`, `ToggleMaximize`, `ToggleFullscreen`, `Minimize`, `Close` |
 | `ControlsSide` | which side the window controls are on |
-| `toggle_inspector()` | show/hide the inspector overlay (also ⌘⇧I / Ctrl+Shift+I / F12) |
+| `toggle_inspector()` | show/hide the inspector overlay of the current window (also ⌘⇧I / Ctrl+Shift+I / F12) |
+| `open_window(window, view)` | open another window with its own view; returns its `WindowHandle` ([Multiple windows](https://docs.rs/velt/latest/velt/guide/multiple_windows/index.html)) |
+| `Window` | settings for `open_window`: `new(title)`, `size(w, h)`, `min_size(w, h)`, `resizable(bool)`, `id("settings")` (at most one, remembered state) |
+| `WindowHandle` | `Copy` handle of a window: `close()`, `focus()`, `set_title(..)`, `is_open()`, `is_main()`; `WindowHandle::MAIN` |
+| `current_window()` | the window whose view, handler or timer is running: `current_window().close()` |
 | `FrameStats` | timings of the last frame (build, layout, paint, fps) |
 | `report_error(msg)` | show an error banner and pass the message to the error hook |
 | `set_error_hook(f)` | receive every caught panic and reported error (logging) |
@@ -37,6 +41,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `use_state(init)` | component-local signal, identified by call site |
 | `use_memo(deps, compute)` | cached derived value; recomputed only when `deps` or a signal read inside changes |
 | `use_resource(key, work)` | run blocking `work` on a background thread; reruns when `key` changes |
+| `resource_cancelled()` | inside `use_resource` work: `true` once the run is overtaken (new key, `refetch`) or its component is gone — stop early |
 | `Resource<T, E>` | result of `use_resource`: `get`, `with`, `value`, `is_loading`, `refetch` |
 | `ResourceState<T, E>` | `Loading(previous value)`, `Ready(value)`, `Error(error)` |
 | `with_key(key, f)` | run hooks in `f` under a stable key (lists, conditionals) |
@@ -422,14 +427,14 @@ item pages of the API reference; the chapters linked per group explain how the p
 | Item | Feature | Description |
 |---|---|---|
 | `App::app_id(id)` | | stable id for config folder, single-instance lock, autostart entry, notification sender |
-| `App::hide_on_close(bool)` | | the close button only hides the window; the app keeps running |
+| `App::hide_on_close(bool)` | | the close button only hides the main window; the app keeps running |
 | `App::start_hidden(bool)` | | open no window at start (tray apps, launch at login) |
-| `App::remember_window_state()` | `window-state` | restore size, position and maximized state on the next start |
+| `App::remember_window_state()` | `window-state` | restore size, position and maximized state on the next start; also for windows with `Window::id` |
 | `App::tray(os::Tray)` | `tray` | tray / menu bar icon with menu |
 | `App::single_instance(f)` | `single-instance` | a second launch hands its arguments to `f` and exits |
 | `App::on_open_url(f)` | `deep-link` | `myapp://…` links, at launch and while running |
 | `App::global_shortcut(accel, f)` | `global-shortcut` | system-wide shortcut such as `"CmdOrCtrl+Shift+K"` |
-| `os::show_window()`, `os::hide_window()`, `os::quit()` | | bring the window back, hide it, quit cleanly; any thread |
+| `os::show_window()`, `os::hide_window()`, `os::quit()` | | bring the main window back, hide it, quit cleanly; any thread |
 | `os::app_id()` | | the app id in use |
 | `os::pick_file`, `os::pick_files`, `os::pick_folder`, `os::save_file` | `dialogs` | file and folder dialogs in one call |
 | `os::FileDialog` | `dialogs` | `title`, `filter`, `directory`, `file_name`, then `pick_file`, `pick_files`, `pick_folder` or `save_file` |
@@ -471,6 +476,7 @@ with the feature `testing` under `[dev-dependencies]`.
 | `TestApp` actions | `click`, `double_click`, `right_click`, `hover`, `focus`, `type_text`, `type_into`, `fill`, `press("CmdOrCtrl+S")`, `scroll`, `scroll_by`, `drag`, `resize`, `set_dark`, `set_locale`, `run_script` |
 | `TestApp` waiting | `settle`, `wait_frames`, `wait_ms` (virtual time), `wait_for`, `wait_gone`, `wait_until`, `try_wait_until` |
 | `TestApp` queries | `find`, `try_find`, `exists`, `find_all`, `text`, `focused`, `tree`, `tree_text`, `state`, `inspect`, `errors`, `screenshot`, `viewport`, `closed` |
+| `TestApp` windows | `window(target)`, `main_window()` pick the window for actions and queries; `windows()`, `has_window(target)` |
 | `TestApp` assertions | `assert_text`, `assert_text_contains`, `assert_visible`, `assert_gone`, `assert_focused`, `assert_no_errors` |
 | `assert_snapshot!(app, "name", ..)` | PNG golden in `tests/snapshots/` with a perceptual diff and tolerance |
 | `assert_tree_snapshot!(app, "name")` | the semantic tree as a text golden, the same on every system |

@@ -4,6 +4,9 @@
 //! Verschieben oder Größe-Ändern, beim Verstecken und beim Beenden – eine Tray-App endet oft nie
 //! regulär (Abmelden, Herunterfahren).
 //!
+//! - Weitere Fenster (`velt::open_window`) mit fester Kennung (`Window::id("settings")`) merken
+//!   sich ihren Zustand ebenso, je Kennung in `window-state-<kennung>.json`; geschrieben wird dort
+//!   zusätzlich beim Schließen. Fenster ohne Kennung haben keinen festen Platz zum Merken.
 //! - Eine Position, die auf keinem angeschlossenen Bildschirm mehr liegt (Monitor abgesteckt),
 //!   wird verworfen; das System platziert das Fenster dann selbst.
 //! - Vollbild und „minimiert“ werden nie wiederhergestellt. Maximiert gilt erst, wenn das Fenster
@@ -14,7 +17,7 @@
 //!   benutzt: macOS logische Punkte (über Monitore mit verschiedener Skalierung eindeutig),
 //!   Windows/X11 physische Pixel. Unter Wayland kennt eine App ihre Position nicht.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -22,6 +25,9 @@ use winit::window::Window;
 
 /// So lange nach der letzten Änderung wird gespeichert.
 const SAVE_DELAY: Duration = Duration::from_millis(500);
+
+/// Kennung des Hauptfensters (Datei `window-state.json`).
+const MAIN: &str = "";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct WindowState {
@@ -31,37 +37,72 @@ pub(crate) struct WindowState {
     pub(crate) maximized: bool,
 }
 
+/// Was je Fenster mitgeschrieben wird.
+#[derive(Default)]
+struct Tracker {
+    /// Aktueller Stand: normale (nicht maximierte) Grenzen + „maximiert“.
+    current: Option<WindowState>,
+    /// Beim Start geladen; Position und Maximieren werden nachgereicht.
+    restore: Option<WindowState>,
+    /// Was zuletzt in der Datei steht (dann muss nichts geschrieben werden).
+    written: Option<WindowState>,
+    /// Ist das Fenster sichtbar? Nur dann zählen Änderungen.
+    shown: bool,
+    last_change: Option<Instant>,
+    save_planned: bool,
+}
+
 thread_local! {
     static ENABLED: Cell<bool> = const { Cell::new(false) };
-    /// Aktueller Stand: normale (nicht maximierte) Grenzen + „maximiert“.
-    static CURRENT: Cell<Option<WindowState>> = const { Cell::new(None) };
-    /// Beim Start geladen; Position und Maximieren werden nachgereicht.
-    static RESTORE: Cell<Option<WindowState>> = const { Cell::new(None) };
-    /// Was zuletzt in der Datei steht (dann muss nichts geschrieben werden).
-    static WRITTEN: Cell<Option<WindowState>> = const { Cell::new(None) };
-    /// Ist das Fenster sichtbar? Nur dann zählen Änderungen.
-    static SHOWN: Cell<bool> = const { Cell::new(false) };
-    static LAST_CHANGE: Cell<Option<Instant>> = const { Cell::new(None) };
-    static SAVE_PLANNED: Cell<bool> = const { Cell::new(false) };
+    /// Je Fenster-Kennung (`""` = Hauptfenster).
+    static TRACKERS: RefCell<Vec<(String, Tracker)>> = const { RefCell::new(Vec::new()) };
+}
+
+fn with<R>(key: &str, f: impl FnOnce(&mut Tracker) -> R) -> R {
+    TRACKERS.with(|t| {
+        let mut t = t.borrow_mut();
+        let i = match t.iter().position(|(k, _)| k == key) {
+            Some(i) => i,
+            None => {
+                t.push((key.to_string(), Tracker::default()));
+                t.len() - 1
+            }
+        };
+        f(&mut t[i].1)
+    })
 }
 
 impl crate::App {
     /// Merkt sich Größe, Position und „maximiert“ des Fensters und stellt sie beim nächsten
     /// Start wieder her. Die Datei liegt im Konfigurationsordner der App (siehe `App::app_id`).
+    /// Gilt auch für weitere Fenster mit `Window::id(..)` – je Kennung eine eigene Datei.
     pub fn remember_window_state(mut self) -> Self {
         self.desktop.remember_window_state = true;
         self
     }
 }
 
-fn path() -> Option<PathBuf> {
-    Some(crate::desktop::config_dir()?.join("window-state.json"))
+fn path(key: &str) -> Option<PathBuf> {
+    let name = if key.is_empty() {
+        "window-state.json".to_string()
+    } else {
+        format!("window-state-{}.json", crate::desktop::sanitize_id(key))
+    };
+    Some(crate::desktop::config_dir()?.join(name))
 }
 
 /// Vor dem Fenster: gespeicherte Größe übernehmen (nie kleiner als `min`).
 pub(crate) fn restore_size(size: &mut (f32, f32), min: (f32, f32)) {
     ENABLED.set(true);
-    let Some(saved) = path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| parse(&t)) else {
+    restore_size_for(MAIN, size, min);
+}
+
+/// Wie [`restore_size`] für ein weiteres Fenster (nur mit `App::remember_window_state()`).
+pub(crate) fn restore_size_for(key: &str, size: &mut (f32, f32), min: (f32, f32)) {
+    if !ENABLED.get() {
+        return;
+    }
+    let Some(saved) = path(key).and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| parse(&t)) else {
         return;
     };
     let s = WindowState {
@@ -70,9 +111,11 @@ pub(crate) fn restore_size(size: &mut (f32, f32), min: (f32, f32)) {
         ..saved
     };
     *size = (s.width, s.height);
-    RESTORE.set(Some(s));
-    CURRENT.set(Some(s));
-    WRITTEN.set(Some(s));
+    with(key, |t| {
+        t.restore = Some(s);
+        t.current = Some(s);
+        t.written = Some(s);
+    });
 }
 
 /// X11 (vor dem Erzeugen): Position als Fensterattribut, wenn sie auf einem Bildschirm liegt.
@@ -82,10 +125,21 @@ pub(crate) fn initial_position(
     attrs: winit::window::WindowAttributes,
     el: &winit::event_loop::ActiveEventLoop,
 ) -> winit::window::WindowAttributes {
+    initial_position_for(MAIN, attrs, el)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+pub(crate) fn initial_position_for(
+    key: &str,
+    attrs: winit::window::WindowAttributes,
+    el: &winit::event_loop::ActiveEventLoop,
+) -> winit::window::WindowAttributes {
     if !ENABLED.get() {
         return attrs;
     }
-    let Some(WindowState { position: Some((x, y)), width, height, .. }) = RESTORE.get() else { return attrs };
+    let Some(WindowState { position: Some((x, y)), width, height, .. }) = with(key, |t| t.restore) else {
+        return attrs;
+    };
     let monitors: Vec<_> = el.available_monitors().map(|m| native::monitor_rect(&m)).collect();
     if !monitors.is_empty() && !point_on_monitors(&monitors, (x, y), (width, height)) {
         return attrs;
@@ -96,30 +150,41 @@ pub(crate) fn initial_position(
 /// Fenster existiert, ist noch unsichtbar: Position setzen (macOS, Windows), wenn sie auf einem
 /// Bildschirm liegt, und den Ausgangsstand festhalten.
 pub(crate) fn apply_position(window: &Window) {
+    apply_position_for(MAIN, window);
+}
+
+pub(crate) fn apply_position_for(key: &str, window: &Window) {
     if !ENABLED.get() {
         return;
     }
     #[cfg(any(target_os = "macos", windows))]
-    if let Some(WindowState { position: Some((x, y)), width, height, .. }) = RESTORE.get()
+    if let Some(WindowState { position: Some((x, y)), width, height, .. }) = with(key, |t| t.restore)
         && on_some_monitor(window, (x, y), (width, height))
     {
         window.set_outer_position(native::to_position(x, y));
     }
-    capture(window);
-    // `capture` sieht das noch nicht maximierte Fenster – „maximiert“ aus der Datei bleibt bis `after_show`.
-    if let (Some(mut cur), Some(saved)) = (CURRENT.get(), RESTORE.get()) {
-        cur.maximized = saved.maximized;
-        CURRENT.set(Some(cur));
-    }
+    with(key, |t| {
+        capture(t, window);
+        // `capture` sieht das noch nicht maximierte Fenster – „maximiert“ aus der Datei bleibt bis `after_show`.
+        if let (Some(mut cur), Some(saved)) = (t.current, t.restore) {
+            cur.maximized = saved.maximized;
+            t.current = Some(cur);
+        }
+    });
 }
 
 /// Fenster ist sichtbar (Start, `os::show_window`, Fokus): ab jetzt mitschreiben; Maximieren
 /// nachholen (vorher würde Windows das Fenster ungefragt zeigen).
 pub(crate) fn after_show(window: &Window) {
-    SHOWN.set(true);
-    if let Some(saved) = RESTORE.take()
-        && saved.maximized
-    {
+    after_show_for(MAIN, window);
+}
+
+pub(crate) fn after_show_for(key: &str, window: &Window) {
+    let maximize = with(key, |t| {
+        t.shown = true;
+        t.restore.take().is_some_and(|s| s.maximized)
+    });
+    if maximize {
         window.set_maximized(true);
     }
 }
@@ -129,47 +194,72 @@ pub(crate) fn before_hide(window: &Window) {
     if !ENABLED.get() {
         return;
     }
-    track(window);
-    SHOWN.set(false);
-    write();
+    with(MAIN, |t| {
+        track(t, window);
+        t.shown = false;
+    });
+    write(MAIN);
+}
+
+/// Weiteres Fenster schließt: letzten Stand schreiben und vergessen.
+pub(crate) fn closing(key: &str, window: &Window) {
+    if !ENABLED.get() {
+        return;
+    }
+    with(key, |t| track(t, window));
+    write(key);
+    TRACKERS.with(|t| t.borrow_mut().retain(|(k, _)| k != key));
 }
 
 /// Nach `Moved`/`Resized`: Stand übernehmen, eine halbe Sekunde nach der letzten Änderung schreiben.
 pub(crate) fn changed(window: &Window) {
-    if !ENABLED.get() || !SHOWN.get() {
+    changed_for(MAIN, window);
+}
+
+pub(crate) fn changed_for(key: &str, window: &Window) {
+    if !ENABLED.get() {
         return;
     }
-    track(window);
-    LAST_CHANGE.set(Some(Instant::now()));
-    if !SAVE_PLANNED.replace(true) {
-        velt_ui::set_timeout(SAVE_DELAY, save_when_quiet);
+    let plan = with(key, |t| {
+        if !t.shown {
+            return false;
+        }
+        track(t, window);
+        t.last_change = Some(Instant::now());
+        !std::mem::replace(&mut t.save_planned, true)
+    });
+    if plan {
+        let key = key.to_string();
+        velt_ui::set_timeout(SAVE_DELAY, move || save_when_quiet(key));
     }
 }
 
-fn save_when_quiet() {
-    let quiet = LAST_CHANGE.get().map_or(SAVE_DELAY, |t| t.elapsed());
+fn save_when_quiet(key: String) {
+    let quiet = with(&key, |t| t.last_change.map_or(SAVE_DELAY, |c| c.elapsed()));
     if quiet < SAVE_DELAY {
-        velt_ui::set_timeout(SAVE_DELAY - quiet, save_when_quiet);
+        velt_ui::set_timeout(SAVE_DELAY - quiet, move || save_when_quiet(key));
         return;
     }
-    SAVE_PLANNED.set(false);
-    write();
+    with(&key, |t| t.save_planned = false);
+    write(&key);
 }
 
 /// Stand des sichtbaren Fensters übernehmen.
-fn track(window: &Window) {
-    if SHOWN.get() {
-        capture(window);
+fn track(t: &mut Tracker, window: &Window) {
+    if t.shown {
+        capture(t, window);
     }
 }
 
 /// Normale Grenzen nur übernehmen, solange das Fenster normal ist.
-fn capture(window: &Window) {
+fn capture(t: &mut Tracker, window: &Window) {
     if !ENABLED.get() || window.is_minimized() == Some(true) || window.fullscreen().is_some() {
         return;
     }
-    let maximized = window.is_maximized();
-    let mut s = CURRENT.get().unwrap_or(WindowState { width: 0.0, height: 0.0, position: None, maximized });
+    // Feste Größe heißt nie maximiert. Und: winit fragt das unter macOS bei solchen Fenstern über
+    // einen kurzen Wechsel der Fensterart ab – der meldet „Resized“, und das führte hierher zurück.
+    let maximized = window.is_resizable() && window.is_maximized();
+    let mut s = t.current.unwrap_or(WindowState { width: 0.0, height: 0.0, position: None, maximized });
     s.maximized = maximized;
     if !maximized {
         let size = window.inner_size().to_logical::<f64>(window.scale_factor());
@@ -178,27 +268,31 @@ fn capture(window: &Window) {
         s.position = native::position(window).or(s.position);
     }
     if s.width >= 1.0 && s.height >= 1.0 {
-        CURRENT.set(Some(s));
+        t.current = Some(s);
     }
 }
 
-/// Beim Beenden: letzten Stand schreiben.
+/// Beim Beenden: letzten Stand aller Fenster schreiben.
 pub(crate) fn save() {
     if !ENABLED.get() {
         return;
     }
-    crate::desktop::with_window(track);
-    write();
+    crate::desktop::with_window(|w| with(MAIN, |t| track(t, w)));
+    write(MAIN);
+    for (key, w) in crate::desktop::extra_windows_with_key() {
+        with(&key, |t| track(t, &w));
+        write(&key);
+    }
 }
 
 /// Stand schreiben, wenn er sich geändert hat (atomar über eine temporäre Datei).
-fn write() {
-    let (Some(state), Some(path)) = (CURRENT.get(), path()) else { return };
-    if WRITTEN.get() == Some(state) {
+fn write(key: &str) {
+    let (Some(state), Some(path)) = (with(key, |t| t.current), path(key)) else { return };
+    if with(key, |t| t.written) == Some(state) {
         return;
     }
     match crate::desktop::write_atomic(&path, render(&state).as_bytes()) {
-        Ok(()) => WRITTEN.set(Some(state)),
+        Ok(()) => with(key, |t| t.written = Some(state)),
         Err(e) => eprintln!("velt: Fensterzustand nicht gespeichert ({e})"),
     }
 }

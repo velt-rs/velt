@@ -41,10 +41,56 @@ struct Hooks {
     /// Offene `memo(...)`-Aufnahmen zum Bewahren innerer `use_state`-Slots beim Cache-Hit.
     touch_stack: Vec<Vec<u64>>,
     epoch: u64,
+    /// Wurzel aller Schlüssel: 0 im Hauptfenster, je weiterem Fenster eine eigene – gleiche
+    /// Komponenten in zwei Fenstern teilen sich so weder Zustand noch `use_id`.
+    seed: u64,
 }
 
 thread_local! {
     static HOOKS: RefCell<Hooks> = RefCell::new(Hooks::default());
+}
+
+/// Hook-Zustand eines weiteren Fensters, solange es nicht baut. Das Hauptfenster benutzt den
+/// Zustand des Threads direkt; ein weiteres Fenster tauscht seinen für die Dauer seines Builds
+/// hinein ([`Parked::enter`]). Wird das Fenster geschlossen, gibt `Drop` alle Signals frei.
+pub(crate) struct Parked(RefCell<Hooks>);
+
+impl Parked {
+    pub(crate) fn new(seed: u64) -> Parked {
+        Parked(RefCell::new(Hooks { seed, ..Hooks::default() }))
+    }
+
+    /// Für die Dauer des zurückgegebenen Wächters gilt dieser Zustand (Build, Devtools).
+    pub(crate) fn enter(&self) -> ParkedScope<'_> {
+        swap_with(&mut self.0.borrow_mut());
+        ParkedScope(self)
+    }
+}
+
+/// Tauscht den Zustand beim Verlassen zurück.
+pub(crate) struct ParkedScope<'a>(&'a Parked);
+
+impl Drop for ParkedScope<'_> {
+    fn drop(&mut self) {
+        swap_with(&mut self.0.0.borrow_mut());
+    }
+}
+
+fn swap_with(other: &mut Hooks) {
+    HOOKS.with(|h| std::mem::swap(&mut *h.borrow_mut(), other));
+}
+
+impl Drop for Parked {
+    fn drop(&mut self) {
+        // Beim Abbau des Threads gibt es die Signal-Arena evtl. schon nicht mehr.
+        if !velt_core::signal::arena_alive() {
+            return;
+        }
+        let slots = std::mem::take(&mut self.0.get_mut().slots);
+        for (_, s) in slots {
+            (s.dispose)(s.value.as_ref());
+        }
+    }
 }
 
 fn dispose_signal<T: 'static>(v: &dyn Any) {
@@ -63,7 +109,8 @@ fn next_key(site: u64) -> (u64, u64) {
     HOOKS.with(|h| {
         let mut h = h.borrow_mut();
         if h.scopes.is_empty() {
-            h.scopes.push((0, FxHashMap::default()));
+            let seed = h.seed;
+            h.scopes.push((seed, FxHashMap::default()));
         }
         let epoch = h.epoch;
         let (scope, counters) = h.scopes.last_mut().expect("Scope");
@@ -337,7 +384,7 @@ pub fn with_key<K: Hash, R>(key: K, f: impl FnOnce() -> R) -> R {
     let k = hash_of(&key);
     HOOKS.with(|h| {
         let mut h = h.borrow_mut();
-        let parent = h.scopes.last().map(|s| s.0).unwrap_or(0);
+        let parent = h.scopes.last().map_or(h.seed, |s| s.0);
         h.scopes.push((combine(parent, k), FxHashMap::default()));
     });
     let r = f();
@@ -357,7 +404,8 @@ pub(crate) fn begin_build() {
         let keep_from = h.epoch.saturating_sub(1);
         h.scopes.clear();
         h.touch_stack.clear();
-        h.scopes.push((0, FxHashMap::default()));
+        let seed = h.seed;
+        h.scopes.push((seed, FxHashMap::default()));
         let keys: Vec<u64> = h.slots.iter().filter(|(_, s)| s.epoch < keep_from).map(|(k, _)| *k).collect();
         for k in keys {
             if let Some(s) = h.slots.remove(&k) {
@@ -433,6 +481,36 @@ mod tests {
 
     fn detail(n: usize) -> Element {
         memo("body", move || crate::element::text(format!("Karte {n}")))
+    }
+
+    #[test]
+    fn windows_keep_separate_hook_state() {
+        begin_build();
+        let main = widget();
+        main.set(1);
+        let other = Parked::new(99);
+        let in_other = {
+            let _scope = other.enter();
+            begin_build();
+            let s = widget();
+            assert_eq!(s.get(), 7, "gleiche Aufrufstelle, anderes Fenster: eigener Zustand");
+            s.set(2);
+            assert_ne!(use_id(), 0);
+            s
+        };
+        // Das Hauptfenster sieht seinen Zustand unverändert …
+        begin_build();
+        assert_eq!(widget().get(), 1);
+        // … das andere Fenster seinen eigenen, auch nach weiteren Builds des Hauptfensters.
+        begin_build();
+        {
+            let _scope = other.enter();
+            begin_build();
+            assert_eq!(widget().get(), 2);
+        }
+        // Fenster zu: seine Signals werden freigegeben.
+        drop(other);
+        assert!(in_other.try_get().is_none());
     }
 
     #[test]
