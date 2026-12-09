@@ -64,6 +64,8 @@ pub(crate) struct ElementExtra {
     pub handlers: Handlers,
     pub tooltip: Option<Rc<str>>,
     pub test_id: Option<Rc<str>>,
+    /// Semantik für Screenreader (`.role()`, `.aria_*()`).
+    pub a11y: Option<Box<crate::a11y::A11ySpec>>,
 }
 
 /// Erscheinungs-Animation: Startwerte, von denen aus das Element einfedert.
@@ -107,6 +109,10 @@ pub(crate) struct InputSpec {
     pub on_submit: Option<SubmitFn>,
     pub on_change: Option<SubmitFn>,
     pub secure: bool,
+    /// Mehrzeilig (`textarea`): Enter fügt einen Umbruch ein, Text bricht um.
+    pub multiline: bool,
+    /// Mindesthöhe in Zeilen (mehrzeilig); darüber wächst das Feld mit dem Text.
+    pub rows: u16,
 }
 
 pub(crate) enum Kind {
@@ -340,6 +346,8 @@ pub(crate) fn raw_input(value: Signal<String>, placeholder: String) -> Element {
         on_submit: None,
         on_change: None,
         secure: false,
+        multiline: false,
+        rows: 1,
     }));
     e.cursor = Some(Cursor::Text);
     e.focusable = true;
@@ -947,6 +955,73 @@ impl Element {
         self.focusable = true;
         self
     }
+    /// Nicht per Tab erreichbar (z. B. Abdunkel-Fläche hinter einem Dialog, die nur per Klick schließt).
+    pub fn no_focus(mut self) -> Self {
+        self.focusable = false;
+        self
+    }
+    /// Nur für Portale: `true` = modal wie ein Dialog (Tab bleibt im Portal, beim Schließen kehrt
+    /// der Fokus zurück, Screenreader sehen nur das Portal). `viewport_portal` ist modal,
+    /// `anchored_portal`/`point_portal` nicht – z. B. `viewport_portal(toasts).modal(false)`.
+    pub fn modal(mut self, modal: bool) -> Self {
+        if let Kind::Portal(spec) = &mut self.kind {
+            spec.modal = modal;
+        }
+        self
+    }
+
+    // --- Barrierefreiheit (Screenreader) ---
+    fn a11y_mut(&mut self) -> &mut crate::a11y::A11ySpec {
+        self.extra_mut().a11y.get_or_insert_with(Default::default)
+    }
+    /// Semantische Rolle für Screenreader (sonst automatisch erkannt).
+    pub fn role(mut self, role: crate::a11y::Role) -> Self {
+        self.a11y_mut().role = Some(role);
+        self
+    }
+    /// Vorgelesener Name (z. B. für Icon-Buttons ohne Text).
+    pub fn aria_label(mut self, label: impl Into<String>) -> Self {
+        let s: String = label.into();
+        self.a11y_mut().label = Some(Rc::from(s.as_str()));
+        self
+    }
+    /// Zusätzliche Beschreibung (wird nach dem Namen vorgelesen).
+    pub fn aria_description(mut self, d: impl Into<String>) -> Self {
+        let s: String = d.into();
+        self.a11y_mut().description = Some(Rc::from(s.as_str()));
+        self
+    }
+    /// Angezeigter Wert (z. B. „3 von 10“).
+    pub fn aria_value(mut self, v: impl Into<String>) -> Self {
+        let s: String = v.into();
+        self.a11y_mut().value = Some(Rc::from(s.as_str()));
+        self
+    }
+    /// An/aus-Zustand (Checkbox, Switch, Radio).
+    pub fn aria_checked(mut self, on: bool) -> Self {
+        self.a11y_mut().checked = Some(on);
+        self
+    }
+    /// Ausgewählt (Tab, Listeneintrag).
+    pub fn aria_selected(mut self, on: bool) -> Self {
+        self.a11y_mut().selected = Some(on);
+        self
+    }
+    /// Auf-/zugeklappt (Akkordeon, Baumknoten, Menü-Auslöser).
+    pub fn aria_expanded(mut self, on: bool) -> Self {
+        self.a11y_mut().expanded = Some(on);
+        self
+    }
+    /// Zahlenbereich (Slider, Fortschritt).
+    pub fn aria_range(mut self, value: f32, min: f32, max: f32) -> Self {
+        self.a11y_mut().range = Some((value, min, max));
+        self
+    }
+    /// Rein dekorativ: für Screenreader unsichtbar.
+    pub fn aria_hidden(mut self) -> Self {
+        self.a11y_mut().hidden = true;
+        self
+    }
     /// Tooltip nach kurzem Verweilen mit der Maus.
     pub fn tooltip(mut self, text: impl Into<String>) -> Self {
         let s: String = text.into();
@@ -1041,6 +1116,14 @@ impl Element {
     pub fn on_change(mut self, f: impl Fn(&str) + 'static) -> Self {
         if let Kind::TextInput(s) = &mut self.kind {
             s.on_change = Some(Rc::new(f));
+        }
+        self
+    }
+    /// Mehrzeiliges Textfeld mit mindestens `rows` Zeilen (wächst mit dem Inhalt).
+    pub fn multiline(mut self, rows: u16) -> Self {
+        if let Kind::TextInput(s) = &mut self.kind {
+            s.multiline = true;
+            s.rows = rows.max(1);
         }
         self
     }

@@ -221,9 +221,45 @@ pub(crate) struct InputInfo {
     pub value: Signal<String>,
     pub layout: Arc<TextLayout>,
     pub text_origin_x: f32,
+    /// Oberkante des Textes (mehrzeilig, Fensterkoordinaten).
+    pub text_origin_y: f32,
+    pub multiline: bool,
     pub empty: bool,
     pub on_submit: Option<crate::element::SubmitFn>,
     pub on_change: Option<crate::element::SubmitFn>,
+    /// Passwortfeld: Layout zeigt Maskenzeichen, Cursor-Indizes zeigen in den Klartext.
+    pub secure: bool,
+}
+
+/// Maskenzeichen für `.secure()`-Felder.
+pub(crate) const MASK: char = '•';
+
+/// Byte-Index im Klartext → Byte-Index in der Maske („••••“).
+pub(crate) fn value_to_mask(v: &str, i: usize) -> usize {
+    let i = i.min(v.len());
+    let i = (0..=i).rev().find(|&j| v.is_char_boundary(j)).unwrap_or(0);
+    v[..i].chars().count() * MASK.len_utf8()
+}
+
+/// Byte-Index in der Maske → Byte-Index im Klartext (immer auf einer Zeichengrenze).
+pub(crate) fn mask_to_value(v: &str, i: usize) -> usize {
+    let n = i / MASK.len_utf8();
+    v.char_indices().nth(n).map(|(j, _)| j).unwrap_or(v.len())
+}
+
+impl InputInfo {
+    /// Cursor-Index (im Klartext) für eine Bildschirm-Position.
+    pub fn hit(&self, p: velt_core::Point) -> usize {
+        if self.empty {
+            return 0;
+        }
+        let i = if self.multiline {
+            self.layout.hit_point(p.x - self.text_origin_x, p.y - self.text_origin_y)
+        } else {
+            self.layout.hit_index(p.x - self.text_origin_x)
+        };
+        if self.secure { self.value.with(|v| mask_to_value(v, i)) } else { i }
+    }
 }
 
 /// Interaktive Fläche, beim Zeichnen aufgezeichnet (inkl. Transform/Scroll/Clip).

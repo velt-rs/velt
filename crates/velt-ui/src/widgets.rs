@@ -19,19 +19,19 @@ use crate::theme::{ThemeMode, set_theme_mode, theme, theme_mode};
 #[track_caller]
 pub fn display(s: impl crate::element::IntoText) -> Element {
     let s = hot::str_at(Location::caller(), "display", 0).unwrap_or_else(|| s.into_text());
-    text(s).font_size(32.0).bold().tracking(-0.03).line_height(1.15)
+    text(s).font_size(32.0).bold().tracking(-0.03).line_height(1.15).role(crate::a11y::Role::Heading)
 }
 
 #[track_caller]
 pub fn title(s: impl crate::element::IntoText) -> Element {
     let s = hot::str_at(Location::caller(), "title", 0).unwrap_or_else(|| s.into_text());
-    text(s).font_size(24.0).semibold().tracking(-0.025).line_height(1.2)
+    text(s).font_size(24.0).semibold().tracking(-0.025).line_height(1.2).role(crate::a11y::Role::Heading)
 }
 
 #[track_caller]
 pub fn heading(s: impl crate::element::IntoText) -> Element {
     let s = hot::str_at(Location::caller(), "heading", 0).unwrap_or_else(|| s.into_text());
-    text(s).font_size(15.5).semibold().tracking(-0.015).line_height(1.3)
+    text(s).font_size(15.5).semibold().tracking(-0.015).line_height(1.3).role(crate::a11y::Role::Heading)
 }
 
 #[track_caller]
@@ -99,6 +99,7 @@ fn button_base(lbl: &str) -> Element {
         .active(|v| v.scale(0.97))
         .focused(move |v| v.ring(2.0, t.ring.fade(0.45)))
         .cursor(Cursor::Pointer)
+        .role(crate::a11y::Role::Button)
 }
 
 /// Primärer shadcn-Button (`bg-primary text-primary-foreground`).
@@ -320,6 +321,9 @@ pub fn toggle(on: Signal<bool>) -> Element {
         .transition(Spring::SNAPPY)
         .active(|v| v.scale(0.95))
         .on_click(move |_| on.toggle())
+        .role(crate::a11y::Role::Switch)
+        .aria_checked(v)
+        .focused(move |v| v.ring(2.0, t.ring.fade(0.45)))
         .child(
             div()
                 .size(18.0, 18.0)
@@ -339,10 +343,14 @@ pub fn switch(on: Signal<bool>) -> Element {
 pub fn checkbox(checked: Signal<bool>, lbl: &str) -> Element {
     let t = theme();
     let v = checked.get();
+    let ring = t.ring;
     row()
         .gap(9.0)
         .cursor(Cursor::Pointer)
         .on_click(move |_| checked.toggle())
+        .role(crate::a11y::Role::CheckBox)
+        .aria_checked(v)
+        .focused(move |v| v.ring(2.0, ring.fade(0.45)))
         .child(
             stack()
                 .size(16.0, 16.0)
@@ -373,6 +381,9 @@ pub fn slider(value: Signal<f32>) -> Element {
         .h(22.0)
         .w_full()
         .cursor(Cursor::Pointer)
+        .role(crate::a11y::Role::Slider)
+        .aria_range(v, 0.0, 1.0)
+        .aria_value(format!("{:.0} %", v * 100.0))
         .on_drag(move |e| {
             let x = (e.local.x - K * 0.5) / (e.rect.w - K).max(1.0);
             value.set(x.clamp(0.0, 1.0));
@@ -431,6 +442,8 @@ pub fn segmented(options: &[&str], selected: Signal<usize>) -> Element {
             .center()
             .cursor(Cursor::Pointer)
             .on_click(move |_| selected.set(i))
+            .role(crate::a11y::Role::Tab)
+            .aria_selected(active)
             .child(
                 text(*o)
                     .font_size(12.5)
@@ -445,7 +458,8 @@ pub fn segmented(options: &[&str], selected: Signal<usize>) -> Element {
         .p(3.0)
         .squircle(t.radius_md().max(7.0))
         .bg(t.muted)
-        .child(indicator)
+        .role(crate::a11y::Role::TabList)
+        .child(indicator.aria_hidden())
         .child(labels)
 }
 
@@ -455,7 +469,13 @@ pub fn tabs(options: &[&str], selected: Signal<usize>) -> Element {
 }
 
 /// shadcn Input (34 pt, `border-input`, sauberer Fokus-Ring `ring-ring/50`).
+#[track_caller]
 pub fn text_input(value: Signal<String>, placeholder: &str) -> Element {
+    let p = hot::str_at(Location::caller(), "text_input", 1);
+    styled_input(value, p.as_deref().unwrap_or(placeholder))
+}
+
+fn styled_input(value: Signal<String>, placeholder: &str) -> Element {
     let t = theme();
     let bg = t.surface_input();
     let hover_border = t.input_hover();
@@ -473,13 +493,44 @@ pub fn text_input(value: Signal<String>, placeholder: &str) -> Element {
         .focused(move |v| v.border_color(ring_col).ring(2.5, ring_col.fade(0.32)))
 }
 
+/// shadcn Textarea: mehrzeilig, Umbruch, wächst mit dem Inhalt (mind. `rows` Zeilen).
+/// Enter = neue Zeile, ⌘Enter = absenden (`on_submit`), ⌘Z/⇧⌘Z = Rückgängig/Wiederholen.
+#[track_caller]
+pub fn textarea(value: Signal<String>, placeholder: &str) -> Element {
+    let p = hot::str_at(Location::caller(), "textarea", 1);
+    let t = theme();
+    let bg = t.surface_input();
+    let hover_border = t.input_hover();
+    let ring_col = t.ring;
+    raw_input(value, p.as_deref().unwrap_or(placeholder).to_string())
+        .multiline(3)
+        .w_full()
+        .min_h(78.0)
+        .px(11.0)
+        .py(8.0)
+        .squircle(t.radius_md().max(6.0))
+        .bg(bg)
+        .hairline(t.input)
+        .shadows(t.shadow_2xs())
+        .font_size(13.0)
+        .line_height(1.45)
+        .transition(Spring::SNAPPY)
+        .hover(move |v| v.border_color(hover_border))
+        .focused(move |v| v.border_color(ring_col).ring(2.5, ring_col.fade(0.32)))
+}
+
 /// Alias im shadcn-Vokabular.
+#[track_caller]
 pub fn input(value: Signal<String>, placeholder: &str) -> Element {
-    text_input(value, placeholder)
+    let p = hot::str_at(Location::caller(), "input", 1);
+    styled_input(value, p.as_deref().unwrap_or(placeholder))
 }
 
 /// Suchfeld mit führendem Such-Icon.
+#[track_caller]
 pub fn search_input(value: Signal<String>, placeholder: &str) -> Element {
+    let p = hot::str_at(Location::caller(), "search_input", 1);
+    let placeholder = p.as_deref().unwrap_or(placeholder);
     let t = theme();
     let bg = t.surface_input();
     row()
@@ -505,6 +556,9 @@ pub fn progress(value: f32) -> Element {
         .w_full()
         .rounded_full()
         .bg(t.primary.fade(0.18))
+        .role(crate::a11y::Role::ProgressBar)
+        .aria_range(value.clamp(0.0, 1.0), 0.0, 1.0)
+        .aria_value(format!("{:.0} %", value.clamp(0.0, 1.0) * 100.0))
         .clip()
         .child(
             div()
@@ -851,6 +905,9 @@ pub fn dialog_with_width(
         .hairline(t.elevated_border())
         .shadows(t.shadow_2xl())
         .opaque()
+        .role(crate::a11y::Role::Dialog)
+        .aria_label(title_text)
+        .aria_description(description)
         .enter(Enter { opacity: 0.0, scale: 0.96, offset: Point::new(0.0, 10.0) })
         .child(
             row()
@@ -858,7 +915,7 @@ pub fn dialog_with_width(
                 .items_start()
                 .gap(12.0)
                 .child(card_header(title_text, description).grow(1.0))
-                .child(icon_button_vec(Icon::X).size(28.0, 28.0).on_click(move |_| open.set(false))),
+                .child(icon_button_vec(Icon::X).size(28.0, 28.0).aria_label("Schließen").on_click(move |_| open.set(false))),
         )
         .child(content)
         .child(footer);
@@ -870,6 +927,7 @@ pub fn dialog_with_width(
             .center()
             .opaque()
             .on_click(move |_| open.set(false))
+            .no_focus()
             .on_key(move |k| {
                 if k.key == Key::Escape {
                     open.set(false);
@@ -1261,6 +1319,7 @@ pub fn accordion(title_text: &str, content: Element) -> Element {
                 .hover(move |v| v.bg(hover))
                 .cursor(Cursor::Pointer)
                 .on_click(move |_| open.toggle())
+                .aria_expanded(is_open)
                 .child(text(title_text).font_size(13.5).medium())
                 .child(icon(if is_open { Icon::ChevronDown } else { Icon::ChevronRight }).icon_size(14.0).color(t.muted_foreground)),
         )

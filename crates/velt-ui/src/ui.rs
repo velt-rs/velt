@@ -141,6 +141,98 @@ pub fn window_action(a: WindowAction) {
     ACTIONS.with(|q| q.borrow_mut().push(a));
 }
 
+// ------------------------------------------------------------------ Absturzsicherheit
+
+type ErrorHook = Rc<dyn Fn(&str)>;
+
+thread_local! {
+    static ERRORS: RefCell<Vec<(String, Instant)>> = const { RefCell::new(Vec::new()) };
+    static ERROR_HOOK: RefCell<Option<ErrorHook>> = const { RefCell::new(None) };
+}
+
+static PANIC_HOOK: std::sync::Once = std::sync::Once::new();
+static LAST_PANIC_AT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+fn install_panic_hook() {
+    PANIC_HOOK.call_once(|| {
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if let Some(loc) = info.location()
+                && let Ok(mut g) = LAST_PANIC_AT.lock()
+            {
+                *g = Some(format!("{}:{}", loc.file(), loc.line()));
+            }
+            prev(info);
+        }));
+    });
+}
+
+/// Führt App-Code (Handler, Timer, View) aus und fängt Panics ab: statt die ganze App
+/// zu beenden, erscheint unten ein Fehlerhinweis und das Fenster bleibt bedienbar.
+/// Wirkt mit `panic = "unwind"` (Velt-Standard); mit `panic = "abort"` beendet Rust sofort.
+pub(crate) fn guard<R>(what: &str, f: impl FnOnce() -> R) -> Option<R> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(r) => Some(r),
+        Err(payload) => {
+            let msg = payload
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "unbekannter Fehler".into());
+            let at = LAST_PANIC_AT.lock().ok().and_then(|mut g| g.take());
+            let text = match at {
+                Some(at) => format!("{what}: {msg} ({at})"),
+                None => format!("{what}: {msg}"),
+            };
+            report_error(&text);
+            None
+        }
+    }
+}
+
+/// Fehler melden: erscheint als Hinweis im Fenster und geht an den eigenen Fehler-Hook.
+pub fn report_error(msg: &str) {
+    ERRORS.with(|e| {
+        let mut e = e.borrow_mut();
+        e.push((msg.to_string(), Instant::now()));
+        let n = e.len();
+        if n > 3 {
+            e.drain(..n - 3);
+        }
+    });
+    if let Some(h) = ERROR_HOOK.with(|h| h.borrow().clone()) {
+        h(msg);
+    }
+    request_frame();
+}
+
+/// Eigene Fehlerbehandlung (Logging, Crash-Reporter, Telemetrie) für abgefangene Panics.
+pub fn set_error_hook(f: impl Fn(&str) + 'static) {
+    ERROR_HOOK.with(|h| *h.borrow_mut() = Some(Rc::new(f)));
+}
+
+const ERROR_SHOW: Duration = Duration::from_secs(8);
+
+fn error_banner(msgs: &[String], t: Theme) -> Element {
+    use crate::element::{col, row, text};
+    col()
+        .w(420.0)
+        .p(12.0)
+        .gap(4.0)
+        .squircle(t.radius_lg())
+        .bg(t.popover)
+        .hairline(t.destructive.fade(0.55))
+        .shadows(t.shadow_lg())
+        .child(
+            row()
+                .gap(8.0)
+                .items_center()
+                .child(crate::icons::icon(crate::icons::Icon::Info).icon_size(14.0).color(t.destructive))
+                .child(text("Fehler abgefangen – die App läuft weiter").font_size(12.5).semibold().color(t.popover_foreground)),
+        )
+        .children(msgs.iter().map(|m| text(m.as_str()).font_size(11.5).color(t.muted_foreground)))
+}
+
 struct Pressed {
     id: u64,
     region: HitRegion,
@@ -155,8 +247,20 @@ pub struct Ui {
     root: Option<Element>,
     overlay: Option<Element>,
     portals: Vec<PortalRef>,
+    /// Alle in diesem Frame gezeichneten Portale inkl. verschachtelter (Combobox im Dialog …),
+    /// in Zeichenreihenfolge – für den Screenreader-Baum.
+    painted_portals: Vec<PortalRef>,
     portal_anchors: FxHashMap<u64, Rect>,
+    painted: FxHashMap<u64, Rect>,
+    /// Screenreader aktiv: alle gezeichneten Rechtecke für den Semantik-Baum mitschreiben.
+    a11y_active: bool,
     regions: Vec<HitRegion>,
+    /// Index der ersten Hit-Region des obersten modalen Portals (Dialog, Sheet, Palette):
+    /// Tab/Enter bleiben darin gefangen.
+    modal_start: Option<usize>,
+    /// Inhalts-ID des offenen Modals und der Fokus von vorher (wird beim Schließen zurückgegeben).
+    modal_id: Option<u64>,
+    focus_before_modal: Option<u64>,
     key_handlers: Vec<crate::element::KeyFn>,
     hovered: Vec<u64>,
     hover_tip: Option<(u64, Rc<str>, Rect, Instant)>,
@@ -191,6 +295,7 @@ pub struct Ui {
 
 impl Ui {
     pub fn new(text: TextSystem) -> Self {
+        install_panic_hook();
         let mut stats = FrameStats { fonts: text.font_count() as u32, font_ms: text.load_ms, ..Default::default() };
         stats.idle = true;
         Self {
@@ -199,8 +304,14 @@ impl Ui {
             root: None,
             overlay: None,
             portals: Vec::new(),
+            painted_portals: Vec::new(),
             portal_anchors: FxHashMap::default(),
+            painted: FxHashMap::default(),
+            a11y_active: false,
             regions: Vec::new(),
+            modal_start: None,
+            modal_id: None,
+            focus_before_modal: None,
             key_handlers: Vec::new(),
             hovered: Vec::new(),
             hover_tip: None,
@@ -350,9 +461,13 @@ impl Ui {
             component::begin_build();
             WINDOW_METRICS.with(|w| w.set(self.window));
             let mut cx = Cx { stats: &self.stats, viewport: self.viewport, window: self.window, time };
-            let mut el = view(&mut cx);
-            resolve_text(&mut el, &TextProps::default());
-            self.root = Some(el);
+            // Eine panische View lässt den letzten guten Baum stehen – die App läuft weiter.
+            if let Some(mut el) = guard("View", || view(&mut cx)) {
+                resolve_text(&mut el, &TextProps::default());
+                self.root = Some(el);
+            } else if self.root.is_none() {
+                self.root = Some(crate::element::col());
+            }
             self.stats.build_us = t.elapsed().as_micros() as u32;
         } else {
             self.stats.build_us = 0;
@@ -388,6 +503,8 @@ impl Ui {
         self.regions.clear();
         self.key_handlers.clear();
         self.portal_anchors.clear();
+        self.painted.clear();
+        let mut modal: Option<(usize, u64)> = None;
         let mut pcx = PaintCx {
             scene,
             atlas,
@@ -396,6 +513,8 @@ impl Ui {
             regions: &mut self.regions,
             key_handlers: &mut self.key_handlers,
             portal_anchors: &mut self.portal_anchors,
+            painted: &mut self.painted,
+                capture_all: self.a11y_active,
             hovered: &self.hovered,
             pressed: self.pressed.as_ref().map(|p| p.id),
             focused: self.focused,
@@ -416,11 +535,18 @@ impl Ui {
         let mut paint_wake = pcx.wakeup;
 
         // 3b) Portale (Popover, Dropdown, Dialog, Command-Palette) oben drüber layouten & zeichnen.
+        self.painted_portals.clear();
         if !self.portals.is_empty()
             && let Some(mut root_el) = self.root.take()
         {
             let portals = std::mem::take(&mut self.portals);
-            for pref in &portals {
+            // Arbeitsliste: Portale in Portalen (Dropdown im Dialog) werden direkt nach ihrem
+            // Eltern-Portal gelayoutet & gezeichnet – also darüber.
+            let mut work = portals.clone();
+            let mut wi = 0;
+            while wi < work.len() {
+                let pref = work[wi].clone();
+                let mut nested: Vec<PortalRef> = Vec::new();
                 let anchor_rect = self.portal_anchors.get(&pref.anchor).copied().unwrap_or(Rect::ZERO);
                 with_path_mut(&mut root_el, &pref.path, &mut |portal_el| {
                     let spec = match &portal_el.kind {
@@ -440,6 +566,15 @@ impl Ui {
                         };
                         let placed = place_portal(&spec, anchor_rect, measured, self.viewport);
                         arrange(content, placed, &mut plcx);
+                        for n in plcx.portals.drain(..) {
+                            let mut path = pref.path.clone();
+                            path.push(0);
+                            path.extend(n.path);
+                            nested.push(PortalRef { path, id: n.id, anchor: n.anchor });
+                        }
+                    }
+                    if spec.modal {
+                        modal = Some((self.regions.len(), pref.id));
                     }
                     if let Some(content) = portal_el.children.first() {
                         let mut ppcx = PaintCx {
@@ -450,6 +585,8 @@ impl Ui {
                             regions: &mut self.regions,
                             key_handlers: &mut self.key_handlers,
                             portal_anchors: &mut self.portal_anchors,
+                            painted: &mut self.painted,
+                capture_all: self.a11y_active,
                             hovered: &self.hovered,
                             pressed: self.pressed.as_ref().map(|p| p.id),
                             focused: self.focused,
@@ -470,10 +607,18 @@ impl Ui {
                         }
                     }
                 });
+                // Schutz gegen entartete Bäume: höchstens 64 Portale pro Frame.
+                if work.len() < 64 {
+                    work.splice(wi + 1..wi + 1, nested);
+                }
+                wi += 1;
             }
             self.portals = portals;
+            self.painted_portals = work;
             self.root = Some(root_el);
         }
+
+        self.update_modal_focus(modal);
 
         // 3c) Tooltip bei kurzem Hover-Stillstand.
         if let Some((_, ref tip_text, anchor, since)) = self.hover_tip {
@@ -504,6 +649,8 @@ impl Ui {
                     regions: &mut self.regions,
                     key_handlers: &mut self.key_handlers,
                     portal_anchors: &mut self.portal_anchors,
+                    painted: &mut self.painted,
+                capture_all: self.a11y_active,
                     hovered: &self.hovered,
                     pressed: None,
                     focused: None,
@@ -523,6 +670,50 @@ impl Ui {
             }
         }
 
+        // 3d) Abgefangene Fehler kurz unten links anzeigen.
+        let errs: Vec<String> = ERRORS.with(|e| {
+            let mut e = e.borrow_mut();
+            e.retain(|(_, at)| now.duration_since(*at) < ERROR_SHOW);
+            e.iter().map(|(m, _)| m.clone()).collect()
+        });
+        if !errs.is_empty() {
+            let oldest = ERRORS.with(|e| e.borrow().iter().map(|(_, at)| *at).min());
+            if let Some(at) = oldest {
+                let hide = at + ERROR_SHOW;
+                paint_wake = Some(paint_wake.map_or(hide, |w| w.min(hide)));
+            }
+            let mut banner = error_banner(&errs, th);
+            resolve_text(&mut banner, &TextProps::default());
+            let mut blcx = LayoutCx::new(&mut self.text, &mut self.store);
+            let sz = measure_free(&mut banner, Size::new(420.0, self.viewport.h), &mut blcx);
+            banner.id = 0x4552_5200;
+            arrange(&mut banner, Rect::new(16.0, (self.viewport.h - sz.h - 16.0).max(0.0), sz.w, sz.h), &mut blcx);
+            let mut bpcx = PaintCx {
+                scene,
+                atlas,
+                text: &mut self.text,
+                store: &mut self.store,
+                regions: &mut self.regions,
+                key_handlers: &mut self.key_handlers,
+                portal_anchors: &mut self.portal_anchors,
+                painted: &mut self.painted,
+                capture_all: false,
+                hovered: &self.hovered,
+                pressed: None,
+                focused: None,
+                scale: self.scale,
+                dt,
+                snap_layout: true,
+                animating: false,
+                wakeup: None,
+                now,
+                time,
+                debug_bounds: false,
+                theme: th,
+            };
+            paint(&banner, &mut bpcx, Ctx::root(th.foreground));
+        }
+
         if let Some(o) = &self.overlay {
             let mut opcx = PaintCx {
                 scene,
@@ -532,6 +723,8 @@ impl Ui {
                 regions: &mut self.regions,
                 key_handlers: &mut self.key_handlers,
                 portal_anchors: &mut self.portal_anchors,
+                painted: &mut self.painted,
+                capture_all: self.a11y_active,
                 hovered: &self.hovered,
                 pressed: self.pressed.as_ref().map(|p| p.id),
                 focused: self.focused,
@@ -604,8 +797,58 @@ impl Ui {
             due
         });
         for (_, f) in due {
-            f();
+            guard("Timer", f);
         }
+    }
+
+    /// Fokus-Falle für Modals: beim Öffnen wandert der Fokus ins Modal (erstes Textfeld),
+    /// beim Schließen zurück zum vorherigen Element.
+    fn update_modal_focus(&mut self, modal: Option<(usize, u64)>) {
+        self.modal_start = modal.map(|m| m.0);
+        let id = modal.map(|m| m.1);
+        if id == self.modal_id {
+            return;
+        }
+        let was_open = self.modal_id.is_some();
+        self.modal_id = id;
+        match modal {
+            Some((start, _)) => {
+                if !was_open {
+                    self.focus_before_modal = self.focused;
+                }
+                let inside = |f: u64| self.regions[start..].iter().any(|r| r.id == f);
+                if !self.focused.is_some_and(inside) {
+                    // Erstes Textfeld im Modal, sonst nichts (Enter darf nichts dahinter auslösen).
+                    self.focused = self.regions[start..].iter().find(|r| r.focusable && r.input.is_some()).map(|r| r.id);
+                    if let Some(f) = self.focused {
+                        self.store.input(f).blink_start = Instant::now();
+                    }
+                }
+            }
+            None => {
+                let back = self.focus_before_modal.take();
+                self.focused = back.filter(|f| self.regions.iter().any(|r| r.id == *f && r.focusable));
+            }
+        }
+        self.needs_paint = true;
+    }
+
+    /// Fokussierbare Regionen in Tab-Reihenfolge – bei offenem Modal nur die darin.
+    fn focus_order(&self) -> Vec<u64> {
+        let from = self.modal_start.unwrap_or(0).min(self.regions.len());
+        let mut out: Vec<u64> = Vec::new();
+        for r in &self.regions[from..] {
+            if r.focusable && !out.contains(&r.id) {
+                out.push(r.id);
+            }
+        }
+        out
+    }
+
+    /// Liegt `id` im aktiven Fokusbereich (ganzes Fenster bzw. oberstes Modal)?
+    fn in_focus_scope(&self, id: u64) -> bool {
+        let from = self.modal_start.unwrap_or(0).min(self.regions.len());
+        self.regions[from..].iter().any(|r| r.id == id)
     }
 
     // ------------------------------------------------------------------ Hit-Test
@@ -676,7 +919,7 @@ impl Ui {
         }
         self.hovered = ids;
         for (h, on) in calls {
-            h(on);
+            guard("Hover-Handler", || h(on));
         }
         true
     }
@@ -706,14 +949,14 @@ impl Ui {
             let region = pr.region.clone();
             let (start, last, clicks, id) = (pr.start, pr.last, pr.clicks, pr.id);
             if let Some(info) = &region.input {
-                let idx = if info.empty { 0 } else { info.layout.hit_index(p.x - info.text_origin_x) };
+                let idx = info.hit(p);
                 let st = self.store.input(id);
                 st.cursor = idx;
                 st.blink_start = Instant::now();
             }
             if let Some(d) = region.handlers.drag.clone() {
                 let ev = self.event(&region, p, p - last, p - start, DragPhase::Move, clicks);
-                d(&ev);
+                guard("Drag-Handler", || d(&ev));
             }
             if let Some(pr) = &mut self.pressed {
                 pr.last = p;
@@ -729,7 +972,7 @@ impl Ui {
             let r = &self.regions[i];
             if let Some(f) = r.handlers.pointer_move.clone() {
                 let ev = self.event(r, p, Point::ZERO, Point::ZERO, DragPhase::Move, 0);
-                f(&ev);
+                guard("Pointer-Handler", || f(&ev));
                 self.needs_paint = true;
                 break;
             }
@@ -757,7 +1000,7 @@ impl Ui {
                 let r = &self.regions[i];
                 if let Some(f) = r.handlers.context.clone() {
                     let ev = self.event(r, p, Point::ZERO, Point::ZERO, DragPhase::Start, 1);
-                    f(&ev);
+                    guard("Kontextmenü-Handler", || f(&ev));
                     self.needs_paint = true;
                     return;
                 }
@@ -801,7 +1044,7 @@ impl Ui {
         }
         if let Some(info) = &region.input {
             let len = info.value.with(|v| v.len());
-            let idx = if info.empty { 0 } else { info.layout.hit_index(p.x - info.text_origin_x) };
+            let idx = info.hit(p);
             let shift = self.modifiers.shift;
             let st = self.store.input(region.id);
             if clicks >= 2 {
@@ -817,10 +1060,10 @@ impl Ui {
         }
         let ev = self.event(&region, p, Point::ZERO, Point::ZERO, DragPhase::Start, clicks);
         if let Some(f) = region.handlers.press.clone() {
-            f(&ev);
+            guard("Press-Handler", || f(&ev));
         }
         if let Some(f) = region.handlers.drag.clone() {
-            f(&ev);
+            guard("Drag-Handler", || f(&ev));
         }
         self.pressed = Some(Pressed { id: region.id, region, start: p, last: p, clicks });
     }
@@ -833,12 +1076,12 @@ impl Ui {
         let p = self.pointer.unwrap_or(pr.last);
         let ev = self.event(&pr.region, p, p - pr.last, p - pr.start, DragPhase::End, pr.clicks);
         if let Some(f) = pr.region.handlers.drag.clone() {
-            f(&ev);
+            guard("Drag-Handler", || f(&ev));
         }
         let inside = self.region_by_id(pr.id).is_some_and(|r| r.rect.contains(p) && r.clip.contains(p));
         if inside
             && let Some(f) = pr.region.handlers.click.clone() {
-                f(&ev);
+                guard("Klick-Handler", || f(&ev));
             }
         self.needs_paint = true;
         self.update_hover();
@@ -878,13 +1121,19 @@ impl Ui {
             self.needs_paint = true;
             return true;
         }
+        // Fokus hinter einem offenen Modal zählt nicht (Fokus-Falle).
+        if let Some(fid) = self.focused
+            && !self.in_focus_scope(fid)
+        {
+            self.focused = None;
+        }
         if let Some(fid) = self.focused
             && self.edit_input(fid, &ev)
         {
             return true;
         }
         if ev.key == Key::Tab {
-            let focusables: Vec<u64> = self.regions.iter().filter(|r| r.focusable).map(|r| r.id).collect();
+            let focusables = self.focus_order();
             if !focusables.is_empty() {
                 let next = match self.focused.and_then(|f| focusables.iter().position(|id| *id == f)) {
                     Some(i) if m.shift => focusables[(i + focusables.len() - 1) % focusables.len()],
@@ -893,6 +1142,13 @@ impl Ui {
                     None => focusables[0],
                 };
                 self.focused = Some(next);
+                // Wie in nativen Apps: per Tab betretenes Textfeld markiert seinen ganzen Inhalt.
+                if let Some(len) = self.region_by_id(next).and_then(|r| r.input.as_ref()).map(|i| i.value.with(|v| v.len())) {
+                    let st = self.store.input(next);
+                    st.anchor = 0;
+                    st.cursor = len;
+                    st.blink_start = Instant::now();
+                }
                 self.needs_paint = true;
                 return true;
             }
@@ -904,13 +1160,13 @@ impl Ui {
             && let Some(click) = r.handlers.click.clone()
         {
             let ev_cx = self.event(&r, r.rect.center(), Point::ZERO, Point::ZERO, DragPhase::End, 1);
-            click(&ev_cx);
+            guard("Klick-Handler", || click(&ev_cx));
             self.needs_paint = true;
             return true;
         }
         let handlers = self.key_handlers.clone();
         for h in handlers.iter().rev() {
-            if h(&ev) {
+            if guard("Tasten-Handler", || h(&ev)).unwrap_or(false) {
                 self.needs_paint = true;
                 return true;
             }
@@ -919,160 +1175,248 @@ impl Ui {
     }
 
     fn edit_input(&mut self, id: u64, ev: &KeyEvent) -> bool {
-        let Some(info) = self.region_by_id(id).and_then(|r| r.input.clone()) else {
+        let Some(region) = self.region_by_id(id) else {
+            // Fokussiertes Element ist verschwunden.
             self.focused = None;
             return false;
         };
+        // Kein Textfeld (Button, Schalter …): Taste weiterreichen – Enter/Leertaste lösen ihn aus.
+        let Some(info) = region.input.clone() else { return false };
         let m = ev.modifiers;
-        let mut text = info.value.get();
+        let ml = info.multiline;
+        let original = info.value.get();
+        let mut text = original.clone();
         let len = text.len();
         let st = self.store.input(id);
         let mut cur = st.cursor.min(len);
         let mut anc = st.anchor.min(len);
+        let orig_cur = cur;
         let (a, b) = (cur.min(anc), cur.max(anc));
         let has_sel = a != b;
         let prev = |s: &str, i: usize| s[..i].char_indices().next_back().map(|(j, _)| j).unwrap_or(0);
         let next = |s: &str, i: usize| s[i..].chars().next().map(|c| i + c.len_utf8()).unwrap_or(s.len());
+        // Passwortfelder verraten keine Wortgrenzen: ⌥←/⌥→ springen an Anfang/Ende.
+        let secure = info.secure;
         let word_start = |s: &str, i: usize| {
+            if secure {
+                return 0;
+            }
             let t = s[..i].trim_end();
             t.rfind(|c: char| c.is_whitespace()).map(|j| j + 1).unwrap_or(0)
         };
         let word_end = |s: &str, i: usize| {
+            if secure {
+                return s.len();
+            }
             let rest = &s[i..];
             let skip = rest.len() - rest.trim_start().len();
             rest[skip..].find(|c: char| c.is_whitespace()).map(|j| i + skip + j).unwrap_or(s.len())
         };
+        // Logische Zeile (Absatz) – bei einzeiligen Feldern das ganze Feld.
+        let line_start = |s: &str, i: usize| if ml { s[..i].rfind('\n').map(|j| j + 1).unwrap_or(0) } else { 0 };
+        let line_end = |s: &str, i: usize| if ml { s[i..].find('\n').map(|j| i + j).unwrap_or(s.len()) } else { s.len() };
         let mut changed = false;
         let mut handled = true;
-        match &ev.key {
-            Key::Escape => {
-                self.focused = None;
-                self.needs_paint = true;
-                return true;
-            }
-            Key::Enter => {
-                if let Some(f) = &info.on_submit {
-                    f(&text);
-                }
-                return true;
-            }
-            Key::Tab => return false,
-            Key::Backspace => {
-                if has_sel {
-                    text.replace_range(a..b, "");
-                    cur = a;
-                } else if m.primary() {
-                    text.replace_range(..cur, "");
-                    cur = 0;
-                } else if m.alt {
-                    let w = word_start(&text, cur);
-                    text.replace_range(w..cur, "");
-                    cur = w;
-                } else if cur > 0 {
-                    let p = prev(&text, cur);
-                    text.replace_range(p..cur, "");
-                    cur = p;
-                }
+        let mut history = false;
+        let mut keep_goal = false;
+        // Art der Änderung: 1 = Tippen, 2 = Löschen, 3 = Sonstiges (nur 1/2 werden zusammengefasst).
+        let mut kind = 3u8;
+        let redo_key = (m.primary() && m.shift && ev.is_char("z")) || (m.primary() && !m.shift && ev.is_char("y"));
+        let undo_key = m.primary() && !m.shift && ev.is_char("z");
+        if undo_key || redo_key {
+            let (from, to) = if undo_key { (&mut st.undo, &mut st.redo) } else { (&mut st.redo, &mut st.undo) };
+            if let Some((t, c)) = from.pop() {
+                to.push((text.clone(), cur));
+                text = t;
+                cur = c.min(text.len());
                 anc = cur;
                 changed = true;
+                history = true;
             }
-            Key::Delete => {
-                if has_sel {
-                    text.replace_range(a..b, "");
-                    cur = a;
-                } else if cur < len {
-                    let n = next(&text, cur);
-                    text.replace_range(cur..n, "");
+        } else {
+            match &ev.key {
+                Key::Escape => {
+                    // Fokus abgeben und weiterreichen: ein Dialog/Sheet schließt mit einem einzigen Esc.
+                    self.focused = None;
+                    self.needs_paint = true;
+                    return false;
                 }
-                anc = cur;
-                changed = true;
-            }
-            Key::Left => {
-                cur = if has_sel && !m.shift {
-                    a
-                } else if m.primary() {
-                    0
-                } else if m.alt {
-                    word_start(&text, cur)
-                } else {
-                    prev(&text, cur)
-                };
-                if !m.shift {
-                    anc = cur;
-                }
-            }
-            Key::Right => {
-                cur = if has_sel && !m.shift {
-                    b
-                } else if m.primary() {
-                    len
-                } else if m.alt {
-                    word_end(&text, cur)
-                } else {
-                    next(&text, cur)
-                };
-                if !m.shift {
-                    anc = cur;
-                }
-            }
-            Key::Home | Key::Up => {
-                cur = 0;
-                if !m.shift {
-                    anc = cur;
-                }
-            }
-            Key::End | Key::Down => {
-                cur = len;
-                if !m.shift {
-                    anc = cur;
-                }
-            }
-            Key::Char(c) if m.primary() => match c.to_lowercase().as_str() {
-                "a" => {
-                    anc = 0;
-                    cur = len;
-                }
-                "c" => {
-                    if has_sel {
-                        clipboard::set(&text[a..b]);
-                    }
-                }
-                "x" => {
-                    if has_sel {
-                        clipboard::set(&text[a..b]);
-                        text.replace_range(a..b, "");
-                        cur = a;
-                        anc = a;
-                        changed = true;
-                    }
-                }
-                "v" => {
-                    if let Some(p) = clipboard::get() {
-                        let p = p.replace(['\n', '\r'], " ");
-                        text.replace_range(a..b, &p);
-                        cur = a + p.len();
-                        anc = cur;
-                        changed = true;
-                    }
-                }
-                _ => handled = false,
-            },
-            _ => match &ev.text {
-                Some(t) if !t.is_empty() && !m.primary() && !m.ctrl && t.chars().all(|c| !c.is_control()) => {
-                    text.replace_range(a..b, t);
-                    cur = a + t.len();
+                Key::Enter if ml && !m.primary() => {
+                    text.replace_range(a..b, "\n");
+                    cur = a + 1;
                     anc = cur;
                     changed = true;
                 }
-                _ => handled = false,
-            },
+                Key::Enter => {
+                    if let Some(f) = &info.on_submit {
+                        guard("on_submit", || f(&text));
+                    }
+                    return true;
+                }
+                Key::Tab => return false,
+                Key::Backspace => {
+                    if has_sel {
+                        text.replace_range(a..b, "");
+                        cur = a;
+                    } else if m.primary() {
+                        let ls = line_start(&text, cur);
+                        let from = if ls == cur && cur > 0 { prev(&text, cur) } else { ls };
+                        text.replace_range(from..cur, "");
+                        cur = from;
+                    } else if m.alt {
+                        let w = word_start(&text, cur);
+                        text.replace_range(w..cur, "");
+                        cur = w;
+                    } else if cur > 0 {
+                        let p = prev(&text, cur);
+                        text.replace_range(p..cur, "");
+                        cur = p;
+                    }
+                    anc = cur;
+                    changed = text != original;
+                    kind = 2;
+                }
+                Key::Delete => {
+                    if has_sel {
+                        text.replace_range(a..b, "");
+                        cur = a;
+                    } else if cur < len {
+                        let n = next(&text, cur);
+                        text.replace_range(cur..n, "");
+                    }
+                    anc = cur;
+                    changed = text != original;
+                    kind = 2;
+                }
+                Key::Left => {
+                    cur = if has_sel && !m.shift {
+                        a
+                    } else if m.primary() {
+                        line_start(&text, cur)
+                    } else if m.alt {
+                        word_start(&text, cur)
+                    } else {
+                        prev(&text, cur)
+                    };
+                    if !m.shift {
+                        anc = cur;
+                    }
+                }
+                Key::Right => {
+                    cur = if has_sel && !m.shift {
+                        b
+                    } else if m.primary() {
+                        line_end(&text, cur)
+                    } else if m.alt {
+                        word_end(&text, cur)
+                    } else {
+                        next(&text, cur)
+                    };
+                    if !m.shift {
+                        anc = cur;
+                    }
+                }
+                Key::Up | Key::Down if ml && !m.primary() => {
+                    // Sichtbare Zeile hoch/runter, Spalte (x) bleibt erhalten.
+                    let lay = &info.layout;
+                    let li = lay.line_of(cur);
+                    let gx = st.goal_x.unwrap_or_else(|| lay.caret(cur).0);
+                    cur = match ev.key {
+                        Key::Up if li == 0 => 0,
+                        Key::Up => lay.hit_in_line(li - 1, gx),
+                        _ if li + 1 >= lay.lines.len() => text.len(),
+                        _ => lay.hit_in_line(li + 1, gx),
+                    }
+                    .min(text.len());
+                    while !text.is_char_boundary(cur) {
+                        cur -= 1;
+                    }
+                    st.goal_x = Some(gx);
+                    keep_goal = true;
+                    if !m.shift {
+                        anc = cur;
+                    }
+                }
+                Key::Home | Key::Up => {
+                    cur = if ml && ev.key == Key::Home { line_start(&text, cur) } else { 0 };
+                    if !m.shift {
+                        anc = cur;
+                    }
+                }
+                Key::End | Key::Down => {
+                    cur = if ml && ev.key == Key::End { line_end(&text, cur) } else { text.len() };
+                    if !m.shift {
+                        anc = cur;
+                    }
+                }
+                Key::Char(c) if m.primary() => match c.to_lowercase().as_str() {
+                    "a" => {
+                        anc = 0;
+                        cur = len;
+                    }
+                    // Passwortfelder: nie in die Zwischenablage kopieren/ausschneiden.
+                    "c" => {
+                        if has_sel && !info.secure {
+                            clipboard::set(&text[a..b]);
+                        }
+                    }
+                    "x" => {
+                        if has_sel && !info.secure {
+                            clipboard::set(&text[a..b]);
+                            text.replace_range(a..b, "");
+                            cur = a;
+                            anc = a;
+                            changed = true;
+                        }
+                    }
+                    "v" => {
+                        if let Some(p) = clipboard::get() {
+                            let p = if ml { p.replace("\r\n", "\n").replace('\r', "\n") } else { p.replace(['\n', '\r'], " ") };
+                            text.replace_range(a..b, &p);
+                            cur = a + p.len();
+                            anc = cur;
+                            changed = true;
+                        }
+                    }
+                    _ => handled = false,
+                },
+                _ => match &ev.text {
+                    Some(t) if !t.is_empty() && !m.primary() && !m.ctrl && t.chars().all(|c| !c.is_control()) => {
+                        text.replace_range(a..b, t);
+                        cur = a + t.len();
+                        anc = cur;
+                        changed = true;
+                        kind = if has_sel { 3 } else { 1 };
+                    }
+                    _ => handled = false,
+                },
+            }
+        }
+        if !keep_goal {
+            st.goal_x = None;
         }
         st.cursor = cur;
         st.anchor = anc;
         st.blink_start = Instant::now();
+        if changed && !history {
+            // Rückgängig: zusammenhängendes Tippen/Löschen ist ein Schritt.
+            let now = Instant::now();
+            let merge = kind != 3
+                && st.last_edit.is_some_and(|(t, k)| k == kind && now.duration_since(t) < Duration::from_millis(1200));
+            if !merge {
+                st.undo.push((original, orig_cur));
+                if st.undo.len() > 200 {
+                    st.undo.remove(0);
+                }
+            }
+            st.redo.clear();
+            st.last_edit = Some((now, kind));
+        } else if history {
+            st.last_edit = None;
+        }
         if changed {
             if let Some(f) = &info.on_change {
-                f(&text);
+                guard("on_change", || f(&text));
             }
             info.value.set(text);
         }
@@ -1082,12 +1426,41 @@ impl Ui {
 
     /// Wird ein Textfeld bearbeitet? (Shell aktiviert dann IME.)
     pub fn has_focus(&self) -> bool {
-        self.focused.is_some()
+        self.focused.and_then(|f| self.region_by_id(f)).is_some_and(|r| r.input.is_some())
+    }
+
+    /// IME-Vorschau (z. B. Japanisch/Chinesisch, noch nicht bestätigt) am Cursor zeigen.
+    pub fn ime_preedit(&mut self, s: &str) {
+        if let Some(id) = self.focused
+            && self.region_by_id(id).is_some_and(|r| r.input.is_some())
+        {
+            self.store.input(id).preedit = s.to_string();
+            self.needs_paint = true;
+        }
+    }
+
+    /// Wo das IME-Kandidatenfenster erscheinen soll (Cursor-Rechteck des fokussierten Feldes, pt).
+    pub fn ime_cursor_area(&mut self) -> Option<Rect> {
+        let id = self.focused?;
+        let info = self.region_by_id(id)?.input.clone()?;
+        let st = self.store.input(id);
+        let cur = st.cursor.min(info.value.with(|v| v.len()));
+        let (x, top, h) = if info.empty {
+            (0.0, 0.0, info.layout.size.h)
+        } else if info.multiline {
+            info.layout.caret(cur)
+        } else {
+            (info.layout.caret_x(cur), 0.0, info.layout.size.h)
+        };
+        let y0 = if info.multiline { info.text_origin_y } else { self.region_by_id(id)?.rect.y };
+        let h = if info.multiline { h } else { self.region_by_id(id)?.rect.h };
+        Some(Rect::new(info.text_origin_x + x, y0 + top, 2.0, h))
     }
 
     /// Text aus der IME (z. B. Japanisch) einfügen.
     pub fn ime_commit(&mut self, s: &str) {
         if let Some(id) = self.focused {
+            self.store.input(id).preedit.clear();
             let ev = KeyEvent { key: Key::Other, text: Some(s.to_string()), modifiers: Modifiers::default(), repeat: false };
             self.edit_input(id, &ev);
         }
@@ -1104,23 +1477,144 @@ impl Ui {
         }
         out.push_str(",\"root\":");
         match &self.root {
-            Some(root) => dump_node_json(root, self.focused, &mut out),
+            Some(root) => dump_node_json(self, root, self.focused, &mut out),
             None => out.push_str("null"),
         }
         out.push('}');
         out
     }
 
+    // ------------------------------------------------------------------ Barrierefreiheit
+
+    /// Screenreader an/aus (von der Shell gemeldet). Solange aktiv, merkt sich der Painter
+    /// das Bildschirm-Rechteck jedes Elements für den Semantik-Baum.
+    pub fn set_a11y_active(&mut self, on: bool) {
+        if on != self.a11y_active {
+            self.a11y_active = on;
+            self.needs_paint = true;
+        }
+    }
+
+    pub fn a11y_active(&self) -> bool {
+        self.a11y_active
+    }
+
+    /// Semantik-Baum des aktuellen Frames (Rollen, Namen, Werte, Zustände, Rechtecke in pt).
+    /// Bei offenem Dialog enthält er – wie `aria-modal` – nur den Dialog.
+    pub fn a11y_tree(&self, title: &str) -> crate::a11y::A11yTree {
+        use crate::a11y::{A11yNode, A11yTree, BuildCx, Role, WINDOW_NODE, walk};
+        let mut cx = BuildCx {
+            painted: &self.painted,
+            regions: &self.regions,
+            nodes: Vec::new(),
+            seen: FxHashMap::default(),
+        };
+        let mut top = Vec::new();
+        if let Some(root) = &self.root {
+            let modal = self.modal_id;
+            if modal.is_none() {
+                walk(root, &mut cx, &mut top);
+            }
+            // Bei offenem Modal: das Modal und alles, was darüber liegt (Popover im Dialog).
+            let first = modal.and_then(|m| self.painted_portals.iter().position(|p| p.id == m)).unwrap_or(0);
+            for pref in &self.painted_portals[first..] {
+                with_path(root, &pref.path, &mut |portal_el| {
+                    if let Some(content) = portal_el.children.first() {
+                        walk(content, &mut cx, &mut top);
+                    }
+                });
+            }
+        }
+        let mut nodes = cx.nodes;
+        let focus = self.focused.filter(|f| nodes.iter().any(|n| n.id == *f)).unwrap_or(WINDOW_NODE);
+        let mut win = A11yNode {
+            id: WINDOW_NODE,
+            role: Role::Window,
+            label: title.to_string(),
+            description: None,
+            value: None,
+            placeholder: None,
+            bounds: Rect::new(0.0, 0.0, self.viewport.w, self.viewport.h),
+            children: top,
+            clickable: false,
+            focusable: false,
+            checked: None,
+            selected: None,
+            expanded: None,
+            disabled: false,
+            range: None,
+            modal: false,
+        };
+        win.children.dedup();
+        nodes.push(win);
+        A11yTree { root: WINDOW_NODE, focus, nodes }
+    }
+
+    /// Aktion einer Hilfstechnologie ausführen (VoiceOver „Drücken“, Fokus, Wert setzen).
+    pub fn a11y_action(&mut self, id: u64, action: crate::a11y::A11yAction) -> bool {
+        use crate::a11y::A11yAction;
+        let Some(r) = self.region_by_id(id).cloned() else { return false };
+        match action {
+            A11yAction::Click => {
+                if r.input.is_some() {
+                    self.focused = Some(id);
+                } else if let Some(f) = r.handlers.click.clone().or_else(|| r.handlers.press.clone()) {
+                    let ev = self.event(&r, r.rect.center(), Point::ZERO, Point::ZERO, DragPhase::End, 1);
+                    guard("Klick-Handler", || f(&ev));
+                } else {
+                    return false;
+                }
+            }
+            A11yAction::Focus => {
+                if !r.focusable || !self.in_focus_scope(id) {
+                    return false;
+                }
+                self.focused = Some(id);
+            }
+            A11yAction::Blur => {
+                if self.focused == Some(id) {
+                    self.focused = None;
+                }
+            }
+            A11yAction::SetValue(v) => {
+                let Some(info) = r.input else { return false };
+                if let Some(f) = &info.on_change {
+                    guard("on_change", || f(&v));
+                }
+                info.value.set(v);
+            }
+        }
+        self.needs_paint = true;
+        true
+    }
+
     /// Findet das oberste sichtbare Element mit passender `.test_id("…")` und liefert sein Bildschirm-Rechteck (pt).
+    ///
+    /// Maßgeblich ist das zuletzt **gezeichnete** Rechteck (inkl. Scroll-Offset, Transform und Clip):
+    /// weggescrollte oder abgeschnittene Elemente gelten als unsichtbar.
     pub fn find_by_test_id(&self, tid: &str) -> Option<Rect> {
         let root = self.root.as_ref()?;
         let mut found = None;
         visit_visible(root, &mut |el| {
-            if el.extra.as_deref().and_then(|e| e.test_id.as_deref()) == Some(tid) && !el.rect.is_empty() {
-                found = Some(el.rect);
+            if el.extra.as_deref().and_then(|e| e.test_id.as_deref()) == Some(tid)
+                && let Some(r) = self.painted.get(&el.id)
+                && !r.is_empty()
+            {
+                found = Some(*r);
             }
         });
         found
+    }
+
+    /// Bildschirm-Rechteck eines Elements, so wie es zuletzt gezeichnet wurde.
+    fn screen_rect(&self, el: &Element) -> Rect {
+        if let Some(r) = self.painted.get(&el.id) {
+            return *r;
+        }
+        if let Some(r) = self.region_by_id(el.id) {
+            return if r.clip == Rect::EVERYTHING { r.rect } else { r.rect.intersect(&r.clip) };
+        }
+        el.rect
     }
 
     /// Findet das oberste sichtbare Element, dessen Text (oder Placeholder) `needle` enthält.
@@ -1130,7 +1624,7 @@ impl Ui {
         visit_visible(root, &mut |el| {
             let matches = match &el.kind {
                 Kind::Text(s) => s.text.contains(needle),
-                Kind::TextInput(s) => s.value.with(|v| v.contains(needle)) || s.placeholder.contains(needle),
+                Kind::TextInput(s) => (!s.secure && s.value.with(|v| v.contains(needle))) || s.placeholder.contains(needle),
                 _ => false,
             };
             if matches && !el.rect.is_empty() {
@@ -1171,11 +1665,12 @@ fn json_escape(s: &str, out: &mut String) {
     out.push('"');
 }
 
-fn dump_node_json(el: &Element, focused: Option<u64>, out: &mut String) {
+fn dump_node_json(ui: &Ui, el: &Element, focused: Option<u64>, out: &mut String) {
     if let Kind::Memo(cell) = &el.kind {
-        dump_node_json(&cell.borrow().child, focused, out);
+        dump_node_json(ui, &cell.borrow().child, focused, out);
         return;
     }
+    let rect = ui.screen_rect(el);
     let kind = match &el.kind {
         Kind::Container => "container",
         Kind::Text(_) => "text",
@@ -1193,10 +1688,10 @@ fn dump_node_json(el: &Element, focused: Option<u64>, out: &mut String) {
     out.push_str(&format!(
         "{{\"id\":{},\"kind\":\"{kind}\",\"rect\":[{:.1},{:.1},{:.1},{:.1}],\"clickable\":{clickable},\"focused\":{}",
         el.id,
-        el.rect.x,
-        el.rect.y,
-        el.rect.w,
-        el.rect.h,
+        rect.x,
+        rect.y,
+        rect.w,
+        rect.h,
         focused == Some(el.id)
     ));
     if let Some(t) = tid {
@@ -1207,14 +1702,38 @@ fn dump_node_json(el: &Element, focused: Option<u64>, out: &mut String) {
         out.push_str(",\"name\":");
         json_escape(n, out);
     }
+    if let Some(a) = el.extra.as_deref().and_then(|e| e.a11y.as_deref()) {
+        if let Some(r) = a.role {
+            out.push_str(&format!(",\"role\":\"{}\"", r.as_str()));
+        }
+        if let Some(l) = &a.label {
+            out.push_str(",\"aria_label\":");
+            json_escape(l, out);
+        }
+        if let Some(c) = a.checked {
+            out.push_str(&format!(",\"checked\":{c}"));
+        }
+        if let Some(c) = a.selected {
+            out.push_str(&format!(",\"selected\":{c}"));
+        }
+    }
     match &el.kind {
         Kind::Text(s) => {
             out.push_str(",\"text\":");
             json_escape(&s.text, out);
         }
         Kind::TextInput(s) => {
-            out.push_str(",\"text\":");
-            s.value.with(|v| json_escape(if v.is_empty() { &s.placeholder } else { v }, out));
+            if s.secure {
+                // Geheimnisse verlassen nie den Prozess: weder Wert noch Länge.
+                out.push_str(",\"secure\":true,\"placeholder\":");
+                json_escape(&s.placeholder, out);
+                out.push_str(&format!(",\"filled\":{}", s.value.with(|v| !v.is_empty())));
+            } else {
+                out.push_str(",\"text\":");
+                s.value.with(|v| json_escape(if v.is_empty() { &s.placeholder } else { v }, out));
+                out.push_str(",\"placeholder\":");
+                json_escape(&s.placeholder, out);
+            }
         }
         _ => {}
     }
@@ -1225,11 +1744,27 @@ fn dump_node_json(el: &Element, focused: Option<u64>, out: &mut String) {
             if i > 0 {
                 out.push(',');
             }
-            dump_node_json(c, focused, out);
+            dump_node_json(ui, c, focused, out);
         }
         out.push(']');
     }
     out.push('}');
+}
+
+fn with_path(el: &Element, path: &[u32], f: &mut dyn FnMut(&Element)) {
+    let Some((&first, rest)) = path.split_first() else {
+        f(el);
+        return;
+    };
+    if let Kind::Memo(cell) = &el.kind
+        && first == 0
+    {
+        with_path(&cell.borrow().child, rest, f);
+        return;
+    }
+    if let Some(child) = el.children.get(first as usize) {
+        with_path(child, rest, f);
+    }
 }
 
 fn with_path_mut(el: &mut Element, path: &[u32], f: &mut dyn FnMut(&mut Element)) {
@@ -1288,7 +1823,8 @@ mod tests {
     use velt_core::{Signal, hot};
     use crate::component::{memo, use_state};
     use crate::element::{col, div, grid, row, text};
-    use crate::widgets::{button_outline, button_primary, dialog, input, progress};
+    use crate::overlay::anchored_portal;
+    use crate::widgets::{button_ghost, button_outline, button_primary, dialog, input, progress};
 
     static HOT_TEST_LOCK: Mutex<()> = Mutex::new(());
 
@@ -1329,7 +1865,7 @@ mod tests {
 
     #[test]
     fn hot_patch_dialog_preserves_open_state_input_and_focus() {
-        let _guard = HOT_TEST_LOCK.lock().unwrap();
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         hot::clear_patches();
         let mut ui = Ui::new(TextSystem::new_fast());
         ui.fixed_dt = Some(1.0 / 20.0);
@@ -1428,9 +1964,413 @@ mod tests {
         hot::clear_patches();
     }
 
+    fn key(ui: &mut Ui, k: Key, shift: bool) {
+        let text = match &k {
+            Key::Char(c) => Some(c.clone()),
+            _ => None,
+        };
+        ui.key(KeyEvent { key: k, text, modifiers: Modifiers { shift, ..Default::default() }, repeat: false });
+    }
+
+    fn typ(ui: &mut Ui, s: &str) {
+        for ch in s.chars() {
+            key(ui, Key::Char(ch.to_string()), false);
+        }
+    }
+
+    #[test]
+    fn dialog_traps_tab_focus_and_restores_it_on_close() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 20.0);
+        ui.set_viewport(Size::new(900.0, 700.0), 2.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let open = Signal::new(false);
+        let behind_clicks = Signal::new(0);
+        let name = Signal::new(String::new());
+        let mail = Signal::new(String::new());
+        let mut view = move |_cx: &mut Cx| {
+            col()
+                .full()
+                .child(button_outline("Zurücksetzen").test_id("behind").on_click(move |_| behind_clicks.update(|n| *n += 1)))
+                .child(dialog(
+                    open,
+                    "Dialog",
+                    "",
+                    col().child(input(name, "Name").test_id("name")).child(input(mail, "Mail").test_id("mail")),
+                    row().child(button_primary("OK").test_id("ok")),
+                ))
+        };
+        for _ in 0..3 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        // Ohne Dialog: Tab fokussiert den Button im Hintergrund.
+        key(&mut ui, Key::Tab, false);
+        let behind = ui.focused.expect("Button fokussiert");
+        open.set(true);
+        for _ in 0..4 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        // Beim Öffnen springt der Fokus ins erste Textfeld des Dialogs.
+        let name_rect = ui.find_by_test_id("name").unwrap();
+        let focused_rect = ui.regions.iter().find(|r| Some(r.id) == ui.focused).map(|r| r.rect).unwrap();
+        assert_eq!(focused_rect.center(), name_rect.center(), "Fokus muss im ersten Dialogfeld liegen");
+        // Tab zirkuliert nur innerhalb des Dialogs – nie auf „Zurücksetzen“ dahinter.
+        for _ in 0..12 {
+            key(&mut ui, Key::Tab, false);
+            assert_ne!(ui.focused, Some(behind), "Tab darf das Modal nicht verlassen");
+            let fr = ui.regions.iter().find(|r| Some(r.id) == ui.focused).map(|r| r.rect).unwrap();
+            assert!(fr.w < 800.0, "Tab darf nicht auf der Abdunkel-Fläche landen: {fr:?}");
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        key(&mut ui, Key::Tab, true);
+        assert_ne!(ui.focused, Some(behind));
+        // Enter/Leertaste lösen nie etwas hinter dem Dialog aus.
+        ui.focused = Some(behind);
+        key(&mut ui, Key::Enter, false);
+        assert_eq!(behind_clicks.get(), 0);
+        // Schließen gibt den Fokus an das vorherige Element zurück.
+        open.set(false);
+        for _ in 0..3 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        assert_eq!(ui.focused, Some(behind), "Fokus kehrt nach dem Schließen zurück");
+    }
+
+    /// Tastatur-Bedienung ohne Maus: Tab auf einen Button, dann Enter bzw. Leertaste lösen ihn aus;
+    /// ein einziges Esc im Textfeld eines Dialogs schließt den Dialog.
+    #[test]
+    fn keyboard_activates_buttons_and_single_escape_closes_dialog() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 20.0);
+        ui.set_viewport(Size::new(900.0, 700.0), 2.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let clicks = Signal::new(0i32);
+        let open = Signal::new(false);
+        let name = Signal::new(String::new());
+        let mut view = move |_cx: &mut Cx| {
+            col()
+                .full()
+                .child(button_primary("Zählen").test_id("count").on_click(move |_| clicks.update(|n| *n += 1)))
+                .child(dialog(open, "Dialog", "", col().child(input(name, "Name")), row()))
+        };
+        for _ in 0..3 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        key(&mut ui, Key::Tab, false);
+        assert!(ui.focused.is_some(), "Tab fokussiert den Button");
+        key(&mut ui, Key::Enter, false);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        key(&mut ui, Key::Space, false);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(clicks.get(), 2, "Enter und Leertaste lösen den fokussierten Button aus");
+        assert!(ui.focused.is_some(), "Fokus bleibt nach dem Auslösen auf dem Button");
+
+        open.set(true);
+        for _ in 0..4 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        assert!(ui.has_focus(), "Textfeld im Dialog hat den Fokus");
+        typ(&mut ui, "Ada");
+        key(&mut ui, Key::Escape, false);
+        for _ in 0..3 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        assert!(!open.get(), "ein einziges Esc schließt den Dialog");
+        assert_eq!(name.get(), "Ada");
+    }
+
+    /// Ein Popover in einem Dialog (Combobox, Datepicker, Dropdown) wird gezeichnet, ist
+    /// klickbar und taucht im Screenreader-Baum auf.
+    #[test]
+    fn nested_portal_inside_dialog_is_painted_and_clickable() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 20.0);
+        ui.set_viewport(Size::new(900.0, 700.0), 2.0);
+        ui.set_a11y_active(true);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let open = Signal::new(true);
+        let picked = Signal::new(0i32);
+        let mut view = move |_cx: &mut Cx| {
+            let trigger = col().child(button_outline("Auswählen").test_id("trigger")).child(anchored_portal(
+                crate::overlay::Placement::BottomStart,
+                4.0,
+                col().p(6.0).child(button_ghost("Option B").test_id("opt-b").on_click(move |_| picked.set(2))),
+            ));
+            col().full().child(dialog(open, "Dialog", "", trigger, row()))
+        };
+        for _ in 0..4 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        let trig = ui.find_by_test_id("trigger").expect("Auslöser im Dialog");
+        let opt = ui.find_by_test_id("opt-b").expect("verschachteltes Popover muss gezeichnet werden");
+        assert!(opt.y >= trig.bottom() - 1.0, "Popover hängt unter seinem Auslöser: {opt:?} / {trig:?}");
+        ui.pointer_move(opt.center());
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        ui.pointer_down(MouseButton::Left);
+        ui.pointer_up(MouseButton::Left);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(picked.get(), 2, "Klick im verschachtelten Popover kommt an");
+        let tree = ui.a11y_tree("Test");
+        assert!(tree.find(crate::a11y::Role::Button, "Option B").is_some(), "Popover-Inhalt im a11y-Baum");
+    }
+
+    #[test]
+    fn secure_input_never_leaks_and_caret_maps_to_mask() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 60.0);
+        ui.set_viewport(Size::new(600.0, 300.0), 2.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let key_sig = Signal::new(String::new());
+        let mut view = move |_cx: &mut Cx| col().full().p(20.0).child(input(key_sig, "API-Key").secure().test_id("key"));
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let r = ui.find_by_test_id("key").unwrap();
+        ui.pointer_move(r.center());
+        ui.pointer_down(MouseButton::Left);
+        ui.pointer_up(MouseButton::Left);
+        typ(&mut ui, "sk-geheim-äöü");
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(key_sig.get(), "sk-geheim-äöü");
+        let dump = ui.dump_tree_json();
+        assert!(!dump.contains("geheim"), "Klartext im Dump: {dump}");
+        assert!(dump.contains("\"secure\":true"));
+        assert!(ui.find_by_text("geheim").is_none());
+        // Cursor ans Ende → ⌥← springt bei Passwortfeldern an den Anfang (keine Wortgrenzen).
+        ui.key(KeyEvent { key: Key::Left, text: None, modifiers: Modifiers { alt: true, ..Default::default() }, repeat: false });
+        let st = ui.store.input(ui.focused.unwrap());
+        assert_eq!(st.cursor, 0);
+        // Maske ↔ Klartext: Indizes bleiben auf Zeichengrenzen.
+        let v = "aä€b";
+        for (i, _) in v.char_indices() {
+            assert_eq!(crate::input::mask_to_value(v, crate::input::value_to_mask(v, i)), i);
+        }
+    }
+
+    #[test]
+    fn find_by_test_id_follows_scroll_offset() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 60.0);
+        ui.set_viewport(Size::new(500.0, 400.0), 2.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let choice = Signal::new(usize::MAX);
+        let mut view = move |_cx: &mut Cx| {
+            col().full().child(crate::element::scroll().w(420.0).h(200.0).test_id("list").child(col().w_full().children((0..40).map(|i| {
+                button_outline(&format!("Zeile {i}")).h(40.0).test_id(format!("row-{i}")).on_click(move |_| choice.set(i))
+            }))))
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert!(ui.find_by_test_id("row-10").is_none(), "Zeile 10 liegt außerhalb des sichtbaren Bereichs");
+        let list = ui.find_by_test_id("list").unwrap();
+        ui.pointer_move(list.center());
+        for _ in 0..10 {
+            ui.scroll(Point::new(0.0, -40.0), true, ScrollPhase::Moved);
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        ui.scroll(Point::ZERO, true, ScrollPhase::Ended);
+        for _ in 0..90 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        let r = ui.find_by_test_id("row-10").expect("Zeile 10 nach dem Scrollen sichtbar");
+        assert!(r.y >= list.y - 0.5 && r.bottom() <= list.bottom() + 0.5, "Rechteck muss im Scrollbereich liegen: {r:?} / {list:?}");
+        ui.pointer_move(r.center());
+        ui.pointer_down(MouseButton::Left);
+        ui.pointer_up(MouseButton::Left);
+        assert_eq!(choice.get(), 10, "click-id-Position muss genau Zeile 10 treffen");
+    }
+
+    #[test]
+    fn textarea_multiline_editing_undo_redo_and_ime() {
+        use crate::widgets::textarea;
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 30.0);
+        ui.set_viewport(Size::new(600.0, 500.0), 2.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let note = Signal::new(String::new());
+        let single = Signal::new(String::new());
+        let mut view = move |_cx: &mut Cx| {
+            col()
+                .full()
+                .p(20.0)
+                .gap(10.0)
+                .child(textarea(note, "Notiz").test_id("note"))
+                .child(input(single, "Einzeilig").test_id("single"))
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let h0 = ui.find_by_test_id("note").unwrap().h;
+        let r = ui.find_by_test_id("note").unwrap();
+        ui.pointer_move(r.center());
+        ui.pointer_down(MouseButton::Left);
+        ui.pointer_up(MouseButton::Left);
+        typ(&mut ui, "Hallo");
+        key(&mut ui, Key::Enter, false);
+        typ(&mut ui, "Welt");
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(note.get(), "Hallo\nWelt", "Enter fügt im Textarea einen Umbruch ein");
+        // Hoch: in die erste Zeile, gleiche Spalte → Tippen landet dort.
+        key(&mut ui, Key::Up, false);
+        typ(&mut ui, "!");
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let v = note.get();
+        let (l1, l2) = v.split_once('\n').unwrap();
+        assert!(l1.contains('!') && l1.starts_with("Hall") && l2 == "Welt", "Hoch landet in Zeile 1: {v:?}");
+        // Viele Zeilen → Feld wächst.
+        key(&mut ui, Key::End, false);
+        for _ in 0..6 {
+            key(&mut ui, Key::Enter, false);
+            typ(&mut ui, "x");
+        }
+        for _ in 0..3 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        assert!(ui.find_by_test_id("note").unwrap().h > h0 + 40.0, "Textarea wächst mit dem Inhalt");
+        // Rückgängig/Wiederholen (⌘Z / ⇧⌘Z bzw. Strg).
+        let cmd = |ui: &mut Ui, c: &str, shift: bool| {
+            let mods = if cfg!(target_os = "macos") {
+                Modifiers { cmd: true, shift, ..Default::default() }
+            } else {
+                Modifiers { ctrl: true, shift, ..Default::default() }
+            };
+            ui.key(KeyEvent { key: Key::Char(c.into()), text: Some(c.into()), modifiers: mods, repeat: false });
+        };
+        let full = note.get();
+        cmd(&mut ui, "z", false);
+        assert_ne!(note.get(), full);
+        cmd(&mut ui, "z", true);
+        assert_eq!(note.get(), full, "Wiederholen stellt den Stand her");
+        for _ in 0..40 {
+            cmd(&mut ui, "z", false);
+        }
+        assert_eq!(note.get(), "", "alles rückgängig");
+        // Einzeilig: Enter sendet, fügt nichts ein; IME-Vorschau + Bestätigung.
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let r = ui.find_by_test_id("single").unwrap();
+        ui.pointer_move(r.center());
+        ui.pointer_down(MouseButton::Left);
+        ui.pointer_up(MouseButton::Left);
+        key(&mut ui, Key::Enter, false);
+        ui.ime_preedit("にほ");
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(single.get(), "", "Vorschau ist noch kein Text");
+        assert!(ui.ime_cursor_area().is_some());
+        ui.ime_commit("日本");
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(single.get(), "日本");
+    }
+
+    #[test]
+    fn panicking_handlers_and_views_do_not_kill_the_app() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 30.0);
+        ui.set_viewport(Size::new(600.0, 400.0), 2.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let boom_view = Signal::new(false);
+        let n = Signal::new(0i32);
+        let mut view = move |_cx: &mut Cx| {
+            if boom_view.get() {
+                panic!("View kaputt");
+            }
+            col()
+                .full()
+                .child(button_primary("Kaputt").test_id("boom").on_click(|_| panic!("Klick kaputt")))
+                .child(button_primary("Heil").test_id("ok").on_click(n.inc()))
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let click = |ui: &mut Ui, id: &str| {
+            let r = ui.find_by_test_id(id).unwrap();
+            ui.pointer_move(r.center());
+            ui.pointer_down(MouseButton::Left);
+            ui.pointer_up(MouseButton::Left);
+        };
+        click(&mut ui, "boom");
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert!(ERRORS.with(|e| e.borrow().iter().any(|(m, _)| m.contains("Klick kaputt"))));
+        // App lebt: anderer Button funktioniert weiter.
+        click(&mut ui, "ok");
+        assert_eq!(n.get(), 1);
+        // Panische View: letzter guter Baum bleibt stehen.
+        boom_view.set(true);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert!(ui.find_by_test_id("ok").is_some(), "alter Baum bleibt bedienbar");
+        assert!(ERRORS.with(|e| e.borrow().iter().any(|(m, _)| m.contains("View kaputt"))));
+        ERRORS.with(|e| e.borrow_mut().clear());
+    }
+
+    #[test]
+    fn a11y_tree_names_roles_states_and_respects_modal() {
+        use crate::a11y::{A11yAction, Role};
+        use crate::widgets::{checkbox, icon_button_vec, title};
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 20.0);
+        ui.set_viewport(Size::new(900.0, 700.0), 2.0);
+        ui.set_a11y_active(true);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let count = Signal::new(0i32);
+        let agree = Signal::new(true);
+        let open = Signal::new(false);
+        let pw = Signal::new(String::from("geheim"));
+        let mut view = move |_cx: &mut Cx| {
+            col()
+                .full()
+                .child(title("Zähler"))
+                .child(text(count))
+                .child(button_primary("+1").on_click(count.inc()))
+                .child(icon_button_vec(crate::icons::Icon::X).aria_label("Leeren").on_click(count.set_to(0)))
+                .child(checkbox(agree, "AGB akzeptiert"))
+                .child(input(pw, "Passwort").secure())
+                .child(dialog(open, "Einstellungen", "", col().child(text("Inhalt")), row().child(button_primary("OK"))))
+        };
+        for _ in 0..3 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        let tree = ui.a11y_tree("Hallo");
+        assert!(tree.find(Role::Heading, "Zähler").is_some(), "{tree:#?}");
+        let plus = tree.find(Role::Button, "+1").expect("Button +1 mit Namen aus dem Text");
+        assert!(plus.clickable && plus.bounds.w > 0.0);
+        assert!(tree.find(Role::Button, "Leeren").is_some(), "Icon-Button bekommt aria_label");
+        let cb = tree.find(Role::CheckBox, "AGB akzeptiert").expect("Checkbox");
+        assert_eq!(cb.checked, Some(true));
+        let pw_node = tree.nodes.iter().find(|n| n.role == Role::PasswordInput).expect("Passwortfeld");
+        assert!(!pw_node.value.as_deref().unwrap_or("").contains("geheim"), "Passwort nie im Klartext");
+        // VoiceOver „Drücken“ löst den Klick aus.
+        let plus_id = plus.id;
+        assert!(ui.a11y_action(plus_id, A11yAction::Click));
+        assert_eq!(count.get(), 1);
+        // Offener Dialog: nur der Dialog ist sichtbar (aria-modal).
+        open.set(true);
+        for _ in 0..4 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        let tree = ui.a11y_tree("Hallo");
+        let dlg = tree.nodes.iter().find(|n| n.role == Role::Dialog).expect("Dialog-Knoten");
+        assert_eq!(dlg.label, "Einstellungen");
+        assert!(tree.find(Role::Button, "+1").is_none(), "Inhalt hinter dem Modal ist ausgeblendet");
+        assert!(tree.find(Role::Button, "OK").is_some());
+        assert!(tree.find(Role::Button, "Schließen").is_some());
+        // Jeder Knoten ist erreichbar und hat eine eindeutige ID.
+        let mut ids: Vec<u64> = tree.nodes.iter().map(|n| n.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), tree.nodes.len());
+    }
+
     #[test]
     fn memo_skips_500_cards_on_search_typing_and_keeps_inner_state() {
-        let _guard = HOT_TEST_LOCK.lock().unwrap();
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut ui = Ui::new(TextSystem::new_fast());
         ui.fixed_dt = Some(1.0 / 120.0);
         ui.set_viewport(Size::new(1200.0, 900.0), 2.0);

@@ -188,7 +188,7 @@ fn detect_refresh_rate(win: &NSWindow) -> u32 {
             let ok: Bool = msg_send![screen, respondsToSelector: sel!(maximumFramesPerSecond)];
             if ok.as_bool() {
                 let hz: isize = msg_send![screen, maximumFramesPerSecond];
-                if hz >= 30 && hz <= 480 {
+                if (30..=480).contains(&hz) {
                     return hz as u32;
                 }
             }

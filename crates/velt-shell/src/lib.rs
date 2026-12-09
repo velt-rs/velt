@@ -11,7 +11,9 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
-use velt_core::{Color, Point, Size};
+#[cfg(target_os = "macos")]
+use velt_core::Color;
+use velt_core::{Point, Size};
 use velt_render::{Renderer, Scene, wgpu};
 use velt_text::TextSystem;
 use velt_text::cosmic_text::fontdb;
@@ -27,11 +29,15 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy}
 use winit::keyboard::{Key as WKey, NamedKey};
 use winit::window::{CursorIcon, Window, WindowId};
 
+#[cfg(feature = "a11y")]
+mod a11y;
 pub mod cloud;
 mod headless;
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod os;
+#[cfg(feature = "secrets")]
+pub mod secrets;
 #[cfg(feature = "updater")]
 pub mod updater;
 
@@ -261,8 +267,13 @@ impl App {
             system_dark,
             last_fullscreen: false,
             last_live_resize: false,
+            #[cfg(target_os = "macos")]
             last_appearance: None,
+            #[cfg(target_os = "macos")]
             menu_installed: false,
+            ime_allowed: false,
+            #[cfg(feature = "a11y")]
+            a11y: None,
             bench: Bench::from_env(),
             trace,
         };
@@ -524,8 +535,14 @@ struct Runner {
     system_dark: bool,
     last_fullscreen: bool,
     last_live_resize: bool,
+    #[cfg(target_os = "macos")]
     last_appearance: Option<(bool, Color)>,
+    #[cfg(target_os = "macos")]
     menu_installed: bool,
+    /// IME (Chinesisch/Japanisch/Koreanisch …) ist nur aktiv, solange ein Textfeld Fokus hat.
+    ime_allowed: bool,
+    #[cfg(feature = "a11y")]
+    a11y: Option<a11y::A11y>,
 }
 
 impl Runner {
@@ -594,6 +611,12 @@ impl Runner {
         }
         self.render();
         step("erster Frame");
+        // Screenreader-Brücke muss vor dem ersten Sichtbarwerden hängen (AccessKit-Vorgabe).
+        #[cfg(all(feature = "a11y", target_os = "macos"))]
+        {
+            self.a11y = a11y::A11y::new(&window);
+            step("a11y adapter");
+        }
         window.set_visible(true);
         step("window.set_visible");
         let ms = self.start.elapsed().as_secs_f32() * 1000.0;
@@ -618,6 +641,10 @@ impl Runner {
     }
     fn render(&mut self) {
         let (Some(gpu), Some(ui), Some(window)) = (&mut self.gpu, &mut self.ui, &self.window) else { return };
+        #[cfg(feature = "a11y")]
+        if a11y::A11y::apply_actions(ui) {
+            velt_core::mark_dirty();
+        }
         ui.frame(&mut *self.view, &mut self.scene, &mut gpu.renderer.atlas);
         if gpu.renderer.atlas.take_overflow() {
             // Atlas voll: leeren und gleich nochmal (passiert praktisch nie).
@@ -650,6 +677,10 @@ impl Runner {
         ui.report_render(stats, submit_us);
         if let Some(b) = &mut self.bench {
             b.record(*ui.stats(), gpu_us);
+        }
+        #[cfg(feature = "a11y")]
+        if let Some(a) = &mut self.a11y {
+            a.update(ui, &self.title, window.scale_factor() as f32);
         }
         self.sync_appearance();
     }
@@ -796,6 +827,10 @@ impl ApplicationHandler<UserEvent> for Runner {
         }
         let attrs = self.window_attributes();
         let window = Arc::new(el.create_window(attrs).expect("Fenster"));
+        #[cfg(all(feature = "a11y", not(target_os = "macos")))]
+        {
+            self.a11y = a11y::A11y::new(el, &window);
+        }
         self.attach_window(window, mark);
         #[cfg(target_os = "macos")]
         if !self.menu_installed {
@@ -807,6 +842,10 @@ impl ApplicationHandler<UserEvent> for Runner {
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         let scale = self.window.as_ref().map(|w| w.scale_factor()).unwrap_or(1.0);
+        #[cfg(feature = "a11y")]
+        if let (Some(a), Some(w)) = (&mut self.a11y, &self.window) {
+            a.window_event(w, &event);
+        }
         match event {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::Resized(size) => {
@@ -908,6 +947,16 @@ impl ApplicationHandler<UserEvent> for Runner {
                     ui.ime_commit(&s);
                 }
             }
+            WindowEvent::Ime(winit::event::Ime::Preedit(s, _)) => {
+                if let Some(ui) = &mut self.ui {
+                    ui.ime_preedit(&s);
+                }
+            }
+            WindowEvent::Ime(winit::event::Ime::Disabled) => {
+                if let Some(ui) = &mut self.ui {
+                    ui.ime_preedit("");
+                }
+            }
             WindowEvent::HoveredFile(path) => {
                 os::set_hovered_file(Some(path));
             }
@@ -955,6 +1004,18 @@ impl ApplicationHandler<UserEvent> for Runner {
                 WindowAction::Minimize => window.set_minimized(true),
                 WindowAction::Close => el.exit(),
             }
+        }
+        // IME nur bei fokussiertem Textfeld; Kandidatenfenster folgt dem Cursor.
+        let want_ime = ui.has_focus();
+        if want_ime != self.ime_allowed {
+            self.ime_allowed = want_ime;
+            window.set_ime_allowed(want_ime);
+        }
+        if want_ime && let Some(r) = ui.ime_cursor_area() {
+            window.set_ime_cursor_area(
+                winit::dpi::LogicalPosition::new(r.x as f64, r.y as f64),
+                winit::dpi::LogicalSize::new(r.w.max(1.0) as f64, r.h.max(1.0) as f64),
+            );
         }
         let c = ui.cursor();
         if c != self.cursor {

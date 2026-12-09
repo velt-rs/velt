@@ -41,7 +41,8 @@ pub struct PortalSpec {
     pub anchor: Anchor,
     pub placement: Placement,
     pub offset: f32,
-    /// Klick außerhalb schließt das Portal (wenn `on_dismiss` gesetzt).
+    /// Modal: Fokus-Falle (Tab bleibt drin, Fokus kehrt beim Schließen zurück) und
+    /// Screenreader sehen nur dieses Portal. Setzen mit `Element::modal(bool)`.
     pub modal: bool,
 }
 
@@ -53,12 +54,13 @@ impl Default for PortalSpec {
 
 /// Schwebendes Overlay (Kind wird über dem gesamten Fenster gezeichnet).
 pub fn portal(content: Element) -> Element {
-    let mut e = Element::new(Kind::Portal(Box::new(PortalSpec::default())));
+    let mut e = Element::new(Kind::Portal(Box::default()));
     e.children.push(content);
     e
 }
 
-/// Portal, das das gesamte Fenster füllt (z. B. Dialog, Command-Palette).
+/// Portal, das das gesamte Fenster füllt (z. B. Dialog, Command-Palette) – modal;
+/// für Ebenen ohne Fokus-Falle (Toasts, Banner) `.modal(false)` anhängen.
 pub fn viewport_portal(content: Element) -> Element {
     let mut e = Element::new(Kind::Portal(Box::new(PortalSpec {
         anchor: Anchor::Viewport,

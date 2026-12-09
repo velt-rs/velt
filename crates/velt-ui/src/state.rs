@@ -255,6 +255,17 @@ pub(crate) struct InputState {
     pub anchor: usize,
     pub blink_start: Instant,
     pub scroll_x: f32,
+    /// Mehrzeilig: vertikaler Versatz, damit der Cursor sichtbar bleibt.
+    pub scroll_y: f32,
+    /// Rückgängig/Wiederholen: (Text, Cursor) vor jeder Änderung.
+    pub undo: Vec<(String, usize)>,
+    pub redo: Vec<(String, usize)>,
+    /// Zeitpunkt + Art der letzten Änderung (Tippen wird zu einem Schritt zusammengefasst).
+    pub last_edit: Option<(Instant, u8)>,
+    /// IME-Vorschautext (z. B. Japanisch, noch nicht bestätigt).
+    pub preedit: String,
+    /// Gewünschte x-Position beim Hoch/Runter-Wandern durch Zeilen.
+    pub goal_x: Option<f32>,
 }
 
 #[derive(Default)]
@@ -293,6 +304,12 @@ impl StateStore {
             anchor: usize::MAX,
             blink_start: Instant::now(),
             scroll_x: 0.0,
+            scroll_y: 0.0,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            last_edit: None,
+            preedit: String::new(),
+            goal_x: None,
         })
     }
 

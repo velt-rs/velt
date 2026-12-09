@@ -175,7 +175,9 @@ fn dispose_memo(v: &dyn Any) {
 #[track_caller]
 pub fn memo<K: Hash>(key: K, build: impl FnOnce() -> Element) -> Element {
     let site = site_hash(Location::caller());
-    let mem_key = combine(site, hash_of(&key) ^ 0x4D45_4D4F);
+    // Schlüssel = umgebender `with_key`-Bereich + Aufrufstelle + eigener Schlüssel + laufende Nummer:
+    // gleiche `memo("body", …)` in verschiedenen Listeneinträgen teilen sich nie einen Cache.
+    let (mem_key, _) = next_key(combine(site, hash_of(&key) ^ 0x4D45_4D4F));
     record_hook_key(mem_key);
     let cur_theme = theme();
     let cur_hot = velt_core::hot::generation();
@@ -340,5 +342,33 @@ mod tests {
         let _y = with_key("y", widget);
         let x2 = with_key("x", widget);
         assert_eq!(x2.get(), 42);
+    }
+
+    fn label_of(el: &Element) -> String {
+        match &el.kind {
+            Kind::Memo(cell) => label_of(&cell.borrow().child),
+            Kind::Text(t) => t.text.clone(),
+            _ => el.children.first().map(label_of).unwrap_or_default(),
+        }
+    }
+
+    fn detail(n: usize) -> Element {
+        memo("body", move || crate::element::text(format!("Karte {n}")))
+    }
+
+    #[test]
+    fn memo_with_same_name_is_scoped_by_with_key() {
+        begin_build();
+        let cards: Vec<Element> = (1..=3).map(|n| with_key(n, || detail(n))).collect();
+        let labels: Vec<String> = cards.iter().map(label_of).collect();
+        assert_eq!(labels, ["Karte 1", "Karte 2", "Karte 3"]);
+        // Auch ohne `with_key` (gleiche Aufrufstelle, gleiche Schlüssel) keine Kollision.
+        begin_build();
+        let plain: Vec<String> = (1..=3).map(|n| label_of(&detail(n))).collect();
+        assert_eq!(plain, ["Karte 1", "Karte 2", "Karte 3"]);
+        // Zweiter Build: Cache-Treffer liefern weiterhin den jeweils eigenen Inhalt.
+        begin_build();
+        let again: Vec<String> = (1..=3).map(|n| with_key(n, || label_of(&detail(n)))).collect();
+        assert_eq!(again, ["Karte 1", "Karte 2", "Karte 3"]);
     }
 }

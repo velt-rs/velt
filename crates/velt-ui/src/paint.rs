@@ -106,6 +106,7 @@ impl CanvasCx<'_> {
         }
     }
     /// Anti-aliased Ringsegment / Donut-Stück / Gauge-Bogen (Winkel in Grad, -90° = 12 Uhr).
+    #[allow(clippy::too_many_arguments)]
     pub fn arc(&mut self, center: Point, outer_r: f32, inner_r: f32, start_deg: f32, sweep_deg: f32, round_cap: bool, color: Color) {
         let c = Point::new(self.rect.x + center.x, self.rect.y + center.y) * self.scale;
         self.scene.arc(
@@ -141,6 +142,11 @@ pub(crate) struct PaintCx<'a> {
     pub regions: &'a mut Vec<HitRegion>,
     pub key_handlers: &'a mut Vec<crate::element::KeyFn>,
     pub portal_anchors: &'a mut FxHashMap<u64, Rect>,
+    /// Sichtbares Bildschirm-Rechteck (inkl. Scroll/Transform, geschnitten mit dem Clip)
+    /// aller Elemente mit `.test_id(…)` – für `click-id`, `--dump-tree` und Agents.
+    /// Mit `capture_all` (Screenreader aktiv) für jedes gezeichnete Element.
+    pub painted: &'a mut FxHashMap<u64, Rect>,
+    pub capture_all: bool,
     pub hovered: &'a [u64],
     pub pressed: Option<u64>,
     pub focused: Option<u64>,
@@ -286,6 +292,10 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
     if el.has_portal {
         cx.portal_anchors.insert(id, screen);
     }
+    if cx.capture_all || ex.is_some_and(|e| e.test_id.is_some()) {
+        let vis = if ctx.clip == Rect::EVERYTHING { screen } else { screen.intersect(&ctx.clip) };
+        cx.painted.insert(id, vis);
+    }
 
     // --- Hit-Region (vor den Kindern → Kinder liegen „oben“) ---------------------
     let ex_interactive = ex.is_some_and(|e| {
@@ -405,24 +415,22 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
             }
             crate::icons::paint_icon(cx.scene, spec, xf.apply_rect(&inner).scale(s), color, cx.time, spin, clip);
         }
-        Kind::Image(spec) => {
-            if spec.width > 0 && spec.height > 0 && spec.rgba.len() >= (spec.width * spec.height * 4) as usize {
-                let key = hash_of(&(0x494d_4700u64, spec.id, spec.width, spec.height));
-                let entry = cx.atlas.get_or_insert(key, || {
-                    Some(GlyphBitmap {
-                        left: 0,
-                        top: 0,
-                        width: spec.width,
-                        height: spec.height,
-                        color: true,
-                        data: (*spec.rgba).clone(),
-                    })
-                });
-                if let Some(e) = entry {
-                    let dst = fit_rect(xf.apply_rect(&inner).scale(s), spec.width as f32, spec.height as f32, spec.fit);
-                    let img_clip = Clip { rect: pr.intersect(&clip.rect), radius: radii.max() };
-                    cx.scene.glyph(dst, e.uv, spec.tint.fade(opacity), true, img_clip);
-                }
+        Kind::Image(spec) if spec.width > 0 && spec.height > 0 && spec.rgba.len() >= (spec.width * spec.height * 4) as usize => {
+            let key = hash_of(&(0x494d_4700u64, spec.id, spec.width, spec.height));
+            let entry = cx.atlas.get_or_insert(key, || {
+                Some(GlyphBitmap {
+                    left: 0,
+                    top: 0,
+                    width: spec.width,
+                    height: spec.height,
+                    color: true,
+                    data: (*spec.rgba).clone(),
+                })
+            });
+            if let Some(e) = entry {
+                let dst = fit_rect(xf.apply_rect(&inner).scale(s), spec.width as f32, spec.height as f32, spec.fit);
+                let img_clip = Clip { rect: pr.intersect(&clip.rect), radius: radii.max() };
+                cx.scene.glyph(dst, e.uv, spec.tint.fade(opacity), true, img_clip);
             }
         }
         Kind::Canvas(f) => {
@@ -550,18 +558,40 @@ fn paint_input(
     focused: bool,
 ) {
     let value = spec.value.get();
-    let empty = value.is_empty();
+    let preedit = if focused { cx.store.input(id).preedit.clone() } else { String::new() };
+    let empty = value.is_empty() && preedit.is_empty();
+    // IME-Vorschau (noch nicht bestätigt) wird an der Cursorposition eingeblendet.
+    let (cursor0, _) = {
+        let st = cx.store.input(id);
+        (st.cursor.min(value.len()), st.anchor)
+    };
+    let cursor0 = if value.is_char_boundary(cursor0) { cursor0 } else { value.len() };
+    let with_preedit;
+    let base: &str = if preedit.is_empty() {
+        &value
+    } else {
+        with_preedit = format!("{}{}{}", &value[..cursor0], preedit, &value[cursor0..]);
+        &with_preedit
+    };
     let masked;
     let shown: &str = if empty {
         &spec.placeholder
     } else if spec.secure {
-        masked = "•".repeat(value.chars().count());
+        masked = crate::input::MASK.to_string().repeat(base.chars().count());
         &masked
     } else {
-        &value
+        base
     };
-    let layout: Arc<TextLayout> = cx.text.layout(shown, &spec.style, None);
-    let (cursor, anchor, scroll_x, blink_start) = {
+    let ml = spec.multiline;
+    let wrap = if ml { Some((inner.w - 2.0).max(1.0)) } else { None };
+    let layout: Arc<TextLayout> = cx.text.layout(shown, &spec.style, wrap);
+    // Bei Passwortfeldern zeigt das Layout die Maske: Klartext-Indizes umrechnen.
+    let shift = |i: usize| if !preedit.is_empty() && i >= cursor0 { i + preedit.len() } else { i };
+    let to_shown = |i: usize| {
+        let i = shift(i);
+        if spec.secure { crate::input::value_to_mask(base, i) } else { i }
+    };
+    let (cursor, anchor, scroll_x, scroll_y, blink_start) = {
         let st = cx.store.input(id);
         let len = value.len();
         if st.cursor == usize::MAX || st.cursor > len || !value.is_char_boundary(st.cursor) {
@@ -571,38 +601,90 @@ fn paint_input(
         if st.anchor > len || !value.is_char_boundary(st.anchor) {
             st.anchor = st.cursor;
         }
-        let caret_x = if empty { 0.0 } else { layout.caret_x(st.cursor) };
-        let w = (inner.w - 2.0).max(1.0);
-        if caret_x - st.scroll_x > w {
-            st.scroll_x = caret_x - w;
-        }
-        if caret_x < st.scroll_x {
-            st.scroll_x = caret_x;
-        }
-        if layout.size.w <= w {
+        if ml {
+            let (_, top, h) = if empty { (0.0, 0.0, layout.size.h) } else { layout.caret(to_shown(st.cursor)) };
+            if top - st.scroll_y < 0.0 {
+                st.scroll_y = top;
+            }
+            if top + h - st.scroll_y > inner.h {
+                st.scroll_y = top + h - inner.h;
+            }
+            if layout.size.h <= inner.h {
+                st.scroll_y = 0.0;
+            }
             st.scroll_x = 0.0;
+        } else {
+            let caret_x = if empty { 0.0 } else { layout.caret_x(to_shown(st.cursor)) };
+            let w = (inner.w - 2.0).max(1.0);
+            if caret_x - st.scroll_x > w {
+                st.scroll_x = caret_x - w;
+            }
+            if caret_x < st.scroll_x {
+                st.scroll_x = caret_x;
+            }
+            if layout.size.w <= w {
+                st.scroll_x = 0.0;
+            }
         }
-        (st.cursor, st.anchor, st.scroll_x, st.blink_start)
+        (st.cursor, st.anchor, st.scroll_x, st.scroll_y, st.blink_start)
     };
     let s = cx.scale;
-    let origin = Point::new(inner.x - scroll_x, inner.y + (inner.h - layout.size.h) * 0.5);
+    let origin = if ml {
+        Point::new(inner.x, inner.y - scroll_y)
+    } else {
+        Point::new(inner.x - scroll_x, inner.y + (inner.h - layout.size.h) * 0.5)
+    };
     let text_clip = Clip { rect: xf.apply_rect(&inner.outset(1.0)).scale(s).intersect(&clip.rect), radius: 0.0 };
+    let sel_color = cx.theme.primary.fade(0.32 * opacity);
 
     if focused && !empty && cursor != anchor {
-        let (a, b) = (cursor.min(anchor), cursor.max(anchor));
-        let (x0, x1) = (layout.caret_x(a), layout.caret_x(b));
-        let sel = xf.apply_rect(&Rect::new(origin.x + x0, origin.y, x1 - x0, layout.size.h)).scale(s);
-        cx.scene.rect(sel, 3.0 * s, cx.theme.primary.fade(0.32 * opacity), text_clip);
+        let (a, b) = (to_shown(cursor.min(anchor)), to_shown(cursor.max(anchor)));
+        if ml {
+            for (li, l) in layout.lines.iter().enumerate() {
+                let (sa, sb) = (a.max(l.start), b.min(l.end));
+                let spans_break = a <= l.end && b > l.end;
+                if sa > sb || (sa == sb && !spans_break) {
+                    continue;
+                }
+                let x0 = layout.x_in_line(li, sa);
+                let x1 = layout.x_in_line(li, sb) + if spans_break { 5.0 } else { 0.0 };
+                let r = xf.apply_rect(&Rect::new(origin.x + x0, origin.y + l.top, (x1 - x0).max(2.0), l.height)).scale(s);
+                cx.scene.rect(r, 2.0 * s, sel_color, text_clip);
+            }
+        } else {
+            let (x0, x1) = (layout.caret_x(a), layout.caret_x(b));
+            let sel = xf.apply_rect(&Rect::new(origin.x + x0, origin.y, x1 - x0, layout.size.h)).scale(s);
+            cx.scene.rect(sel, 3.0 * s, sel_color, text_clip);
+        }
     }
     let color = if empty { cx.theme.muted_foreground } else { text_color };
     draw_text(cx, &layout, origin, xf, color.fade(opacity), text_clip);
+
+    // IME-Vorschau unterstreichen.
+    if !preedit.is_empty() && !spec.secure {
+        let (pa, pb) = (cursor0, cursor0 + preedit.len());
+        let li = layout.line_of(pa);
+        if let Some(l) = layout.lines.get(li) {
+            let (x0, x1) = (layout.x_in_line(li, pa), layout.x_in_line(li, pb.min(l.end)));
+            let y = if ml { l.top + l.height - 2.0 } else { layout.size.h - 1.0 };
+            let r = xf.apply_rect(&Rect::new(origin.x + x0, origin.y + y, (x1 - x0).max(1.0), 1.25)).scale(s);
+            cx.scene.rect(r, 0.0, text_color.fade(opacity * 0.85), text_clip);
+        }
+    }
 
     if focused {
         let elapsed = cx.now.duration_since(blink_start).as_millis() as u64;
         let phase = elapsed / 530;
         if phase.is_multiple_of(2) {
-            let x = if empty { 0.0 } else { layout.caret_x(cursor) };
-            let caret = xf.apply_rect(&Rect::new(origin.x + x - 0.75, origin.y + 1.5, 1.5, layout.size.h - 3.0)).scale(s);
+            let ci = to_shown(cursor) + if spec.secure { 0 } else { preedit.len() };
+            let (x, top, h) = if empty {
+                (0.0, 0.0, layout.size.h.min(spec.style.size * spec.style.line_height + 2.0))
+            } else if ml {
+                layout.caret(ci)
+            } else {
+                (layout.caret_x(ci), 0.0, layout.size.h)
+            };
+            let caret = xf.apply_rect(&Rect::new(origin.x + x - 0.75, origin.y + top + 1.5, 1.5, h - 3.0)).scale(s);
             cx.scene.rect(caret, 0.75 * s, cx.theme.primary.fade(opacity), text_clip);
         }
         cx.wake_at(blink_start + Duration::from_millis((phase + 1) * 530));
@@ -610,13 +692,17 @@ fn paint_input(
 
     if let Some(ri) = region
         && cx.regions[ri].id == id {
+            let o = xf.apply(origin);
             cx.regions[ri].input = Some(InputInfo {
                 value: spec.value,
                 layout,
-                text_origin_x: xf.apply(origin).x,
-                empty,
+                text_origin_x: o.x,
+                text_origin_y: o.y,
+                multiline: ml,
+                empty: value.is_empty(),
                 on_submit: spec.on_submit.clone(),
                 on_change: spec.on_change.clone(),
+                secure: spec.secure,
             });
         }
 }

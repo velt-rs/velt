@@ -106,6 +106,11 @@ pub struct LineInfo {
     pub baseline: f32,
     pub width: f32,
     pub glyphs: std::ops::Range<usize>,
+    /// Absoluter Byte-Bereich dieser sichtbaren Zeile im Gesamttext.
+    pub start: usize,
+    pub end: usize,
+    /// Byte-Offset des Absatzes (Glyphen-Indizes sind relativ dazu).
+    pub para_start: usize,
 }
 
 /// Fertig gesetzter Text – unveränderlich, geteilt über `Arc`.
@@ -136,6 +141,68 @@ impl TextLayout {
             }
         }
         self.text_len
+    }
+
+    /// Index der sichtbaren Zeile, in der der Cursor vor Byte-Index `idx` steht.
+    pub fn line_of(&self, idx: usize) -> usize {
+        let mut best = 0;
+        for (i, l) in self.lines.iter().enumerate() {
+            if idx >= l.start {
+                best = i;
+            }
+            if idx < l.end {
+                break;
+            }
+        }
+        best
+    }
+
+    /// Cursor-Position (mehrzeilig): `(x, Zeilen-Oberkante, Zeilenhöhe)`.
+    pub fn caret(&self, idx: usize) -> (f32, f32, f32) {
+        let Some(line) = self.lines.get(self.line_of(idx)) else {
+            return (0.0, 0.0, self.size.h);
+        };
+        let mut x = None;
+        for g in &self.glyphs[line.glyphs.clone()] {
+            if line.para_start + g.glyph.start >= idx {
+                x = Some(g.glyph.x);
+                break;
+            }
+        }
+        let x = x.unwrap_or_else(|| self.glyphs[line.glyphs.clone()].last().map(|g| g.glyph.x + g.glyph.w).unwrap_or(0.0));
+        (x, line.top, line.height)
+    }
+
+    /// x-Position von Byte-Index `idx` innerhalb der sichtbaren Zeile `li` (für Auswahl-Rechtecke).
+    pub fn x_in_line(&self, li: usize, idx: usize) -> f32 {
+        let Some(line) = self.lines.get(li) else { return 0.0 };
+        let gl = &self.glyphs[line.glyphs.clone()];
+        for g in gl {
+            if line.para_start + g.glyph.start >= idx {
+                return g.glyph.x;
+            }
+        }
+        gl.last().map(|g| g.glyph.x + g.glyph.w).unwrap_or(0.0)
+    }
+
+    /// Byte-Index für einen Punkt (mehrzeilig, relativ zur Text-Oberkante links).
+    pub fn hit_point(&self, x: f32, y: f32) -> usize {
+        if self.lines.is_empty() {
+            return 0;
+        }
+        let li = self.lines.iter().position(|l| y < l.top + l.height).unwrap_or(self.lines.len() - 1);
+        self.hit_in_line(li, x)
+    }
+
+    /// Byte-Index in Zeile `li`, der `x` am nächsten liegt.
+    pub fn hit_in_line(&self, li: usize, x: f32) -> usize {
+        let Some(line) = self.lines.get(li) else { return self.text_len };
+        for g in &self.glyphs[line.glyphs.clone()] {
+            if x < g.glyph.x + g.glyph.w * 0.5 {
+                return line.para_start + g.glyph.start;
+            }
+        }
+        line.end
     }
 }
 
@@ -342,18 +409,45 @@ impl TextSystem {
         buffer.set_text(text, &attrs, Shaping::Advanced, align);
         buffer.shape_until_scroll(&mut self.fonts, false);
 
+        // Absatz-Anfänge (cosmic-text zählt Glyphen-Bytes je Absatz ab 0).
+        let mut para_starts = vec![0usize];
+        for (i, b) in text.bytes().enumerate() {
+            if b == b'\n' {
+                para_starts.push(i + 1);
+            }
+        }
+        let para_end = |li: usize| para_starts.get(li + 1).map(|n| n - 1).unwrap_or(text.len());
         let mut glyphs = Vec::new();
-        let mut lines = Vec::new();
+        let mut lines: Vec<LineInfo> = Vec::new();
         let (mut w, mut h) = (0.0f32, 0.0f32);
         for run in buffer.layout_runs() {
             let start = glyphs.len();
             glyphs.extend(run.glyphs.iter().map(|g| ShapedGlyph { glyph: g.clone(), line_y: run.line_y }));
+            let ps = para_starts.get(run.line_i).copied().unwrap_or(0);
+            let (ls, le) = if run.glyphs.is_empty() {
+                (ps, ps)
+            } else {
+                let a = run.glyphs.iter().map(|g| g.start).min().unwrap_or(0);
+                let b = run.glyphs.iter().map(|g| g.end).max().unwrap_or(0);
+                (ps + a, (ps + b).min(para_end(run.line_i)))
+            };
+            // Folgezeile desselben Absatzes: Ende der vorigen ist ihr Anfang (kein Loch).
+            if let Some(prev) = lines.last_mut()
+                && prev.para_start == ps
+                && !run.glyphs.is_empty()
+            {
+                prev.end = prev.end.min(ls);
+            }
+            let le = if run.glyphs.is_empty() { ps } else { le.max(ls) };
             lines.push(LineInfo {
                 top: run.line_top,
                 height: run.line_height,
                 baseline: run.line_y,
                 width: run.line_w,
                 glyphs: start..glyphs.len(),
+                start: ls,
+                end: if para_end(run.line_i) == le || run.glyphs.is_empty() { para_end(run.line_i).max(ls) } else { le },
+                para_start: ps,
             });
             w = w.max(run.line_w);
             h = h.max(run.line_top + run.line_height);
@@ -434,6 +528,19 @@ mod tests {
         assert!(Arc::ptr_eq(&a, &b));
         let wrapped = ts.layout("Ein längerer Absatz, der umbrechen muss, weil er nicht passt.", &style, Some(120.0));
         assert!(wrapped.lines.len() > 1);
+        // Mehrzeilig: Absätze + Umbruch → Cursor-Positionen und Treffer stimmen absolut.
+        let src = "Erste Zeile\nzweite\n\nvierte Zeile ist etwas länger und bricht um";
+        let ml = ts.layout(src, &TextStyle::default(), Some(120.0));
+        assert!(ml.lines.len() >= 5, "{:?}", ml.lines.iter().map(|l| (l.start, l.end)).collect::<Vec<_>>());
+        let zweite = src.find("zweite").unwrap();
+        let (_, top2, _) = ml.caret(zweite);
+        assert!(top2 > 0.0);
+        assert_eq!(ml.line_of(zweite), 1);
+        let leer = src.find("\n\n").unwrap() + 1;
+        assert_eq!(ml.line_of(leer), 2, "leere Zeile hat eigene Position");
+        let (x2, y2, h2) = ml.caret(zweite + 3);
+        assert_eq!(ml.hit_point(x2 + 0.1, y2 + h2 * 0.5), zweite + 3);
+        assert_eq!(ml.hit_point(999.0, 999.0), src.len());
         let t = Instant::now();
         for i in 0..200 {
             ts.layout(&format!("Zeile {i}"), &style, None);

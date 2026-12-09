@@ -607,6 +607,84 @@ fn enclosing_call(base_toks: &[Tok], lit_idx: usize) -> Option<(String, u32, u32
     None
 }
 
+/// Alle Aufrufe, deren **Zahl**-Argument die Laufzeit live patchen kann (`hot::f32_at`).
+/// Ein geändertes Literal an einer anderen Stelle führt ehrlich zu `NeedsRebuild`,
+/// statt einen Patch zu melden, den das Fenster nie übernimmt.
+pub const PATCHABLE_F32: &[(&str, u8)] = &[
+    ("dialog_with_width", 1),
+    ("font_size", 0),
+    ("gap", 0),
+    ("h", 0),
+    ("m", 0),
+    ("max_h", 0),
+    ("max_w", 0),
+    ("mb", 0),
+    ("min_h", 0),
+    ("min_w", 0),
+    ("ml", 0),
+    ("mr", 0),
+    ("mt", 0),
+    ("mx", 0),
+    ("my", 0),
+    ("opacity", 0),
+    ("p", 0),
+    ("pb", 0),
+    ("pl", 0),
+    ("pr", 0),
+    ("pt", 0),
+    ("px", 0),
+    ("py", 0),
+    ("radius", 0),
+    ("row_gap", 0),
+    ("size", 0),
+    ("size", 1),
+    ("square", 0),
+    ("squircle", 0),
+    ("w", 0),
+];
+
+/// Alle Aufrufe, deren **Text**-Argument live patchbar ist (`hot::str_at`).
+pub const PATCHABLE_STR: &[(&str, u8)] = &[
+    ("badge", 0),
+    ("badge_destructive", 0),
+    ("badge_outline", 0),
+    ("badge_primary", 0),
+    ("badge_secondary", 0),
+    ("body", 0),
+    ("button", 0),
+    ("button_destructive", 0),
+    ("button_ghost", 0),
+    ("button_outline", 0),
+    ("button_primary", 0),
+    ("button_secondary", 0),
+    ("caption", 0),
+    ("card_header", 0),
+    ("card_header", 1),
+    ("dialog", 1),
+    ("dialog", 2),
+    ("dialog_with_width", 2),
+    ("dialog_with_width", 3),
+    ("display", 0),
+    ("field_label", 0),
+    ("heading", 0),
+    ("input", 1),
+    ("label", 0),
+    ("muted", 0),
+    ("search_input", 1),
+    ("subheading", 0),
+    ("text", 0),
+    ("text_input", 1),
+    ("textarea", 1),
+    ("title", 0),
+    ("tw", 0),
+];
+
+/// Kann die Laufzeit dieses Literal ohne Neubau übernehmen?
+pub fn is_patchable(func: &str, arg_idx: u8, is_str: bool) -> bool {
+    let list = if is_str { PATCHABLE_STR } else { PATCHABLE_F32 };
+    list.iter().any(|(f, a)| *f == func && *a == arg_idx)
+}
+
 /// Vergleicht einen kompilierten Baseline-Quelltext mit der neu gespeicherten Datei.
 /// Liefert `Patched`, wenn nur Literal-Argumente bestehender Aufrufe geändert wurden.
 pub fn diff_file(rel_path: &str, baseline: &str, edited: &str) -> DiffResult {
@@ -646,6 +724,9 @@ pub fn diff_file(rel_path: &str, baseline: &str, edited: &str) -> DiffResult {
                 let Some((func, line, col, arg_idx)) = enclosing_call(&base_toks, idx) else {
                     return DiffResult::NeedsRebuild;
                 };
+                if !is_patchable(&func, arg_idx, false) {
+                    return DiffResult::NeedsRebuild;
+                }
                 patches.push(PatchEntry { file: file.clone(), line, col, func, arg_idx, value: PatchValue::Float(val) });
             }
             TokKind::Str => {
@@ -655,6 +736,9 @@ pub fn diff_file(rel_path: &str, baseline: &str, edited: &str) -> DiffResult {
                 let Some((func, line, col, arg_idx)) = enclosing_call(&base_toks, idx) else {
                     return DiffResult::NeedsRebuild;
                 };
+                if !is_patchable(&func, arg_idx, true) {
+                    return DiffResult::NeedsRebuild;
+                }
                 patches.push(PatchEntry {
                     file: file.clone(),
                     line,
@@ -713,6 +797,20 @@ fn dialog(open: Signal<bool>) -> Element {
         // Strukturelle Änderung muss Rebuild auslösen
         let structural = base.replace("row()", "col()");
         assert_eq!(diff_file("examples/hello/src/main.rs", base, &structural), DiffResult::NeedsRebuild);
+    }
+
+    #[test]
+    fn unknown_call_sites_need_rebuild_instead_of_fake_success() {
+        // Eigene Funktion, die nicht live-fähig ist → ehrlich neu bauen.
+        let base = "fn v() -> Element { my_widget(\"Hallo\", 3.0) }";
+        assert_eq!(diff_file("a.rs", base, &base.replace("Hallo", "Tschüss")), DiffResult::NeedsRebuild);
+        assert_eq!(diff_file("a.rs", base, &base.replace("3.0", "4.0")), DiffResult::NeedsRebuild);
+        // Platzhalter eines Eingabefelds ist live patchbar.
+        let base = "fn v() -> Element { input(name, \"z. B. Ada\") }";
+        let DiffResult::Patched(p) = diff_file("a.rs", base, &base.replace("z. B. Ada", "Vor- und Nachname")) else {
+            panic!("Platzhalter muss live patchbar sein");
+        };
+        assert_eq!((p[0].func.as_str(), p[0].arg_idx), ("input", 1));
     }
 
     #[test]

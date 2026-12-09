@@ -154,7 +154,17 @@ fn measure_content(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
         }
         Kind::TextInput(spec) => {
             let lh = (spec.style.size * spec.style.line_height).round();
-            Size::new(if avail.w.is_finite() { avail.w.min(260.0) } else { 260.0 }, lh)
+            let w = if avail.w.is_finite() { avail.w.min(if spec.multiline { 480.0 } else { 260.0 }) } else { 260.0 };
+            if spec.multiline {
+                // Wächst mit dem umbrochenen Text, mindestens `rows` Zeilen.
+                let v = spec.value.get();
+                let shown = if v.is_empty() { spec.placeholder.as_str() } else { v.as_str() };
+                let t = cx.text.layout(shown, &spec.style, Some((w - 2.0).max(1.0)));
+                let min_h = lh * spec.rows as f32;
+                Size::new(w, t.size.h.max(min_h).min(if avail.h.is_finite() { avail.h.max(min_h) } else { f32::INFINITY }))
+            } else {
+                Size::new(w, lh)
+            }
         }
         Kind::VirtualList { count, row_height, .. } => {
             let total = *count as f32 * row_height;
@@ -435,6 +445,7 @@ fn arrange_children(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
             }
         }
     };
+    #[allow(clippy::needless_range_loop)] // `i` indiziert children und items zugleich
     for i in 0..el.children.len() {
         let c = &el.children[i];
         if c.out_of_flow() {
@@ -542,7 +553,10 @@ fn arrange_absolute(el: &mut Element, rect: Rect, cx: &mut LayoutCx) {
 // ------------------------------------------------------------------ Umbruch (flex-wrap)
 
 /// Zeilen bilden: `(Zeilen: (Start, Ende, Breite, Höhe), alle Kindgrößen)`.
-fn wrap_lines(el: &mut Element, avail_w: f32, cx: &mut LayoutCx) -> (Vec<(usize, usize, f32, f32)>, Vec<Size>) {
+/// Umbruchzeilen (Start, Ende, Breite, Höhe) und die gemessenen Kindgrößen.
+type WrappedLines = (Vec<(usize, usize, f32, f32)>, Vec<Size>);
+
+fn wrap_lines(el: &mut Element, avail_w: f32, cx: &mut LayoutCx) -> WrappedLines {
     let gap = el.layout.gap;
     let mut lines = Vec::new();
     let mut sizes = Vec::with_capacity(el.children.len());
@@ -600,6 +614,7 @@ fn arrange_wrap(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
             Justify::SpaceBetween if n > 1 => (0.0, gap + remaining / (n - 1) as f32),
             _ => (0.0, gap),
         };
+        #[allow(clippy::needless_range_loop)] // `i` geht auch an arrange_child
         for i in start..end {
             if el.children[i].out_of_flow() {
                 continue;
