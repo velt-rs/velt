@@ -51,16 +51,19 @@ archive() {
             files="$files $f"
         fi
     done
+    # Öffentlich sichtbar, daher Englisch (wie docs/install.md); Repo-URL aus Cargo.toml.
+    repo_url=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^repository *= *"\([^"]*\)".*/\1/p' "$ROOT/Cargo.toml" | head -n 1)
     cat >"$stage/README.txt" <<EOF
-velt – die Kommandozeile von Velt ($target)
+velt - the Velt command-line tool ($target)
 
-Installieren: $exe in einen Ordner im PATH legen, z. B. ~/.cargo/bin.
-Bequemer: install.sh / install.ps1 aus demselben Release (prüft SHA-256, richtet den PATH ein).
+Install: put $exe into a folder on your PATH, for example ~/.cargo/bin.
+Easier: install.sh / install.ps1 from the same release (checks SHA-256, sets up PATH).
+Docs: ${repo_url:-https://github.com/velt-rs/velt}/blob/main/docs/install.md
 
-Erste Schritte:
+Get started:
   velt doctor
-  velt new meine-app
-  cd meine-app
+  velt new my-app
+  cd my-app
   cargo run
 EOF
     case "$target" in
@@ -79,8 +82,15 @@ EOF
             ;;
         *)
             name="velt-$target.tar.gz"
+            # Kein Benutzername der Build-Maschine im Archiv.
+            if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+                owner="--owner=0 --group=0 --numeric-owner"
+            else
+                # bsdtar (macOS): auch keine erweiterten Attribute / AppleDouble-Dateien
+                owner="--uid 0 --gid 0 --uname root --gname root --no-xattrs"
+            fi
             # shellcheck disable=SC2086
-            (cd "$stage" && tar -czf "$out/$name" $files)
+            (cd "$stage" && COPYFILE_DISABLE=1 tar $owner -czf "$out/$name" $files)
             ;;
     esac
     printf '%s\n' "$out/$name"

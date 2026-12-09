@@ -5,12 +5,12 @@
 #       Baut velt (Release), packt alle Crates wie `cargo package` (--verify: inklusive Testbau
 #       jedes Pakets), legt Archiv, SHA256SUMS, install.sh, install.ps1 und VERSION in einen Ordner
 #       und startet dort einen Webserver – nur lokal: http://127.0.0.1:<port>/
-#   scripts/release-rehearsal.sh run [--no-rust] [--keep] [--no-bundle] [--no-dev]
+#   scripts/release-rehearsal.sh run [--no-rust] [--install-only] [--keep] [--no-bundle] [--no-dev]
 #       Frischer Nutzer (neues HOME und CARGO_HOME, kein Zugriff aufs Repo), alles automatisch mit
 #       Zeiten: Einzeiler-Installation, velt doctor, velt new demo, cargo build, Screenshot per
 #       cargo run, velt dev (Start + Hot-Patch), velt add, velt bundle, velt self-update --check.
 #       --no-rust: Nutzer ohne Rust – der Installer installiert „rustup“ (eine Attrappe, die die
-#       vorhandene Toolchain verlinkt, statt 250 MB zu laden).
+#       vorhandene Toolchain verlinkt, statt 250 MB zu laden). --install-only: nach velt new aufhören.
 #   scripts/release-rehearsal.sh shell [--no-rust]
 #       Dasselbe von Hand: öffnet eine Shell als frischer Nutzer und zeigt den Einzeiler.
 #   scripts/release-rehearsal.sh status | stop
@@ -151,7 +151,7 @@ start() {
         [ -n "$f" ] || continue
         [ -f "$REH/crates/velt-cli-$version/$f" ] || missing="$missing $f"
     done <<EOF
-$(cd "$ROOT/crates/velt-cli" && find templates -type f ! -name .DS_Store)
+$(cd "$ROOT/crates/velt-cli" && find templates -type f ! -name .DS_Store ! -name .gitkeep ! -name .keep)
 EOF
     if [ -n "$missing" ]; then
         warn "Fehlen im velt-cli-Paket (git add -f?):$missing"
@@ -180,7 +180,7 @@ EOF
         [ "$i" -lt 50 ] || die "Webserver startet nicht (Port $port belegt?) – siehe $REH/server.log"
         sleep 0.1
     done
-    ok "Install-Basis läuft: http://127.0.0.1:$port/ ($(ls "$REH/www" | tr '\n' ' '))"
+    ok "Install-Basis läuft: http://127.0.0.1:$port/ ($(cd "$REH/www" && printf '%s ' *))"
     say "  fertig in $(perl -e "printf '%.0f', $(now) - $t0") s"
     say ""
     say "Weiter:"
@@ -220,7 +220,9 @@ EOF
 # Legt $FRESH an (HOME, CARGO_HOME mit [patch.crates-io], Arbeitsordner) und setzt FRESH_PATH.
 make_fresh() { # <no_rust>
     no_rust=$1
-    [ -d "$REH/crates" ] && server_running || die "Erst: scripts/release-rehearsal.sh start"
+    if [ ! -d "$REH/crates" ] || ! server_running; then
+        die "Erst: scripts/release-rehearsal.sh start"
+    fi
     FRESH=$(mktemp -d "$REH/fresh-XXXXXX")
     mkdir -p "$FRESH/home/.cargo" "$FRESH/work"
     RUSTUP_HOME_USED=${RUSTUP_HOME:-$HOME/.rustup}
@@ -330,13 +332,23 @@ dev_session() {
     done
     sed -n 's/^velt dev: Erstbuild/    Erstbuild/p' "$log"
     sleep 4 # Fenster öffnen lassen
-    # Text ändern → Hot-Patch ohne Neustart erwartet
+    grep -q "Gebaut mit Velt" "$FRESH/work/demo/src/main.rs" || {
+        warn "Vorlage geändert? Der Text 'Gebaut mit Velt' fehlt in src/main.rs – Hot-Patch nicht prüfbar"
+        kill "$dev_pid" 2>/dev/null || true
+        return 1
+    }
+    # Text ändern → Hot-Patch ohne Neustart erwartet. Gesucht wird die Meldung „⚡ Hot-Patch in … ms“,
+    # nicht das Wort allein: das steht schon im Startbanner von velt dev.
     perl -pi -e 's/Gebaut mit Velt/Gebaut mit Velt (Probe)/' "$FRESH/work/demo/src/main.rs"
     i=0
-    patched=0
-    while [ "$i" -lt 150 ]; do
-        if grep -q "Hot-Patch" "$log"; then
-            patched=1
+    result=""
+    while [ "$i" -lt 300 ]; do
+        if grep -q "Hot-Patch in [0-9]" "$log"; then
+            result=patched
+            break
+        fi
+        if grep -q -e "im Hintergrund neu" -e "Build fehlgeschlagen" "$log"; then
+            result=rebuilt
             break
         fi
         sleep 0.1
@@ -345,12 +357,17 @@ dev_session() {
     kill "$dev_pid" 2>/dev/null || true
     pkill -f "$FRESH/work/demo/target/debug/demo" 2>/dev/null || true
     wait "$dev_pid" 2>/dev/null || true
-    if [ "$patched" = 1 ]; then
-        grep -m1 "Hot-Patch" "$log" | sed 's/^/    /'
-    else
-        warn "Kein Hot-Patch gemeldet – Log: $log"
-        return 1
-    fi
+    case "$result" in
+        patched) grep -m1 "Hot-Patch in [0-9]" "$log" | sed 's/^/    /' ;;
+        rebuilt)
+            warn "Textänderung wurde neu gebaut statt live gepatcht – Log: $log"
+            return 1
+            ;;
+        *)
+            warn "Keine Reaktion auf die Textänderung binnen 30 s – Log: $log"
+            return 1
+            ;;
+    esac
 }
 
 run() {
@@ -358,9 +375,11 @@ run() {
     keep=""
     bundle=1
     dev=1
+    install_only=""
     while [ $# -gt 0 ]; do
         case "$1" in
             --no-rust) NO_RUST=1 ;;
+            --install-only) install_only=1 ;;
             --keep) keep=1 ;;
             --no-bundle) bundle="" ;;
             --no-dev) dev="" ;;
@@ -381,11 +400,15 @@ run() {
     step "velt doctor" as_user "$FRESH/work" velt doctor
     step "velt new demo" as_user "$FRESH/work" velt new demo
     step "Cargo.toml: velt von crates.io" check_cargo_toml
-    step "cargo build (erster Build, kalt)" as_user "$FRESH/work/demo" cargo build
-    step "cargo run -- --screenshot (headless)" screenshot
-    if [ -n "$dev" ]; then step "velt dev (Start bis Fenster + Hot-Patch)" dev_session; fi
-    step "velt add command-palette" as_user "$FRESH/work/demo" velt add command-palette
-    step "cargo build (nach velt add)" as_user "$FRESH/work/demo" cargo build
+    if [ -z "$install_only" ]; then
+        step "cargo build (erster Build, kalt)" as_user "$FRESH/work/demo" cargo build
+        step "cargo run -- --screenshot (headless)" screenshot
+        if [ -n "$dev" ]; then step "velt dev (Start bis Fenster + Hot-Patch)" dev_session; fi
+        step "velt add command-palette" as_user "$FRESH/work/demo" velt add command-palette
+        step "cargo build (nach velt add)" as_user "$FRESH/work/demo" cargo build
+    else
+        bundle=""
+    fi
     if [ -n "$bundle" ] && [ "$(uname -s)" = Darwin ]; then
         step "velt bundle (Release-Build + .app)" as_user "$FRESH/work/demo" velt bundle
     fi

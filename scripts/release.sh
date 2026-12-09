@@ -19,6 +19,7 @@
 #       sich einfach wiederholen.
 #
 # Braucht: git, cargo, python3, perl, curl.
+# shellcheck disable=SC1111 # „…“ in Meldungen sind gewollte deutsche Anführungszeichen
 
 set -eu
 
@@ -228,7 +229,7 @@ check() {
             [ -n "$f" ] || continue
             printf '%s\n' "$have" | grep -qxF "$f" || missing="$missing $f"
         done <<EOF
-$(cd crates/velt-cli && find templates -type f ! -name .DS_Store)
+$(cd crates/velt-cli && find templates -type f ! -name .DS_Store ! -name .gitkeep ! -name .keep)
 EOF
         if [ -z "$have" ]; then
             fail "cargo package --list -p velt-cli fehlgeschlagen"
@@ -369,12 +370,12 @@ notes() {
     version=${1:-$(workspace_version)}
     version=${version#v}
     [ -n "$(changelog_heading "$version")" ] || die "CHANGELOG.md: kein Abschnitt „## [$version]“"
-    # Ohne HTML-Kommentare und ohne Leerzeilen am Anfang/Ende
-    changelog_section "$version" | perl -0pe 's/<!--.*?-->\n?//gs; s/\A\s+//; s/\s+\z/\n/'
+    # Ohne HTML-Kommentare, Link-Definitionen („[0.2.0]: https://…“) und Leerzeilen am Anfang/Ende
+    changelog_section "$version" | perl -0pe 's/<!--.*?-->\n?//gs; s/^\[[^\]\n]+\]: \S+\n//mg; s/\A\s+//; s/\s+\z/\n/'
 }
 
 index_path() { # <crate> → Pfad im Sparse-Index von crates.io
-    n=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
+    n=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
     case ${#n} in
         1) printf '1/%s' "$n" ;;
         2) printf '2/%s' "$n" ;;
