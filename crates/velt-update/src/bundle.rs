@@ -50,9 +50,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<FileEntry>) -> Result<()> {
 fn rel_string(root: &Path, path: &Path) -> Result<String> {
     let rel = path.strip_prefix(root).expect("liegt unter root");
     let parts: Option<Vec<&str>> = rel.components().map(|c| c.as_os_str().to_str()).collect();
-    parts
-        .map(|p| p.join("/"))
-        .ok_or_else(|| Error::Config(format!("Dateiname ist kein UTF-8: {}", path.display())))
+    parts.map(|p| p.join("/")).ok_or_else(|| Error::Config(format!("Dateiname ist kein UTF-8: {}", path.display())))
 }
 
 /// Manifest-Pfad (`a/b/c`) unter `root` auflösen. Nur für Pfade aus einem *lokalen* Scan –
@@ -129,7 +127,11 @@ pub(crate) fn symlink(target: &str, link: &Path) -> std::io::Result<()> {
     {
         let native = target.replace('/', "\\");
         let is_dir = link.parent().is_some_and(|p| p.join(&native).is_dir());
-        if is_dir { std::os::windows::fs::symlink_dir(&native, link) } else { std::os::windows::fs::symlink_file(&native, link) }
+        if is_dir {
+            std::os::windows::fs::symlink_dir(&native, link)
+        } else {
+            std::os::windows::fs::symlink_file(&native, link)
+        }
     }
     #[cfg(not(any(unix, windows)))]
     {
@@ -278,17 +280,24 @@ pub(crate) fn swap(a: &Path, b: &Path) -> Result<()> {
         let r = unsafe { libc::renamex_np(ca.as_ptr(), cb.as_ptr(), libc::RENAME_SWAP) };
         if r != 0 {
             let e = std::io::Error::last_os_error();
-            return Err(Error::Install(format!("atomarer Tausch {} ⇄ {} fehlgeschlagen: {e}", a.display(), b.display())));
+            return Err(Error::Install(format!(
+                "atomarer Tausch {} ⇄ {} fehlgeschlagen: {e}",
+                a.display(),
+                b.display()
+            )));
         }
         Ok(())
     }
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::ffi::OsStrExt;
-        let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| std::io::Error::other("Pfad enthält NUL"));
+        let c = |p: &Path| {
+            std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| std::io::Error::other("Pfad enthält NUL"))
+        };
         let (ca, cb) = (c(a).ctx("Tauschen", a)?, c(b).ctx("Tauschen", b)?);
         // SAFETY: gültige C-Strings; renameat2(RENAME_EXCHANGE) tauscht atomar (ab Linux 3.15).
-        let r = unsafe { libc::renameat2(libc::AT_FDCWD, ca.as_ptr(), libc::AT_FDCWD, cb.as_ptr(), libc::RENAME_EXCHANGE) };
+        let r =
+            unsafe { libc::renameat2(libc::AT_FDCWD, ca.as_ptr(), libc::AT_FDCWD, cb.as_ptr(), libc::RENAME_EXCHANGE) };
         if r == 0 {
             return Ok(());
         }
@@ -343,7 +352,10 @@ mod tests {
 
     #[test]
     fn exe_to_bundle() {
-        assert_eq!(bundle_of_exe(Path::new("/Applications/Demo.app/Contents/MacOS/demo")), Some(PathBuf::from("/Applications/Demo.app")));
+        assert_eq!(
+            bundle_of_exe(Path::new("/Applications/Demo.app/Contents/MacOS/demo")),
+            Some(PathBuf::from("/Applications/Demo.app"))
+        );
         assert_eq!(bundle_of_exe(Path::new("/usr/local/bin/demo")), None);
         assert_eq!(sibling(Path::new("/A/Demo.app"), ".velt-new"), PathBuf::from("/A/Demo.app.velt-new"));
     }

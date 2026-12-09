@@ -109,11 +109,7 @@ pub fn button_primary(lbl: &str) -> Element {
     let lbl = p.as_deref().unwrap_or(lbl);
     let t = theme();
     let hover = t.primary.fade(0.88);
-    button_base(lbl)
-        .bg(t.primary)
-        .color(t.primary_foreground)
-        .shadows(t.shadow_xs())
-        .hover(move |v| v.bg(hover))
+    button_base(lbl).bg(t.primary).color(t.primary_foreground).shadows(t.shadow_xs()).hover(move |v| v.bg(hover))
 }
 
 /// Standard-Button (shadcn `outline` – clean, universell einsetzbar).
@@ -147,10 +143,7 @@ pub fn button_secondary(lbl: &str) -> Element {
     let lbl = p.as_deref().unwrap_or(lbl);
     let t = theme();
     let hover = t.secondary_hover();
-    button_base(lbl)
-        .bg(t.secondary)
-        .color(t.secondary_foreground)
-        .hover(move |v| v.bg(hover))
+    button_base(lbl).bg(t.secondary).color(t.secondary_foreground).hover(move |v| v.bg(hover))
 }
 
 /// shadcn `ghost` Button (transparent, Hover-Fläche `bg-accent`).
@@ -160,10 +153,7 @@ pub fn button_ghost(lbl: &str) -> Element {
     let lbl = p.as_deref().unwrap_or(lbl);
     let t = theme();
     let (hover, txt) = (t.accent, t.accent_foreground);
-    button_base(lbl)
-        .bg(Color::TRANSPARENT)
-        .color(t.muted_foreground)
-        .hover(move |v| v.bg(hover).color(txt))
+    button_base(lbl).bg(Color::TRANSPARENT).color(t.muted_foreground).hover(move |v| v.bg(hover).color(txt))
 }
 
 /// shadcn `destructive` Button (`bg-destructive text-destructive-foreground`).
@@ -308,10 +298,7 @@ pub fn toggle(on: Signal<bool>) -> Element {
     let v = on.get();
     let track_off = t.switch_track();
     let knob = if v { t.primary_foreground } else { Color::WHITE };
-    let knob_shadow = [
-        Shadow::new(Color::rgba(0.0, 0.0, 0.0, 0.22), 0.0, 1.0, 3.0, 0.0),
-        Shadow::NONE,
-    ];
+    let knob_shadow = [Shadow::new(Color::rgba(0.0, 0.0, 0.0, 0.22), 0.0, 1.0, 3.0, 0.0), Shadow::NONE];
     row()
         .size(38.0, 22.0)
         .p(2.0)
@@ -325,12 +312,7 @@ pub fn toggle(on: Signal<bool>) -> Element {
         .aria_checked(v)
         .focused(move |v| v.ring(2.0, t.ring.fade(0.45)))
         .child(
-            div()
-                .size(18.0, 18.0)
-                .rounded_full()
-                .bg(knob)
-                .shadows(knob_shadow)
-                .animate_layout(Spring::new(0.28, 0.78)),
+            div().size(18.0, 18.0).rounded_full().bg(knob).shadows(knob_shadow).animate_layout(Spring::new(0.28, 0.78)),
         )
 }
 
@@ -396,19 +378,15 @@ pub fn slider(value: Signal<f32>) -> Element {
                 .child(div().h(5.0).w_pct(v).rounded_full().bg(t.primary).animate_layout(Spring::INTERACTIVE)),
         )
         .child(
-            row()
-                .w_full()
-                .pr(K)
-                .child(div().w_pct(v).h(1.0).animate_layout(Spring::INTERACTIVE))
-                .child(
-                    div()
-                        .size(K, K)
-                        .rounded_full()
-                        .bg(t.background)
-                        .border(1.5, t.primary)
-                        .shadows(t.shadow_sm())
-                        .animate_layout(Spring::INTERACTIVE),
-                ),
+            row().w_full().pr(K).child(div().w_pct(v).h(1.0).animate_layout(Spring::INTERACTIVE)).child(
+                div()
+                    .size(K, K)
+                    .rounded_full()
+                    .bg(t.background)
+                    .border(1.5, t.primary)
+                    .shadows(t.shadow_sm())
+                    .animate_layout(Spring::INTERACTIVE),
+            ),
         )
 }
 
@@ -421,19 +399,16 @@ pub fn segmented(options: &[&str], selected: Signal<usize>) -> Element {
     let cell_w = (longest * 7.2 + 28.0).max(68.0);
     let pill = t.surface_pill();
     let pill_border = t.border.fade(t.dark_t);
-    let indicator = row()
-        .h_full()
-        .child(div().w(cell_w * sel as f32).animate_layout(Spring::new(0.28, 0.84)))
-        .child(
-            div()
-                .w(cell_w)
-                .h_full()
-                .squircle(t.radius_sm().max(5.0))
-                .bg(pill)
-                .hairline(pill_border)
-                .shadows(t.shadow_xs())
-                .animate_layout(Spring::new(0.28, 0.84)),
-        );
+    let indicator = row().h_full().child(div().w(cell_w * sel as f32).animate_layout(Spring::new(0.28, 0.84))).child(
+        div()
+            .w(cell_w)
+            .h_full()
+            .squircle(t.radius_sm().max(5.0))
+            .bg(pill)
+            .hairline(pill_border)
+            .shadows(t.shadow_xs())
+            .animate_layout(Spring::new(0.28, 0.84)),
+    );
     let labels = row().h_full().children(options.iter().enumerate().map(|(i, o)| {
         let active = i == sel;
         stack()
@@ -444,13 +419,11 @@ pub fn segmented(options: &[&str], selected: Signal<usize>) -> Element {
             .on_click(move |_| selected.set(i))
             .role(crate::a11y::Role::Tab)
             .aria_selected(active)
-            .child(
-                text(*o)
-                    .font_size(12.5)
-                    .medium()
-                    .nowrap()
-                    .color(if active { t.foreground } else { t.muted_foreground }),
-            )
+            .child(text(*o).font_size(12.5).medium().nowrap().color(if active {
+                t.foreground
+            } else {
+                t.muted_foreground
+            }))
     }));
     stack()
         .h(34.0)
@@ -560,14 +533,7 @@ pub fn progress(value: f32) -> Element {
         .aria_range(value.clamp(0.0, 1.0), 0.0, 1.0)
         .aria_value(format!("{:.0} %", value.clamp(0.0, 1.0) * 100.0))
         .clip()
-        .child(
-            div()
-                .h_full()
-                .w_pct(value.clamp(0.0, 1.0))
-                .rounded_full()
-                .bg(t.primary)
-                .animate_layout(Spring::SMOOTH),
-        )
+        .child(div().h_full().w_pct(value.clamp(0.0, 1.0)).rounded_full().bg(t.primary).animate_layout(Spring::SMOOTH))
 }
 
 /// Pulsierender Lade-Platzhalter (shadcn Skeleton).
@@ -869,9 +835,7 @@ pub fn popover(open: Signal<bool>, trigger: Element, placement: Placement, conte
         .opaque()
         .enter(Enter { opacity: 0.0, scale: 0.96, offset: Point::new(0.0, 4.0) })
         .child(content);
-    stack()
-        .child(trigger)
-        .child_if(open.get(), || anchored_portal(placement, 6.0, panel))
+    stack().child(trigger).child_if(open.get(), || anchored_portal(placement, 6.0, panel))
 }
 
 /// shadcn Dialog mit konfigurierbarer Breite – sanfter Backdrop-Scrim, erhabene Fläche,
@@ -915,7 +879,12 @@ pub fn dialog_with_width(
                 .items_start()
                 .gap(12.0)
                 .child(card_header(title_text, description).grow(1.0))
-                .child(icon_button_vec(Icon::X).size(28.0, 28.0).aria_label("Schließen").on_click(move |_| open.set(false))),
+                .child(
+                    icon_button_vec(Icon::X)
+                        .size(28.0, 28.0)
+                        .aria_label("Schließen")
+                        .on_click(move |_| open.set(false)),
+                ),
         )
         .child(content)
         .child(footer);
@@ -942,13 +911,7 @@ pub fn dialog_with_width(
 
 /// shadcn Dialog über `viewport_portal` (zentriert, Backdrop, ESC- & Klick-Schließen).
 #[track_caller]
-pub fn dialog(
-    open: Signal<bool>,
-    title_text: &str,
-    description: &str,
-    content: Element,
-    footer: Element,
-) -> Element {
+pub fn dialog(open: Signal<bool>, title_text: &str, description: &str, content: Element, footer: Element) -> Element {
     let loc = Location::caller();
     let pt = hot::str_at(loc, "dialog", 1);
     let pd = hot::str_at(loc, "dialog", 2);
@@ -985,19 +948,16 @@ pub fn theme_switcher_width(cell_w: f32) -> Element {
     let pill = t.surface_pill();
     let pill_border = t.border.fade(t.dark_t);
 
-    let indicator = row()
-        .h_full()
-        .child(div().w(cell_w * idx as f32).animate_layout(Spring::new(0.26, 0.86)))
-        .child(
-            div()
-                .w(cell_w)
-                .h_full()
-                .squircle(t.radius_sm().max(5.0))
-                .bg(pill)
-                .hairline(pill_border)
-                .shadows(t.shadow_xs())
-                .animate_layout(Spring::new(0.26, 0.86)),
-        );
+    let indicator = row().h_full().child(div().w(cell_w * idx as f32).animate_layout(Spring::new(0.26, 0.86))).child(
+        div()
+            .w(cell_w)
+            .h_full()
+            .squircle(t.radius_sm().max(5.0))
+            .bg(pill)
+            .hairline(pill_border)
+            .shadows(t.shadow_xs())
+            .animate_layout(Spring::new(0.26, 0.86)),
+    );
 
     let labels = row().h_full().children(modes.into_iter().map(|(m, ic, lbl)| {
         let active = m == mode;
@@ -1211,12 +1171,7 @@ pub fn split_h(right_width: Signal<f32>, min_right: f32, max_right: f32, left: E
         })
         .child(div().w(0.5).h_full().bg(t.border));
 
-    row()
-        .full()
-        .items_stretch()
-        .child(left.grow(1.0).h_full())
-        .child(handle)
-        .child(right.w(rw).h_full())
+    row().full().items_stretch().child(left.grow(1.0).h_full()).child(handle).child(right.w(rw).h_full())
 }
 
 /// Ziehbare vertikale Zweiteilung (oben flexibel, unten per Drag skalierbar).
@@ -1237,12 +1192,7 @@ pub fn split_v(bottom_height: Signal<f32>, min_bottom: f32, max_bottom: f32, top
         })
         .child(div().h(0.5).w_full().bg(t.border));
 
-    col()
-        .full()
-        .items_stretch()
-        .child(top.grow(1.0).w_full())
-        .child(handle)
-        .child(bottom.h(bh).w_full())
+    col().full().items_stretch().child(top.grow(1.0).w_full()).child(handle).child(bottom.h(bh).w_full())
 }
 
 /// Eigenständiges shadcn Select-Dropdown (Zustand per `use_state`, Portal-Overlay).
@@ -1321,7 +1271,11 @@ pub fn accordion(title_text: &str, content: Element) -> Element {
                 .on_click(move |_| open.toggle())
                 .aria_expanded(is_open)
                 .child(text(title_text).font_size(13.5).medium())
-                .child(icon(if is_open { Icon::ChevronDown } else { Icon::ChevronRight }).icon_size(14.0).color(t.muted_foreground)),
+                .child(
+                    icon(if is_open { Icon::ChevronDown } else { Icon::ChevronRight })
+                        .icon_size(14.0)
+                        .color(t.muted_foreground),
+                ),
         )
         .child_if(is_open, || div().pb(12.0).px(4.0).enter(Enter::FADE).child(content))
 }

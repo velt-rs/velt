@@ -131,7 +131,8 @@ pub enum BaseColor {
 }
 
 impl BaseColor {
-    pub const ALL: [BaseColor; 5] = [BaseColor::Neutral, BaseColor::Zinc, BaseColor::Slate, BaseColor::Stone, BaseColor::Gray];
+    pub const ALL: [BaseColor; 5] =
+        [BaseColor::Neutral, BaseColor::Zinc, BaseColor::Slate, BaseColor::Stone, BaseColor::Gray];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -383,7 +384,11 @@ impl Theme {
         let Some(c) = palette(name, shade) else { return self };
         let light_fg = matches!(name, "yellow" | "amber" | "lime");
         self.primary = c;
-        self.primary_foreground = if light_fg { Color::oklch(0.2, 0.03, c.to_oklch()[2]) } else { Color::oklch(0.985, 0.01, c.to_oklch()[2]) };
+        self.primary_foreground = if light_fg {
+            Color::oklch(0.2, 0.03, c.to_oklch()[2])
+        } else {
+            Color::oklch(0.985, 0.01, c.to_oklch()[2])
+        };
         self.ring = c;
         self.sidebar_primary = c;
         self.sidebar_primary_foreground = self.primary_foreground;
@@ -938,11 +943,7 @@ pub fn set_system_dark(dark: bool) {
     let next = THEME.with(|t| {
         let mut s = t.borrow_mut();
         s.system_dark = dark;
-        if s.mode == ThemeMode::System {
-            Some(build_theme_for(&s, dark))
-        } else {
-            None
-        }
+        if s.mode == ThemeMode::System { Some(build_theme_for(&s, dark)) } else { None }
     });
     if let Some(th) = next {
         set_theme(th);
@@ -954,11 +955,7 @@ pub fn set_system_dark_instant(dark: bool) {
     let next = THEME.with(|t| {
         let mut s = t.borrow_mut();
         s.system_dark = dark;
-        if s.mode == ThemeMode::System {
-            Some(build_theme_for(&s, dark))
-        } else {
-            None
-        }
+        if s.mode == ThemeMode::System { Some(build_theme_for(&s, dark)) } else { None }
     });
     if let Some(th) = next {
         set_theme_instant(th);
@@ -995,7 +992,8 @@ pub fn is_dark() -> bool {
 /// Automatisch aktiv mit der Umgebungsvariable `VELT_THEME_FILE=theme.css`.
 pub fn watch_theme_file(path: impl Into<PathBuf>) {
     THEME.with(|t| {
-        t.borrow_mut().watch = Some(Watch { path: path.into(), modified: None, next_check: Instant::now(), last_error: None });
+        t.borrow_mut().watch =
+            Some(Watch { path: path.into(), modified: None, next_check: Instant::now(), last_error: None });
     });
     crate::ui::request_frame();
 }
@@ -1039,7 +1037,9 @@ pub(crate) fn poll_theme_file(now: Instant) -> Option<Instant> {
                         let recipe_css = css.clone();
                         THEME.with(|t| {
                             let mut s = t.borrow_mut();
-                            s.recipe = Some(Rc::new(move |d| Theme::from_css(&recipe_css, d).unwrap_or_else(|_| Theme::neutral(d))));
+                            s.recipe = Some(Rc::new(move |d| {
+                                Theme::from_css(&recipe_css, d).unwrap_or_else(|_| Theme::neutral(d))
+                            }));
                             if let Some(w) = &mut s.watch {
                                 w.last_error = None;
                             }

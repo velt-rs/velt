@@ -69,7 +69,8 @@ impl A11y {
     /// Muss vor dem ersten `set_visible(true)` laufen.
     #[cfg(not(target_os = "macos"))]
     pub fn new(event_loop: &winit::event_loop::ActiveEventLoop, window: &Window) -> Option<A11y> {
-        let adapter = accesskit_winit::Adapter::with_direct_handlers(event_loop, window, Activation, Actions, Deactivation);
+        let adapter =
+            accesskit_winit::Adapter::with_direct_handlers(event_loop, window, Activation, Actions, Deactivation);
         Some(A11y { adapter, last: None })
     }
 

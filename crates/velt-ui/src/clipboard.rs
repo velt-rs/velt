@@ -27,7 +27,9 @@ pub fn set(s: &str) {
     use std::process::{Command, Stdio};
 
     let try_cmd = |bin: &str, args: &[&str]| -> bool {
-        let Ok(mut child) = Command::new(bin).args(args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else {
+        let Ok(mut child) =
+            Command::new(bin).args(args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+        else {
             return false;
         };
         if let Some(mut stdin) = child.stdin.take()

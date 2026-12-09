@@ -14,29 +14,27 @@ fn main() {
     App::new(move |_cx| {
         vstack![
             titlebar_spacer(),
-            col()
-                .tw("w-full flex-1 items-center justify-center p-6")
-                .child(
-                    card_box![
-                        card_header("Velt Counter", "Reines Rust, shadcn/ui + Zero-Compile Live-Patch."),
-                        col()
-                            .tw("items-center py-4 gap-2")
-                            .child(text(count).font_size(64.0).bold().tabular().tracking(-0.04))
-                            .child(badge_secondary("0 % CPU im Leerlauf")),
-                        separator(),
-                        hstack![
-                            button_outline("Zurücksetzen").on_click(count.set_to(0)),
-                            spacer(),
-                            button_ghost("Dialog testen").on_click(dialog_open.set_to(true)),
-                            button_secondary("−1").on_click(count.dec()),
-                            button_primary("+1").on_click(count.inc()),
-                        ]
-                        .w_full()
-                        .gap(8.0)
-                        .pt(2.0),
+            col().tw("w-full flex-1 items-center justify-center p-6").child(
+                card_box![
+                    card_header("Velt Counter", "Reines Rust, shadcn/ui + Zero-Compile Live-Patch."),
+                    col()
+                        .tw("items-center py-4 gap-2")
+                        .child(text(count).font_size(64.0).bold().tabular().tracking(-0.04))
+                        .child(badge_secondary("0 % CPU im Leerlauf")),
+                    separator(),
+                    hstack![
+                        button_outline("Zurücksetzen").on_click(count.set_to(0)),
+                        spacer(),
+                        button_ghost("Dialog testen").on_click(dialog_open.set_to(true)),
+                        button_secondary("−1").on_click(count.dec()),
+                        button_primary("+1").on_click(count.inc()),
                     ]
-                    .w(420.0),
-                ),
+                    .w_full()
+                    .gap(8.0)
+                    .pt(2.0),
+                ]
+                .w(420.0),
+            ),
             dialog(
                 dialog_open,
                 "Live-Patch Testdialog",

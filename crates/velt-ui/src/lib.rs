@@ -45,10 +45,11 @@ pub use kit::{
 };
 
 pub use component::{memo, state_count, use_id, use_state, with_key};
+pub use element::{
+    Element, Enter, Handlers, IntoText, canvas, col, div, grid, row, scroll, spacer, stack, text, virtual_list,
+};
 pub use form::{Form, Rule, form_valid, use_form, validate};
 pub use i18n::{format_number, locale, set_locale, tr, tr_n};
-pub use router::Router;
-pub use element::{Element, Enter, Handlers, IntoText, canvas, col, div, grid, row, scroll, spacer, stack, text, virtual_list};
 pub use icons::{Icon, IconSpec, icon};
 pub use image::{DecodedImage, ImageFit, ImageSpec, MAX_IMAGE_PX, decode_image, image_bytes, image_file, image_rgba};
 pub use input::{
@@ -56,6 +57,7 @@ pub use input::{
 };
 pub use overlay::{Anchor, Placement, PortalSpec, anchored_portal, point_portal, portal, viewport_portal};
 pub use paint::CanvasCx;
+pub use router::Router;
 pub use style::{
     Align, Background, Cursor, Direction, Effect, Glass, HAIRLINE, Inset, Justify, LayoutStyle, Length, Shadow,
     TextProps, TextTransform, Visual, sides,
@@ -76,10 +78,7 @@ mod hot_registry_tests {
     /// sonst meldet `velt dev` „neu bauen“ für eine Änderung, die eigentlich live ginge.
     #[test]
     fn every_hot_call_site_is_registered() {
-        let sources = [
-            include_str!("element.rs"),
-            include_str!("widgets.rs"),
-        ];
+        let sources = [include_str!("element.rs"), include_str!("widgets.rs")];
         let mut missing = Vec::new();
         for src in sources {
             for (marker, is_str) in [("hot::str_at(", true), ("hot::f32_at(", false)] {
@@ -88,7 +87,13 @@ mod hot_registry_tests {
                     let rest = &part[q0 + 1..];
                     let Some(q1) = rest.find('"') else { continue };
                     let func = &rest[..q1];
-                    let idx: u8 = rest[q1 + 1..].trim_start_matches([',', ' ']).chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap_or(255);
+                    let idx: u8 = rest[q1 + 1..]
+                        .trim_start_matches([',', ' '])
+                        .chars()
+                        .take_while(|c| c.is_ascii_digit())
+                        .collect::<String>()
+                        .parse()
+                        .unwrap_or(255);
                     if !velt_core::hot::is_patchable(func, idx, is_str) {
                         missing.push(format!("{func}#{idx}"));
                     }

@@ -526,11 +526,7 @@ pub fn cmd_add(args: &[String]) -> Result<(), String> {
         if crates.is_empty() {
             return Err("Bitte Crate-Name nach `--crate` angeben".into());
         }
-        let status = Command::new("cargo")
-            .arg("add")
-            .args(&crates)
-            .status()
-            .map_err(|e| format!("cargo add: {e}"))?;
+        let status = Command::new("cargo").arg("add").args(&crates).status().map_err(|e| format!("cargo add: {e}"))?;
         if !status.success() {
             return Err("cargo add fehlgeschlagen".into());
         }
@@ -555,7 +551,9 @@ pub fn cmd_add(args: &[String]) -> Result<(), String> {
     let mut pkgs: Vec<&'static PackageSpec> = Vec::new();
     for name in &names {
         let pkg = find_package(name).ok_or_else(|| {
-            format!("Unbekanntes Paket '{name}'. Alle Pakete: `velt list` oder Cargo-Crate mit `velt add --crate {name}`.")
+            format!(
+                "Unbekanntes Paket '{name}'. Alle Pakete: `velt list` oder Cargo-Crate mit `velt add --crate {name}`."
+            )
         })?;
         if !pkgs.iter().any(|p| p.id == pkg.id) {
             pkgs.push(pkg);
@@ -921,7 +919,8 @@ fn add_velt_features(src: &str, feats: &[&str]) -> FeatureEdit {
         if t.starts_with('[') {
             section = t.trim_matches(['[', ']']).replace([' ', '"', '\'', '\t'], "");
             if section == "dependencies.velt" || section.ends_with(".dependencies.velt") {
-                return edit_velt_table(&lines, i, feats).unwrap_or_else(|| manual("`[dependencies.velt]` nicht eindeutig"));
+                return edit_velt_table(&lines, i, feats)
+                    .unwrap_or_else(|| manual("`[dependencies.velt]` nicht eindeutig"));
             }
             continue;
         }
@@ -1028,15 +1027,13 @@ fn edit_features_array(s: &str, feats: &[&str]) -> Option<Option<String>> {
     }
     let close = open + s[open..].find(']')?;
     let inner = &s[open + 1..close];
-    let present: Vec<String> = inner
-        .split(',')
-        .map(|x| x.trim().trim_matches(['"', '\'']).to_string())
-        .filter(|x| !x.is_empty())
-        .collect();
+    let present: Vec<String> =
+        inner.split(',').map(|x| x.trim().trim_matches(['"', '\'']).to_string()).filter(|x| !x.is_empty()).collect();
     if present.iter().any(|p| p == "full") {
         return Some(None);
     }
-    let missing: Vec<String> = feats.iter().filter(|f| !present.iter().any(|p| p == *f)).map(|f| format!("\"{f}\"")).collect();
+    let missing: Vec<String> =
+        feats.iter().filter(|f| !present.iter().any(|p| p == *f)).map(|f| format!("\"{f}\"")).collect();
     if missing.is_empty() {
         return Some(None);
     }
@@ -1052,14 +1049,17 @@ fn edit_features_array(s: &str, feats: &[&str]) -> Option<Option<String>> {
 /// `[dependencies.velt]`-Tabelle ab Zeile `header`: vorhandenes `features = [...]` ergänzen
 /// oder direkt unter der Überschrift eine neue Zeile einfügen.
 fn edit_velt_table(lines: &[&str], header: usize, feats: &[&str]) -> Option<FeatureEdit> {
-    let end = lines[header + 1..].iter().position(|l| l.trim().starts_with('[')).map_or(lines.len(), |p| header + 1 + p);
+    let end =
+        lines[header + 1..].iter().position(|l| l.trim().starts_with('[')).map_or(lines.len(), |p| header + 1 + p);
     for i in header + 1..end {
         let (body, _) = split_comment(lines[i]);
         if body.trim_start().starts_with("features") {
             let edited = edit_features_array(lines[i], feats)?;
             return Some(match edited {
                 None => FeatureEdit::Unchanged,
-                Some(new_line) => FeatureEdit::Changed(format!("{}{}{}", lines[..i].concat(), new_line, lines[i + 1..].concat())),
+                Some(new_line) => {
+                    FeatureEdit::Changed(format!("{}{}{}", lines[..i].concat(), new_line, lines[i + 1..].concat()))
+                }
             });
         }
     }
@@ -1091,7 +1091,10 @@ fn ensure_velt_features(root: &Path, need_cloud: bool, need_updater: bool, need_
         FeatureEdit::Unchanged => {}
         FeatureEdit::Changed(new_src) => match write_file(&cargo_path, new_src.as_bytes()) {
             Ok(()) => println!("  ✓ Cargo.toml: velt-Features ({}) aktiviert", feats.join(", ")),
-            Err(e) => eprintln!("  ⚠ Cargo.toml nicht geändert ({e}) – bitte velt-Features ({}) selbst aktivieren", feats.join(", ")),
+            Err(e) => eprintln!(
+                "  ⚠ Cargo.toml nicht geändert ({e}) – bitte velt-Features ({}) selbst aktivieren",
+                feats.join(", ")
+            ),
         },
         FeatureEdit::Manual(hint) => eprintln!("  ⚠ Cargo.toml: {hint}"),
     }
@@ -1133,13 +1136,17 @@ pub fn cmd_docs(args: &[String]) -> Result<(), String> {
     println!("velt docs – KI- & Entwickler-Referenz\n");
     let mut matched = 0;
     for (k, body) in sections {
-        if q.as_ref().is_none_or(|needle| k.contains(needle.as_str()) || body.to_lowercase().contains(needle.as_str())) {
+        if q.as_ref().is_none_or(|needle| k.contains(needle.as_str()) || body.to_lowercase().contains(needle.as_str()))
+        {
             println!("{body}\n");
             matched += 1;
         }
     }
     if matched == 0 {
-        println!("Kein Treffer für '{}'. Themen: layout, theme, chart, modal, updater, cloud, ai", q.unwrap_or_default());
+        println!(
+            "Kein Treffer für '{}'. Themen: layout, theme, chart, modal, updater, cloud, ai",
+            q.unwrap_or_default()
+        );
     }
     Ok(())
 }
@@ -1463,7 +1470,8 @@ mod tests {
     fn mod_rs_only_gets_appended() {
         let p = Project::new("modrs");
         fs::create_dir_all(p.path("src/components")).unwrap();
-        let custom = "// Eigene Module\npub mod mine;\npub use mine::Foo;\n#[cfg(test)] mod testhilfe;\npub(crate) mod intern;";
+        let custom =
+            "// Eigene Module\npub mod mine;\npub use mine::Foo;\n#[cfg(test)] mod testhilfe;\npub(crate) mod intern;";
         fs::write(p.path("src/components/mod.rs"), custom).unwrap();
         fs::write(p.path("src/components/helper.rs"), "// nicht deklariert, soll es auch bleiben\n").unwrap();
         let r = p.add(&["analytics", "kanban"], false);
@@ -1514,12 +1522,18 @@ mod tests {
             format!("{head}velt={{path=\"x\",features=[\"updater\", \"cloud\"]}}{tail}")
         );
         assert_eq!(
-            changed(&format!("{head}velt = {{ version = \"0.1\", default-features = false, features = [] }}{tail}"), &["cloud"]),
+            changed(
+                &format!("{head}velt = {{ version = \"0.1\", default-features = false, features = [] }}{tail}"),
+                &["cloud"]
+            ),
             format!("{head}velt = {{ version = \"0.1\", default-features = false, features = [\"cloud\"] }}{tail}")
         );
         // CRLF bleibt CRLF, Rest der Datei byte-gleich.
         let crlf = "[dependencies]\r\nvelt = { workspace = true }\r\nserde = \"1\"\r\n";
-        assert_eq!(changed(crlf, &["cloud"]), "[dependencies]\r\nvelt = { workspace = true, features = [\"cloud\"] }\r\nserde = \"1\"\r\n");
+        assert_eq!(
+            changed(crlf, &["cloud"]),
+            "[dependencies]\r\nvelt = { workspace = true, features = [\"cloud\"] }\r\nserde = \"1\"\r\n"
+        );
         // Tabellen-Form.
         assert_eq!(
             changed("[dependencies.velt]\npath = \"../velt\"\n", &["cloud"]),
@@ -1537,7 +1551,10 @@ mod tests {
         assert_eq!(add_velt_features(full, &["cloud", "updater"]), FeatureEdit::Unchanged);
         let has = "[dependencies]\nvelt = { path = \"x\", features = [\"cloud\"] }\n";
         assert_eq!(add_velt_features(has, &["cloud"]), FeatureEdit::Unchanged);
-        assert!(matches!(add_velt_features("[dependencies]\nvelt.workspace = true\n", &["cloud"]), FeatureEdit::Manual(_)));
+        assert!(matches!(
+            add_velt_features("[dependencies]\nvelt.workspace = true\n", &["cloud"]),
+            FeatureEdit::Manual(_)
+        ));
         assert!(matches!(add_velt_features("[dependencies]\nserde = \"1\"\n", &["cloud"]), FeatureEdit::Manual(_)));
         assert!(matches!(
             add_velt_features("[dependencies]\nvelt = { path = \"x\", features = [\n] }\n", &["cloud"]),

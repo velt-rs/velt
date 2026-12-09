@@ -5,8 +5,8 @@
 //! Glyphen werden einmal gerastert und landen im GPU-Atlas des Renderers.
 
 use cosmic_text::{
-    Align, Attrs, Buffer, CacheKey, Family, FeatureTag, FontFeatures, FontSystem, LayoutGlyph, Metrics, Shaping,
-    Style, SwashCache, SwashContent, Weight, Wrap, fontdb,
+    Align, Attrs, Buffer, CacheKey, Family, FeatureTag, FontFeatures, FontSystem, LayoutGlyph, Metrics, Shaping, Style,
+    SwashCache, SwashContent, Weight, Wrap, fontdb,
 };
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -169,7 +169,8 @@ impl TextLayout {
                 break;
             }
         }
-        let x = x.unwrap_or_else(|| self.glyphs[line.glyphs.clone()].last().map(|g| g.glyph.x + g.glyph.w).unwrap_or(0.0));
+        let x =
+            x.unwrap_or_else(|| self.glyphs[line.glyphs.clone()].last().map(|g| g.glyph.x + g.glyph.w).unwrap_or(0.0));
         (x, line.top, line.height)
     }
 
@@ -344,7 +345,12 @@ impl TextSystem {
             first_family(db, &["SFNS.ttf"], &["Segoe UI", "Inter", "Noto Sans", "DejaVu Sans"], "sans-serif"),
             first_family(db, &["SFNSRounded.ttf"], &["Segoe UI", "Nunito", "Noto Sans"], "sans-serif"),
             first_family(db, &["NewYork.ttf"], &["Georgia", "Noto Serif", "DejaVu Serif"], "serif"),
-            first_family(db, &["SFNSMono.ttf"], &["Menlo", "Cascadia Mono", "Consolas", "DejaVu Sans Mono"], "monospace"),
+            first_family(
+                db,
+                &["SFNSMono.ttf"],
+                &["Menlo", "Cascadia Mono", "Consolas", "DejaVu Sans Mono"],
+                "monospace",
+            ),
         ];
         Self {
             fonts,
@@ -387,9 +393,8 @@ impl TextSystem {
         let mut buffer = Buffer::new_empty(Metrics::new(style.size, line_h));
         buffer.set_size(max_width, None);
         buffer.set_wrap(if max_width.is_some() { Wrap::WordOrGlyph } else { Wrap::None });
-        let mut attrs = Attrs::new()
-            .family(Family::Name(&self.names[style.family as usize]))
-            .weight(Weight(style.weight));
+        let mut attrs =
+            Attrs::new().family(Family::Name(&self.names[style.family as usize])).weight(Weight(style.weight));
         if style.italic {
             attrs = attrs.style(Style::Italic);
         }
@@ -446,7 +451,11 @@ impl TextSystem {
                 width: run.line_w,
                 glyphs: start..glyphs.len(),
                 start: ls,
-                end: if para_end(run.line_i) == le || run.glyphs.is_empty() { para_end(run.line_i).max(ls) } else { le },
+                end: if para_end(run.line_i) == le || run.glyphs.is_empty() {
+                    para_end(run.line_i).max(ls)
+                } else {
+                    le
+                },
                 para_start: ps,
             });
             w = w.max(run.line_w);
@@ -455,12 +464,7 @@ impl TextSystem {
         if lines.is_empty() {
             h = line_h;
         }
-        let layout = Arc::new(TextLayout {
-            size: Size::new(w.ceil(), h.ceil()),
-            glyphs,
-            lines,
-            text_len: text.len(),
-        });
+        let layout = Arc::new(TextLayout { size: Size::new(w.ceil(), h.ceil()), glyphs, lines, text_len: text.len() });
         self.stats.shape_us += t.elapsed().as_micros() as u64;
         self.cache.insert(key, (layout.clone(), self.frame));
         layout
@@ -472,9 +476,7 @@ impl TextSystem {
         let (color, data) = match img.content {
             SwashContent::Mask => (false, img.data),
             SwashContent::Color => (true, img.data),
-            SwashContent::SubpixelMask => {
-                (false, img.data.chunks_exact(4).map(|p| p[0].max(p[1]).max(p[2])).collect())
-            }
+            SwashContent::SubpixelMask => (false, img.data.chunks_exact(4).map(|p| p[0].max(p[1]).max(p[2])).collect()),
         };
         Some(RasterGlyph {
             left: img.placement.left,

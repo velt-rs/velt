@@ -21,7 +21,8 @@ pub fn breadcrumb(items: &[&str], on_select: impl Fn(usize) + 'static) -> Elemen
     let t = theme();
     let n = items.len();
     let f: Rc<dyn Fn(usize)> = Rc::new(on_select);
-    let shown: Vec<Option<usize>> = if n > 4 { vec![Some(0), None, Some(n - 2), Some(n - 1)] } else { (0..n).map(Some).collect() };
+    let shown: Vec<Option<usize>> =
+        if n > 4 { vec![Some(0), None, Some(n - 2), Some(n - 1)] } else { (0..n).map(Some).collect() };
     let mut r = row().gap(6.0).items_center().name("Breadcrumb");
     for (k, slot) in shown.iter().enumerate() {
         if k > 0 {
@@ -117,7 +118,11 @@ pub fn pagination(page: Signal<usize>, total: usize) -> Element {
     let total = total.max(1);
     let cur = page.get().clamp(1, total);
     let prev = page_button(
-        row().gap(4.0).items_center().child(icon(Icon::ChevronLeft).icon_size(14.0)).child(text("Zurück").font_size(13.0).medium()),
+        row()
+            .gap(4.0)
+            .items_center()
+            .child(icon(Icon::ChevronLeft).icon_size(14.0))
+            .child(text("Zurück").font_size(13.0).medium()),
         false,
         cur > 1,
         t,
@@ -126,7 +131,11 @@ pub fn pagination(page: Signal<usize>, total: usize) -> Element {
     .pr(10.0)
     .on_click(move |_| page.set(cur.saturating_sub(1).max(1)));
     let next = page_button(
-        row().gap(4.0).items_center().child(text("Weiter").font_size(13.0).medium()).child(icon(Icon::ChevronRight).icon_size(14.0)),
+        row()
+            .gap(4.0)
+            .items_center()
+            .child(text("Weiter").font_size(13.0).medium())
+            .child(icon(Icon::ChevronRight).icon_size(14.0)),
         false,
         cur < total,
         t,
@@ -139,10 +148,17 @@ pub fn pagination(page: Signal<usize>, total: usize) -> Element {
         .items_center()
         .name("Pagination")
         .child(prev)
-        .children(page_items(cur, total).into_iter().map(|it| match it {
-            PageItem::Gap => stack().square(32.0).center().child(icon(Icon::MoreHorizontal).icon_size(15.0).color(t.muted_foreground)),
-            PageItem::Page(p) => page_button(text(p.to_string()).font_size(13.0).medium().tabular(), p == cur, true, t)
-                .on_click(move |_| page.set(p)),
+        .children(page_items(cur, total).into_iter().map(|it| {
+            match it {
+                PageItem::Gap => stack()
+                    .square(32.0)
+                    .center()
+                    .child(icon(Icon::MoreHorizontal).icon_size(15.0).color(t.muted_foreground)),
+                PageItem::Page(p) => {
+                    page_button(text(p.to_string()).font_size(13.0).medium().tabular(), p == cur, true, t)
+                        .on_click(move |_| page.set(p))
+                }
+            }
         }))
         .child(next)
 }
@@ -152,12 +168,7 @@ pub fn pagination(page: Signal<usize>, total: usize) -> Element {
 fn step_circle(i: usize, current: usize, t: Theme) -> Element {
     let done = i < current;
     let active = i == current;
-    let c = stack()
-        .square(26.0)
-        .rounded_full()
-        .center()
-        .transition(Spring::SNAPPY)
-        .name("Step");
+    let c = stack().square(26.0).rounded_full().center().transition(Spring::SNAPPY).name("Step");
     if done {
         c.bg(t.primary)
             .border(HAIRLINE, t.primary)
@@ -193,22 +204,18 @@ pub fn steps_detailed(items: &[(&str, &str)], current: usize) -> Element {
         }
         let upcoming = i > current;
         r = r.child(
-            row()
-                .gap(9.0)
-                .items_center()
-                .child(step_circle(i, current, t))
-                .child(
-                    col()
-                        .gap(1.0)
-                        .child(
-                            text(*title_text)
-                                .font_size(13.0)
-                                .medium()
-                                .color(if upcoming { t.muted_foreground } else { t.foreground })
-                                .nowrap(),
-                        )
-                        .child_if(!desc.is_empty(), || text(*desc).font_size(11.5).color(t.muted_foreground).nowrap()),
-                ),
+            row().gap(9.0).items_center().child(step_circle(i, current, t)).child(
+                col()
+                    .gap(1.0)
+                    .child(
+                        text(*title_text)
+                            .font_size(13.0)
+                            .medium()
+                            .color(if upcoming { t.muted_foreground } else { t.foreground })
+                            .nowrap(),
+                    )
+                    .child_if(!desc.is_empty(), || text(*desc).font_size(11.5).color(t.muted_foreground).nowrap()),
+            ),
         );
     }
     r
@@ -266,8 +273,17 @@ impl TreeNode {
 }
 
 /// Sichtbare Zeile: (Tiefe, Knoten, Eltern-ID).
-pub(crate) fn visible_rows<'a>(nodes: &'a [TreeNode], open: &HashSet<String>) -> Vec<(usize, &'a TreeNode, Option<&'a str>)> {
-    fn walk<'a>(ns: &'a [TreeNode], depth: usize, parent: Option<&'a str>, open: &HashSet<String>, out: &mut Vec<(usize, &'a TreeNode, Option<&'a str>)>) {
+pub(crate) fn visible_rows<'a>(
+    nodes: &'a [TreeNode],
+    open: &HashSet<String>,
+) -> Vec<(usize, &'a TreeNode, Option<&'a str>)> {
+    fn walk<'a>(
+        ns: &'a [TreeNode],
+        depth: usize,
+        parent: Option<&'a str>,
+        open: &HashSet<String>,
+        out: &mut Vec<(usize, &'a TreeNode, Option<&'a str>)>,
+    ) {
         for n in ns {
             out.push((depth, n, parent));
             if n.is_folder() && open.contains(&n.id) {
@@ -362,7 +378,12 @@ pub fn tree_view(nodes: &[TreeNode], selected: Signal<Option<String>>) -> Elemen
 
     let nav: Rc<Vec<NavRow>> = Rc::new(
         rows.iter()
-            .map(|(_, n, p)| NavRow { id: n.id.clone(), folder: n.is_folder(), open: open_set.contains(&n.id), parent: p.map(str::to_string) })
+            .map(|(_, n, p)| NavRow {
+                id: n.id.clone(),
+                folder: n.is_folder(),
+                open: open_set.contains(&n.id),
+                parent: p.map(str::to_string),
+            })
             .collect(),
     );
     let toggle = move |id: &str| {
@@ -383,18 +404,13 @@ pub fn tree_view(nodes: &[TreeNode], selected: Signal<Option<String>>) -> Elemen
             let id = n.id.clone();
             let lead = match n.icon {
                 Some(ic) => icon(ic).icon_size(15.0).color(t.muted_foreground),
-                None if folder => glyph(if is_open { Glyph::FolderOpen } else { Glyph::Folder }, 15.0, t.muted_foreground),
+                None if folder => {
+                    glyph(if is_open { Glyph::FolderOpen } else { Glyph::Folder }, 15.0, t.muted_foreground)
+                }
                 None => glyph(Glyph::File, 15.0, t.muted_foreground),
             };
-            let guides = (0..depth).map(|d| {
-                div()
-                    .absolute()
-                    .left(PAD + d as f32 * INDENT + 6.5)
-                    .top(0.0)
-                    .bottom(0.0)
-                    .w(0.5)
-                    .bg(t.border)
-            });
+            let guides = (0..depth)
+                .map(|d| div().absolute().left(PAD + d as f32 * INDENT + 6.5).top(0.0).bottom(0.0).w(0.5).bg(t.border));
             let r = row()
                 .key(n.id.as_str())
                 .h(28.0)
@@ -417,11 +433,15 @@ pub fn tree_view(nodes: &[TreeNode], selected: Signal<Option<String>>) -> Elemen
                 })
                 .children(guides)
                 .child(stack().square(14.0).center().child_if(folder, || {
-                    icon(if is_open { Icon::ChevronDown } else { Icon::ChevronRight }).icon_size(13.0).color(t.muted_foreground)
+                    icon(if is_open { Icon::ChevronDown } else { Icon::ChevronRight })
+                        .icon_size(13.0)
+                        .color(t.muted_foreground)
                 }))
                 .child(lead)
                 .child(text(n.label.clone()).font_size(13.0).truncate().grow(1.0))
-                .child_opt(n.badge.clone().map(|b| text(b).font_size(11.0).medium().color(t.muted_foreground).nowrap()));
+                .child_opt(
+                    n.badge.clone().map(|b| text(b).font_size(11.0).medium().color(t.muted_foreground).nowrap()),
+                );
             focus_ring(r, t)
         })
         .collect();
@@ -504,7 +524,12 @@ mod tests {
         initially_open(&nodes, &mut open);
         let nav: Vec<NavRow> = visible_rows(&nodes, &open)
             .iter()
-            .map(|(_, n, p)| NavRow { id: n.id.clone(), folder: n.is_folder(), open: open.contains(&n.id), parent: p.map(str::to_string) })
+            .map(|(_, n, p)| NavRow {
+                id: n.id.clone(),
+                folder: n.is_folder(),
+                open: open.contains(&n.id),
+                parent: p.map(str::to_string),
+            })
             .collect();
         let sel = |m: Option<TreeMove>| m.and_then(|m| m.select);
         assert_eq!(sel(tree_key(&nav, None, &Key::Down)), Some("src".into()));
@@ -515,7 +540,11 @@ mod tests {
         assert_eq!(m.toggle.as_deref(), Some("kit"), "→ klappt zu Ordner auf");
         let m = tree_key(&nav, Some("src"), &Key::Left).unwrap();
         assert_eq!(m.toggle.as_deref(), Some("src"), "← klappt offenen Ordner zu");
-        assert_eq!(sel(tree_key(&nav, Some("src"), &Key::Right)), Some("main".into()), "→ auf offenem Ordner → erstes Kind");
+        assert_eq!(
+            sel(tree_key(&nav, Some("src"), &Key::Right)),
+            Some("main".into()),
+            "→ auf offenem Ordner → erstes Kind"
+        );
         assert!(tree_key(&nav, Some("main"), &Key::Enter).is_none(), "Enter auf Datei tut nichts");
     }
 }

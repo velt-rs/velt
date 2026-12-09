@@ -86,7 +86,12 @@ impl Default for Clip {
 pub enum Fill {
     Solid(Color),
     /// Linearer Verlauf zwischen zwei Punkten (physische Pixel), in OKLab gemischt.
-    Linear { from: Point, to: Point, start: Color, end: Color },
+    Linear {
+        from: Point,
+        to: Point,
+        start: Color,
+        end: Color,
+    },
 }
 
 impl From<Color> for Fill {
@@ -170,12 +175,9 @@ impl Scene {
         let (clip_r, clip_rad) = clip.pack();
         let (color, color2, grad, flags) = match fill {
             Fill::Solid(c) => (c.to_array(), [0.0; 4], [0.0; 4], 0),
-            Fill::Linear { from, to, start, end } => (
-                start.to_premul_oklab(),
-                end.to_premul_oklab(),
-                [from.x, from.y, to.x, to.y],
-                FLAG_GRADIENT,
-            ),
+            Fill::Linear { from, to, start, end } => {
+                (start.to_premul_oklab(), end.to_premul_oklab(), [from.x, from.y, to.x, to.y], FLAG_GRADIENT)
+            }
         };
         let transparent_fill = matches!(fill, Fill::Solid(c) if c.a <= 0.0);
         if transparent_fill && (border_width <= 0.0 || border.a <= 0.0) {

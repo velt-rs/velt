@@ -812,7 +812,8 @@ mod tests {
 
     #[test]
     fn parses_shadcn_and_tailwind_classes() {
-        let el = div().tw("flex items-center justify-between gap-2 p-4 rounded-lg border bg-card text-sm font-medium shadow-sm");
+        let el = div()
+            .tw("flex items-center justify-between gap-2 p-4 rounded-lg border bg-card text-sm font-medium shadow-sm");
         assert_eq!(el.layout.direction, Direction::Row);
         assert_eq!(el.layout.gap, 8.0);
         assert_eq!(el.layout.padding.left, 16.0);

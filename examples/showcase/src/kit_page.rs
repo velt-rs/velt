@@ -12,7 +12,10 @@ const FRAMEWORKS: [&str; 10] =
 
 fn kit_open(what: &str) -> bool {
     let args: Vec<String> = std::env::args().collect();
-    args.iter().position(|a| a == "--kit-open").and_then(|i| args.get(i + 1)).is_some_and(|v| v.split(',').any(|w| w == what))
+    args.iter()
+        .position(|a| a == "--kit-open")
+        .and_then(|i| args.get(i + 1))
+        .is_some_and(|v| v.split(',').any(|w| w == what))
 }
 
 fn demo_card(title_text: &str, description: &str) -> Element {
@@ -308,7 +311,10 @@ fn menu_items(last: Signal<String>, show_grid: Signal<bool>) -> Vec<MenuEntry> {
         MenuEntry::item("Kopieren").icon(Icon::Copy).shortcut("⌘C").on_select(pick("Kopieren")),
         MenuEntry::item("Einfügen").icon(Icon::Layers).shortcut("⌘V").disabled(true),
         MenuEntry::separator(),
-        MenuEntry::item("Raster anzeigen").checked(show_grid.get()).shortcut("⌘'").on_select(move || show_grid.toggle()),
+        MenuEntry::item("Raster anzeigen")
+            .checked(show_grid.get())
+            .shortcut("⌘'")
+            .on_select(move || show_grid.toggle()),
         MenuEntry::item("Im Browser öffnen").icon(Icon::ExternalLink).on_select(pick("Im Browser öffnen")),
         MenuEntry::separator(),
         MenuEntry::item("Löschen").glyph(Glyph::Trash).shortcut("⌫").destructive().on_select(pick("Löschen")),
@@ -338,12 +344,10 @@ fn menus_card(ctx_at: Signal<Option<Point>>, last: Signal<String>, show_grid: Si
             row()
                 .gap(10.0)
                 .items_center()
-                .child(
-                    dropdown_menu(
-                        button_outline_icon(Icon::MoreHorizontal, "Optionen").test_id("kit-dropdown"),
-                        menu_items(last, show_grid),
-                    ),
-                )
+                .child(dropdown_menu(
+                    button_outline_icon(Icon::MoreHorizontal, "Optionen").test_id("kit-dropdown"),
+                    menu_items(last, show_grid),
+                ))
                 .child(caption(format!("Zuletzt: {}", last.get()))),
         )
 }
@@ -365,7 +369,11 @@ fn tree_card(sel: Signal<Option<String>>) -> Element {
         .child(
             TreeNode::new("crates", "crates")
                 .expanded(true)
-                .child(TreeNode::new("core", "velt-core").child(TreeNode::new("signal", "signal.rs")).child(TreeNode::new("color", "color.rs")))
+                .child(
+                    TreeNode::new("core", "velt-core")
+                        .child(TreeNode::new("signal", "signal.rs"))
+                        .child(TreeNode::new("color", "color.rs")),
+                )
                 .child(
                     TreeNode::new("ui", "velt-ui")
                         .expanded(true)
@@ -380,7 +388,10 @@ fn tree_card(sel: Signal<Option<String>>) -> Element {
                         .child(TreeNode::new("widgets", "widgets.rs").badge("M")),
                 ),
         )
-        .child(TreeNode::new("examples", "examples").child(TreeNode::new("showcase", "showcase").child(TreeNode::new("main", "main.rs"))))
+        .child(
+            TreeNode::new("examples", "examples")
+                .child(TreeNode::new("showcase", "showcase").child(TreeNode::new("main", "main.rs"))),
+        )
         .child(TreeNode::new("cargo", "Cargo.toml").icon(Icon::Settings))];
     demo_card("Tree View", "Auf-/Zuklappen, Einrückungslinien, Auswahl – ←→↑↓ nach Klick.")
         .child(tree_view(&nodes, sel))
@@ -389,7 +400,12 @@ fn tree_card(sel: Signal<Option<String>>) -> Element {
 
 fn nav_card(step: Signal<usize>, page: Signal<usize>) -> Element {
     let cur = step.get();
-    let wizard = [("Konto", "E-Mail & Passwort"), ("Profil", "Name & Avatar"), ("Team", "Mitglieder einladen"), ("Fertig", "Alles bereit")];
+    let wizard = [
+        ("Konto", "E-Mail & Passwort"),
+        ("Profil", "Name & Avatar"),
+        ("Team", "Mitglieder einladen"),
+        ("Fertig", "Alles bereit"),
+    ];
     let last = wizard.len();
     demo_card("Navigation", "Breadcrumb mit Kürzung, Wizard-Schritte und Pagination mit Lücken.")
         .child(breadcrumb(&["Start", "Projekte", "Velt", "Komponenten", "Kit"], |i| {
@@ -401,9 +417,17 @@ fn nav_card(step: Signal<usize>, page: Signal<usize>) -> Element {
             row()
                 .gap(8.0)
                 .items_center()
-                .child(caption(if cur >= last { "Alle Schritte erledigt 🎉".to_string() } else { format!("Schritt {} von {}", cur + 1, last) }))
+                .child(caption(if cur >= last {
+                    "Alle Schritte erledigt 🎉".to_string()
+                } else {
+                    format!("Schritt {} von {}", cur + 1, last)
+                }))
                 .child(spacer())
-                .child(button_outline("Zurück").disabled(cur == 0).on_click(move |_| step.update(|s| *s = s.saturating_sub(1))))
+                .child(
+                    button_outline("Zurück")
+                        .disabled(cur == 0)
+                        .on_click(move |_| step.update(|s| *s = s.saturating_sub(1))),
+                )
                 .child(
                     button_primary(if cur + 1 >= last { "Abschließen" } else { "Weiter" })
                         .disabled(cur >= last)
@@ -424,25 +448,26 @@ fn nav_card(step: Signal<usize>, page: Signal<usize>) -> Element {
 
 fn overlays_card(sheet_open: Signal<bool>, left_open: Signal<bool>, drawer_open: Signal<bool>) -> Element {
     let t = theme();
-    let profile = row()
-        .gap(12.0)
-        .items_start()
-        .child(avatar("VE", 262.0, 40.0))
-        .child(
-            col()
-                .gap(4.0)
-                .grow(1.0)
-                .child(text("@velt").font_size(13.5).semibold())
-                .child(text("GPU-native UI für Rust – kein WebView, 120 Hz, 0 % CPU im Leerlauf.").font_size(12.5).line_height(1.45).color(t.muted_foreground))
-                .child(
-                    row()
-                        .gap(6.0)
-                        .items_center()
-                        .pt(2.0)
-                        .child(glyph(Glyph::Calendar, 13.0, t.muted_foreground))
-                        .child(caption("Dabei seit Dezember 2026")),
-                ),
-        );
+    let profile = row().gap(12.0).items_start().child(avatar("VE", 262.0, 40.0)).child(
+        col()
+            .gap(4.0)
+            .grow(1.0)
+            .child(text("@velt").font_size(13.5).semibold())
+            .child(
+                text("GPU-native UI für Rust – kein WebView, 120 Hz, 0 % CPU im Leerlauf.")
+                    .font_size(12.5)
+                    .line_height(1.45)
+                    .color(t.muted_foreground),
+            )
+            .child(
+                row()
+                    .gap(6.0)
+                    .items_center()
+                    .pt(2.0)
+                    .child(glyph(Glyph::Calendar, 13.0, t.muted_foreground))
+                    .child(caption("Dabei seit Dezember 2026")),
+            ),
+    );
     let hover = t.foreground.fade(0.7);
     let link = row()
         .color(t.foreground)
@@ -470,5 +495,9 @@ fn overlays_card(sheet_open: Signal<bool>, left_open: Signal<bool>, drawer_open:
                 .child(hover_card(link, profile))
                 .child(text("– Maus drüber halten.").font_size(13.0).color(t.muted_foreground)),
         )
-        .child(alert(Icon::Info, "Hinweis", "Overlays sind Portale: sie liegen über allem und kennen kein Eltern-Clipping."))
+        .child(alert(
+            Icon::Info,
+            "Hinweis",
+            "Overlays sind Portale: sie liegen über allem und kennen kein Eltern-Clipping.",
+        ))
 }

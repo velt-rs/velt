@@ -727,7 +727,14 @@ pub fn diff_file(rel_path: &str, baseline: &str, edited: &str) -> DiffResult {
                 if !is_patchable(&func, arg_idx, false) {
                     return DiffResult::NeedsRebuild;
                 }
-                patches.push(PatchEntry { file: file.clone(), line, col, func, arg_idx, value: PatchValue::Float(val) });
+                patches.push(PatchEntry {
+                    file: file.clone(),
+                    line,
+                    col,
+                    func,
+                    arg_idx,
+                    value: PatchValue::Float(val),
+                });
             }
             TokKind::Str => {
                 if b.decoded == e.decoded {
@@ -816,8 +823,22 @@ fn dialog(open: Signal<bool>) -> Element {
     #[test]
     fn encode_decode_roundtrip() {
         let entries = vec![
-            PatchEntry { file: "src/main.rs".into(), line: 12, col: 9, func: "gap".into(), arg_idx: 0, value: PatchValue::Float(18.5) },
-            PatchEntry { file: "src/main.rs".into(), line: 15, col: 14, func: "text".into(), arg_idx: 0, value: PatchValue::Str("Zeile 1\tA\nZeile 2".into()) },
+            PatchEntry {
+                file: "src/main.rs".into(),
+                line: 12,
+                col: 9,
+                func: "gap".into(),
+                arg_idx: 0,
+                value: PatchValue::Float(18.5),
+            },
+            PatchEntry {
+                file: "src/main.rs".into(),
+                line: 15,
+                col: 14,
+                func: "text".into(),
+                arg_idx: 0,
+                value: PatchValue::Str("Zeile 1\tA\nZeile 2".into()),
+            },
         ];
         let enc = encode_patches(&entries);
         let dec = decode_patches(&enc);

@@ -6,12 +6,19 @@ fn main() {
         ("blur.wgsl", include_str!("../src/shaders/blur.wgsl")),
     ] {
         match naga::front::wgsl::parse_str(src) {
-            Err(e) => { eprintln!("{}", e.emit_to_string_with_path(src, name)); std::process::exit(1); }
+            Err(e) => {
+                eprintln!("{}", e.emit_to_string_with_path(src, name));
+                std::process::exit(1);
+            }
             Ok(module) => {
-                let mut v = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all());
+                let mut v =
+                    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all());
                 match v.validate(&module) {
                     Ok(_) => println!("{name}: OK"),
-                    Err(e) => { eprintln!("{name}: {}", e.emit_to_string(src)); std::process::exit(1); }
+                    Err(e) => {
+                        eprintln!("{name}: {}", e.emit_to_string(src));
+                        std::process::exit(1);
+                    }
                 }
             }
         }

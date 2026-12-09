@@ -66,7 +66,13 @@ impl Transport {
     }
 }
 
-fn copy_limited(r: &mut dyn Read, w: &mut dyn Write, limit: u64, url: &str, progress: &mut dyn FnMut(u64)) -> Result<u64> {
+fn copy_limited(
+    r: &mut dyn Read,
+    w: &mut dyn Write,
+    limit: u64,
+    url: &str,
+    progress: &mut dyn FnMut(u64),
+) -> Result<u64> {
     let mut buf = vec![0u8; 128 * 1024];
     let mut total = 0u64;
     loop {

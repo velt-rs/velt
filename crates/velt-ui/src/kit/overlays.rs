@@ -89,7 +89,14 @@ const SHEET_EXIT: Duration = Duration::from_millis(300);
 
 /// Modales Seitenpanel (shadcn Sheet): Backdrop, Esc & Klick daneben schließen, fährt weich ein und aus.
 #[track_caller]
-pub fn sheet(open: Signal<bool>, side: SheetSide, title_text: &str, description: &str, content: Element, footer: Element) -> Element {
+pub fn sheet(
+    open: Signal<bool>,
+    side: SheetSide,
+    title_text: &str,
+    description: &str,
+    content: Element,
+    footer: Element,
+) -> Element {
     let size = if matches!(side, SheetSide::Left | SheetSide::Right) { 400.0 } else { 0.0 };
     sheet_impl(open, side, size, false, title_text, description, content, footer)
 }
@@ -159,7 +166,9 @@ fn sheet_impl(
                     text(description).font_size(13.0).line_height(1.45).color(t.muted_foreground)
                 }),
         )
-        .child_if(!handle, || ghost_square(28.0, icon(Icon::X).icon_size(15.0), t).tooltip("Schließen").on_click(move |_| open.set(false)));
+        .child_if(!handle, || {
+            ghost_square(28.0, icon(Icon::X).icon_size(15.0), t).tooltip("Schließen").on_click(move |_| open.set(false))
+        });
 
     let inner = col()
         .gap(18.0)
@@ -190,7 +199,13 @@ fn sheet_impl(
         SheetSide::Bottom => panel.w_full().border_t(HAIRLINE, t.elevated_border()).when(size > 0.0, |p| p.h(size)),
     };
     if handle {
-        panel = panel.child(row().w_full().pt(10.0).justify_center().child(div().w(44.0).h(5.0).rounded_full().bg(t.muted_foreground.fade(0.3))));
+        panel = panel.child(
+            row()
+                .w_full()
+                .pt(10.0)
+                .justify_center()
+                .child(div().w(44.0).h(5.0).rounded_full().bg(t.muted_foreground.fade(0.3))),
+        );
     }
     panel = panel.child(inner);
 
@@ -206,17 +221,13 @@ fn sheet_impl(
     .enter(Enter::FADE)
     .child(panel);
     if !leaving {
-        layer = layer
-            .opaque()
-            .cursor(Cursor::Default)
-            .on_press(move |_| open.set(false))
-            .on_key(move |k| {
-                if k.key == Key::Escape {
-                    open.set(false);
-                    return true;
-                }
-                false
-            });
+        layer = layer.opaque().cursor(Cursor::Default).on_press(move |_| open.set(false)).on_key(move |k| {
+            if k.key == Key::Escape {
+                open.set(false);
+                return true;
+            }
+            false
+        });
     }
     viewport_portal(no_tab(layer))
 }

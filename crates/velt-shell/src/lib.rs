@@ -6,8 +6,8 @@
 //! - Kein Event, keine Animation → kein Frame (0 % CPU im Leerlauf).
 //! - Headless-Modus für Screenshots & visuelle Tests: `--screenshot out.png`.
 
-use std::sync::{Arc, Mutex, OnceLock};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
@@ -17,11 +17,11 @@ use velt_core::{Point, Size};
 use velt_render::{Renderer, Scene, wgpu};
 use velt_text::TextSystem;
 use velt_text::cosmic_text::fontdb;
+#[cfg(not(target_os = "macos"))]
+use velt_ui::WindowMetrics;
 use velt_ui::{
     Cursor, Cx, Element, FrameStats, Key, KeyEvent, Modifiers, MouseButton, ScrollPhase, Theme, Ui, WindowAction,
 };
-#[cfg(not(target_os = "macos"))]
-use velt_ui::WindowMetrics;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, MouseScrollDelta, TouchPhase, WindowEvent};
@@ -325,10 +325,9 @@ impl PreGpu {
         }))
         .ok()?;
         bg_step("[bg] request_adapter");
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("velt"),
-            ..Default::default()
-        }))
+        let (device, queue) = pollster::block_on(
+            adapter.request_device(&wgpu::DeviceDescriptor { label: Some("velt"), ..Default::default() }),
+        )
         .ok()?;
         bg_step("[bg] request_device");
         let renderer = Renderer::new(&device, &queue, wgpu::TextureFormat::Bgra8Unorm);
@@ -362,10 +361,9 @@ impl Gpu {
                 ..Default::default()
             }))
             .expect("Keine passende GPU gefunden");
-            let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-                label: Some("velt"),
-                ..Default::default()
-            }))
+            let (device, queue) = pollster::block_on(
+                adapter.request_device(&wgpu::DeviceDescriptor { label: Some("velt"), ..Default::default() }),
+            )
             .expect("GPU-Device");
             (instance, surface, adapter, device, queue, None)
         };
@@ -378,7 +376,8 @@ impl Gpu {
             .copied()
             .find(|f| matches!(f, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm))
             .unwrap_or(caps.formats[0]);
-        let mut config = surface.get_default_config(&adapter, size.width.max(1), size.height.max(1)).expect("Surface-Config");
+        let mut config =
+            surface.get_default_config(&adapter, size.width.max(1), size.height.max(1)).expect("Surface-Config");
         config.format = format;
         config.present_mode = if std::env::var_os("VELT_NO_VSYNC").is_some() {
             wgpu::PresentMode::AutoNoVsync
@@ -463,7 +462,8 @@ impl Bench {
         cpu.sort_by(|a, b| a.total_cmp(b));
         let pct = |p: f32| cpu[((n - 1) as f32 * p) as usize];
         let avg = |f: fn(&FrameStats) -> f32| self.samples.iter().map(f).sum::<f32>() / n as f32;
-        let mut gaps: Vec<f32> = self.stamps.windows(2).map(|w| w[1].duration_since(w[0]).as_secs_f32() * 1000.0).collect();
+        let mut gaps: Vec<f32> =
+            self.stamps.windows(2).map(|w| w[1].duration_since(w[0]).as_secs_f32() * 1000.0).collect();
         gaps.sort_by(|a, b| a.total_cmp(b));
         let last = self.samples[n - 1];
         eprintln!("──────── velt bench ────────────────────────────────────────");
@@ -919,29 +919,29 @@ impl ApplicationHandler<UserEvent> for Runner {
             }
             WindowEvent::ModifiersChanged(m) => {
                 let s = m.state();
-                self.modifiers = Modifiers { shift: s.shift_key(), ctrl: s.control_key(), alt: s.alt_key(), cmd: s.super_key() };
+                self.modifiers =
+                    Modifiers { shift: s.shift_key(), ctrl: s.control_key(), alt: s.alt_key(), cmd: s.super_key() };
                 if let Some(ui) = &mut self.ui {
                     ui.modifiers_changed(self.modifiers);
                 }
             }
-            WindowEvent::KeyboardInput { event, is_synthetic: false, .. }
-                if event.state == ElementState::Pressed => {
-                    let ke = map_key(&event, self.modifiers);
-                    if self.modifiers.primary() && (ke.is_char("q") || ke.is_char("w")) {
-                        el.exit();
-                        return;
-                    }
-                    if self.modifiers.cmd && self.modifiers.ctrl && ke.is_char("f") {
-                        #[cfg(target_os = "macos")]
-                        if let Some(w) = &self.window {
-                            macos::toggle_fullscreen(w);
-                        }
-                        return;
-                    }
-                    if let Some(ui) = &mut self.ui {
-                        ui.key(ke);
-                    }
+            WindowEvent::KeyboardInput { event, is_synthetic: false, .. } if event.state == ElementState::Pressed => {
+                let ke = map_key(&event, self.modifiers);
+                if self.modifiers.primary() && (ke.is_char("q") || ke.is_char("w")) {
+                    el.exit();
+                    return;
                 }
+                if self.modifiers.cmd && self.modifiers.ctrl && ke.is_char("f") {
+                    #[cfg(target_os = "macos")]
+                    if let Some(w) = &self.window {
+                        macos::toggle_fullscreen(w);
+                    }
+                    return;
+                }
+                if let Some(ui) = &mut self.ui {
+                    ui.key(ke);
+                }
+            }
             WindowEvent::Ime(winit::event::Ime::Commit(s)) => {
                 if let Some(ui) = &mut self.ui {
                     ui.ime_commit(&s);
@@ -973,14 +973,15 @@ impl ApplicationHandler<UserEvent> for Runner {
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         if let (Some(rx), Some(ui)) = (&self.full_fonts, &mut self.ui)
-            && let Ok(db) = rx.try_recv() {
-                let t = Instant::now();
-                ui.merge_fonts(db);
-                self.full_fonts = None;
-                if self.trace {
-                    eprintln!("velt trace: Fallback-Schriften eingemischt in {:.2} ms", t.elapsed().as_secs_f32() * 1000.0);
-                }
+            && let Ok(db) = rx.try_recv()
+        {
+            let t = Instant::now();
+            ui.merge_fonts(db);
+            self.full_fonts = None;
+            if self.trace {
+                eprintln!("velt trace: Fallback-Schriften eingemischt in {:.2} ms", t.elapsed().as_secs_f32() * 1000.0);
             }
+        }
         if self.last_live_resize {
             self.sync_live_resize();
         }

@@ -82,11 +82,7 @@ pub fn smooth_points(pts: &[Point], subdivisions: usize) -> Vec<Point> {
 }
 
 fn format_num(v: f32) -> String {
-    if v.abs() >= 100.0 || (v - v.round()).abs() < 0.05 {
-        format!("{v:.0}")
-    } else {
-        format!("{v:.1}")
-    }
+    if v.abs() >= 100.0 || (v - v.round()).abs() < 0.05 { format!("{v:.0}") } else { format!("{v:.1}") }
 }
 
 fn chart_pts(vals: &[f32], w: f32, h: f32, max_v: f32, pad_x: f32, pad_top: f32, pad_bot: f32) -> Vec<Point> {
@@ -125,11 +121,7 @@ pub fn area_chart(series: &[(&str, &[f32])], labels: &[&str], height: f32) -> El
     let hover_idx: Signal<Option<usize>> = crate::component::use_state(|| None);
     let t = theme();
     let max_len = series.iter().map(|(_, v)| v.len()).max().unwrap_or(0).max(labels.len());
-    let max_val = series
-        .iter()
-        .flat_map(|(_, v)| v.iter().copied())
-        .fold(1e-3f32, f32::max)
-        * 1.08;
+    let max_val = series.iter().flat_map(|(_, v)| v.iter().copied()).fold(1e-3f32, f32::max) * 1.08;
     let owned_series: Vec<(String, Vec<f32>, Color)> = series
         .iter()
         .enumerate()
@@ -157,11 +149,8 @@ pub fn area_chart(series: &[(&str, &[f32])], labels: &[&str], height: f32) -> El
                 .child(caption(format!("{name}: {val_str}"))),
         );
     }
-    let hover_lbl = cur_hover
-        .and_then(|idx| lbl_owned.get(idx))
-        .cloned()
-        .or_else(|| lbl_owned.last().cloned())
-        .unwrap_or_default();
+    let hover_lbl =
+        cur_hover.and_then(|idx| lbl_owned.get(idx)).cloned().or_else(|| lbl_owned.last().cloned()).unwrap_or_default();
 
     let plot_series = owned_series.clone();
     let plot = canvas(move |c| {
@@ -237,11 +226,7 @@ pub fn area_chart(series: &[(&str, &[f32])], labels: &[&str], height: f32) -> El
         )
         .child(plot)
         .child_if(!shown_labels.is_empty(), || {
-            row()
-                .w_full()
-                .justify_between()
-                .px(4.0)
-                .children(shown_labels.into_iter().map(|l| caption(l)))
+            row().w_full().justify_between().px(4.0).children(shown_labels.into_iter().map(|l| caption(l)))
         })
 }
 
@@ -406,22 +391,10 @@ pub fn bar_chart(data: &[(&str, f32)], height: f32) -> Element {
         }
     });
 
-    col()
-        .w_full()
-        .gap(6.0)
-        .child(bars)
-        .child(
-            row()
-                .w_full()
-                .children(labels.into_iter().enumerate().map(|(i, l)| {
-                    let lbl = if cur_hover == Some(i) {
-                        format!("{l}: {}", format_num(data[i].1))
-                    } else {
-                        l
-                    };
-                    row().grow(1.0).justify_center().child(caption(lbl))
-                })),
-        )
+    col().w_full().gap(6.0).child(bars).child(row().w_full().children(labels.into_iter().enumerate().map(|(i, l)| {
+        let lbl = if cur_hover == Some(i) { format!("{l}: {}", format_num(data[i].1)) } else { l };
+        row().grow(1.0).justify_center().child(caption(lbl))
+    })))
 }
 
 #[cfg(test)]
@@ -430,12 +403,8 @@ mod tests {
 
     #[test]
     fn smooth_points_are_monotone_without_overshoot() {
-        let pts = vec![
-            Point::new(0.0, 100.0),
-            Point::new(50.0, 20.0),
-            Point::new(100.0, 20.0),
-            Point::new(150.0, 80.0),
-        ];
+        let pts =
+            vec![Point::new(0.0, 100.0), Point::new(50.0, 20.0), Point::new(100.0, 20.0), Point::new(150.0, 80.0)];
         let out = smooth_points(&pts, 8);
         assert_eq!(out.len(), 3 * 8 + 1);
         for p in &out {

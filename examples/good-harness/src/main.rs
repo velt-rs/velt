@@ -184,12 +184,7 @@ fn send_message(s: AppState, raw: String) {
     s.draft.set(String::new());
     s.threads.update(|list| {
         if let Some(th) = list.get_mut(idx) {
-            th.messages.push(Message {
-                from_user: true,
-                body: text_msg.clone(),
-                tools: vec![],
-                meta: "jetzt".into(),
-            });
+            th.messages.push(Message { from_user: true, body: text_msg.clone(), tools: vec![], meta: "jetzt".into() });
             th.running = true;
             th.time = "gerade".into();
         }
@@ -303,28 +298,19 @@ fn main() {
         cmd_query: Signal::new(String::new()),
         update_modal: Signal::new(open_modal),
         auto_update: Signal::new(true),
-        preview_update: Signal::new(if open_modal {
-            LocalUpdatePreview::Available
-        } else {
-            LocalUpdatePreview::Idle
-        }),
+        preview_update: Signal::new(if open_modal { LocalUpdatePreview::Available } else { LocalUpdatePreview::Idle }),
         toasts: Signal::new(Vec::new()),
         toast_seq: Signal::new(0),
     };
 
-    let mut app = App::new(move |cx| view(s, cx))
-        .title("Good Harness")
-        .size(1360.0, 860.0)
-        .min_size(720.0, 520.0);
+    let mut app = App::new(move |cx| view(s, cx)).title("Good Harness").size(1360.0, 860.0).min_size(720.0, 520.0);
     // Der öffentliche Schlüssel ist der Vertrauensanker: im Release fest einkompiliert
     // (`VELT_UPDATE_PUBKEY=… cargo build --release`); nur Debug-Builds lesen ihn zur Laufzeit.
     let pubkey = option_env!("VELT_UPDATE_PUBKEY")
         .map(String::from)
         .or_else(|| if cfg!(debug_assertions) { std::env::var("VELT_UPDATE_PUBKEY").ok() } else { None });
     if let (Ok(url), Some(pk)) = (std::env::var("VELT_UPDATE_URL"), pubkey) {
-        app = app
-            .updater("dev.velt.good-harness", "0.1.0", url, pk)
-            .auto_download_updates(false);
+        app = app.updater("dev.velt.good-harness", "0.1.0", url, pk).auto_download_updates(false);
     }
     if light || args.iter().any(|a| a == "--screenshot") {
         app = app.theme(Theme::zinc(!light));
@@ -492,19 +478,15 @@ fn sidebar(s: AppState, win: WindowMetrics) -> Element {
                 .child(
                     row()
                         .gap(6.0)
+                        .child(button_icon(Icon::Plus, "Neuer Chat").grow(1.0).test_id("new-chat").on_click(
+                            move |_| {
+                                os::haptic();
+                                new_thread(s);
+                            },
+                        ))
                         .child(
-                            button_icon(Icon::Plus, "Neuer Chat")
-                                .grow(1.0)
-                                .test_id("new-chat")
-                                .on_click(move |_| {
-                                    os::haptic();
-                                    new_thread(s);
-                                }),
-                        )
-                        .child(
-                            icon_button_outline(Icon::Layers)
-                                .tooltip("Projekt-Ordner öffnen (NSOpenPanel)")
-                                .on_click(move |_| {
+                            icon_button_outline(Icon::Layers).tooltip("Projekt-Ordner öffnen (NSOpenPanel)").on_click(
+                                move |_| {
                                     if let Some(dir) = os::pick_folder("Workspace-Ordner wählen") {
                                         let p = dir.display().to_string();
                                         s.git_files.set(read_git_status(&p));
@@ -512,58 +494,49 @@ fn sidebar(s: AppState, win: WindowMetrics) -> Element {
                                         os::haptic();
                                         push_toast(s, "Workspace geladen");
                                     }
-                                }),
+                                },
+                            ),
                         ),
                 ),
         )
-        .child(
-            col()
-                .px(12.0)
-                .pb(6.0)
-                .gap(4.0)
-                .child(label("CHATS").pl(6.0)),
-        )
-        .child(
-            scroll()
-                .grow(1.0)
-                .w_full()
-                .child(col().px(10.0).gap(3.0).w_full().children(threads.iter().enumerate().map(|(i, th)| {
-                    let is_act = i == active;
-                    let hover = t.sidebar_accent.fade(0.65);
-                    col()
-                        .key(th.id)
-                        .w_full()
-                        .px(10.0)
-                        .py(8.0)
-                        .gap(3.0)
-                        .squircle(t.radius_md().max(6.0))
-                        .bg(if is_act { t.sidebar_accent } else { Color::TRANSPARENT })
-                        .transition(Spring::SNAPPY)
-                        .hover(move |v| if is_act { v } else { v.bg(hover) })
-                        .cursor(Cursor::Pointer)
-                        .on_click(move |_| s.active_thread.set(i))
-                        .child(
-                            row()
-                                .gap(6.0)
-                                .items_center()
-                                .child_if(th.running, || div().size(7.0, 7.0).rounded_full().bg(t.success).pulse())
-                                .child(
-                                    text(th.title.clone())
-                                        .font_size(12.5)
-                                        .medium()
-                                        .truncate()
-                                        .grow(1.0)
-                                        .color(if is_act { t.sidebar_foreground } else { t.muted_foreground }),
-                                ),
-                        )
-                        .child(
-                            row()
-                                .justify_between()
-                                .child(text(th.workspace.clone()).mono().font_size(10.5).color(t.muted_foreground))
-                                .child(text(th.time.clone()).font_size(10.5).color(t.muted_foreground)),
-                        )
-                }))),
-        )
+        .child(col().px(12.0).pb(6.0).gap(4.0).child(label("CHATS").pl(6.0)))
+        .child(scroll().grow(1.0).w_full().child(col().px(10.0).gap(3.0).w_full().children(
+            threads.iter().enumerate().map(|(i, th)| {
+                let is_act = i == active;
+                let hover = t.sidebar_accent.fade(0.65);
+                col()
+                    .key(th.id)
+                    .w_full()
+                    .px(10.0)
+                    .py(8.0)
+                    .gap(3.0)
+                    .squircle(t.radius_md().max(6.0))
+                    .bg(if is_act { t.sidebar_accent } else { Color::TRANSPARENT })
+                    .transition(Spring::SNAPPY)
+                    .hover(move |v| if is_act { v } else { v.bg(hover) })
+                    .cursor(Cursor::Pointer)
+                    .on_click(move |_| s.active_thread.set(i))
+                    .child(
+                        row()
+                            .gap(6.0)
+                            .items_center()
+                            .child_if(th.running, || div().size(7.0, 7.0).rounded_full().bg(t.success).pulse())
+                            .child(
+                                text(th.title.clone()).font_size(12.5).medium().truncate().grow(1.0).color(if is_act {
+                                    t.sidebar_foreground
+                                } else {
+                                    t.muted_foreground
+                                }),
+                            ),
+                    )
+                    .child(
+                        row()
+                            .justify_between()
+                            .child(text(th.workspace.clone()).mono().font_size(10.5).color(t.muted_foreground))
+                            .child(text(th.time.clone()).font_size(10.5).color(t.muted_foreground)),
+                    )
+            }),
+        )))
         .child(separator())
         .child(
             col()
@@ -575,23 +548,21 @@ fn sidebar(s: AppState, win: WindowMetrics) -> Element {
                     row()
                         .justify_between()
                         .items_center()
-                        .child(
-                            row()
-                                .gap(4.0)
-                                .children([BaseColor::Zinc, BaseColor::Neutral, BaseColor::Slate].into_iter().map(|b| {
-                                    let active_b = base_color() == b;
-                                    row()
-                                        .h(22.0)
-                                        .px(7.0)
-                                        .center()
-                                        .squircle(5.0)
-                                        .bg(if active_b { t.sidebar_accent } else { Color::TRANSPARENT })
-                                        .color(if active_b { t.sidebar_foreground } else { t.muted_foreground })
-                                        .cursor(Cursor::Pointer)
-                                        .on_click(move |_| set_base_color(b))
-                                        .child(text(b.name()).font_size(10.5).medium().nowrap())
-                                })),
-                        )
+                        .child(row().gap(4.0).children(
+                            [BaseColor::Zinc, BaseColor::Neutral, BaseColor::Slate].into_iter().map(|b| {
+                                let active_b = base_color() == b;
+                                row()
+                                    .h(22.0)
+                                    .px(7.0)
+                                    .center()
+                                    .squircle(5.0)
+                                    .bg(if active_b { t.sidebar_accent } else { Color::TRANSPARENT })
+                                    .color(if active_b { t.sidebar_foreground } else { t.muted_foreground })
+                                    .cursor(Cursor::Pointer)
+                                    .on_click(move |_| set_base_color(b))
+                                    .child(text(b.name()).font_size(10.5).medium().nowrap())
+                            }),
+                        ))
                         .child(caption("⌘⇧L")),
                 ),
         )
@@ -616,10 +587,7 @@ fn main_pane(s: AppState, cx: &Cx, show_sidebar: bool, show_right: bool) -> Elem
     let model_idx = s.model_idx.get();
     let model_picker = popover(
         s.model_menu,
-        button_outline(&format!("{} ▾", MODELS[model_idx].0))
-            .h(30.0)
-            .px(10.0)
-            .on_click(move |_| s.model_menu.toggle()),
+        button_outline(&format!("{} ▾", MODELS[model_idx].0)).h(30.0).px(10.0).on_click(move |_| s.model_menu.toggle()),
         Placement::BottomEnd,
         col().w(220.0).children(MODELS.iter().enumerate().map(|(i, (name, sub))| {
             let sel = i == model_idx;
@@ -658,20 +626,18 @@ fn main_pane(s: AppState, cx: &Cx, show_sidebar: bool, show_right: bool) -> Elem
                 .on_click(move |_| s.sidebar_open.toggle()),
         )
         .child(
-            col()
-                .grow(1.0)
-                .child(text(title_str).font_size(13.5).semibold().truncate())
-                .child(row().gap(6.0).child(text(ws_str).mono().font_size(11.0).color(t.muted_foreground)).child(caption("· main"))),
+            col().grow(1.0).child(text(title_str).font_size(13.5).semibold().truncate()).child(
+                row()
+                    .gap(6.0)
+                    .child(text(ws_str).mono().font_size(11.0).color(t.muted_foreground))
+                    .child(caption("· main")),
+            ),
         )
         .child(model_picker)
-        .child(
-            icon_button_outline(Icon::Search)
-                .tooltip("Command Palette (⌘K)")
-                .on_click(move |_| {
-                    s.cmd_query.set(String::new());
-                    s.cmd_open.set(true);
-                }),
-        )
+        .child(icon_button_outline(Icon::Search).tooltip("Command Palette (⌘K)").on_click(move |_| {
+            s.cmd_query.set(String::new());
+            s.cmd_open.set(true);
+        }))
         .child(
             button_outline(if show_right { "Pane aus" } else { "Diff / Ops" })
                 .h(30.0)
@@ -683,26 +649,20 @@ fn main_pane(s: AppState, cx: &Cx, show_sidebar: bool, show_right: bool) -> Elem
                 }),
         )
         .child(
-            icon_button_outline(Icon::Terminal)
-                .tooltip("Velt GPU-Inspector (⌘⇧I)")
-                .on_click(|_| toggle_inspector()),
+            icon_button_outline(Icon::Terminal).tooltip("Velt GPU-Inspector (⌘⇧I)").on_click(|_| toggle_inspector()),
         );
 
     let messages = thread.map(|th| th.messages).unwrap_or_default();
-    let stream = scroll()
-        .grow(1.0)
-        .w_full()
-        .key(active)
-        .child(
-            col()
-                .w_full()
-                .max_w(780.0)
-                .mx_auto()
-                .px(24.0)
-                .py(20.0)
-                .gap(18.0)
-                .children(messages.into_iter().map(message_view)),
-        );
+    let stream = scroll().grow(1.0).w_full().key(active).child(
+        col()
+            .w_full()
+            .max_w(780.0)
+            .mx_auto()
+            .px(24.0)
+            .py(20.0)
+            .gap(18.0)
+            .children(messages.into_iter().map(message_view)),
+    );
 
     let composer = col()
         .w_full()
@@ -744,18 +704,14 @@ fn main_pane(s: AppState, cx: &Cx, show_sidebar: bool, show_right: bool) -> Elem
                         .w_full()
                         .justify_between()
                         .items_center()
-                        .child(
-                            row()
-                                .gap(6.0)
-                                .items_center()
-                                .child(badge_secondary(MODELS[model_idx].0))
-                                .child(caption(format!(
-                                    "SafeTop {:.0} pt · Ecken {:.0} pt · {:.2} ms/Frame",
-                                    win.safe_area.top,
-                                    win.corner_radius,
-                                    cx.stats().cpu_ms
-                                ))),
-                        )
+                        .child(row().gap(6.0).items_center().child(badge_secondary(MODELS[model_idx].0)).child(
+                            caption(format!(
+                                "SafeTop {:.0} pt · Ecken {:.0} pt · {:.2} ms/Frame",
+                                win.safe_area.top,
+                                win.corner_radius,
+                                cx.stats().cpu_ms
+                            )),
+                        ))
                         .child(
                             button_icon(Icon::ArrowRight, "Senden")
                                 .h(30.0)
@@ -764,13 +720,7 @@ fn main_pane(s: AppState, cx: &Cx, show_sidebar: bool, show_right: bool) -> Elem
                 ),
         );
 
-    col()
-        .grow(1.0)
-        .h_full()
-        .child(header)
-        .child(separator())
-        .child(stream)
-        .child(composer)
+    col().grow(1.0).h_full().child(header).child(separator()).child(stream).child(composer)
 }
 
 fn quick_chip(s: AppState, prompt: &'static str) -> Element {
@@ -794,21 +744,18 @@ fn quick_chip(s: AppState, prompt: &'static str) -> Element {
 fn message_view(m: Message) -> Element {
     let t = theme();
     if m.from_user {
-        return row()
-            .w_full()
-            .justify_end()
-            .child(
-                col()
-                    .max_w(560.0)
-                    .px(15.0)
-                    .py(11.0)
-                    .gap(4.0)
-                    .bg(t.secondary)
-                    .color(t.secondary_foreground)
-                    .squircle(t.radius_xl())
-                    .child(body(m.body))
-                    .child(row().justify_end().child(caption(m.meta))),
-            );
+        return row().w_full().justify_end().child(
+            col()
+                .max_w(560.0)
+                .px(15.0)
+                .py(11.0)
+                .gap(4.0)
+                .bg(t.secondary)
+                .color(t.secondary_foreground)
+                .squircle(t.radius_xl())
+                .child(body(m.body))
+                .child(row().justify_end().child(caption(m.meta))),
+        );
     }
     col()
         .w_full()
@@ -839,7 +786,11 @@ fn message_view(m: Message) -> Element {
                     .bg(t.card)
                     .squircle(t.radius_md())
                     .hairline(t.border)
-                    .child(icon(if st.ok { Icon::CheckCircle } else { Icon::AlertTriangle }).icon_size(13.5).color(if st.ok { t.success } else { t.destructive }))
+                    .child(
+                        icon(if st.ok { Icon::CheckCircle } else { Icon::AlertTriangle })
+                            .icon_size(13.5)
+                            .color(if st.ok { t.success } else { t.destructive }),
+                    )
                     .child(text(st.tool).mono().font_size(11.5).semibold().color(t.foreground).nowrap())
                     .child(text(st.summary).mono().font_size(11.5).color(t.muted_foreground).truncate().grow(1.0))
                     .child(text(st.duration).mono().font_size(10.5).tabular().color(t.muted_foreground).nowrap())
@@ -903,35 +854,28 @@ fn diff_tab(s: AppState, t: Theme) -> Element {
                 .child(text("macos.rs").mono().font_size(12.5).semibold())
                 .child(row().gap(6.0).child(badge("+340", t.success)).child(badge("-21", t.destructive))),
         )
-        .child(
-            col()
-                .w_full()
-                .py(8.0)
-                .bg(t.card)
-                .squircle(t.radius_lg())
-                .hairline(t.border)
-                .clip()
-                .children(lines.into_iter().map(|(sign, code)| {
-                    let bg = match sign {
-                        "+" => t.success.fade(0.11),
-                        "-" => t.destructive.fade(0.11),
-                        _ => Color::TRANSPARENT,
-                    };
-                    let fg = match sign {
-                        "+" => t.success,
-                        "-" => t.destructive,
-                        _ => t.muted_foreground,
-                    };
-                    row()
-                        .w_full()
-                        .px(10.0)
-                        .py(3.5)
-                        .gap(8.0)
-                        .bg(bg)
-                        .child(text(sign).mono().font_size(11.5).bold().color(fg).w(10.0))
-                        .child(text(code).mono().font_size(11.0).color(t.foreground).truncate())
-                })),
-        )
+        .child(col().w_full().py(8.0).bg(t.card).squircle(t.radius_lg()).hairline(t.border).clip().children(
+            lines.into_iter().map(|(sign, code)| {
+                let bg = match sign {
+                    "+" => t.success.fade(0.11),
+                    "-" => t.destructive.fade(0.11),
+                    _ => Color::TRANSPARENT,
+                };
+                let fg = match sign {
+                    "+" => t.success,
+                    "-" => t.destructive,
+                    _ => t.muted_foreground,
+                };
+                row()
+                    .w_full()
+                    .px(10.0)
+                    .py(3.5)
+                    .gap(8.0)
+                    .bg(bg)
+                    .child(text(sign).mono().font_size(11.5).bold().color(fg).w(10.0))
+                    .child(text(code).mono().font_size(11.0).color(t.foreground).truncate())
+            }),
+        ))
         .child(
             card()
                 .p(14.0)
@@ -1009,7 +953,9 @@ fn terminal_tab(t: Theme, win: WindowMetrics) -> Element {
             card()
                 .p(14.0)
                 .gap(7.0)
-                .child(row().justify_between().child(heading("macOS Fenster-Geometrie")).child(badge("Live", t.success)))
+                .child(
+                    row().justify_between().child(heading("macOS Fenster-Geometrie")).child(badge("Live", t.success)),
+                )
                 .child(kv_line(
                     "Traffic-Lights",
                     if win.window_controls.w > 0.5 {
@@ -1022,8 +968,18 @@ fn terminal_tab(t: Theme, win: WindowMetrics) -> Element {
                     },
                 ))
                 .child(kv_line("Fenster-Eckenradius", format!("{:.0} pt", win.corner_radius)))
-                .child(kv_line("SafeArea / Titelleiste", format!("{:.0} / {:.0} pt", win.safe_area.top, win.titlebar_height)))
-                .child(kv_line("Display / Bewegung", format!("{} Hz · {}", win.refresh_rate_hz, if win.reduce_motion { "Reduziert" } else { "Federn aktiv" }))),
+                .child(kv_line(
+                    "SafeArea / Titelleiste",
+                    format!("{:.0} / {:.0} pt", win.safe_area.top, win.titlebar_height),
+                ))
+                .child(kv_line(
+                    "Display / Bewegung",
+                    format!(
+                        "{} Hz · {}",
+                        win.refresh_rate_hz,
+                        if win.reduce_motion { "Reduziert" } else { "Federn aktiv" }
+                    ),
+                )),
         )
 }
 
@@ -1084,22 +1040,17 @@ fn update_sidebar_strip(s: AppState) -> Element {
                 .child(div().size(7.0, 7.0).rounded_full().bg(dot_col))
                 .child(text(status_lbl).font_size(11.5).color(t.muted_foreground)),
         )
-        .child(
-            button_ghost(action_lbl)
-                .h(24.0)
-                .px(8.0)
-                .test_id("update-modal")
-                .on_click(move |_| {
-                    s.update_modal.set(true);
-                }),
-        )
+        .child(button_ghost(action_lbl).h(24.0).px(8.0).test_id("update-modal").on_click(move |_| {
+            s.update_modal.set(true);
+        }))
 }
 
 fn updates_tab(s: AppState, t: Theme, _win: WindowMetrics) -> Element {
     let live = update_status();
     let preview = s.preview_update.get();
-    let is_busy = matches!(live, UpdateStatus::Checking | UpdateStatus::Downloading { .. } | UpdateStatus::Verifying { .. })
-        || matches!(preview, LocalUpdatePreview::Checking | LocalUpdatePreview::Downloading(_));
+    let is_busy =
+        matches!(live, UpdateStatus::Checking | UpdateStatus::Downloading { .. } | UpdateStatus::Verifying { .. })
+            || matches!(preview, LocalUpdatePreview::Checking | LocalUpdatePreview::Downloading(_));
 
     let status_text = match &live {
         UpdateStatus::Idle => match &preview {
@@ -1129,7 +1080,10 @@ fn updates_tab(s: AppState, t: Theme, _win: WindowMetrics) -> Element {
             card()
                 .p(16.0)
                 .gap(11.0)
-                .child(card_header("Auto-Updater", "Signierte Delta-Updates über velt-update (Ed25519 + bsdiff) mit atomarem Swap & Auto-Rollback."))
+                .child(card_header(
+                    "Auto-Updater",
+                    "Signierte Delta-Updates über velt-update (Ed25519 + bsdiff) mit atomarem Swap & Auto-Rollback.",
+                ))
                 .child(separator())
                 .child(kv_line("Installiert", format!("v{} (stable)", update_current_version())))
                 .child(kv_line("Status", status_text))
@@ -1160,15 +1114,12 @@ fn updates_tab(s: AppState, t: Theme, _win: WindowMetrics) -> Element {
                                 .disabled(is_busy)
                                 .on_click(move |_| trigger_update_check(s)),
                         )
-                        .child(
-                            button_outline("Modal")
-                                .on_click(move |_| {
-                                    if matches!(s.preview_update.get(), LocalUpdatePreview::Idle) && !update_configured() {
-                                        s.preview_update.set(LocalUpdatePreview::Available);
-                                    }
-                                    s.update_modal.set(true);
-                                }),
-                        ),
+                        .child(button_outline("Modal").on_click(move |_| {
+                            if matches!(s.preview_update.get(), LocalUpdatePreview::Idle) && !update_configured() {
+                                s.preview_update.set(LocalUpdatePreview::Available);
+                            }
+                            s.update_modal.set(true);
+                        })),
                 ),
         )
         .child(
@@ -1294,7 +1245,11 @@ fn update_modal_view(s: AppState) -> Element {
                     row()
                         .w_full()
                         .justify_between()
-                        .child(caption(if ready { "Verifiziert & atomar vorbereitet" } else { "Lade & patche Delta …" }))
+                        .child(caption(if ready {
+                            "Verifiziert & atomar vorbereitet"
+                        } else {
+                            "Lade & patche Delta …"
+                        }))
                         .child(text(format!("{pct}%")).mono().font_size(11.5).semibold().tabular()),
                 )
                 .child(progress(pct as f32 / 100.0))
@@ -1315,9 +1270,8 @@ fn update_modal_view(s: AppState) -> Element {
                 .child(toggle(s.auto_update)),
         );
 
-    let footer = card_footer()
-        .child(button_outline("Später").on_click(move |_| s.update_modal.set(false)))
-        .child(if ready {
+    let footer =
+        card_footer().child(button_outline("Später").on_click(move |_| s.update_modal.set(false))).child(if ready {
             button_icon(Icon::Zap, "Neustart & anwenden").on_click(move |_| {
                 if update_configured() {
                     relaunch_app();
@@ -1368,10 +1322,12 @@ fn command_palette(s: AppState) -> Element {
         }));
     }
     if ok("Vollbild Fullscreen umschalten") {
-        list = list.child(menu_item(Some(Icon::ExternalLink), "macOS Vollbild umschalten", Some("^⌘F")).on_click(move |_| {
-            s.cmd_open.set(false);
-            window_action(WindowAction::ToggleFullscreen);
-        }));
+        list = list.child(menu_item(Some(Icon::ExternalLink), "macOS Vollbild umschalten", Some("^⌘F")).on_click(
+            move |_| {
+                s.cmd_open.set(false);
+                window_action(WindowAction::ToggleFullscreen);
+            },
+        ));
     }
     if ok("Updates prüfen Modal") {
         list = list.child(menu_item(Some(Icon::Zap), "Update-Modal öffnen", None).on_click(move |_| {
@@ -1383,10 +1339,13 @@ fn command_palette(s: AppState) -> Element {
         }));
     }
     if ok("Hell Dunkel Theme Mode wechseln") {
-        list = list.child(menu_item(Some(if is_dark() { Icon::Sun } else { Icon::Moon }), "Hell / Dunkel umschalten", Some("⌘⇧L")).on_click(move |_| {
-            s.cmd_open.set(false);
-            set_theme_mode(if is_dark() { ThemeMode::Light } else { ThemeMode::Dark });
-        }));
+        list = list.child(
+            menu_item(Some(if is_dark() { Icon::Sun } else { Icon::Moon }), "Hell / Dunkel umschalten", Some("⌘⇧L"))
+                .on_click(move |_| {
+                    s.cmd_open.set(false);
+                    set_theme_mode(if is_dark() { ThemeMode::Light } else { ThemeMode::Dark });
+                }),
+        );
     }
     if ok("Inspector FPS GPU") {
         list = list.child(menu_item(Some(Icon::Terminal), "Velt Inspector öffnen", Some("⌘⇧I")).on_click(move |_| {
@@ -1440,13 +1399,8 @@ fn command_palette(s: AppState) -> Element {
 
 fn toast_layer(s: AppState) -> Element {
     let t = theme();
-    col()
-        .absolute()
-        .right(18.0)
-        .bottom(18.0)
-        .gap(8.0)
-        .items_end()
-        .children(s.toasts.get().into_iter().map(|(id, msg)| {
+    col().absolute().right(18.0).bottom(18.0).gap(8.0).items_end().children(s.toasts.get().into_iter().map(
+        |(id, msg)| {
             row()
                 .key(id)
                 .h(40.0)
@@ -1462,5 +1416,6 @@ fn toast_layer(s: AppState) -> Element {
                 .transition(Spring::SNAPPY)
                 .child(icon(Icon::CheckCircle).icon_size(14.5).color(t.success))
                 .child(text(msg).font_size(12.5).medium().nowrap())
-        }))
+        },
+    ))
 }

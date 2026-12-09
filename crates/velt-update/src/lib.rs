@@ -68,13 +68,18 @@ use std::process::{Command, Stdio};
 
 pub use bundle::{bundle_of_exe, copy_tree, scan_bundle};
 pub use error::{Error, Result};
-pub use health::{Crash, Pending, Rollback, Startup, State, install_crash_hook, load_state, mark_healthy, startup_guard};
+pub use health::{
+    Crash, Pending, Rollback, Startup, State, install_crash_hook, load_state, mark_healthy, startup_guard,
+};
 pub use keys::{PublicKey, SigningKey};
 pub use manifest::{EntryKind, FORMAT, FileEntry, Manifest, PatchEntry};
 pub use patch::{apply as apply_patch_bytes, diff as diff_patch_bytes};
 pub use util::{compare_versions, format_bytes, is_newer, plist_string, rfc3339, sha256_hex};
 
-use bundle::{check_no_symlink_parents, clone_file, create_new_file, join, join_checked, mode_of, remove_tree, set_mode, sibling, swap};
+use bundle::{
+    check_no_symlink_parents, clone_file, create_new_file, join, join_checked, mode_of, remove_tree, set_mode, sibling,
+    swap,
+};
 use error::IoContext;
 use health::save_state;
 use transport::{Transport, resolve, sig_url};
@@ -159,7 +164,8 @@ impl Config {
                 .ok_or_else(|| Error::Config(format!("{k} fehlt in {}", plist.display())))
         };
         let key = PublicKey::from_base64(&get("VeltUpdatePublicKey")?)?;
-        let mut cfg = Config::new(get("CFBundleIdentifier")?, get("CFBundleShortVersionString")?, get("VeltUpdateURL")?, key);
+        let mut cfg =
+            Config::new(get("CFBundleIdentifier")?, get("CFBundleShortVersionString")?, get("VeltUpdateURL")?, key);
         cfg.bundle_path = Some(bundle.to_path_buf());
         Ok(cfg)
     }
@@ -169,10 +175,14 @@ impl Config {
         if let Some(p) = &self.bundle_path {
             return Ok(p.clone());
         }
-        let exe = std::env::current_exe().map_err(|e| Error::Config(format!("eigenes Programm nicht gefunden: {e}")))?;
+        let exe =
+            std::env::current_exe().map_err(|e| Error::Config(format!("eigenes Programm nicht gefunden: {e}")))?;
         let exe = fs::canonicalize(&exe).unwrap_or(exe);
         bundle_of_exe(&exe).ok_or_else(|| {
-            Error::Config(format!("{} liegt in keinem .app-Bundle – Updates gehen nur für gebündelte Apps", exe.display()))
+            Error::Config(format!(
+                "{} liegt in keinem .app-Bundle – Updates gehen nur für gebündelte Apps",
+                exe.display()
+            ))
         })
     }
 
@@ -197,7 +207,8 @@ impl Config {
         } else {
             env_dir("XDG_STATE_HOME").or_else(|| env_dir("HOME").map(|h| h.join(".local/state")))
         };
-        let base = base.ok_or_else(|| Error::Config("kein Benutzerordner für den Update-Zustand (HOME/APPDATA fehlt)".into()))?;
+        let base = base
+            .ok_or_else(|| Error::Config("kein Benutzerordner für den Update-Zustand (HOME/APPDATA fehlt)".into()))?;
         Ok(base.join(&self.app_id))
     }
 }
@@ -359,7 +370,11 @@ impl Updater {
                         Step::Reuse(src.clone())
                     } else {
                         stats.changed_bytes += e.size;
-                        let best = e.patches.iter().filter(|p| local.contains_key(p.from_sha256.as_str())).min_by_key(|p| p.size);
+                        let best = e
+                            .patches
+                            .iter()
+                            .filter(|p| local.contains_key(p.from_sha256.as_str()))
+                            .min_by_key(|p| p.size);
                         match best {
                             Some(p) if p.size * PATCH_WORTH_DEN <= e.size * PATCH_WORTH_NUM => {
                                 Step::Patch(local[p.from_sha256.as_str()].clone(), p)
@@ -420,7 +435,9 @@ impl Updater {
             check_no_symlink_parents(staging, &dst)?;
             match step {
                 Step::Dir => fs::create_dir(&dst).ctx("Ordner anlegen", &dst)?,
-                Step::Symlink => bundle::symlink(e.target.as_deref().unwrap_or_default(), &dst).ctx("Symlink anlegen", &dst)?,
+                Step::Symlink => {
+                    bundle::symlink(e.target.as_deref().unwrap_or_default(), &dst).ctx("Symlink anlegen", &dst)?
+                }
                 Step::Reuse(src) => {
                     clone_file(src, &dst).ctx("Datei klonen", &dst)?;
                     verify_file(&dst, e)?;
@@ -485,12 +502,16 @@ impl Updater {
     fn fetch_full(&self, info: &UpdateInfo, e: &FileEntry, dst: &Path, tick: &mut dyn FnMut(u64)) -> Result<u64> {
         let url = resolve(&info.manifest_url, e.url.as_deref().unwrap_or_default());
         let file = create_new_file(dst).ctx("Datei anlegen", dst)?;
-        let mut w = HashingWriter { inner: std::io::BufWriter::new(file), hasher: <sha2::Sha256 as sha2::Digest>::new() };
+        let mut w =
+            HashingWriter { inner: std::io::BufWriter::new(file), hasher: <sha2::Sha256 as sha2::Digest>::new() };
         let n = self.transport.fetch(&url, e.size, &mut w, tick)?;
         w.inner.flush().ctx("Datei schreiben", dst)?;
         let sha = util::hex(&sha2::Digest::finalize(w.hasher));
         if n != e.size || sha != e.sha256 {
-            return Err(Error::Integrity(format!("{} ist beschädigt angekommen ({n} Bytes, erwartet {})", e.path, e.size)));
+            return Err(Error::Integrity(format!(
+                "{} ist beschädigt angekommen ({n} Bytes, erwartet {})",
+                e.path, e.size
+            )));
         }
         Ok(n)
     }
@@ -542,7 +563,8 @@ fn check_writable(bundle: &Path) -> Result<()> {
 
 #[cfg(unix)]
 fn dir_writable(dir: &Path) -> Result<bool> {
-    let c = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()).map_err(|_| Error::Config("Pfad mit NUL".into()))?;
+    let c =
+        std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()).map_err(|_| Error::Config("Pfad mit NUL".into()))?;
     // SAFETY: gültiger C-String.
     Ok(unsafe { libc::access(c.as_ptr(), libc::W_OK) } == 0)
 }
@@ -641,7 +663,10 @@ pub fn relaunch_after_exit(bundle: &Path) -> Result<()> {
     {
         // `$2` = Bundle (macOS: `open`) bzw. Programm (sonst: direkt starten).
         let (script, target) = if cfg!(target_os = "macos") {
-            (r#"while /bin/kill -0 "$1" 2>/dev/null; do /bin/sleep 0.2; done; exec /usr/bin/open "$2""#, bundle.to_path_buf())
+            (
+                r#"while /bin/kill -0 "$1" 2>/dev/null; do /bin/sleep 0.2; done; exec /usr/bin/open "$2""#,
+                bundle.to_path_buf(),
+            )
         } else {
             let exe = bundle::bundle_executable(bundle)
                 .ok_or_else(|| Error::Install(format!("Programm in {} nicht gefunden", bundle.display())))?;
@@ -803,7 +828,10 @@ mod tests {
     #[test]
     fn update_happy_path() {
         let fx = Fixture::new("ok");
-        fx.publish(&fx.manifest("1.1.0", &[("Contents/MacOS/demo", b"programm v2"), ("Contents/Info.plist", b"<plist>v2</plist>")]));
+        fx.publish(&fx.manifest(
+            "1.1.0",
+            &[("Contents/MacOS/demo", b"programm v2"), ("Contents/Info.plist", b"<plist>v2</plist>")],
+        ));
         let up = Updater::new(fx.cfg("1.0.0"));
         let info = up.check().unwrap().expect("Update erwartet");
         assert_eq!(info.version, "1.1.0");
@@ -833,7 +861,9 @@ mod tests {
         let fx = Fixture::new("trav");
         let outside = fx.root.join("Apps/pwned");
         let up = Updater::new(fx.cfg("1.0.0"));
-        for evil in ["../pwned", "Contents/../../pwned", "/tmp/velt-pwned", "..\\pwned", "C:\\pwned", "Contents/x:stream"] {
+        for evil in
+            ["../pwned", "Contents/../../pwned", "/tmp/velt-pwned", "..\\pwned", "C:\\pwned", "Contents/x:stream"]
+        {
             let mut m = fx.manifest("1.1.0", &[("Contents/MacOS/demo", b"v2")]);
             let sha = sha256_hex(b"boese");
             let mut f = FileEntry::file(evil, 0o755, 5, sha.clone());

@@ -62,10 +62,14 @@ impl Options {
             return Ok(None);
         }
         let script = match get("--script") {
-            None if has_script => return Err("`--script` braucht ein Script, z. B. --script \"assert-id btn; click-id btn\"".into()),
+            None if has_script => {
+                return Err("`--script` braucht ein Script, z. B. --script \"assert-id btn; click-id btn\"".into());
+            }
             None => String::new(),
             Some(s) => match s.strip_prefix('@') {
-                Some(file) => std::fs::read_to_string(file).map_err(|e| format!("Script-Datei '{file}' nicht lesbar: {e}"))?,
+                Some(file) => {
+                    std::fs::read_to_string(file).map_err(|e| format!("Script-Datei '{file}' nicht lesbar: {e}"))?
+                }
                 None => s,
             },
         };
@@ -88,7 +92,9 @@ impl Options {
         let default_frames = if path.is_some() { 90 } else { 4 };
         let frames = match get("--frames") {
             None => default_frames,
-            Some(s) => s.parse::<u32>().map_err(|_| format!("`--frames {s}` ungültig – erwartet eine ganze Zahl ≥ 0"))?,
+            Some(s) => {
+                s.parse::<u32>().map_err(|_| format!("`--frames {s}` ungültig – erwartet eine ganze Zahl ≥ 0"))?
+            }
         };
         Ok(Some(Options {
             path,
@@ -128,8 +134,33 @@ const STEPS: &[(&str, &str)] = &[
 
 /// Benannte Tasten für `key` (daneben geht jedes einzelne Zeichen, z. B. `key s cmd`).
 const KEY_NAMES: &[&str] = &[
-    "enter", "escape", "esc", "backspace", "delete", "tab", "left", "right", "up", "down", "home", "end", "pageup",
-    "pagedown", "space", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
+    "enter",
+    "escape",
+    "esc",
+    "backspace",
+    "delete",
+    "tab",
+    "left",
+    "right",
+    "up",
+    "down",
+    "home",
+    "end",
+    "pageup",
+    "pagedown",
+    "space",
+    "f1",
+    "f2",
+    "f3",
+    "f4",
+    "f5",
+    "f6",
+    "f7",
+    "f8",
+    "f9",
+    "f10",
+    "f11",
+    "f12",
 ];
 
 const MODIFIER_NAMES: &[&str] = &["shift", "ctrl", "alt", "cmd"];
@@ -216,7 +247,12 @@ fn parse_step(raw: &str) -> Result<Action, String> {
     let args: Vec<&str> = rest.split_whitespace().collect();
     let nums = |n: usize| -> Result<Vec<f32>, String> {
         if args.len() != n {
-            return Err(format!("erwartet {n} Zahl{}, bekommen {} – Aufbau: {}", if n == 1 { "" } else { "en" }, args.len(), usage(cmd)));
+            return Err(format!(
+                "erwartet {n} Zahl{}, bekommen {} – Aufbau: {}",
+                if n == 1 { "" } else { "en" },
+                args.len(),
+                usage(cmd)
+            ));
         }
         args.iter()
             .map(|a| {
@@ -285,12 +321,20 @@ fn parse_step(raw: &str) -> Result<Action, String> {
                 _ => return Err(format!("erwartet Taste und optional Modifier – Aufbau: {}", usage(cmd))),
             };
             if !KEY_NAMES.contains(&name) && name.chars().count() != 1 {
-                let hint = closest(name, KEY_NAMES.iter().copied()).map(|k| format!(" – meintest du `{k}`?")).unwrap_or_default();
-                return Err(format!("unbekannte Taste '{name}'{hint} (benannt: {} oder ein einzelnes Zeichen)", KEY_NAMES.join(", ")));
+                let hint = closest(name, KEY_NAMES.iter().copied())
+                    .map(|k| format!(" – meintest du `{k}`?"))
+                    .unwrap_or_default();
+                return Err(format!(
+                    "unbekannte Taste '{name}'{hint} (benannt: {} oder ein einzelnes Zeichen)",
+                    KEY_NAMES.join(", ")
+                ));
             }
             for m in mods.split(['+', ',', '-']).filter(|m| !m.is_empty()) {
                 if !MODIFIER_NAMES.contains(&m) {
-                    return Err(format!("unbekannter Modifier '{m}' (erlaubt: {}, verbunden mit +)", MODIFIER_NAMES.join(", ")));
+                    return Err(format!(
+                        "unbekannter Modifier '{m}' (erlaubt: {}, verbunden mit +)",
+                        MODIFIER_NAMES.join(", ")
+                    ));
                 }
             }
             Action::Key(name.to_string(), mods.to_string())
@@ -311,14 +355,23 @@ fn parse_step(raw: &str) -> Result<Action, String> {
                     .parse()
                     .ok()
                     .filter(|v: &f64| v.is_finite() && *v >= 0.0 && v * scale <= 600_000.0)
-                    .ok_or_else(|| format!("'{n}' ist keine Dauer (z. B. 400ms oder 1.5s, höchstens 10 min) – Aufbau: {}", usage(cmd)))?;
+                    .ok_or_else(|| {
+                        format!(
+                            "'{n}' ist keine Dauer (z. B. 400ms oder 1.5s, höchstens 10 min) – Aufbau: {}",
+                            usage(cmd)
+                        )
+                    })?;
                 Action::WaitMs((v * scale).round() as u32)
             }
-            [n] => Action::Wait(n.parse::<u32>().map_err(|_| format!("'{n}' ist keine ganze Zahl ≥ 0 – Aufbau: {}", usage(cmd)))?),
+            [n] => Action::Wait(
+                n.parse::<u32>().map_err(|_| format!("'{n}' ist keine ganze Zahl ≥ 0 – Aufbau: {}", usage(cmd)))?,
+            ),
             _ => return Err(format!("erwartet genau eine Frame-Anzahl – Aufbau: {}", usage(cmd))),
         },
         other => {
-            let hint = closest(other, STEPS.iter().map(|(n, _)| *n)).map(|n| format!(" – meintest du `{n}`?")).unwrap_or_default();
+            let hint = closest(other, STEPS.iter().map(|(n, _)| *n))
+                .map(|n| format!(" – meintest du `{n}`?"))
+                .unwrap_or_default();
             let all: Vec<&str> = STEPS.iter().map(|(n, _)| *n).collect();
             return Err(format!("unbekannter Schritt '{other}'{hint} (bekannt: {})", all.join(", ")));
         }
@@ -444,7 +497,8 @@ pub(crate) fn run(mut view: View, o: Options) {
     let t0 = Instant::now();
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("GPU");
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("Device");
+    let (device, queue) =
+        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("Device");
     let mut renderer = Renderer::new(&device, &queue, wgpu::TextureFormat::Bgra8Unorm);
     let mut ui = Ui::new(TextSystem::new());
     ui.fixed_dt = Some(1.0 / 120.0);
@@ -479,19 +533,20 @@ pub(crate) fn run(mut view: View, o: Options) {
     let mut target_view = make_target(&device, w, h);
     let mut first = true;
 
-    let mut step_frame = |ui: &mut Ui, scene: &mut Scene, renderer: &mut Renderer, tv: &wgpu::TextureView, pw: u32, ph: u32| {
-        ui.frame(&mut *view, scene, &mut renderer.atlas);
-        if renderer.atlas.take_overflow() {
-            renderer.atlas.clear();
-        }
-        let t = Instant::now();
-        let stats = renderer.render(scene, tv, pw, ph);
-        ui.report_render(stats, t.elapsed().as_micros() as u32);
-        if first {
-            first = false;
-            ui.set_startup_ms(t0.elapsed().as_secs_f32() * 1000.0);
-        }
-    };
+    let mut step_frame =
+        |ui: &mut Ui, scene: &mut Scene, renderer: &mut Renderer, tv: &wgpu::TextureView, pw: u32, ph: u32| {
+            ui.frame(&mut *view, scene, &mut renderer.atlas);
+            if renderer.atlas.take_overflow() {
+                renderer.atlas.clear();
+            }
+            let t = Instant::now();
+            let stats = renderer.render(scene, tv, pw, ph);
+            ui.report_render(stats, t.elapsed().as_micros() as u32);
+            if first {
+                first = false;
+                ui.set_startup_ms(t0.elapsed().as_secs_f32() * 1000.0);
+            }
+        };
 
     step_frame(&mut ui, &mut scene, &mut renderer, &target_view, w, h);
 
@@ -611,7 +666,12 @@ pub(crate) fn run(mut view: View, o: Options) {
             Action::Type(text) => {
                 for ch in text.chars() {
                     let c = ch.to_string();
-                    ui.key(KeyEvent { key: Key::Char(c.clone()), text: Some(c), modifiers: Modifiers::default(), repeat: false });
+                    ui.key(KeyEvent {
+                        key: Key::Char(c.clone()),
+                        text: Some(c),
+                        modifiers: Modifiers::default(),
+                        repeat: false,
+                    });
                 }
                 None
             }
@@ -716,7 +776,8 @@ mod tests {
 
     #[test]
     fn right_click_and_real_time_waits() {
-        let got = steps("right-click 10 20; right-click-id menu; right-click-text Datei; wait 400ms; wait 1.5s; wait 3");
+        let got =
+            steps("right-click 10 20; right-click-id menu; right-click-text Datei; wait 400ms; wait 1.5s; wait 3");
         assert_eq!(got[0], Action::RightClick(10.0, 20.0));
         assert_eq!(got[1], Action::RightClickId("menu".into()));
         assert_eq!(got[2], Action::RightClickText("Datei".into()));
@@ -804,7 +865,8 @@ mod tests {
         let step = Step { action: Action::AssertId("x".into()), line: 1, index: 2, src: "assert-id x".into() };
         let ok = Outcome { total: 3, done: 3, checks: 1, failure: None };
         assert_eq!(ok.summary(), "velt headless: OK – 3 von 3 Schritten ausgeführt, 1 Prüfung bestanden");
-        let bad = Outcome { total: 3, done: 1, checks: 0, failure: Some((step, "assert-id 'x' fehlt im UI-Baum".into())) };
+        let bad =
+            Outcome { total: 3, done: 1, checks: 0, failure: Some((step, "assert-id 'x' fehlt im UI-Baum".into())) };
         assert!(bad.summary().starts_with("velt headless: FEHLGESCHLAGEN – Schritt 2/3 (Zeile 1, `assert-id x`)"));
     }
 

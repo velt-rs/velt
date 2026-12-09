@@ -153,12 +153,8 @@ impl Color {
         }
         let a = self.to_premul_oklab();
         let b = other.to_premul_oklab();
-        let m = [
-            a[0] + (b[0] - a[0]) * t,
-            a[1] + (b[1] - a[1]) * t,
-            a[2] + (b[2] - a[2]) * t,
-            a[3] + (b[3] - a[3]) * t,
-        ];
+        let m =
+            [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t];
         Color::from_premul_oklab(m)
     }
 

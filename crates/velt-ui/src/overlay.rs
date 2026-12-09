@@ -74,12 +74,8 @@ pub fn viewport_portal(content: Element) -> Element {
 
 /// Portal, relativ zum Eltern-Element ausgerichtet (Popover, Dropdown).
 pub fn anchored_portal(placement: Placement, offset: f32, content: Element) -> Element {
-    let mut e = Element::new(Kind::Portal(Box::new(PortalSpec {
-        anchor: Anchor::Parent,
-        placement,
-        offset,
-        modal: false,
-    })));
+    let mut e =
+        Element::new(Kind::Portal(Box::new(PortalSpec { anchor: Anchor::Parent, placement, offset, modal: false })));
     e.children.push(content);
     e
 }
@@ -110,23 +106,35 @@ pub(crate) fn place_portal(spec: &PortalSpec, anchor_rect: Rect, content: Size, 
             let gap = spec.offset;
             let (mut x, mut y) = match spec.placement {
                 Placement::BottomStart => (anchor_rect.x, anchor_rect.bottom() + gap),
-                Placement::BottomCenter => (anchor_rect.x + (anchor_rect.w - content.w) * 0.5, anchor_rect.bottom() + gap),
+                Placement::BottomCenter => {
+                    (anchor_rect.x + (anchor_rect.w - content.w) * 0.5, anchor_rect.bottom() + gap)
+                }
                 Placement::BottomEnd => (anchor_rect.right() - content.w, anchor_rect.bottom() + gap),
                 Placement::TopStart => (anchor_rect.x, anchor_rect.y - content.h - gap),
-                Placement::TopCenter => (anchor_rect.x + (anchor_rect.w - content.w) * 0.5, anchor_rect.y - content.h - gap),
+                Placement::TopCenter => {
+                    (anchor_rect.x + (anchor_rect.w - content.w) * 0.5, anchor_rect.y - content.h - gap)
+                }
                 Placement::TopEnd => (anchor_rect.right() - content.w, anchor_rect.y - content.h - gap),
                 Placement::RightStart => (anchor_rect.right() + gap, anchor_rect.y),
-                Placement::RightCenter => (anchor_rect.right() + gap, anchor_rect.y + (anchor_rect.h - content.h) * 0.5),
+                Placement::RightCenter => {
+                    (anchor_rect.right() + gap, anchor_rect.y + (anchor_rect.h - content.h) * 0.5)
+                }
                 Placement::LeftStart => (anchor_rect.x - content.w - gap, anchor_rect.y),
-                Placement::LeftCenter => (anchor_rect.x - content.w - gap, anchor_rect.y + (anchor_rect.h - content.h) * 0.5),
+                Placement::LeftCenter => {
+                    (anchor_rect.x - content.w - gap, anchor_rect.y + (anchor_rect.h - content.h) * 0.5)
+                }
             };
             // Vertikal umklappen, wenn unten/oben kein Platz ist.
-            if y + content.h + pad > viewport.h && matches!(spec.placement, Placement::BottomStart | Placement::BottomCenter | Placement::BottomEnd) {
+            if y + content.h + pad > viewport.h
+                && matches!(spec.placement, Placement::BottomStart | Placement::BottomCenter | Placement::BottomEnd)
+            {
                 let above = anchor_rect.y - content.h - gap;
                 if above >= pad {
                     y = above;
                 }
-            } else if y < pad && matches!(spec.placement, Placement::TopStart | Placement::TopCenter | Placement::TopEnd) {
+            } else if y < pad
+                && matches!(spec.placement, Placement::TopStart | Placement::TopCenter | Placement::TopEnd)
+            {
                 let below = anchor_rect.bottom() + gap;
                 if below + content.h + pad <= viewport.h {
                     y = below;

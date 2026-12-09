@@ -29,10 +29,9 @@ impl BenchGpu {
             ..Default::default()
         }))
         .expect("GPU-Adapter");
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("velt-bench"),
-            ..Default::default()
-        }))
+        let (device, queue) = pollster::block_on(
+            adapter.request_device(&wgpu::DeviceDescriptor { label: Some("velt-bench"), ..Default::default() }),
+        )
         .expect("GPU-Device");
         let format = wgpu::TextureFormat::Bgra8Unorm;
         let renderer = Renderer::new(&device, &queue, format);
@@ -70,10 +69,7 @@ fn loopui_group(idx: u32, depth: u32, t: Theme) -> Element {
     } else {
         col().gap(8.0).p(4.0).squircle(4.0).hairline(t.border)
     };
-    container
-        .child(loopui_field(0, depth, t))
-        .child(loopui_group(1, depth - 1, t))
-        .child(loopui_group(2, depth - 1, t))
+    container.child(loopui_field(0, depth, t)).child(loopui_group(1, depth - 1, t)).child(loopui_group(2, depth - 1, t))
 }
 
 fn loopui_card(idx: u32, depth: u32, t: Theme) -> Element {
@@ -171,7 +167,10 @@ fn main() {
     println!("═══════════════════════════════════════════════════════════════════════════════════════════");
     println!(" Velt (Rust + wgpu/Metal) Stress & Live-Resize Benchmark  (Retina 2560×1600, CPU+GPU sync)");
     println!("═══════════════════════════════════════════════════════════════════════════════════════════");
-    println!("  {:<42} | {:>10} | {:>11} | {:>9} | {:>11} | {:>5}", "Szenario", "Median", "FPS", "Elemente", "Instanzen", "Draws");
+    println!(
+        "  {:<42} | {:>10} | {:>11} | {:>9} | {:>11} | {:>5}",
+        "Szenario", "Median", "FPS", "Elemente", "Instanzen", "Draws"
+    );
     println!("  {:-<42}-+-{:-<10}-+-{:-<11}-+-{:-<9}-+-{:-<11}-+-{:-<5}", "", "", "", "", "", "");
 
     // 1) Identischer LoopUI-Karten-Stress (Rebuild jeden Frame = Worst-Case wie Immediate Mode)
@@ -183,13 +182,9 @@ fn main() {
             true,
             false,
             move |_cx| {
-                scroll().full().child(
-                    col()
-                        .w_full()
-                        .p(16.0)
-                        .gap(10.0)
-                        .children((0..cards).map(|i| loopui_card(i, 2, t))),
-                )
+                scroll()
+                    .full()
+                    .child(col().w_full().p(16.0).gap(10.0).children((0..cards).map(|i| loopui_card(i, 2, t))))
             },
         );
     }
@@ -203,84 +198,52 @@ fn main() {
             false,
             true,
             move |_cx| {
-                scroll().full().child(
-                    col()
-                        .w_full()
-                        .p(16.0)
-                        .gap(10.0)
-                        .children((0..cards).map(|i| loopui_card(i, 2, t))),
-                )
+                scroll()
+                    .full()
+                    .child(col().w_full().p(16.0).gap(10.0).children((0..cards).map(|i| loopui_card(i, 2, t))))
             },
         );
     }
 
     // 3) 1.000.000 Zeilen Virtual-List (wie LoopUI ListView 1M)
-    bench_scenario(
-        &mut gpu,
-        "Virtual-List 1.000.000 Zeilen (full rebuild)",
-        30,
-        true,
-        false,
-        move |_cx| {
-            virtual_list(1_000_000, 32.0, move |i| {
-                row()
-                    .w_full()
-                    .h(32.0)
-                    .px(12.0)
-                    .items_center()
-                    .justify_between()
-                    .border_b(HAIRLINE, t.border)
-                    .child(text(format!("Row {i}")).font_size(12.5))
-                    .child(text(format!("{} KB", (i * 17) % 4096)).mono().font_size(11.5).color(t.muted_foreground))
-            })
-            .full()
-        },
-    );
+    bench_scenario(&mut gpu, "Virtual-List 1.000.000 Zeilen (full rebuild)", 30, true, false, move |_cx| {
+        virtual_list(1_000_000, 32.0, move |i| {
+            row()
+                .w_full()
+                .h(32.0)
+                .px(12.0)
+                .items_center()
+                .justify_between()
+                .border_b(HAIRLINE, t.border)
+                .child(text(format!("Row {i}")).font_size(12.5))
+                .child(text(format!("{} KB", (i * 17) % 4096)).mono().font_size(11.5).color(t.muted_foreground))
+        })
+        .full()
+    });
 
     // 4) Roh-Element-Sweep: Wo bricht Velt erstmals unter 60 FPS bzw. 30 FPS?
     println!("  {:-<42}-+-{:-<10}-+-{:-<11}-+-{:-<9}-+-{:-<11}-+-{:-<5}", "", "", "", "", "", "");
     for count in [1_000usize, 5_000, 10_000, 20_000, 30_000, 50_000] {
-        let (med, fps, ..) = bench_scenario(
-            &mut gpu,
-            &format!("Raw Quads × {count} (full rebuild)"),
-            12,
-            true,
-            false,
-            move |_cx| {
+        let (med, fps, ..) =
+            bench_scenario(&mut gpu, &format!("Raw Quads × {count} (full rebuild)"), 12, true, false, move |_cx| {
                 row()
                     .w_full()
                     .h(600.0)
                     .wrap()
                     .clip()
-                    .children((0..count).map(|i| {
-                        div()
-                            .size(4.0, 4.0)
-                            .bg(if i % 2 == 0 { t.primary } else { t.muted })
-                    }))
-            },
-        );
+                    .children((0..count).map(|i| div().size(4.0, 4.0).bg(if i % 2 == 0 { t.primary } else { t.muted })))
+            });
         let _ = (med, fps);
     }
 
     // 5) Retained-Vorteil (Animation / Theme-Wechsel / Hover ohne Full-Layout bei 30.000 Quads)
-    bench_scenario(
-        &mut gpu,
-        "Raw Quads × 30000 (cached layout, paint+GPU)",
-        20,
-        false,
-        false,
-        move |_cx| {
-            row()
-                .w_full()
-                .h(600.0)
-                .wrap()
-                .clip()
-                .children((0..30_000).map(|i| {
-                    div()
-                        .size(4.0, 4.0)
-                        .bg(if i % 2 == 0 { t.primary } else { t.muted })
-                }))
-        },
-    );
+    bench_scenario(&mut gpu, "Raw Quads × 30000 (cached layout, paint+GPU)", 20, false, false, move |_cx| {
+        row()
+            .w_full()
+            .h(600.0)
+            .wrap()
+            .clip()
+            .children((0..30_000).map(|i| div().size(4.0, 4.0).bg(if i % 2 == 0 { t.primary } else { t.muted })))
+    });
     println!("═══════════════════════════════════════════════════════════════════════════════════════════");
 }

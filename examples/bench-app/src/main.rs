@@ -42,10 +42,8 @@ impl CliConfig {
             Some("suite") => 5,
             _ => 0,
         };
-        let swarm_count = val("--count")
-            .and_then(|s| s.parse::<usize>().ok())
-            .map(|n| n.clamp(100, 50_000))
-            .unwrap_or(5_000);
+        let swarm_count =
+            val("--count").and_then(|s| s.parse::<usize>().ok()).map(|n| n.clamp(100, 50_000)).unwrap_or(5_000);
         let force_theme = if args.iter().any(|a| a == "--light") {
             Some(false)
         } else if args.iter().any(|a| a == "--dark") {
@@ -382,7 +380,10 @@ fn run_suite_sync(startup_ms: f32, live_fps: f32, sampler: &ProcSampler) -> Suit
         rss_mb: sampler.rss_mb(),
         peak_rss_mb: sampler.peak_rss_mb(),
         live_fps: fps_est,
-        measured_at: format!("Gerade live gemessen · {} CPU-Kerne", std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8)),
+        measured_at: format!(
+            "Gerade live gemessen · {} CPU-Kerne",
+            std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8)
+        ),
     }
 }
 
@@ -521,11 +522,7 @@ fn schedule_timers(cx: &Cx, s: AppState, shared: &Rc<Shared>) {
     if shared.pending_auto_suite.get() && cx.stats().frame >= 1 {
         shared.pending_auto_suite.set(false);
         let st = cx.stats();
-        let startup = if st.startup_ms > 0.1 {
-            st.startup_ms
-        } else {
-            shared.boot_t0.elapsed().as_secs_f32() * 1000.0
-        };
+        let startup = if st.startup_ms > 0.1 { st.startup_ms } else { shared.boot_t0.elapsed().as_secs_f32() * 1000.0 };
         s.suite_results.set(Some(run_suite_sync(startup, st.fps, &shared.sampler)));
     }
 
@@ -586,12 +583,30 @@ fn root_view(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
                 toggle_running(s, &sh_key);
                 true
             }
-            Key::Char(c) if c == "1" => { s.arena.set(0); true }
-            Key::Char(c) if c == "2" => { s.arena.set(1); true }
-            Key::Char(c) if c == "3" => { s.arena.set(2); true }
-            Key::Char(c) if c == "4" => { s.arena.set(3); true }
-            Key::Char(c) if c == "5" => { s.arena.set(4); true }
-            Key::Char(c) if c == "6" => { s.arena.set(5); true }
+            Key::Char(c) if c == "1" => {
+                s.arena.set(0);
+                true
+            }
+            Key::Char(c) if c == "2" => {
+                s.arena.set(1);
+                true
+            }
+            Key::Char(c) if c == "3" => {
+                s.arena.set(2);
+                true
+            }
+            Key::Char(c) if c == "4" => {
+                s.arena.set(3);
+                true
+            }
+            Key::Char(c) if c == "5" => {
+                s.arena.set(4);
+                true
+            }
+            Key::Char(c) if c == "6" => {
+                s.arena.set(5);
+                true
+            }
             Key::Char(c) if c == "t" || c == "T" => {
                 set_theme_mode(if is_dark() { ThemeMode::Light } else { ThemeMode::Dark });
                 true
@@ -600,27 +615,16 @@ fn root_view(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
         })
         .child(header_bar(cx, s, shared))
         .child(separator())
-        .child(
-            row()
-                .grow(1.0)
-                .w_full()
-                .items_stretch()
-                .child(sidebar_view(cx, s, shared))
-                .child(
-                    div()
-                        .grow(1.0)
-                        .h_full()
-                        .p(20.0)
-                        .child(match active_arena {
-                            0 => swarm_arena(cx, s, shared),
-                            1 => list_arena(cx, s, shared),
-                            2 => layout_arena(cx, s),
-                            3 => charts_arena(cx, s, shared),
-                            4 => text_arena(cx, s),
-                            _ => suite_arena(cx, s, shared),
-                        }),
-                ),
-        )
+        .child(row().grow(1.0).w_full().items_stretch().child(sidebar_view(cx, s, shared)).child(
+            div().grow(1.0).h_full().p(20.0).child(match active_arena {
+                0 => swarm_arena(cx, s, shared),
+                1 => list_arena(cx, s, shared),
+                2 => layout_arena(cx, s),
+                3 => charts_arena(cx, s, shared),
+                4 => text_arena(cx, s),
+                _ => suite_arena(cx, s, shared),
+            }),
+        ))
 }
 
 fn hud_pill(lbl: &str, value: String, dot: Option<Color>) -> Element {
@@ -656,11 +660,7 @@ fn header_bar(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
     };
     drop(tel);
 
-    let startup = if st.startup_ms > 0.1 {
-        st.startup_ms
-    } else {
-        shared.boot_t0.elapsed().as_secs_f32() * 1000.0
-    };
+    let startup = if st.startup_ms > 0.1 { st.startup_ms } else { shared.boot_t0.elapsed().as_secs_f32() * 1000.0 };
     let rss_mb = shared.sampler.rss_mb();
     let os_cpu = shared.sampler.cpu_pct();
     let fps_dot = if !running {
@@ -734,7 +734,9 @@ fn header_bar(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
                 .child(hud_pill("CPU", format!("{:.2} ms", st.cpu_ms), None))
                 // Schmale Fenster (bis zur Mindestgröße 980 pt): weniger wichtige Pillen ausblenden,
                 // damit Theme-Umschalter und Inspector immer sichtbar bleiben.
-                .child_if(vw >= 1320.0, || hud_pill("GPU", format!("{} Inst · {} Draw", fmt_k(st.instances as usize), st.draw_calls), None))
+                .child_if(vw >= 1320.0, || {
+                    hud_pill("GPU", format!("{} Inst · {} Draw", fmt_k(st.instances as usize), st.draw_calls), None)
+                })
                 .child_if(vw >= 1120.0, || hud_pill("RAM", format!("{rss_mb:.0} MB"), Some(t.info)))
                 .child_if(vw >= 1200.0, || hud_pill("OS", format!("{os_cpu:.1}%"), None)),
         )
@@ -774,18 +776,21 @@ fn sidebar_view(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
             .test_id(*tid)
             .on_click(move |_| s.arena.set(i))
             .child(
-                stack()
-                    .size(28.0, 28.0)
-                    .squircle(7.0)
-                    .bg(if is_act { t.primary } else { t.muted })
-                    .center()
-                    .child(icon(*ic).icon_size(14.0).color(if is_act { t.primary_foreground } else { t.muted_foreground })),
+                stack().size(28.0, 28.0).squircle(7.0).bg(if is_act { t.primary } else { t.muted }).center().child(
+                    icon(*ic).icon_size(14.0).color(if is_act { t.primary_foreground } else { t.muted_foreground }),
+                ),
             )
             .child(
                 col()
                     .grow(1.0)
                     .gap(1.0)
-                    .child(text(*title_txt).font_size(12.5).semibold().color(if is_act { t.foreground } else { t.sidebar_foreground }).nowrap())
+                    .child(
+                        text(*title_txt)
+                            .font_size(12.5)
+                            .semibold()
+                            .color(if is_act { t.foreground } else { t.sidebar_foreground })
+                            .nowrap(),
+                    )
                     .child(caption(*sub_txt).font_size(11.0).truncate()),
             )
     }));
@@ -795,13 +800,9 @@ fn sidebar_view(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
         col()
             .w_full()
             .gap(3.0)
-            .child(
-                row()
-                    .w_full()
-                    .justify_between()
-                    .child(caption(lbl).font_size(11.0))
-                    .child(text(if us == 0 { "0 µs (Cache)".into() } else { format!("{us} µs") }).mono().font_size(11.0).tabular()),
-            )
+            .child(row().w_full().justify_between().child(caption(lbl).font_size(11.0)).child(
+                text(if us == 0 { "0 µs (Cache)".into() } else { format!("{us} µs") }).mono().font_size(11.0).tabular(),
+            ))
             .child(
                 div()
                     .h(4.0)
@@ -992,13 +993,11 @@ fn swarm_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
         .wrap()
         .items_center()
         .child(
-            row()
-                .gap(4.0)
-                .items_center()
-                .child(caption("Objekte:").mr(4.0))
-                .children([500usize, 2_000, 5_000, 10_000, 25_000].into_iter().map(|n| {
-                    chip_btn(&fmt_k(n), count == n, move |_| s.swarm_count.set(n))
-                })),
+            row().gap(4.0).items_center().child(caption("Objekte:").mr(4.0)).children(
+                [500usize, 2_000, 5_000, 10_000, 25_000]
+                    .into_iter()
+                    .map(|n| chip_btn(&fmt_k(n), count == n, move |_| s.swarm_count.set(n))),
+            ),
         )
         .child(spacer())
         .child(
@@ -1020,7 +1019,12 @@ fn swarm_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
         .w_full()
         .gap(10.0)
         .child(kpi_tile("GPU-Objekte", fmt_k(count), "Zero-Alloc pro Frame", t.chart[0]))
-        .child(kpi_tile("Instanzen / Draws", format!("{} / {}", fmt_k(st.instances as usize), st.draw_calls), "1 instanzierter Draw-Call", t.chart[1]))
+        .child(kpi_tile(
+            "Instanzen / Draws",
+            format!("{} / {}", fmt_k(st.instances as usize), st.draw_calls),
+            "1 instanzierter Draw-Call",
+            t.chart[1],
+        ))
         .child(kpi_tile(
             "Build / Layout",
             format!("{} µs / {} µs", st.build_us, st.layout_us),
@@ -1071,7 +1075,13 @@ fn swarm_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
 
                 match mode {
                     SwarmMode::Squircles => {
-                        let size = if n > 12_000 { 4.2 } else if n > 4_000 { 6.0 } else { 9.0 };
+                        let size = if n > 12_000 {
+                            4.2
+                        } else if n > 4_000 {
+                            6.0
+                        } else {
+                            9.0
+                        };
                         let inv_n = 1.0 / n as f32;
                         for i in 0..n {
                             let fi = i as f32;
@@ -1115,7 +1125,8 @@ fn swarm_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
                             }
                             if i % stride == 0 {
                                 let far_a = (fi + 11.0) * 0.19 + tm * 0.55;
-                                let far_r = max_r * (0.3 + 0.65 * ((u + 0.12) * std::f32::consts::TAU + tm * 0.6).sin().abs());
+                                let far_r =
+                                    max_r * (0.3 + 0.65 * ((u + 0.12) * std::f32::consts::TAU + tm * 0.6).sin().abs());
                                 c.line(
                                     pt,
                                     Point::new(cx0 + far_a.cos() * far_r, cy0 + (far_a * 1.15).sin() * far_r * 0.82),
@@ -1160,7 +1171,13 @@ fn swarm_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
                             let rect = Rect::new(x, y, sz, sz);
                             let hue = (u * 280.0 + tm * 24.0) % 360.0;
                             c.shadow(rect, 7.0, 12.0, Color::rgba(0.0, 0.0, 0.0, 0.28));
-                            c.gradient(rect, 7.0, 135.0, Color::oklch(luma, 0.18, hue), Color::oklch(luma - 0.14, 0.2, hue + 40.0));
+                            c.gradient(
+                                rect,
+                                7.0,
+                                135.0,
+                                Color::oklch(luma, 0.18, hue),
+                                Color::oklch(luma - 0.14, 0.2, hue + 40.0),
+                            );
                         }
                     }
                 }
@@ -1219,7 +1236,9 @@ fn virtual_row(i: usize, t: Theme) -> Element {
         .bg(if i.is_multiple_of(2) { Color::TRANSPARENT } else { t.muted.fade(0.22) })
         .border_b(HAIRLINE, t.border.fade(0.5))
         .hover(move |v| v.bg(hover_bg))
-        .child(text(format!("#{:07}", i + 1)).mono().font_size(11.5).tabular().color(t.muted_foreground).w(82.0).nowrap())
+        .child(
+            text(format!("#{:07}", i + 1)).mono().font_size(11.5).tabular().color(t.muted_foreground).w(82.0).nowrap(),
+        )
         .child(
             row()
                 .w(210.0)
@@ -1230,7 +1249,9 @@ fn virtual_row(i: usize, t: Theme) -> Element {
         )
         .child(div().w(110.0).child(st_badge))
         .child(text(format!("{lat:.2} ms")).mono().font_size(12.0).tabular().w(95.0).nowrap())
-        .child(text(format!("{rps}k req/s")).mono().font_size(12.0).tabular().color(t.muted_foreground).w(105.0).nowrap())
+        .child(
+            text(format!("{rps}k req/s")).mono().font_size(12.0).tabular().color(t.muted_foreground).w(105.0).nowrap(),
+        )
         .child(
             row()
                 .grow(1.0)
@@ -1313,13 +1334,15 @@ fn layout_arena(cx: &Cx, s: AppState) -> Element {
     let rebuild = s.force_rebuild.get();
     let st = cx.stats();
 
-    let width_pct = if osc && s.running.get() {
-        0.66 + 0.34 * ((cx.time() * 1.35).sin() * 0.5 + 0.5)
-    } else {
-        1.0
-    };
+    let width_pct = if osc && s.running.get() { 0.66 + 0.34 * ((cx.time() * 1.35).sin() * 0.5 + 0.5) } else { 1.0 };
     let approx_w = (cx.viewport().w - 292.0) * width_pct;
-    let cols = if approx_w >= 860.0 { 3 } else if approx_w >= 540.0 { 2 } else { 1 };
+    let cols = if approx_w >= 860.0 {
+        3
+    } else if approx_w >= 540.0 {
+        2
+    } else {
+        1
+    };
 
     let controls = row()
         .w_full()
@@ -1327,15 +1350,15 @@ fn layout_arena(cx: &Cx, s: AppState) -> Element {
         .wrap()
         .items_center()
         .child(caption("Karten:"))
-        .children([12usize, 60, 200, 500, 1_000].into_iter().map(|n| {
-            chip_btn(&fmt_k(n), n_cards == n, move |_| s.layout_cards.set(n))
-        }))
+        .children(
+            [12usize, 60, 200, 500, 1_000]
+                .into_iter()
+                .map(|n| chip_btn(&fmt_k(n), n_cards == n, move |_| s.layout_cards.set(n))),
+        )
         .child(spacer())
-        .child(chip_btn(
-            if osc { "● Live-Breite oszilliert" } else { "Live-Breite oszillieren" },
-            osc,
-            move |_| s.oscillate_width.toggle(),
-        ))
+        .child(chip_btn(if osc { "● Live-Breite oszilliert" } else { "Live-Breite oszillieren" }, osc, move |_| {
+            s.oscillate_width.toggle()
+        }))
         .child(chip_btn(
             if rebuild { "● Full Rebuild / Frame" } else { "Retained vs. Full Rebuild" },
             rebuild,
@@ -1345,19 +1368,28 @@ fn layout_arena(cx: &Cx, s: AppState) -> Element {
     let kpis = grid(4)
         .w_full()
         .gap(10.0)
-        .child(kpi_tile("Komplexe Karten", fmt_k(n_cards), format!("{cols}-Spalten-Grid · Container {:.0}%", width_pct * 100.0), t.chart[0]))
+        .child(kpi_tile(
+            "Komplexe Karten",
+            fmt_k(n_cards),
+            format!("{cols}-Spalten-Grid · Container {:.0}%", width_pct * 100.0),
+            t.chart[0],
+        ))
         .child(kpi_tile("UI-Elemente", fmt_k(st.elements as usize), "Verschachtelte Flexbox-Knoten", t.chart[1]))
-        .child(kpi_tile("Build + Layout", format!("{:.2} ms", (st.build_us + st.layout_us) as f32 / 1000.0), format!("Build {} µs · Layout {} µs", st.build_us, st.layout_us), t.chart[2]))
-        .child(kpi_tile("Paint + Metal", format!("{:.2} ms", (st.paint_us + st.render_us) as f32 / 1000.0), format!("{} GPU-Instanzen", fmt_k(st.instances as usize)), t.success));
+        .child(kpi_tile(
+            "Build + Layout",
+            format!("{:.2} ms", (st.build_us + st.layout_us) as f32 / 1000.0),
+            format!("Build {} µs · Layout {} µs", st.build_us, st.layout_us),
+            t.chart[2],
+        ))
+        .child(kpi_tile(
+            "Paint + Metal",
+            format!("{:.2} ms", (st.paint_us + st.render_us) as f32 / 1000.0),
+            format!("{} GPU-Instanzen", fmt_k(st.instances as usize)),
+            t.success,
+        ));
 
-    let arena_box = scroll()
-        .grow(1.0)
-        .w_full()
-        .bg(t.muted.fade(0.32))
-        .squircle(t.radius_xl())
-        .hairline(t.border)
-        .p(14.0)
-        .child(
+    let arena_box =
+        scroll().grow(1.0).w_full().bg(t.muted.fade(0.32)).squircle(t.radius_xl()).hairline(t.border).p(14.0).child(
             div()
                 .w_pct(width_pct)
                 .mx_auto()
@@ -1365,12 +1397,7 @@ fn layout_arena(cx: &Cx, s: AppState) -> Element {
                 .bg(t.background)
                 .squircle(t.radius_lg())
                 .hairline(t.primary.fade(if osc { 0.45 } else { 0.18 }))
-                .child(
-                    grid(cols)
-                        .w_full()
-                        .gap(10.0)
-                        .children((0..n_cards).map(|i| build_demo_card(i, t))),
-                ),
+                .child(grid(cols).w_full().gap(10.0).children((0..n_cards).map(|i| build_demo_card(i, t)))),
         );
 
     col().full().gap(14.0).child(controls).child(kpis).child(arena_box)
@@ -1433,13 +1460,12 @@ fn charts_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
             card()
                 .p(16.0)
                 .gap(10.0)
-                .child(card_header("Live Frame-Telemetrie (GPU Splines)", "Monotone Fritsch-Carlson-Splines · Maus über Kurve für Fadenkreuz"))
+                .child(card_header(
+                    "Live Frame-Telemetrie (GPU Splines)",
+                    "Monotone Fritsch-Carlson-Splines · Maus über Kurve für Fadenkreuz",
+                ))
                 .child(area_chart(
-                    &[
-                        ("FPS", &fps_vec),
-                        ("120Hz-Reserve %", &res_vec),
-                        ("Durchsatz", &thr_vec),
-                    ],
+                    &[("FPS", &fps_vec), ("120Hz-Reserve %", &res_vec), ("Durchsatz", &thr_vec)],
                     &lbl_refs,
                     164.0,
                 )),
@@ -1462,7 +1488,12 @@ fn charts_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
                         .pt(2.0)
                         .child(ring_gauge((st.fps / 120.0).clamp(0.1, 1.0), 74.0, "120Hz", t.chart[0]))
                         .child(ring_gauge(((8.33 - st.cpu_ms) / 8.33).clamp(0.05, 0.99), 74.0, "Reserve", t.chart[1]))
-                        .child(ring_gauge((1.0 - st.draw_calls as f32 / 24.0).clamp(0.35, 0.98), 74.0, "Batch", t.chart[2])),
+                        .child(ring_gauge(
+                            (1.0 - st.draw_calls as f32 / 24.0).clamp(0.35, 0.98),
+                            74.0,
+                            "Batch",
+                            t.chart[2],
+                        )),
                 ),
         );
 
@@ -1477,16 +1508,15 @@ fn charts_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
         manual
     };
 
-    let bg_tiles = grid(4)
-        .full()
-        .p(16.0)
-        .gap(12.0)
-        .children([
+    let bg_tiles = grid(4).full().p(16.0).gap(12.0).children(
+        [
             ("Metal Compute", "Dual-Kawase Blur", 215.0_f32, [0.48_f32, 0.84, 0.62, 0.95]),
             ("OKLab Mix", "Zero-Snap Theme", 285.0, [0.72, 0.56, 0.90, 0.66]),
             ("SDF Squircles", "Analytische Ränder", 155.0, [0.38, 0.78, 0.92, 0.82]),
             ("Zero WebView", "Reines Rust", 35.0, [0.64, 0.90, 0.52, 0.76]),
-        ].into_iter().map(|(h, sub, hue, vals)| {
+        ]
+        .into_iter()
+        .map(|(h, sub, hue, vals)| {
             col()
                 .p(16.0)
                 .gap(8.0)
@@ -1510,7 +1540,8 @@ fn charts_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
                     .h(84.0)
                     .w_full(),
                 )
-        }));
+        }),
+    );
 
     let glass_card = col()
         .absolute()
@@ -1575,14 +1606,15 @@ fn text_arena(cx: &Cx, s: AppState) -> Element {
         .gap(8.0)
         .wrap()
         .items_center()
-        .child(chip_btn(
-            if live { "● Live-Ticker (4 Hz)" } else { "Live-Ticker starten" },
-            live,
-            move |_| s.live_ticker.toggle(),
-        ))
-        .children(["Kompakt", "Standard", "Groß"].into_iter().enumerate().map(|(i, lbl)| {
-            chip_btn(lbl, scale_idx == i, move |_| s.text_scale_idx.set(i))
+        .child(chip_btn(if live { "● Live-Ticker (4 Hz)" } else { "Live-Ticker starten" }, live, move |_| {
+            s.live_ticker.toggle()
         }))
+        .children(
+            ["Kompakt", "Standard", "Groß"]
+                .into_iter()
+                .enumerate()
+                .map(|(i, lbl)| chip_btn(lbl, scale_idx == i, move |_| s.text_scale_idx.set(i))),
+        )
         .child(spacer())
         .child(badge(&format!("Atlas: {} Glyphen", st.atlas_glyphs), t.info))
         .child(badge(&format!("Text-Cache: {}", st.text_cached), t.chart[1]))
@@ -1636,10 +1668,20 @@ canvas(|c| c.smooth_curve(&points, 2.0, theme().chart[0]))
             .px(10.0)
             .items_center()
             .border_b(HAIRLINE, t.border.fade(0.5))
-            .child(text(format!("GLYPH-{:02}", i + 1)).mono().font_size(11.5 + extra_px).color(t.muted_foreground).w(90.0))
+            .child(
+                text(format!("GLYPH-{:02}", i + 1)).mono().font_size(11.5 + extra_px).color(t.muted_foreground).w(90.0),
+            )
             .child(text(format!("Atlas-Slot {}", (i * 3 + 7) % 16)).font_size(12.5 + extra_px).grow(1.0))
             .child(text(format!("{val:05}")).mono().font_size(12.5 + extra_px).tabular().w(70.0).text_right())
-            .child(text(format!("{delta:+}%")).mono().font_size(11.5 + extra_px).tabular().color(dcol).w(52.0).text_right())
+            .child(
+                text(format!("{delta:+}%"))
+                    .mono()
+                    .font_size(11.5 + extra_px)
+                    .tabular()
+                    .color(dcol)
+                    .w(52.0)
+                    .text_right(),
+            )
     });
 
     let right_ticker = scroll()
@@ -1649,13 +1691,7 @@ canvas(|c| c.smooth_curve(&points, 2.0, theme().chart[0]))
         .squircle(t.radius_xl())
         .hairline(t.border)
         .p(16.0)
-        .child(
-            col()
-                .w_full()
-                .gap(4.0)
-                .child(heading("Live Tabular-Ziffern Ticker").pb(6.0))
-                .children(ticker_rows),
-        );
+        .child(col().w_full().gap(4.0).child(heading("Live Tabular-Ziffern Ticker").pb(6.0)).children(ticker_rows));
 
     col()
         .full()
@@ -1718,11 +1754,8 @@ fn suite_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
     let running_suite = stage.is_some();
 
     let st = cx.stats();
-    let live_startup = if st.startup_ms > 0.1 {
-        st.startup_ms
-    } else {
-        shared.boot_t0.elapsed().as_secs_f32() * 1000.0
-    };
+    let live_startup =
+        if st.startup_ms > 0.1 { st.startup_ms } else { shared.boot_t0.elapsed().as_secs_f32() * 1000.0 };
     let live_rss = shared.sampler.rss_mb();
 
     let (start_ms, rss_mb, swarm_ms, cards_ms, vlist_us, status_lbl) = match &cur {
@@ -1735,7 +1768,14 @@ fn suite_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
             r.measured_at.as_str(),
         ),
         // Vor dem ersten Lauf gibt es keine Messwerte – nichts erfinden.
-        None => (live_startup, live_rss, f32::NAN, f32::NAN, f32::NAN, "Noch nicht gemessen – „Benchmark-Suite starten“ misst live auf diesem Mac"),
+        None => (
+            live_startup,
+            live_rss,
+            f32::NAN,
+            f32::NAN,
+            f32::NAN,
+            "Noch nicht gemessen – „Benchmark-Suite starten“ misst live auf diesem Mac",
+        ),
     };
     let measured = cur.is_some();
     let or_dash = |v: f32, f: &dyn Fn(f32) -> String| if v.is_finite() { f(v) } else { "—".to_string() };
@@ -1771,13 +1811,17 @@ fn suite_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
         .child(kpi_tile(
             "Echter Live-RAM",
             format!("{rss_mb:.0} MB"),
-            cur.as_ref().map(|r| format!("Peak {:.0} MB · Kein WebView", r.peak_rss_mb)).unwrap_or_else(|| "Kein Chromium/WebView".into()),
+            cur.as_ref()
+                .map(|r| format!("Peak {:.0} MB · Kein WebView", r.peak_rss_mb))
+                .unwrap_or_else(|| "Kein Chromium/WebView".into()),
             t.info,
         ))
         .child(kpi_tile(
             "10k GPU-Squircles",
             or_dash(swarm_ms, &|v| format!("{v:.2} ms")),
-            cur.as_ref().map(|r| format!("≈ {:.0} FPS CPU-Budget · {:.0} FPS live", r.swarm_10k_proj_fps, r.live_fps)).unwrap_or_else(|| "CPU-Szenenaufbau".into()),
+            cur.as_ref()
+                .map(|r| format!("≈ {:.0} FPS CPU-Budget · {:.0} FPS live", r.swarm_10k_proj_fps, r.live_fps))
+                .unwrap_or_else(|| "CPU-Szenenaufbau".into()),
             t.chart[0],
         ))
         .child(kpi_tile(
@@ -1818,11 +1862,19 @@ fn suite_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
                 .gap(10.0)
                 .child(card_header(
                     "Velt-Szenen (ms)",
-                    if measured { "Weniger = besser · CPU-Zeit je Szene, live" } else { "Nur live gemessen · startet mit der Suite" },
+                    if measured {
+                        "Weniger = besser · CPU-Zeit je Szene, live"
+                    } else {
+                        "Nur live gemessen · startet mit der Suite"
+                    },
                 ))
                 .child(if measured {
                     bar_chart(
-                        &[("10k Squircles ms", swarm_ms), ("500 Cards ms", cards_ms), ("1M Liste ms", vlist_us / 1000.0)],
+                        &[
+                            ("10k Squircles ms", swarm_ms),
+                            ("500 Cards ms", cards_ms),
+                            ("1M Liste ms", vlist_us / 1000.0),
+                        ],
                         150.0,
                     )
                 } else {
@@ -1842,17 +1894,14 @@ fn suite_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
         "„Velt (live)“ wird direkt auf diesem Mac gemessen (Kaltstart bis Frame 1, Prozess-RSS via ps, CPU-Zeit je Szene). Werte mit „(Ref.)“ sind typische veröffentlichte Größenordnungen anderer Frameworks und wurden hier NICHT gemessen – für ein faires Ranking dieselbe App in jedem Framework auf derselben Maschine messen.",
     );
 
-    scroll()
-        .grow(1.0)
-        .w_full()
-        .child(
-            col()
-                .w_full()
-                .gap(14.0)
-                .child(top_bar)
-                .child_opt(stage.map(|idx| progress((idx + 1) as f32 / 5.0)))
-                .child(kpis)
-                .child(compare)
-                .child(note),
-        )
+    scroll().grow(1.0).w_full().child(
+        col()
+            .w_full()
+            .gap(14.0)
+            .child(top_bar)
+            .child_opt(stage.map(|idx| progress((idx + 1) as f32 / 5.0)))
+            .child(kpis)
+            .child(compare)
+            .child(note),
+    )
 }

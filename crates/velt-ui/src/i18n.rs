@@ -168,8 +168,11 @@ fn lookup_in(key: &str, with_fallback: bool) -> Option<String> {
         let c = c.borrow();
         let lang = c.locale.split('-').next().unwrap_or("");
         let fb_lang = c.fallback.split('-').next().unwrap_or("");
-        let chain: &[&str] =
-            if with_fallback { &[c.locale.as_str(), lang, c.fallback.as_str(), fb_lang] } else { &[c.locale.as_str(), lang] };
+        let chain: &[&str] = if with_fallback {
+            &[c.locale.as_str(), lang, c.fallback.as_str(), fb_lang]
+        } else {
+            &[c.locale.as_str(), lang]
+        };
         chain.iter().filter(|l| !l.is_empty()).find_map(|l| c.tables.get(*l).and_then(|t| t.get(key)).cloned())
     })
 }

@@ -161,14 +161,20 @@ fn measure_content(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
                 let shown = if v.is_empty() { spec.placeholder.as_str() } else { v.as_str() };
                 let t = cx.text.layout(shown, &spec.style, Some((w - 2.0).max(1.0)));
                 let min_h = lh * spec.rows as f32;
-                Size::new(w, t.size.h.max(min_h).min(if avail.h.is_finite() { avail.h.max(min_h) } else { f32::INFINITY }))
+                Size::new(
+                    w,
+                    t.size.h.max(min_h).min(if avail.h.is_finite() { avail.h.max(min_h) } else { f32::INFINITY }),
+                )
             } else {
                 Size::new(w, lh)
             }
         }
         Kind::VirtualList { count, row_height, .. } => {
             let total = *count as f32 * row_height;
-            Size::new(if avail.w.is_finite() { avail.w } else { 0.0 }, if avail.h.is_finite() { avail.h.min(total) } else { total })
+            Size::new(
+                if avail.w.is_finite() { avail.w } else { 0.0 },
+                if avail.h.is_finite() { avail.h.min(total) } else { total },
+            )
         }
         Kind::Canvas(_) | Kind::Portal(_) => Size::ZERO,
         Kind::Icon(spec) => {
@@ -285,7 +291,8 @@ fn measure_stack(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
                     continue;
                 }
                 let m = c.layout.margin;
-                let s = measure(c, Size::new((avail.w - m.horizontal()).max(0.0), (avail.h - m.vertical()).max(0.0)), cx);
+                let s =
+                    measure(c, Size::new((avail.w - m.horizontal()).max(0.0), (avail.h - m.vertical()).max(0.0)), cx);
                 w = w.max(s.w + m.horizontal());
                 h = h.max(s.h + m.vertical());
             }
@@ -459,21 +466,23 @@ fn arrange_children(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
         let cross_space = (inner_cross - cb - ca).max(0.0);
         let align = if c.layout.align_self == Align::Auto { parent_align } else { c.layout.align_self };
         let cross_len = if row { c.layout.height } else { c.layout.width };
-        let stretch = cross_len == Length::Fill || (align == Align::Stretch && cross_len == Length::Auto && !cauto_b && !cauto_a);
+        let stretch =
+            cross_len == Length::Fill || (align == Align::Stretch && cross_len == Length::Auto && !cauto_b && !cauto_a);
         if stretch {
             mc = cross_space;
         }
         mc = if row { mc.min(c.layout.max_h).max(c.layout.min_h) } else { mc.min(c.layout.max_w).max(c.layout.min_w) };
-        let cross_pos = cb + match (cauto_b, cauto_a) {
-            (true, true) => (cross_space - mc) * 0.5,
-            (true, false) => cross_space - mc,
-            (false, true) => 0.0,
-            _ => match align {
-                Align::Center => (cross_space - mc) * 0.5,
-                Align::End => cross_space - mc,
-                _ => 0.0,
-            },
-        };
+        let cross_pos = cb
+            + match (cauto_b, cauto_a) {
+                (true, true) => (cross_space - mc) * 0.5,
+                (true, false) => cross_space - mc,
+                (false, true) => 0.0,
+                _ => match align {
+                    Align::Center => (cross_space - mc) * 0.5,
+                    Align::End => cross_space - mc,
+                    _ => 0.0,
+                },
+            };
         if auto_b {
             pos += auto_share;
         }
@@ -499,7 +508,12 @@ fn arrange_stack(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
             continue;
         }
         let m = c.layout.margin;
-        let space = Rect::new(inner.x + m.left, inner.y + m.top, (inner.w - m.horizontal()).max(0.0), (inner.h - m.vertical()).max(0.0));
+        let space = Rect::new(
+            inner.x + m.left,
+            inner.y + m.top,
+            (inner.w - m.horizontal()).max(0.0),
+            (inner.h - m.vertical()).max(0.0),
+        );
         let ms = measure(c, space.size(), cx);
         let align = if c.layout.align_self == Align::Auto { parent_align } else { c.layout.align_self };
         let axis = |len: Length, measured: f32, space: f32| -> (f32, f32) {
@@ -673,7 +687,10 @@ fn measure_grid(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
     let col_w = if avail.w.is_finite() {
         grid_col_width(el, avail.w)
     } else {
-        cells.iter().map(|&(i, _, _)| measure(&mut el.children[i], Size::new(f32::INFINITY, f32::INFINITY), cx).w).fold(0.0, f32::max)
+        cells
+            .iter()
+            .map(|&(i, _, _)| measure(&mut el.children[i], Size::new(f32::INFINITY, f32::INFINITY), cx).w)
+            .fold(0.0, f32::max)
     };
     let rows = cells.iter().map(|c| c.1 as usize + 1).max().unwrap_or(0);
     let mut heights = vec![0.0f32; rows];
@@ -881,7 +898,8 @@ mod tests {
 
     #[test]
     fn space_between() {
-        let r = run(row().justify_between().child(div().w(50.0)).child(div().w(50.0)).child(div().w(50.0)), 350.0, 40.0);
+        let r =
+            run(row().justify_between().child(div().w(50.0)).child(div().w(50.0)).child(div().w(50.0)), 350.0, 40.0);
         let xs: Vec<f32> = r.children.iter().map(|c| c.rect.x).collect();
         assert_eq!(xs, vec![0.0, 150.0, 300.0]);
     }
@@ -898,7 +916,12 @@ mod tests {
     #[test]
     fn grid_columns_and_span() {
         let r = run(
-            grid(3).gap(10.0).child(div().h(20.0)).child(div().h(40.0)).child(div().h(10.0)).child(div().h(10.0).col_span(2)),
+            grid(3)
+                .gap(10.0)
+                .child(div().h(20.0))
+                .child(div().h(40.0))
+                .child(div().h(10.0))
+                .child(div().h(10.0).col_span(2)),
             320.0,
             400.0,
         );
@@ -916,7 +939,11 @@ mod tests {
 
     #[test]
     fn aspect_ratio_and_hidden() {
-        let r = run(col().child(div().w(160.0).aspect(16.0 / 9.0)).child(div().h(10.0).hidden(true)).child(div().h(10.0)), 400.0, 400.0);
+        let r = run(
+            col().child(div().w(160.0).aspect(16.0 / 9.0)).child(div().h(10.0).hidden(true)).child(div().h(10.0)),
+            400.0,
+            400.0,
+        );
         assert_eq!(r.children[0].rect.h, 90.0);
         assert_eq!(r.children[2].rect.y, 90.0);
     }
@@ -935,7 +962,8 @@ mod tests {
 
     #[test]
     fn truncate_adds_ellipsis() {
-        let r = run(row().child(text("Ein sehr langer Dateiname für eine Tabelle.pdf").truncate().w(120.0)), 400.0, 40.0);
+        let r =
+            run(row().child(text("Ein sehr langer Dateiname für eine Tabelle.pdf").truncate().w(120.0)), 400.0, 40.0);
         let l = r.children[0].text_layout.as_ref().unwrap();
         assert!(l.size.w <= 120.5);
     }

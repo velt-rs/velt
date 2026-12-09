@@ -57,11 +57,8 @@ pub fn radio_group(options: &[&str], selected: Signal<usize>) -> Element {
     let t = theme();
     let cur = selected.get();
     let n = options.len();
-    col()
-        .gap(11.0)
-        .name("RadioGroup")
-        .on_key(move |k| owns_keys(owner) && cycle_key(k, n, selected))
-        .children(options.iter().enumerate().map(|(i, o)| {
+    col().gap(11.0).name("RadioGroup").on_key(move |k| owns_keys(owner) && cycle_key(k, n, selected)).children(
+        options.iter().enumerate().map(|(i, o)| {
             let on = i == cur;
             let item = row()
                 .gap(9.0)
@@ -75,7 +72,8 @@ pub fn radio_group(options: &[&str], selected: Signal<usize>) -> Element {
                 .child(radio_dot(on, t))
                 .child(text(*o).font_size(13.0).color(t.foreground).nowrap());
             focus_ring(item, t)
-        }))
+        }),
+    )
 }
 
 /// Radio-Karten (Titel + Beschreibung je Option, ausgewählte Karte mit Primär-Rahmen).
@@ -85,12 +83,8 @@ pub fn radio_cards(options: &[(&str, &str)], selected: Signal<usize>) -> Element
     let t = theme();
     let cur = selected.get();
     let n = options.len();
-    col()
-        .gap(8.0)
-        .w_full()
-        .name("RadioCards")
-        .on_key(move |k| owns_keys(owner) && cycle_key(k, n, selected))
-        .children(options.iter().enumerate().map(|(i, (title_text, desc))| {
+    col().gap(8.0).w_full().name("RadioCards").on_key(move |k| owns_keys(owner) && cycle_key(k, n, selected)).children(
+        options.iter().enumerate().map(|(i, (title_text, desc))| {
             let on = i == cur;
             let hover = t.accent.fade(0.5);
             let card = row()
@@ -117,7 +111,8 @@ pub fn radio_cards(options: &[(&str, &str)], selected: Signal<usize>) -> Element
                 )
                 .child(div().pt(1.0).child(radio_dot(on, t)));
             focus_ring(card, t)
-        }))
+        }),
+    )
 }
 
 // ------------------------------------------------------------------ Toggle-Gruppe
@@ -160,15 +155,14 @@ pub fn toggle_group(options: &[&str], selected: Signal<usize>) -> Element {
     let t = theme();
     let cur = selected.get();
     let n = options.len();
-    toggle_shell(t)
-        .name("ToggleGroup")
-        .on_key(move |k| owns_keys(owner) && cycle_key(k, n, selected))
-        .children(options.iter().enumerate().map(|(i, o)| {
+    toggle_shell(t).name("ToggleGroup").on_key(move |k| owns_keys(owner) && cycle_key(k, n, selected)).children(
+        options.iter().enumerate().map(|(i, o)| {
             toggle_item(i == cur, text(*o).font_size(12.5).medium().nowrap(), t).on_click(move |_| {
                 claim_keys(owner);
                 selected.set(i);
             })
-        }))
+        }),
+    )
 }
 
 /// Toggle-Gruppe nur mit Icons (Einfach-Auswahl), z. B. Listen-/Kachelansicht.
@@ -178,15 +172,14 @@ pub fn toggle_group_icons(icons: &[Icon], selected: Signal<usize>) -> Element {
     let t = theme();
     let cur = selected.get();
     let n = icons.len();
-    toggle_shell(t)
-        .name("ToggleGroup")
-        .on_key(move |k| owns_keys(owner) && cycle_key(k, n, selected))
-        .children(icons.iter().enumerate().map(|(i, ic)| {
+    toggle_shell(t).name("ToggleGroup").on_key(move |k| owns_keys(owner) && cycle_key(k, n, selected)).children(
+        icons.iter().enumerate().map(|(i, ic)| {
             toggle_item(i == cur, icon(*ic).icon_size(15.0), t).px(7.0).on_click(move |_| {
                 claim_keys(owner);
                 selected.set(i);
             })
-        }))
+        }),
+    )
 }
 
 /// Mehrfach-Auswahl umschalten (Index rein/raus, sortiert).

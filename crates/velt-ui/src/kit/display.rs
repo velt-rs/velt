@@ -35,7 +35,15 @@ pub fn empty_state(ic: Icon, title_text: &str, description: &str) -> Element {
                 .child(icon(ic).icon_size(20.0).color(t.muted_foreground)),
         )
         .child(text(title_text).font_size(15.0).semibold().tracking(-0.01).color(t.foreground))
-        .child(text(description).font_size(13.0).line_height(1.5).text_center().max_w(320.0).color(t.muted_foreground).mb(8.0))
+        .child(
+            text(description)
+                .font_size(13.0)
+                .line_height(1.5)
+                .text_center()
+                .max_w(320.0)
+                .color(t.muted_foreground)
+                .mb(8.0),
+        )
 }
 
 fn chip_base(t: Theme) -> Element {
@@ -72,11 +80,7 @@ pub fn chip_removable(label_text: &str, on_remove: impl Fn() + 'static) -> Eleme
         .tooltip("Entfernen")
         .on_click(move |_| on_remove())
         .child(icon(Icon::X).icon_size(11.0).icon_stroke(2.2));
-    chip_base(t)
-        .name("Chip")
-        .pr(4.0)
-        .child(text(label_text).font_size(12.0).medium().nowrap())
-        .child(focus_ring(x, t))
+    chip_base(t).name("Chip").pr(4.0).child(text(label_text).font_size(12.0).medium().nowrap()).child(focus_ring(x, t))
 }
 
 /// Liste entfernbarer Chips (rutschen beim Entfernen weich nach).
@@ -108,17 +112,13 @@ pub fn tag_input(tags: Signal<Vec<String>>, placeholder: &str) -> Element {
     let buf = use_state(String::new);
     let t = theme();
     let list = tags.get();
-    let field = raw_input(buf, placeholder.to_string())
-        .w(120.0)
-        .h(24.0)
-        .font_size(13.0)
-        .on_submit(move |v| {
-            let v = v.to_string();
-            tags.update(|tg| {
-                add_tag(tg, &v);
-            });
-            buf.set(String::new());
+    let field = raw_input(buf, placeholder.to_string()).w(120.0).h(24.0).font_size(13.0).on_submit(move |v| {
+        let v = v.to_string();
+        tags.update(|tg| {
+            add_tag(tg, &v);
         });
+        buf.set(String::new());
+    });
     row()
         .w_full()
         .min_h(36.0)

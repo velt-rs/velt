@@ -146,7 +146,15 @@ pub(crate) fn typeahead(labels: &[(&str, bool)], cur: Option<usize>, ch: &str) -
 
 // ------------------------------------------------------------------ Darstellung
 
-fn entry_row(e: &MenuEntry, i: usize, active: bool, lead: bool, hi: Signal<Option<usize>>, close: Action, t: Theme) -> Element {
+fn entry_row(
+    e: &MenuEntry,
+    i: usize,
+    active: bool,
+    lead: bool,
+    hi: Signal<Option<usize>>,
+    close: Action,
+    t: Theme,
+) -> Element {
     match e.kind {
         // Keine `w_full()`/Spacer im Portal: sie würden auf Fensterbreite messen – Spalte streckt ohnehin.
         EntryKind::Separator => return div().h(0.5).my(4.0).mx(-4.0).bg(t.border),
@@ -193,7 +201,11 @@ fn entry_row(e: &MenuEntry, i: usize, active: bool, lead: bool, hi: Signal<Optio
                 .child(text(e.text.clone()).font_size(13.0).nowrap()),
         )
         .child_opt(e.shortcut.clone().map(|s| {
-            text(s).font_size(11.5).tracking(0.06).color(if active { hi_fg.fade(0.7) } else { t.muted_foreground }).nowrap()
+            text(s)
+                .font_size(11.5)
+                .tracking(0.06)
+                .color(if active { hi_fg.fade(0.7) } else { t.muted_foreground })
+                .nowrap()
         }));
     if selectable {
         r = r
@@ -223,12 +235,7 @@ fn menu_panel(entries: Rc<Vec<MenuEntry>>, hi: Signal<Option<usize>>, close: Act
     let rows: Vec<Element> =
         entries.iter().enumerate().map(|(i, e)| entry_row(e, i, cur == Some(i), lead, hi, close.clone(), t)).collect();
     let ents = entries.clone();
-    surface(t)
-        .min_w(212.0)
-        .name("Menu")
-        .enter(POP_IN)
-        .on_key(move |k| menu_key(k, &ents, hi, &close))
-        .children(rows)
+    surface(t).min_w(212.0).name("Menu").enter(POP_IN).on_key(move |k| menu_key(k, &ents, hi, &close)).children(rows)
 }
 
 fn menu_key(k: &KeyEvent, entries: &[MenuEntry], hi: Signal<Option<usize>>, close: &Action) -> bool {
@@ -320,7 +327,12 @@ pub fn dropdown_menu(trigger: Element, items: Vec<MenuEntry>) -> Element {
 
 /// Dropdown-Menü mit eigenem Offen-Zustand und Platzierung.
 #[track_caller]
-pub fn dropdown_menu_with(open: Signal<bool>, placement: Placement, trigger: Element, items: Vec<MenuEntry>) -> Element {
+pub fn dropdown_menu_with(
+    open: Signal<bool>,
+    placement: Placement,
+    trigger: Element,
+    items: Vec<MenuEntry>,
+) -> Element {
     let hi = use_state(|| None::<usize>);
     let is_open = open.get();
     let trig = trigger.on_click(move |_| {
@@ -333,8 +345,11 @@ pub fn dropdown_menu_with(open: Signal<bool>, placement: Placement, trigger: Ele
     }
     let close: Action = Rc::new(move || open.set(false));
     let entries = Rc::new(items);
-    wrap.child(dismiss_layer(move |_| open.set(false), move |_| open.set(false)))
-        .child(modal_anchored(placement, 6.0, menu_panel(entries, hi, close)))
+    wrap.child(dismiss_layer(move |_| open.set(false), move |_| open.set(false))).child(modal_anchored(
+        placement,
+        6.0,
+        menu_panel(entries, hi, close),
+    ))
 }
 
 #[cfg(test)]

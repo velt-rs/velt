@@ -195,13 +195,8 @@ pub(crate) fn mark_app_healthy() {
 }
 
 fn estimate_sizes(vcfg: &velt_update::Config, info: &velt_update::UpdateInfo) -> (u64, u64) {
-    let bundle_bytes: u64 = info
-        .manifest
-        .files
-        .iter()
-        .filter(|f| f.kind == velt_update::EntryKind::File)
-        .map(|f| f.size)
-        .sum();
+    let bundle_bytes: u64 =
+        info.manifest.files.iter().filter(|f| f.kind == velt_update::EntryKind::File).map(|f| f.size).sum();
     let Ok(bundle) = vcfg.bundle() else {
         let patch_sum: u64 = info
             .manifest
@@ -215,11 +210,8 @@ fn estimate_sizes(vcfg: &velt_update::Config, info: &velt_update::UpdateInfo) ->
     let Ok(installed) = velt_update::scan_bundle(&bundle) else {
         return (bundle_bytes, bundle_bytes);
     };
-    let local_hashes: std::collections::HashSet<&str> = installed
-        .iter()
-        .filter(|e| e.kind == velt_update::EntryKind::File)
-        .map(|e| e.sha256.as_str())
-        .collect();
+    let local_hashes: std::collections::HashSet<&str> =
+        installed.iter().filter(|e| e.kind == velt_update::EntryKind::File).map(|e| e.sha256.as_str()).collect();
     let mut delta = 0u64;
     for f in info.manifest.files.iter().filter(|f| f.kind == velt_update::EntryKind::File) {
         if local_hashes.contains(f.sha256.as_str()) {

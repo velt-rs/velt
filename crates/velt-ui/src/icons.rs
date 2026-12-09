@@ -102,7 +102,15 @@ fn dot(scene: &mut Scene, c: Point, radius: f32, color: Color, clip: Clip) {
 }
 
 /// Zeichnet ein Icon im 24×24-Koordinatenraum (wie Lucide), skaliert auf `rect` (physische Pixel).
-pub(crate) fn paint_icon(scene: &mut Scene, spec: &IconSpec, rect: Rect, color: Color, time: f32, spin: bool, clip: Clip) {
+pub(crate) fn paint_icon(
+    scene: &mut Scene,
+    spec: &IconSpec,
+    rect: Rect,
+    color: Color,
+    time: f32,
+    spin: bool,
+    clip: Clip,
+) {
     if color.a <= 0.002 || rect.w <= 0.5 || rect.h <= 0.5 {
         return;
     }
@@ -111,7 +119,8 @@ pub(crate) fn paint_icon(scene: &mut Scene, spec: &IconSpec, rect: Rect, color: 
     let oy = rect.y + (rect.h - 24.0 * s) * 0.5;
     let sw = (spec.stroke * s).max(1.25);
     let p = |x: f32, y: f32| Point::new(ox + x * s, oy + y * s);
-    let seg = |sc: &mut Scene, x0: f32, y0: f32, x1: f32, y1: f32| stroke_seg(sc, p(x0, y0), p(x1, y1), sw, color, clip);
+    let seg =
+        |sc: &mut Scene, x0: f32, y0: f32, x1: f32, y1: f32| stroke_seg(sc, p(x0, y0), p(x1, y1), sw, color, clip);
 
     match spec.icon {
         Icon::Check => {
@@ -170,7 +179,14 @@ pub(crate) fn paint_icon(scene: &mut Scene, spec: &IconSpec, rect: Rect, color: 
         Icon::Moon => {
             // Saubere Mondsichel aus zwei Bögen (außen + innen)
             let outer = [
-                (14.5, 4.5), (10.5, 5.2), (7.2, 7.6), (5.5, 11.2), (5.8, 15.0), (8.2, 18.2), (12.0, 19.6), (16.0, 19.0),
+                (14.5, 4.5),
+                (10.5, 5.2),
+                (7.2, 7.6),
+                (5.5, 11.2),
+                (5.8, 15.0),
+                (8.2, 18.2),
+                (12.0, 19.6),
+                (16.0, 19.0),
                 (19.0, 16.5),
             ];
             for w in outer.windows(2) {
@@ -188,7 +204,14 @@ pub(crate) fn paint_icon(scene: &mut Scene, spec: &IconSpec, rect: Rect, color: 
         Icon::Command => {
             box_stroke(scene, Rect::new(ox + 9.0 * s, oy + 9.0 * s, 6.0 * s, 6.0 * s), 0.5 * s, sw, color, clip);
             for (cx, cy) in [(6.5, 6.5), (17.5, 6.5), (6.5, 17.5), (17.5, 17.5)] {
-                box_stroke(scene, Rect::new(ox + (cx - 2.5) * s, oy + (cy - 2.5) * s, 5.0 * s, 5.0 * s), 2.5 * s, sw, color, clip);
+                box_stroke(
+                    scene,
+                    Rect::new(ox + (cx - 2.5) * s, oy + (cy - 2.5) * s, 5.0 * s, 5.0 * s),
+                    2.5 * s,
+                    sw,
+                    color,
+                    clip,
+                );
             }
         }
         Icon::Layers => {
@@ -301,7 +324,14 @@ pub(crate) fn paint_icon(scene: &mut Scene, spec: &IconSpec, rect: Rect, color: 
                 let alpha = 0.2 + 0.8 * (1.0 - ph).powf(2.0);
                 let c = color.fade(alpha);
                 let (ca, sa) = (a.cos(), a.sin());
-                stroke_seg(scene, p(12.0 + ca * 5.2, 12.0 + sa * 5.2), p(12.0 + ca * 8.8, 12.0 + sa * 8.8), sw, c, clip);
+                stroke_seg(
+                    scene,
+                    p(12.0 + ca * 5.2, 12.0 + sa * 5.2),
+                    p(12.0 + ca * 8.8, 12.0 + sa * 8.8),
+                    sw,
+                    c,
+                    clip,
+                );
             }
         }
     }

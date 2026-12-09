@@ -65,7 +65,13 @@ const PEEK: f32 = 13.0;
 
 impl Toast {
     pub fn new(title: impl Into<String>) -> Self {
-        Toast { kind: ToastKind::Default, title: title.into(), description: None, action: None, duration: Some(DEFAULT_DURATION) }
+        Toast {
+            kind: ToastKind::Default,
+            title: title.into(),
+            description: None,
+            action: None,
+            duration: Some(DEFAULT_DURATION),
+        }
     }
     pub fn success(title: impl Into<String>) -> Self {
         Self::new(title).kind(ToastKind::Success)
@@ -441,10 +447,7 @@ fn toast_card(id: ToastId, toast: &Toast, t: Theme, content: bool) -> Element {
         .gap(2.0)
         .child(text(toast.title.clone()).font_size(13.0).semibold().line_height(1.35).truncate())
         .child_opt(
-            toast
-                .description
-                .clone()
-                .map(|d| text(d).font_size(12.5).line_height(1.4).color(t.muted_foreground)),
+            toast.description.clone().map(|d| text(d).font_size(12.5).line_height(1.4).color(t.muted_foreground)),
         );
     row()
         .w_full()
@@ -495,11 +498,8 @@ pub fn toaster() -> Element {
             acc += heights[i] + GAP;
         }
     }
-    let stack_h = if expanded {
-        (acc - GAP).max(front_h)
-    } else {
-        front_h + PEEK * (active_count.clamp(1, STACKED) - 1) as f32
-    };
+    let stack_h =
+        if expanded { (acc - GAP).max(front_h) } else { front_h + PEEK * (active_count.clamp(1, STACKED) - 1) as f32 };
 
     let spring = Spring::new(0.34, 0.86);
     let cards = entries.iter().enumerate().map(|(i, (id, toast, leaving))| {
@@ -509,7 +509,13 @@ pub fn toaster() -> Element {
         } else {
             let k = idx.min(STACKED) as f32;
             let visible = idx < STACKED;
-            (-PEEK * k, 1.0 - 0.05 * k, if idx == 0 { heights[i] } else { front_h }, idx == 0, if visible { 1.0 } else { 0.0 })
+            (
+                -PEEK * k,
+                1.0 - 0.05 * k,
+                if idx == 0 { heights[i] } else { front_h },
+                idx == 0,
+                if visible { 1.0 } else { 0.0 },
+            )
         };
         let (oy, op, sc) = if *leaving { (oy + 10.0, 0.0, sc * 0.96) } else { (oy, op, sc) };
         stack()
@@ -531,13 +537,7 @@ pub fn toaster() -> Element {
             .enter(Enter { opacity: 0.0, scale: 1.0, offset: Point::new(0.0, 26.0) })
             .child(toast_card(*id, toast, t, content))
     });
-    let pile = stack()
-        .name("Toaster")
-        .w(WIDTH)
-        .h(stack_h)
-        .items_end()
-        .on_hover(set_hover)
-        .children(cards);
+    let pile = stack().name("Toaster").w(WIDTH).h(stack_h).items_end().on_hover(set_hover).children(cards);
     passive_layer(no_tab(col().full().p(20.0).items_end().justify_end().child(pile)))
 }
 

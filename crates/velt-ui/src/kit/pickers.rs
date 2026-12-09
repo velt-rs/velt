@@ -136,11 +136,7 @@ pub fn combobox(options: &[&str], selected: Signal<Option<usize>>, placeholder: 
                 .child_if(q.is_empty(), || text("Suchen …").font_size(13.0).color(t.muted_foreground).nowrap().ml(1.0)),
         );
     let list = if matches.is_empty() {
-        row()
-            .h(72.0)
-            .w_full()
-            .center()
-            .child(text("Keine Ergebnisse.").font_size(13.0).color(t.muted_foreground))
+        row().h(72.0).w_full().center().child(text("Keine Ergebnisse.").font_size(13.0).color(t.muted_foreground))
     } else {
         let rows: Vec<Element> = matches
             .iter()
@@ -181,8 +177,11 @@ pub fn combobox(options: &[&str], selected: Signal<Option<usize>>, placeholder: 
         .on_key(move |k| combobox_key(k, query, hi, open, &m, &choose))
         .child(search)
         .child(list);
-    wrap.child(dismiss_layer(move |_| open.set(false), move |_| open.set(false)))
-        .child(modal_anchored(Placement::BottomStart, 6.0, panel))
+    wrap.child(dismiss_layer(move |_| open.set(false), move |_| open.set(false))).child(modal_anchored(
+        Placement::BottomStart,
+        6.0,
+        panel,
+    ))
 }
 
 fn combobox_key(
@@ -257,26 +256,22 @@ fn calendar_body(
     let header = row()
         .items_center()
         .justify_between()
-        .child(
-            ghost_square(28.0, icon(Icon::ChevronLeft).icon_size(15.0), t)
-                .tooltip("Vorheriger Monat")
-                .on_click(move |_| {
-                    claim_keys(owner);
-                    view.update(|d| *d = d.add_months(-1));
-                }),
-        )
+        .child(ghost_square(28.0, icon(Icon::ChevronLeft).icon_size(15.0), t).tooltip("Vorheriger Monat").on_click(
+            move |_| {
+                claim_keys(owner);
+                view.update(|d| *d = d.add_months(-1));
+            },
+        ))
         .child(text(format!("{} {}", month_name(v.month), v.year)).font_size(13.5).medium().nowrap())
-        .child(
-            ghost_square(28.0, icon(Icon::ChevronRight).icon_size(15.0), t)
-                .tooltip("Nächster Monat")
-                .on_click(move |_| {
-                    claim_keys(owner);
-                    view.update(|d| *d = d.add_months(1));
-                }),
-        );
-    let weekdays = row()
-        .gap(CELL_GAP)
-        .children((0..7).map(|w| stack().w(CELL).h(24.0).center().child(text(weekday_short(w)).font_size(11.5).color(t.muted_foreground))));
+        .child(ghost_square(28.0, icon(Icon::ChevronRight).icon_size(15.0), t).tooltip("Nächster Monat").on_click(
+            move |_| {
+                claim_keys(owner);
+                view.update(|d| *d = d.add_months(1));
+            },
+        ));
+    let weekdays = row().gap(CELL_GAP).children((0..7).map(|w| {
+        stack().w(CELL).h(24.0).center().child(text(weekday_short(w)).font_size(11.5).color(t.muted_foreground))
+    }));
     let grid = Date::month_grid(v.year, v.month);
     let weeks = col().gap(CELL_GAP).children(grid.chunks(7).map(|week| {
         row().gap(CELL_GAP).children(week.iter().map(|&d| {
@@ -315,12 +310,11 @@ fn calendar_body(
                         f();
                     }
                 })
-                .child(
-                    text(d.day.to_string())
-                        .font_size(12.5)
-                        .tabular()
-                        .weight(if is_sel || is_today { 600 } else { 400 }),
-                );
+                .child(text(d.day.to_string()).font_size(12.5).tabular().weight(if is_sel || is_today {
+                    600
+                } else {
+                    400
+                }));
             focus_ring(cell, t)
         }))
     }));
@@ -425,8 +419,11 @@ pub fn date_picker(selected: Signal<Option<Date>>, placeholder: &str) -> Element
             calendar_key(k, selected, view, focus, &pick2)
         })
         .child(calendar_body(selected, view, focus, 0, pick));
-    wrap.child(dismiss_layer(move |_| open.set(false), move |_| open.set(false)))
-        .child(modal_anchored(Placement::BottomStart, 6.0, panel))
+    wrap.child(dismiss_layer(move |_| open.set(false), move |_| open.set(false))).child(modal_anchored(
+        Placement::BottomStart,
+        6.0,
+        panel,
+    ))
 }
 
 #[cfg(test)]

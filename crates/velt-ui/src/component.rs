@@ -250,10 +250,8 @@ pub fn memo<K: Hash>(key: K, build: impl FnOnce() -> Element) -> Element {
     }));
     let epoch = HOOKS.with(|h| h.borrow().epoch);
     HOOKS.with(|h| {
-        let old = h.borrow_mut().slots.insert(
-            mem_key,
-            Slot { value: Box::new(rc.clone()), dispose: dispose_memo, epoch },
-        );
+        let old =
+            h.borrow_mut().slots.insert(mem_key, Slot { value: Box::new(rc.clone()), dispose: dispose_memo, epoch });
         if let Some(old) = old {
             (old.dispose)(old.value.as_ref());
         }

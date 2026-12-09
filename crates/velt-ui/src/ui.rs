@@ -228,7 +228,12 @@ fn error_banner(msgs: &[String], t: Theme) -> Element {
                 .gap(8.0)
                 .items_center()
                 .child(crate::icons::icon(crate::icons::Icon::Info).icon_size(14.0).color(t.destructive))
-                .child(text("Fehler abgefangen – die App läuft weiter").font_size(12.5).semibold().color(t.popover_foreground)),
+                .child(
+                    text("Fehler abgefangen – die App läuft weiter")
+                        .font_size(12.5)
+                        .semibold()
+                        .color(t.popover_foreground),
+                ),
         )
         .children(msgs.iter().map(|m| text(m.as_str()).font_size(11.5).color(t.muted_foreground)))
 }
@@ -514,7 +519,7 @@ impl Ui {
             key_handlers: &mut self.key_handlers,
             portal_anchors: &mut self.portal_anchors,
             painted: &mut self.painted,
-                capture_all: self.a11y_active,
+            capture_all: self.a11y_active,
             hovered: &self.hovered,
             pressed: self.pressed.as_ref().map(|p| p.id),
             focused: self.focused,
@@ -586,7 +591,7 @@ impl Ui {
                             key_handlers: &mut self.key_handlers,
                             portal_anchors: &mut self.portal_anchors,
                             painted: &mut self.painted,
-                capture_all: self.a11y_active,
+                            capture_all: self.a11y_active,
                             hovered: &self.hovered,
                             pressed: self.pressed.as_ref().map(|p| p.id),
                             focused: self.focused,
@@ -650,7 +655,7 @@ impl Ui {
                     key_handlers: &mut self.key_handlers,
                     portal_anchors: &mut self.portal_anchors,
                     painted: &mut self.painted,
-                capture_all: self.a11y_active,
+                    capture_all: self.a11y_active,
                     hovered: &self.hovered,
                     pressed: None,
                     focused: None,
@@ -819,7 +824,8 @@ impl Ui {
                 let inside = |f: u64| self.regions[start..].iter().any(|r| r.id == f);
                 if !self.focused.is_some_and(inside) {
                     // Erstes Textfeld im Modal, sonst nichts (Enter darf nichts dahinter auslösen).
-                    self.focused = self.regions[start..].iter().find(|r| r.focusable && r.input.is_some()).map(|r| r.id);
+                    self.focused =
+                        self.regions[start..].iter().find(|r| r.focusable && r.input.is_some()).map(|r| r.id);
                     if let Some(f) = self.focused {
                         self.store.input(f).blink_start = Instant::now();
                     }
@@ -879,9 +885,10 @@ impl Ui {
         let ids: Vec<u64> = chain.iter().map(|&i| self.regions[i].id).collect();
         self.cursor = chain.iter().find_map(|&i| self.regions[i].cursor).unwrap_or(Cursor::Default);
         if let Some(p) = &self.pressed
-            && p.region.handlers.drag.is_some() {
-                self.cursor = p.region.cursor.unwrap_or(self.cursor);
-            }
+            && p.region.handlers.drag.is_some()
+        {
+            self.cursor = p.region.cursor.unwrap_or(self.cursor);
+        }
         let tip_hit = chain.iter().find_map(|&i| {
             let r = &self.regions[i];
             r.tooltip.as_ref().map(|t| (r.id, t.clone(), r.rect))
@@ -906,16 +913,18 @@ impl Ui {
         let mut calls: Vec<(crate::element::HoverFn, bool)> = Vec::new();
         for id in &self.hovered {
             if !ids.contains(id)
-                && let Some(h) = self.region_by_id(*id).and_then(|r| r.handlers.hover.clone()) {
-                    calls.push((h, false));
-                }
+                && let Some(h) = self.region_by_id(*id).and_then(|r| r.handlers.hover.clone())
+            {
+                calls.push((h, false));
+            }
         }
         for &i in &chain {
             let r = &self.regions[i];
             if !self.hovered.contains(&r.id)
-                && let Some(h) = r.handlers.hover.clone() {
-                    calls.push((h, true));
-                }
+                && let Some(h) = r.handlers.hover.clone()
+            {
+                calls.push((h, true));
+            }
         }
         self.hovered = ids;
         for (h, on) in calls {
@@ -924,7 +933,15 @@ impl Ui {
         true
     }
 
-    fn event(&self, region: &HitRegion, pos: Point, delta: Point, total: Point, phase: DragPhase, clicks: u32) -> EventCx {
+    fn event(
+        &self,
+        region: &HitRegion,
+        pos: Point,
+        delta: Point,
+        total: Point,
+        phase: DragPhase,
+        clicks: u32,
+    ) -> EventCx {
         EventCx {
             pos,
             local: Point::new(pos.x - region.rect.x, pos.y - region.rect.y),
@@ -1079,10 +1096,9 @@ impl Ui {
             guard("Drag-Handler", || f(&ev));
         }
         let inside = self.region_by_id(pr.id).is_some_and(|r| r.rect.contains(p) && r.clip.contains(p));
-        if inside
-            && let Some(f) = pr.region.handlers.click.clone() {
-                guard("Klick-Handler", || f(&ev));
-            }
+        if inside && let Some(f) = pr.region.handlers.click.clone() {
+            guard("Klick-Handler", || f(&ev));
+        }
         self.needs_paint = true;
         self.update_hover();
     }
@@ -1143,7 +1159,9 @@ impl Ui {
                 };
                 self.focused = Some(next);
                 // Wie in nativen Apps: per Tab betretenes Textfeld markiert seinen ganzen Inhalt.
-                if let Some(len) = self.region_by_id(next).and_then(|r| r.input.as_ref()).map(|i| i.value.with(|v| v.len())) {
+                if let Some(len) =
+                    self.region_by_id(next).and_then(|r| r.input.as_ref()).map(|i| i.value.with(|v| v.len()))
+                {
                     let st = self.store.input(next);
                     st.anchor = 0;
                     st.cursor = len;
@@ -1214,7 +1232,8 @@ impl Ui {
         };
         // Logische Zeile (Absatz) – bei einzeiligen Feldern das ganze Feld.
         let line_start = |s: &str, i: usize| if ml { s[..i].rfind('\n').map(|j| j + 1).unwrap_or(0) } else { 0 };
-        let line_end = |s: &str, i: usize| if ml { s[i..].find('\n').map(|j| i + j).unwrap_or(s.len()) } else { s.len() };
+        let line_end =
+            |s: &str, i: usize| if ml { s[i..].find('\n').map(|j| i + j).unwrap_or(s.len()) } else { s.len() };
         let mut changed = false;
         let mut handled = true;
         let mut history = false;
@@ -1371,7 +1390,11 @@ impl Ui {
                     }
                     "v" => {
                         if let Some(p) = clipboard::get() {
-                            let p = if ml { p.replace("\r\n", "\n").replace('\r', "\n") } else { p.replace(['\n', '\r'], " ") };
+                            let p = if ml {
+                                p.replace("\r\n", "\n").replace('\r', "\n")
+                            } else {
+                                p.replace(['\n', '\r'], " ")
+                            };
                             text.replace_range(a..b, &p);
                             cur = a + p.len();
                             anc = cur;
@@ -1461,7 +1484,8 @@ impl Ui {
     pub fn ime_commit(&mut self, s: &str) {
         if let Some(id) = self.focused {
             self.store.input(id).preedit.clear();
-            let ev = KeyEvent { key: Key::Other, text: Some(s.to_string()), modifiers: Modifiers::default(), repeat: false };
+            let ev =
+                KeyEvent { key: Key::Other, text: Some(s.to_string()), modifiers: Modifiers::default(), repeat: false };
             self.edit_input(id, &ev);
         }
     }
@@ -1503,12 +1527,8 @@ impl Ui {
     /// Bei offenem Dialog enthält er – wie `aria-modal` – nur den Dialog.
     pub fn a11y_tree(&self, title: &str) -> crate::a11y::A11yTree {
         use crate::a11y::{A11yNode, A11yTree, BuildCx, Role, WINDOW_NODE, walk};
-        let mut cx = BuildCx {
-            painted: &self.painted,
-            regions: &self.regions,
-            nodes: Vec::new(),
-            seen: FxHashMap::default(),
-        };
+        let mut cx =
+            BuildCx { painted: &self.painted, regions: &self.regions, nodes: Vec::new(), seen: FxHashMap::default() };
         let mut top = Vec::new();
         if let Some(root) = &self.root {
             let modal = self.modal_id;
@@ -1624,7 +1644,9 @@ impl Ui {
         visit_visible(root, &mut |el| {
             let matches = match &el.kind {
                 Kind::Text(s) => s.text.contains(needle),
-                Kind::TextInput(s) => (!s.secure && s.value.with(|v| v.contains(needle))) || s.placeholder.contains(needle),
+                Kind::TextInput(s) => {
+                    (!s.secure && s.value.with(|v| v.contains(needle))) || s.placeholder.contains(needle)
+                }
                 _ => false,
             };
             if matches && !el.rect.is_empty() {
@@ -1816,15 +1838,15 @@ fn atlas_count(atlas: &GlyphAtlas) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::component::{memo, use_state};
+    use crate::element::{col, div, grid, row, text};
+    use crate::overlay::anchored_portal;
+    use crate::widgets::{button_ghost, button_outline, button_primary, dialog, input, progress};
     use std::cell::Cell;
     use std::rc::Rc;
     use std::sync::Mutex;
     use std::time::Instant;
     use velt_core::{Signal, hot};
-    use crate::component::{memo, use_state};
-    use crate::element::{col, div, grid, row, text};
-    use crate::overlay::anchored_portal;
-    use crate::widgets::{button_ghost, button_outline, button_primary, dialog, input, progress};
 
     static HOT_TEST_LOCK: Mutex<()> = Mutex::new(());
 
@@ -1884,12 +1906,8 @@ mod tests {
 
         let mut view = move |_cx: &mut Cx| {
             gap_l.set(line!() + 2);
-            let footer_row = row()
-                .gap(8.0)
-                .w_full()
-                .justify_end()
-                .child(button_outline("Abbrechen").test_id("btn-cancel"))
-                .child({
+            let footer_row =
+                row().gap(8.0).w_full().justify_end().child(button_outline("Abbrechen").test_id("btn-cancel")).child({
                     btn_l.set(line!() + 1);
                     button_primary("Speichern").test_id("btn-save")
                 });
@@ -1921,7 +1939,12 @@ mod tests {
 
         for ch in "Hallo Velt".chars() {
             let s = ch.to_string();
-            ui.key(KeyEvent { key: Key::Char(s.clone()), text: Some(s), modifiers: Modifiers::default(), repeat: false });
+            ui.key(KeyEvent {
+                key: Key::Char(s.clone()),
+                text: Some(s),
+                modifiers: Modifiers::default(),
+                repeat: false,
+            });
         }
         ui.frame(&mut view, &mut scene, &mut atlas);
         assert_eq!(name.get(), "Hallo Velt");
@@ -1993,7 +2016,11 @@ mod tests {
         let mut view = move |_cx: &mut Cx| {
             col()
                 .full()
-                .child(button_outline("Zurücksetzen").test_id("behind").on_click(move |_| behind_clicks.update(|n| *n += 1)))
+                .child(
+                    button_outline("Zurücksetzen")
+                        .test_id("behind")
+                        .on_click(move |_| behind_clicks.update(|n| *n += 1)),
+                )
                 .child(dialog(
                     open,
                     "Dialog",
@@ -2129,7 +2156,8 @@ mod tests {
         let mut scene = Scene::new();
         let mut atlas = GlyphAtlas::new();
         let key_sig = Signal::new(String::new());
-        let mut view = move |_cx: &mut Cx| col().full().p(20.0).child(input(key_sig, "API-Key").secure().test_id("key"));
+        let mut view =
+            move |_cx: &mut Cx| col().full().p(20.0).child(input(key_sig, "API-Key").secure().test_id("key"));
         ui.frame(&mut view, &mut scene, &mut atlas);
         let r = ui.find_by_test_id("key").unwrap();
         ui.pointer_move(r.center());
@@ -2143,7 +2171,12 @@ mod tests {
         assert!(dump.contains("\"secure\":true"));
         assert!(ui.find_by_text("geheim").is_none());
         // Cursor ans Ende → ⌥← springt bei Passwortfeldern an den Anfang (keine Wortgrenzen).
-        ui.key(KeyEvent { key: Key::Left, text: None, modifiers: Modifiers { alt: true, ..Default::default() }, repeat: false });
+        ui.key(KeyEvent {
+            key: Key::Left,
+            text: None,
+            modifiers: Modifiers { alt: true, ..Default::default() },
+            repeat: false,
+        });
         let st = ui.store.input(ui.focused.unwrap());
         assert_eq!(st.cursor, 0);
         // Maske ↔ Klartext: Indizes bleiben auf Zeichengrenzen.
@@ -2163,9 +2196,14 @@ mod tests {
         let mut atlas = GlyphAtlas::new();
         let choice = Signal::new(usize::MAX);
         let mut view = move |_cx: &mut Cx| {
-            col().full().child(crate::element::scroll().w(420.0).h(200.0).test_id("list").child(col().w_full().children((0..40).map(|i| {
-                button_outline(&format!("Zeile {i}")).h(40.0).test_id(format!("row-{i}")).on_click(move |_| choice.set(i))
-            }))))
+            col().full().child(crate::element::scroll().w(420.0).h(200.0).test_id("list").child(
+                col().w_full().children((0..40).map(|i| {
+                    button_outline(&format!("Zeile {i}"))
+                        .h(40.0)
+                        .test_id(format!("row-{i}"))
+                        .on_click(move |_| choice.set(i))
+                })),
+            ))
         };
         ui.frame(&mut view, &mut scene, &mut atlas);
         assert!(ui.find_by_test_id("row-10").is_none(), "Zeile 10 liegt außerhalb des sichtbaren Bereichs");
@@ -2180,7 +2218,10 @@ mod tests {
             ui.frame(&mut view, &mut scene, &mut atlas);
         }
         let r = ui.find_by_test_id("row-10").expect("Zeile 10 nach dem Scrollen sichtbar");
-        assert!(r.y >= list.y - 0.5 && r.bottom() <= list.bottom() + 0.5, "Rechteck muss im Scrollbereich liegen: {r:?} / {list:?}");
+        assert!(
+            r.y >= list.y - 0.5 && r.bottom() <= list.bottom() + 0.5,
+            "Rechteck muss im Scrollbereich liegen: {r:?} / {list:?}"
+        );
         ui.pointer_move(r.center());
         ui.pointer_down(MouseButton::Left);
         ui.pointer_up(MouseButton::Left);
@@ -2332,7 +2373,13 @@ mod tests {
                 .child(icon_button_vec(crate::icons::Icon::X).aria_label("Leeren").on_click(count.set_to(0)))
                 .child(checkbox(agree, "AGB akzeptiert"))
                 .child(input(pw, "Passwort").secure())
-                .child(dialog(open, "Einstellungen", "", col().child(text("Inhalt")), row().child(button_primary("OK"))))
+                .child(dialog(
+                    open,
+                    "Einstellungen",
+                    "",
+                    col().child(text("Inhalt")),
+                    row().child(button_primary("OK")),
+                ))
         };
         for _ in 0..3 {
             ui.frame(&mut view, &mut scene, &mut atlas);
@@ -2387,11 +2434,9 @@ mod tests {
         let mut view = move |_cx: &mut Cx| {
             let b = builds_ref.clone();
             let ir = inner_ref.clone();
-            col()
-                .full()
-                .gap(12.0)
-                .child(row().child(text(format!("Suche: {}", search.get()))))
-                .child(memo("cards-500", move || {
+            col().full().gap(12.0).child(row().child(text(format!("Suche: {}", search.get())))).child(memo(
+                "cards-500",
+                move || {
                     b.set(b.get() + 1);
                     let _ver = reload_cards.get();
                     let local_cnt = use_state(|| 42i32);
@@ -2403,7 +2448,8 @@ mod tests {
                             .child(text(format!("Karte #{i}")))
                             .child(progress(((i % 90) + 10) as f32 / 100.0))
                     }))
-                }))
+                },
+            ))
         };
 
         // Frame 1: baut die 500 Karten genau 1x

@@ -121,11 +121,8 @@ impl GlyphAtlas {
             None => None,
             Some(b) if b.width == 0 || b.height == 0 => None,
             Some(b) => {
-                let (shelves, size) = if b.color {
-                    (&mut self.color, COLOR_ATLAS_SIZE)
-                } else {
-                    (&mut self.mask, MASK_ATLAS_SIZE)
-                };
+                let (shelves, size) =
+                    if b.color { (&mut self.color, COLOR_ATLAS_SIZE) } else { (&mut self.mask, MASK_ATLAS_SIZE) };
                 match shelves.alloc(b.width + PAD * 2, b.height + PAD * 2) {
                     None => {
                         self.overflow = true;

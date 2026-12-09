@@ -119,7 +119,11 @@ pub(crate) enum Kind {
     Container,
     Text(TextSpec),
     Scroll,
-    VirtualList { count: usize, row_height: f32, builder: RowFn },
+    VirtualList {
+        count: usize,
+        row_height: f32,
+        builder: RowFn,
+    },
     TextInput(InputSpec),
     Canvas(PaintFn),
     /// Inhalt schwebt über allem (Menü, Popover, Dialog) – Kind 0 ist der Inhalt.
@@ -316,7 +320,13 @@ impl<T: std::fmt::Display + 'static> IntoText for Signal<T> {
 #[track_caller]
 pub fn text(s: impl IntoText) -> Element {
     let s = hot::str_at(Location::caller(), "text", 0).unwrap_or_else(|| s.into_text());
-    Element::new(Kind::Text(TextSpec { text: s, style: TextStyle::default(), color: None, wrap: true, truncate: false }))
+    Element::new(Kind::Text(TextSpec {
+        text: s,
+        style: TextStyle::default(),
+        color: None,
+        wrap: true,
+        truncate: false,
+    }))
 }
 
 /// Scrollbarer Bereich (vertikal) mit Trackpad-Momentum & Gummiband.

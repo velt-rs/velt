@@ -157,7 +157,8 @@ fn guard(cfg: &Config) -> Result<Startup> {
     if !st.skipped_versions.contains(&p.version) {
         st.skipped_versions.push(p.version.clone());
     }
-    st.last_rollback = Some(Rollback { from: p.version.clone(), to: p.previous_version.clone(), at: now_unix(), reason });
+    st.last_rollback =
+        Some(Rollback { from: p.version.clone(), to: p.previous_version.clone(), at: now_unix(), reason });
     save_state(cfg, &st)?;
 
     if cfg.relaunch {

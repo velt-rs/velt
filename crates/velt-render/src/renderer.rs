@@ -227,10 +227,22 @@ impl Renderer {
         });
 
         let sampled = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
-        let (mask_tex, mask_view) =
-            texture(&device, "velt-mask-atlas", wgpu::TextureFormat::R8Unorm, MASK_ATLAS_SIZE, MASK_ATLAS_SIZE, sampled);
-        let (color_tex, color_view) =
-            texture(&device, "velt-color-atlas", wgpu::TextureFormat::Rgba8Unorm, COLOR_ATLAS_SIZE, COLOR_ATLAS_SIZE, sampled);
+        let (mask_tex, mask_view) = texture(
+            &device,
+            "velt-mask-atlas",
+            wgpu::TextureFormat::R8Unorm,
+            MASK_ATLAS_SIZE,
+            MASK_ATLAS_SIZE,
+            sampled,
+        );
+        let (color_tex, color_view) = texture(
+            &device,
+            "velt-color-atlas",
+            wgpu::TextureFormat::Rgba8Unorm,
+            COLOR_ATLAS_SIZE,
+            COLOR_ATLAS_SIZE,
+            sampled,
+        );
         let (_dummy_tex, dummy_view) = texture(&device, "velt-dummy", wgpu::TextureFormat::Rgba8Unorm, 1, 1, sampled);
 
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -260,8 +272,16 @@ impl Renderer {
         });
         let ui_pipeline = Self::build_pipeline(&device, &pipeline_layout, &ui_shader, "velt-ui", "fs_ui", format);
 
-        let bind_group =
-            Self::make_main_bind_group(&device, &bgl, &globals, &sampler, &mask_view, &color_view, &dummy_view, &instances);
+        let bind_group = Self::make_main_bind_group(
+            &device,
+            &bgl,
+            &globals,
+            &sampler,
+            &mask_view,
+            &color_view,
+            &dummy_view,
+            &instances,
+        );
 
         Self {
             device,
@@ -334,7 +354,11 @@ impl Renderer {
         })
     }
 
-    fn build_fx_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+    fn build_fx_pipeline(
+        device: &wgpu::Device,
+        layout: &wgpu::PipelineLayout,
+        format: wgpu::TextureFormat,
+    ) -> wgpu::RenderPipeline {
         let fx_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("velt-fx-shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shaders/fx.wgsl").into()),
@@ -452,9 +476,11 @@ impl Renderer {
     fn ensure_offscreen(&mut self, w: u32, h: u32) {
         self.ensure_blur_pipelines();
         if let Some(o) = &self.offscreen
-            && o.width == w && o.height == h {
-                return;
-            }
+            && o.width == w
+            && o.height == h
+        {
+            return;
+        }
         let bgl = &self.blur.as_ref().expect("blur pipelines").bgl;
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::TEXTURE_BINDING
@@ -475,7 +501,8 @@ impl Renderer {
                 let (lw, lh) = level_size(i - 1);
                 (&levels[i - 1].1, lw, lh)
             };
-            let (bind_group, params) = Self::blur_bind_group(&self.device, &self.queue, bgl, &self.sampler, src, sw, sh);
+            let (bind_group, params) =
+                Self::blur_bind_group(&self.device, &self.queue, bgl, &self.sampler, src, sw, sh);
             passes.push(BlurPass { bind_group, dst: i, dst_size: level_size(i), up: false, _params: params });
         }
         for i in (0..BLUR_LEVELS - 1).rev() {
@@ -595,11 +622,7 @@ impl Renderer {
                 continue;
             }
             if p != current {
-                let pipe = if p == 0 {
-                    &self.ui_pipeline
-                } else {
-                    self.fx_pipeline.as_ref().expect("fx pipeline")
-                };
+                let pipe = if p == 0 { &self.ui_pipeline } else { self.fx_pipeline.as_ref().expect("fx pipeline") };
                 pass.set_pipeline(pipe);
                 current = p;
             }
@@ -740,7 +763,8 @@ impl Renderer {
             }
         }
 
-        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("velt-frame") });
+        let mut encoder =
+            self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("velt-frame") });
         let clear = wgpu_color(scene.clear_color);
         let n = scene.instances.len() as u32;
 
@@ -801,7 +825,8 @@ impl Renderer {
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("velt-capture") });
+        let mut enc =
+            self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("velt-capture") });
         enc.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &tex,
@@ -811,7 +836,11 @@ impl Renderer {
             },
             wgpu::TexelCopyBufferInfo {
                 buffer: &buf,
-                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: Some(height) },
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(bpr),
+                    rows_per_image: Some(height),
+                },
             },
             wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
         );

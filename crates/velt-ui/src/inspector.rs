@@ -35,12 +35,7 @@ pub(crate) fn view(s: &FrameStats, history: &VecDeque<f32>, win: WindowMetrics) 
         .shadows(t.shadow_lg())
         .opaque()
         .color(t.foreground)
-        .child(
-            row()
-                .justify_between()
-                .child(text("Velt Inspector").font_size(12.5).semibold())
-                .child(kbd("⌘⇧I")),
-        )
+        .child(row().justify_between().child(text("Velt Inspector").font_size(12.5).semibold()).child(kbd("⌘⇧I")))
         .child(
             row()
                 .gap(6.0)
@@ -52,7 +47,12 @@ pub(crate) fn view(s: &FrameStats, history: &VecDeque<f32>, win: WindowMetrics) 
                     col()
                         .items_end()
                         .child(text(format!("{:.2} ms", s.cpu_ms)).font_size(13.0).semibold().tabular())
-                        .child(text(format!("≈ {:.0} fps möglich", max_fps)).font_size(10.5).color(t.muted_foreground).tabular()),
+                        .child(
+                            text(format!("≈ {:.0} fps möglich", max_fps))
+                                .font_size(10.5)
+                                .color(t.muted_foreground)
+                                .tabular(),
+                        ),
                 ),
         )
         .child(
@@ -68,7 +68,13 @@ pub(crate) fn view(s: &FrameStats, history: &VecDeque<f32>, win: WindowMetrics) 
                 let start = n - bar_hist.len() as f32;
                 for (i, v) in bar_hist.iter().enumerate() {
                     let bh = (v / scale_max * h).clamp(1.0, h);
-                    let col = if *v < budget * 0.5 { good } else if *v < budget { warn } else { bad };
+                    let col = if *v < budget * 0.5 {
+                        good
+                    } else if *v < budget {
+                        warn
+                    } else {
+                        bad
+                    };
                     c.fill(Rect::new((start + i as f32) * bw, h - bh, (bw - 0.6).max(0.8), bh), 0.0, col.fade(0.9));
                 }
             })
@@ -93,7 +99,10 @@ pub(crate) fn view(s: &FrameStats, history: &VecDeque<f32>, win: WindowMetrics) 
         .child(kv(
             "Ampeln (Controls)",
             if win.window_controls.w > 0.5 {
-                format!("{:.0},{:.0} · {:.0}×{:.0} pt", win.window_controls.x, win.window_controls.y, win.window_controls.w, win.window_controls.h)
+                format!(
+                    "{:.0},{:.0} · {:.0}×{:.0} pt",
+                    win.window_controls.x, win.window_controls.y, win.window_controls.w, win.window_controls.h
+                )
             } else {
                 "ausgeblendet".into()
             },
@@ -101,7 +110,11 @@ pub(crate) fn view(s: &FrameStats, history: &VecDeque<f32>, win: WindowMetrics) 
         .child(kv("Eckenradius / SafeTop", format!("{:.0} pt / {:.0} pt", win.corner_radius, win.safe_area.top)))
         .child(kv(
             "Fenster",
-            format!("{} · {}", if win.fullscreen { "Vollbild" } else { "Fenster" }, if win.focused { "Fokus" } else { "Inaktiv" }),
+            format!(
+                "{} · {}",
+                if win.fullscreen { "Vollbild" } else { "Fenster" },
+                if win.focused { "Fokus" } else { "Inaktiv" }
+            ),
         ))
         .child(text("⌘⇧B: Layout-Rahmen · ^⌘F: Vollbild").font_size(10.5).color(t.muted_foreground));
     stack().full().child(panel)

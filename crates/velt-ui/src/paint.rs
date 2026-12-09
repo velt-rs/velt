@@ -44,7 +44,15 @@ impl CanvasCx<'_> {
     }
     pub fn squircle(&mut self, r: Rect, radius: f32, color: Color) {
         let p = self.px(r);
-        self.scene.quad(p, Corners::all(radius * self.scale), 1.0, Fill::Solid(color.fade(self.opacity)), 0.0, Color::TRANSPARENT, self.clip);
+        self.scene.quad(
+            p,
+            Corners::all(radius * self.scale),
+            1.0,
+            Fill::Solid(color.fade(self.opacity)),
+            0.0,
+            Color::TRANSPARENT,
+            self.clip,
+        );
     }
     pub fn circle(&mut self, center: Point, radius: f32, color: Color) {
         self.fill(Rect::new(center.x - radius, center.y - radius, radius * 2.0, radius * 2.0), radius, color);
@@ -69,7 +77,15 @@ impl CanvasCx<'_> {
     }
     pub fn shadow(&mut self, r: Rect, radius: f32, blur: f32, color: Color) {
         let p = self.px(r);
-        self.scene.shadow(p, Corners::all(radius * self.scale), blur * 0.5 * self.scale, color.fade(self.opacity), None, false, self.clip);
+        self.scene.shadow(
+            p,
+            Corners::all(radius * self.scale),
+            blur * 0.5 * self.scale,
+            color.fade(self.opacity),
+            None,
+            false,
+            self.clip,
+        );
     }
     /// Anti-aliased Kapsel-Linie zwischen zwei Canvas-Punkten (pt).
     pub fn line(&mut self, a: Point, b: Point, width: f32, color: Color) {
@@ -107,7 +123,16 @@ impl CanvasCx<'_> {
     }
     /// Anti-aliased Ringsegment / Donut-Stück / Gauge-Bogen (Winkel in Grad, -90° = 12 Uhr).
     #[allow(clippy::too_many_arguments)]
-    pub fn arc(&mut self, center: Point, outer_r: f32, inner_r: f32, start_deg: f32, sweep_deg: f32, round_cap: bool, color: Color) {
+    pub fn arc(
+        &mut self,
+        center: Point,
+        outer_r: f32,
+        inner_r: f32,
+        start_deg: f32,
+        sweep_deg: f32,
+        round_cap: bool,
+        color: Color,
+    ) {
         let c = Point::new(self.rect.x + center.x, self.rect.y + center.y) * self.scale;
         self.scene.arc(
             c,
@@ -299,11 +324,7 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
 
     // --- Hit-Region (vor den Kindern → Kinder liegen „oben“) ---------------------
     let ex_interactive = ex.is_some_and(|e| {
-        e.handlers.any()
-            || e.hover.is_some()
-            || e.active.is_some()
-            || e.focus.is_some()
-            || e.tooltip.is_some()
+        e.handlers.any() || e.hover.is_some() || e.active.is_some() || e.focus.is_some() || e.tooltip.is_some()
     });
     let interactive = !el.disabled
         && (ex_interactive
@@ -350,14 +371,27 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
             .outset(sh.spread * xf.scale)
             .scale(s);
         let sp = sh.spread * k;
-        let sr = Corners::new((radii.tl + sp).max(0.0), (radii.tr + sp).max(0.0), (radii.br + sp).max(0.0), (radii.bl + sp).max(0.0));
+        let sr = Corners::new(
+            (radii.tl + sp).max(0.0),
+            (radii.tr + sp).max(0.0),
+            (radii.br + sp).max(0.0),
+            (radii.bl + sp).max(0.0),
+        );
         cx.scene.shadow(shape, sr, sh.blur * 0.5 * k, c, Some(pr), translucent, clip);
     }
     if v.ring_width > 0.0 && v.ring_color.a > 0.001 {
         let rw = (v.ring_width * k).max(1.0);
         let ring_rect = pr.outset(rw);
         let ring_radii = Corners::new(radii.tl + rw, radii.tr + rw, radii.br + rw, radii.bl + rw);
-        cx.scene.quad(ring_rect, ring_radii, v.smoothing, Fill::Solid(Color::TRANSPARENT), rw, v.ring_color.fade(opacity), clip);
+        cx.scene.quad(
+            ring_rect,
+            ring_radii,
+            v.smoothing,
+            Fill::Solid(Color::TRANSPARENT),
+            rw,
+            v.ring_color.fade(opacity),
+            clip,
+        );
     }
     if let Some(g) = v.glass {
         cx.scene.backdrop(pr, radii, v.smoothing, g.tint, g.saturation, opacity, clip);
@@ -415,7 +449,9 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
             }
             crate::icons::paint_icon(cx.scene, spec, xf.apply_rect(&inner).scale(s), color, cx.time, spin, clip);
         }
-        Kind::Image(spec) if spec.width > 0 && spec.height > 0 && spec.rgba.len() >= (spec.width * spec.height * 4) as usize => {
+        Kind::Image(spec)
+            if spec.width > 0 && spec.height > 0 && spec.rgba.len() >= (spec.width * spec.height * 4) as usize =>
+        {
             let key = hash_of(&(0x494d_4700u64, spec.id, spec.width, spec.height));
             let entry = cx.atlas.get_or_insert(key, || {
                 Some(GlyphBitmap {
@@ -452,7 +488,11 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
     }
 
     if cx.debug_bounds {
-        let c = if cx.hovered.first() == Some(&id) { Color::rgba(1.0, 0.35, 0.6, 0.9) } else { Color::rgba(0.2, 0.85, 1.0, 0.35) };
+        let c = if cx.hovered.first() == Some(&id) {
+            Color::rgba(1.0, 0.35, 0.6, 0.9)
+        } else {
+            Color::rgba(0.2, 0.85, 1.0, 0.35)
+        };
         cx.scene.quad(pr, Corners::ZERO, 0.0, Fill::Solid(Color::TRANSPARENT), 1.0, c, Clip::NONE);
     }
 
@@ -502,7 +542,13 @@ fn paint_scrollbar(cx: &mut PaintCx, id: u64, screen: Rect, opacity: f32, clip: 
     let ch = st.content.max(vh);
     let mut thumb = (vh * vh / ch).max(32.0).min(vh - 4.0);
     // Gummiband: Daumen staucht sich beim Überziehen.
-    let over = if st.offset < 0.0 { -st.offset } else if st.offset > st.max { st.offset - st.max } else { 0.0 } as f32;
+    let over = if st.offset < 0.0 {
+        -st.offset
+    } else if st.offset > st.max {
+        st.offset - st.max
+    } else {
+        0.0
+    } as f32;
     thumb = (thumb - over * 0.5).max(12.0);
     let travel = vh - 4.0 - thumb;
     let t = (st.offset / st.max).clamp(0.0, 1.0) as f32;
@@ -513,7 +559,14 @@ fn paint_scrollbar(cx: &mut PaintCx, id: u64, screen: Rect, opacity: f32, clip: 
 
 /// Zeichnet gesetzten Text. Ohne Skalierung pixelgenau gerastert; während einer
 /// Skalier-Animation werden die vorhandenen Glyphen nur gestreckt (kein Re-Raster).
-pub(crate) fn draw_text(cx: &mut PaintCx, layout: &TextLayout, origin: Point, xf: &Transform, color: Color, clip: Clip) {
+pub(crate) fn draw_text(
+    cx: &mut PaintCx,
+    layout: &TextLayout,
+    origin: Point,
+    xf: &Transform,
+    color: Color,
+    clip: Clip,
+) {
     if color.a <= 0.001 {
         return;
     }
@@ -648,7 +701,8 @@ fn paint_input(
                 }
                 let x0 = layout.x_in_line(li, sa);
                 let x1 = layout.x_in_line(li, sb) + if spans_break { 5.0 } else { 0.0 };
-                let r = xf.apply_rect(&Rect::new(origin.x + x0, origin.y + l.top, (x1 - x0).max(2.0), l.height)).scale(s);
+                let r =
+                    xf.apply_rect(&Rect::new(origin.x + x0, origin.y + l.top, (x1 - x0).max(2.0), l.height)).scale(s);
                 cx.scene.rect(r, 2.0 * s, sel_color, text_clip);
             }
         } else {
@@ -691,20 +745,21 @@ fn paint_input(
     }
 
     if let Some(ri) = region
-        && cx.regions[ri].id == id {
-            let o = xf.apply(origin);
-            cx.regions[ri].input = Some(InputInfo {
-                value: spec.value,
-                layout,
-                text_origin_x: o.x,
-                text_origin_y: o.y,
-                multiline: ml,
-                empty: value.is_empty(),
-                on_submit: spec.on_submit.clone(),
-                on_change: spec.on_change.clone(),
-                secure: spec.secure,
-            });
-        }
+        && cx.regions[ri].id == id
+    {
+        let o = xf.apply(origin);
+        cx.regions[ri].input = Some(InputInfo {
+            value: spec.value,
+            layout,
+            text_origin_x: o.x,
+            text_origin_y: o.y,
+            multiline: ml,
+            empty: value.is_empty(),
+            on_submit: spec.on_submit.clone(),
+            on_change: spec.on_change.clone(),
+            secure: spec.secure,
+        });
+    }
 }
 
 fn fit_rect(dst: Rect, iw: f32, ih: f32, fit: ImageFit) -> Rect {

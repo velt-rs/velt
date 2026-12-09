@@ -171,11 +171,7 @@ impl Default for WindowMetrics {
 impl WindowMetrics {
     /// Apple-HIG konzentrischer Innenradius: passt sich dem echten Fenster-Eckenradius an.
     pub fn concentric_radius(&self, inset: f32) -> f32 {
-        if self.corner_radius > 0.5 {
-            (self.corner_radius - inset).max(6.0)
-        } else {
-            8.0
-        }
+        if self.corner_radius > 0.5 { (self.corner_radius - inset).max(6.0) } else { 8.0 }
     }
 
     /// Platz links oben (pt), damit Inhalt nie mit macOS-Ampeln kollidiert.

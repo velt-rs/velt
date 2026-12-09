@@ -126,7 +126,8 @@ fn has_flag(args: &[String], name: &str) -> bool {
 // ====================================================================== new
 
 fn cmd_new(args: &[String]) -> Result<(), String> {
-    let name = args.first().filter(|a| !a.starts_with("--")).ok_or("Bitte Projektnamen angeben: `velt new meine-app`")?;
+    let name =
+        args.first().filter(|a| !a.starts_with("--")).ok_or("Bitte Projektnamen angeben: `velt new meine-app`")?;
     let template = flag_val(args, "--template").unwrap_or_else(|| "minimal".to_string());
     let dir = PathBuf::from(name);
     if dir.exists() {
@@ -225,9 +226,7 @@ fn cmd_dev(args: &[String]) -> Result<(), String> {
         }
         last_seen = now_stamps;
 
-        let all_rs = changed_files
-            .iter()
-            .all(|p| p.extension().and_then(|s| s.to_str()) == Some("rs") && p.exists());
+        let all_rs = changed_files.iter().all(|p| p.extension().and_then(|s| s.to_str()) == Some("rs") && p.exists());
 
         if all_rs {
             let patch_t0 = Instant::now();
@@ -256,9 +255,10 @@ fn cmd_dev(args: &[String]) -> Result<(), String> {
 
             if !needs_rebuild {
                 // Neue .rs-Datei außerhalb der Baseline? → Rebuild nötig.
-                if changed_files.iter().any(|abs| {
-                    abs.strip_prefix(&watch_root).map(|r| !baseline.contains_key(r)).unwrap_or(true)
-                }) {
+                if changed_files
+                    .iter()
+                    .any(|abs| abs.strip_prefix(&watch_root).map(|r| !baseline.contains_key(r)).unwrap_or(true))
+                {
                     needs_rebuild = true;
                 }
             }
@@ -323,7 +323,8 @@ fn infer_package_name(watch_root: &Path) -> Option<String> {
 fn spawn_dev_app(watch_root: &Path, bin: Option<&str>, patch_path: &Path) -> Result<Child, String> {
     let exe_name = bin.map(str::to_string).or_else(|| infer_package_name(watch_root));
     if let Some(name) = &exe_name {
-        let candidate = watch_root.join("target/debug").join(if cfg!(windows) { format!("{name}.exe") } else { name.clone() });
+        let candidate =
+            watch_root.join("target/debug").join(if cfg!(windows) { format!("{name}.exe") } else { name.clone() });
         if candidate.exists() {
             return Command::new(&candidate)
                 .env("VELT_HOT_PATCH", patch_path)
@@ -481,7 +482,8 @@ fn staple_args(file: &Path) -> Vec<OsString> {
 
 /// Führt ein Werkzeug aus; Fehler mit dessen Ausgabe als Klartext.
 fn run_tool(tool: &str, args: &[OsString], what: &str) -> Result<(), String> {
-    let status = Command::new(tool).args(args).status().map_err(|e| format!("{what}: `{tool}` nicht startbar ({e})"))?;
+    let status =
+        Command::new(tool).args(args).status().map_err(|e| format!("{what}: `{tool}` nicht startbar ({e})"))?;
     if status.success() { Ok(()) } else { Err(format!("{what} fehlgeschlagen (`{tool}` beendet mit {status})")) }
 }
 
@@ -572,11 +574,7 @@ fn cmd_bundle(args: &[String], install: bool) -> Result<(), String> {
     }
 
     let has_icon = generate_icns(&res_dir.join("AppIcon.icns")).is_ok();
-    let icon_entry = if has_icon {
-        "    <key>CFBundleIconFile</key>\n    <string>AppIcon</string>\n"
-    } else {
-        ""
-    };
+    let icon_entry = if has_icon { "    <key>CFBundleIconFile</key>\n    <string>AppIcon</string>\n" } else { "" };
     let plist = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -619,7 +617,9 @@ fn cmd_bundle(args: &[String], install: bool) -> Result<(), String> {
             if !sign_ok {
                 eprintln!("  Hinweis: codesign nicht verfügbar oder übersprungen");
             }
-            eprintln!("  ⚠ Nur ad-hoc signiert: Auf diesem Mac läuft die App, auf anderen Macs blockiert Gatekeeper sie");
+            eprintln!(
+                "  ⚠ Nur ad-hoc signiert: Auf diesem Mac läuft die App, auf anderen Macs blockiert Gatekeeper sie"
+            );
             eprintln!("    („… kann nicht geöffnet werden, da der Entwickler nicht verifiziert werden kann“).");
             eprintln!("    Zum Weitergeben mit Developer-ID signieren und notarisieren:");
             eprintln!("      velt bundle --sign \"Developer ID Application: Name (TEAMID)\" --notarize <profil>");
@@ -629,8 +629,13 @@ fn cmd_bundle(args: &[String], install: bool) -> Result<(), String> {
         Some(id) => {
             println!("3/4 Signieren mit „{id}“ (Hardened Runtime, Zeitstempel) …");
             run_tool("codesign", &sign.codesign_app_args(&app_dir), "Signieren")?;
-            let verify: Vec<OsString> =
-                vec!["--verify".into(), "--deep".into(), "--strict".into(), "--verbose=2".into(), app_dir.clone().into()];
+            let verify: Vec<OsString> = vec![
+                "--verify".into(),
+                "--deep".into(),
+                "--strict".into(),
+                "--verbose=2".into(),
+                app_dir.clone().into(),
+            ];
             run_tool("codesign", &verify, "Signatur prüfen")?;
             if sign.notary_profile.is_some() {
                 notarize_and_staple(&sign, &app_dir)?;
@@ -653,12 +658,7 @@ fn cmd_bundle(args: &[String], install: bool) -> Result<(), String> {
         write_dmg_background_png(&bg_png, 640, 400)?;
         let _ = fs::copy(&bg_png, dist.join("dmg-preview.png"));
 
-        let cp = Command::new("cp")
-            .args(["-R"])
-            .arg(&app_dir)
-            .arg(&dmg_stage)
-            .status()
-            .map_err(|e| e.to_string())?;
+        let cp = Command::new("cp").args(["-R"]).arg(&app_dir).arg(&dmg_stage).status().map_err(|e| e.to_string())?;
         if !cp.success() {
             return Err("Kopieren ins DMG-Staging fehlgeschlagen".into());
         }
@@ -756,12 +756,7 @@ end tell"#
         if target.exists() {
             fs::remove_dir_all(&target).map_err(|e| e.to_string())?;
         }
-        let cp = Command::new("cp")
-            .args(["-R"])
-            .arg(&app_dir)
-            .arg(&target)
-            .status()
-            .map_err(|e| e.to_string())?;
+        let cp = Command::new("cp").args(["-R"]).arg(&app_dir).arg(&target).status().map_err(|e| e.to_string())?;
         if !cp.success() {
             return Err(format!("Installation nach {} fehlgeschlagen", target.display()));
         }
@@ -896,9 +891,7 @@ fn write_icon_png(path: &Path, size: u32) -> Result<(), String> {
     let mut enc = png::Encoder::new(std::io::BufWriter::new(f), size, size);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
-    enc.write_header()
-        .and_then(|mut w| w.write_image_data(&px))
-        .map_err(|e| e.to_string())
+    enc.write_header().and_then(|mut w| w.write_image_data(&px)).map_err(|e| e.to_string())
 }
 
 /// Erzeugt ein dunkles shadcn-Retina-Hintergrundbild für das macOS-DMG-Installationsfenster:
@@ -980,9 +973,7 @@ fn write_dmg_background_png(path: &Path, w: u32, h: u32) -> Result<(), String> {
     let mut enc = png::Encoder::new(std::io::BufWriter::new(f), w, h);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
-    enc.write_header()
-        .and_then(|mut wr| wr.write_image_data(&px))
-        .map_err(|e| e.to_string())
+    enc.write_header().and_then(|mut wr| wr.write_image_data(&px)).map_err(|e| e.to_string())
 }
 
 // ====================================================================== keygen & release
@@ -1123,10 +1114,8 @@ fn cmd_doctor() -> Result<(), String> {
     println!("velt doctor – Systemprüfung\n");
     // (Werkzeug, Argumente, wofür es gebraucht wird, Pflicht?)
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
-    let mut checks: Vec<(&str, &[&str], &str, bool)> = vec![
-        ("rustc", &["--version"], "alles", true),
-        ("cargo", &["--version"], "alles", true),
-    ];
+    let mut checks: Vec<(&str, &[&str], &str, bool)> =
+        vec![("rustc", &["--version"], "alles", true), ("cargo", &["--version"], "alles", true)];
     #[cfg(target_os = "macos")]
     checks.extend([
         ("sw_vers", &["-productVersion"][..], "Systeminfo", false),
@@ -1207,7 +1196,10 @@ mod tests {
     fn adhoc_is_default() {
         let plan = SignPlan::resolve(&args(&["--bin", "demo", "--dmg"]), |_| None).unwrap();
         assert_eq!(plan, SignPlan { identity: None, entitlements: None, notary_profile: None });
-        assert_eq!(strs(&plan.codesign_app_args(Path::new("dist/Demo.app"))), ["--force", "--deep", "--sign", "-", "dist/Demo.app"]);
+        assert_eq!(
+            strs(&plan.codesign_app_args(Path::new("dist/Demo.app"))),
+            ["--force", "--deep", "--sign", "-", "dist/Demo.app"]
+        );
         assert!(plan.codesign_dmg_args(Path::new("x.dmg")).is_none());
         assert!(plan.notarize_args(Path::new("x.dmg")).is_none());
     }
@@ -1238,7 +1230,8 @@ mod tests {
     fn entitlements_are_passed() {
         let ent = std::env::temp_dir().join(format!("velt-ent-{}.plist", std::process::id()));
         fs::write(&ent, "<plist/>").unwrap();
-        let plan = SignPlan::resolve(&args(&["--sign", ID, "--entitlements", ent.to_str().unwrap()]), |_| None).unwrap();
+        let plan =
+            SignPlan::resolve(&args(&["--sign", ID, "--entitlements", ent.to_str().unwrap()]), |_| None).unwrap();
         let a = plan.codesign_app_args(Path::new("A.app"));
         let s = strs(&a);
         let i = s.iter().position(|x| *x == "--entitlements").unwrap();

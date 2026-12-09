@@ -15,13 +15,13 @@ pub struct PublicKey(pub [u8; 32]);
 impl PublicKey {
     /// Aus Base64 (44 Zeichen, so wie `velt keygen` ihn ausgibt).
     pub fn from_base64(s: &str) -> Result<PublicKey> {
-        let bytes = B64
-            .decode(s.trim())
-            .map_err(|e| Error::Config(format!("öffentlicher Schlüssel ist kein Base64: {e}")))?;
+        let bytes =
+            B64.decode(s.trim()).map_err(|e| Error::Config(format!("öffentlicher Schlüssel ist kein Base64: {e}")))?;
         let arr: [u8; 32] = bytes
             .try_into()
             .map_err(|_| Error::Config("öffentlicher Schlüssel muss genau 32 Byte lang sein".into()))?;
-        VerifyingKey::from_bytes(&arr).map_err(|_| Error::Config("öffentlicher Schlüssel ist kein gültiger Ed25519-Punkt".into()))?;
+        VerifyingKey::from_bytes(&arr)
+            .map_err(|_| Error::Config("öffentlicher Schlüssel ist kein gültiger Ed25519-Punkt".into()))?;
         Ok(PublicKey(arr))
     }
 
@@ -33,13 +33,15 @@ impl PublicKey {
     /// über die *exakten* Bytes. Strikt: keine formbaren (malleable) Signaturen.
     pub fn verify(&self, data: &[u8], sig_file: &[u8]) -> Result<()> {
         let text = std::str::from_utf8(sig_file).map_err(|_| Error::Signature("Signaturdatei ist kein Text".into()))?;
-        let raw = B64
-            .decode(text.trim())
-            .map_err(|_| Error::Signature("Signaturdatei ist kein Base64".into()))?;
+        let raw = B64.decode(text.trim()).map_err(|_| Error::Signature("Signaturdatei ist kein Base64".into()))?;
         let raw: [u8; 64] = raw.try_into().map_err(|_| Error::Signature("Signatur muss 64 Byte lang sein".into()))?;
-        let key = VerifyingKey::from_bytes(&self.0).map_err(|_| Error::Signature("öffentlicher Schlüssel ungültig".into()))?;
-        key.verify_strict(data, &Signature::from_bytes(&raw))
-            .map_err(|_| Error::Signature("passt nicht zum öffentlichen Schlüssel der App – Manifest manipuliert oder falsch signiert".into()))
+        let key = VerifyingKey::from_bytes(&self.0)
+            .map_err(|_| Error::Signature("öffentlicher Schlüssel ungültig".into()))?;
+        key.verify_strict(data, &Signature::from_bytes(&raw)).map_err(|_| {
+            Error::Signature(
+                "passt nicht zum öffentlichen Schlüssel der App – Manifest manipuliert oder falsch signiert".into(),
+            )
+        })
     }
 }
 
@@ -80,7 +82,8 @@ impl SigningKey {
 
     pub fn from_base64(s: &str) -> Result<SigningKey> {
         let raw = B64.decode(s.trim()).map_err(|_| Error::Config("geheimer Schlüssel ist kein Base64".into()))?;
-        let seed: [u8; 32] = raw.try_into().map_err(|_| Error::Config("geheimer Schlüssel muss 32 Byte lang sein".into()))?;
+        let seed: [u8; 32] =
+            raw.try_into().map_err(|_| Error::Config("geheimer Schlüssel muss 32 Byte lang sein".into()))?;
         Ok(SigningKey::from_seed(seed))
     }
 

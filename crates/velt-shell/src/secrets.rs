@@ -31,9 +31,7 @@ pub fn set(app_id: &str, key: &str, value: &str) -> Result<(), String> {
     if value.is_empty() {
         return delete(app_id, key);
     }
-    entry(app_id, key)?
-        .set_password(value)
-        .map_err(|e| format!("Schlüsselbund: Speichern fehlgeschlagen ({e})"))
+    entry(app_id, key)?.set_password(value).map_err(|e| format!("Schlüsselbund: Speichern fehlgeschlagen ({e})"))
 }
 
 /// Liest ein Geheimnis; `Ok(None)`, wenn es keines gibt.

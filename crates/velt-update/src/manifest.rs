@@ -104,17 +104,36 @@ mod octal {
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
         let s = String::deserialize(d)?;
-        u32::from_str_radix(&s, 8).map_err(|_| serde::de::Error::custom(format!("ungültige Rechte '{s}' (oktal erwartet)")))
+        u32::from_str_radix(&s, 8)
+            .map_err(|_| serde::de::Error::custom(format!("ungültige Rechte '{s}' (oktal erwartet)")))
     }
 }
 
 impl FileEntry {
     pub fn dir(path: impl Into<String>, mode: u32) -> FileEntry {
-        FileEntry { path: path.into(), kind: EntryKind::Dir, mode, size: 0, sha256: String::new(), target: None, url: None, patches: Vec::new() }
+        FileEntry {
+            path: path.into(),
+            kind: EntryKind::Dir,
+            mode,
+            size: 0,
+            sha256: String::new(),
+            target: None,
+            url: None,
+            patches: Vec::new(),
+        }
     }
 
     pub fn file(path: impl Into<String>, mode: u32, size: u64, sha256: String) -> FileEntry {
-        FileEntry { path: path.into(), kind: EntryKind::File, mode, size, sha256, target: None, url: None, patches: Vec::new() }
+        FileEntry {
+            path: path.into(),
+            kind: EntryKind::File,
+            mode,
+            size,
+            sha256,
+            target: None,
+            url: None,
+            patches: Vec::new(),
+        }
     }
 
     pub fn symlink(path: impl Into<String>, target: impl Into<String>) -> FileEntry {
@@ -140,7 +159,8 @@ impl Manifest {
 
     /// Parst die (bereits signaturgeprüften!) Bytes und prüft die Struktur.
     pub fn parse(bytes: &[u8]) -> Result<Manifest> {
-        let m: Manifest = serde_json::from_slice(bytes).map_err(|e| Error::Manifest(format!("kein gültiges JSON: {e}")))?;
+        let m: Manifest =
+            serde_json::from_slice(bytes).map_err(|e| Error::Manifest(format!("kein gültiges JSON: {e}")))?;
         m.validate()?;
         Ok(m)
     }
@@ -169,7 +189,10 @@ impl Manifest {
                 match seen.get(parent) {
                     Some(EntryKind::Dir) => {}
                     Some(_) => {
-                        return Err(Error::Manifest(format!("{} liegt unter einem Symlink oder einer Datei ({parent})", e.path)));
+                        return Err(Error::Manifest(format!(
+                            "{} liegt unter einem Symlink oder einer Datei ({parent})",
+                            e.path
+                        )));
                     }
                     None => return Err(Error::Manifest(format!("Elternordner fehlt oder steht zu spät: {}", e.path))),
                 }
@@ -291,7 +314,8 @@ fn check_symlink_chains(files: &[FileEntry]) -> Result<()> {
 const MAX_SYMLINK_HOPS: usize = 32;
 
 fn resolve_in_bundle(links: &HashMap<&str, &str>, link: &str, target: &str) -> Result<()> {
-    let escape = || Error::Manifest(format!("Symlink {link:?} → {target:?} führt (über andere Symlinks) aus dem Bundle heraus"));
+    let escape =
+        || Error::Manifest(format!("Symlink {link:?} → {target:?} führt (über andere Symlinks) aus dem Bundle heraus"));
     // Start im Ordner des Links (Pfad relativ zum Bundle, leer = Bundle-Wurzel).
     let mut cur: Vec<&str> = link.split('/').collect();
     cur.pop();
@@ -440,7 +464,8 @@ mod tests {
 
         // Harmlose Framework-Struktur bleibt erlaubt.
         let mut m = sample();
-        for d in ["Contents/Frameworks", "Contents/Frameworks/X.framework", "Contents/Frameworks/X.framework/Versions"] {
+        for d in ["Contents/Frameworks", "Contents/Frameworks/X.framework", "Contents/Frameworks/X.framework/Versions"]
+        {
             m.files.push(FileEntry::dir(d, 0o755));
         }
         m.files.push(FileEntry::dir("Contents/Frameworks/X.framework/Versions/A", 0o755));

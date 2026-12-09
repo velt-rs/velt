@@ -30,10 +30,8 @@ struct NSEdgeInsets {
 }
 
 unsafe impl objc2::Encode for NSEdgeInsets {
-    const ENCODING: objc2::Encoding = objc2::Encoding::Struct(
-        "NSEdgeInsets",
-        &[f64::ENCODING, f64::ENCODING, f64::ENCODING, f64::ENCODING],
-    );
+    const ENCODING: objc2::Encoding =
+        objc2::Encoding::Struct("NSEdgeInsets", &[f64::ENCODING, f64::ENCODING, f64::ENCODING, f64::ENCODING]);
 }
 
 #[repr(C)]
@@ -45,10 +43,8 @@ struct NSOperatingSystemVersion {
 }
 
 unsafe impl objc2::Encode for NSOperatingSystemVersion {
-    const ENCODING: objc2::Encoding = objc2::Encoding::Struct(
-        "NSOperatingSystemVersion",
-        &[isize::ENCODING, isize::ENCODING, isize::ENCODING],
-    );
+    const ENCODING: objc2::Encoding =
+        objc2::Encoding::Struct("NSOperatingSystemVersion", &[isize::ENCODING, isize::ENCODING, isize::ENCODING]);
 }
 
 fn ns_view_and_window(window: &Window) -> Option<(Retained<NSView>, Retained<NSWindow>)> {
@@ -167,7 +163,12 @@ fn detect_safe_area_insets(view: &NSView) -> Edges {
             return Edges::ZERO;
         }
         let ins: NSEdgeInsets = msg_send![view, safeAreaInsets];
-        Edges::new(ins.top.max(0.0) as f32, ins.right.max(0.0) as f32, ins.bottom.max(0.0) as f32, ins.left.max(0.0) as f32)
+        Edges::new(
+            ins.top.max(0.0) as f32,
+            ins.right.max(0.0) as f32,
+            ins.bottom.max(0.0) as f32,
+            ins.left.max(0.0) as f32,
+        )
     }
 }
 
@@ -245,11 +246,8 @@ pub(crate) fn measure_window(window: &Window, focused: bool, system_dark: bool) 
     let reduce_motion = detect_reduce_motion();
 
     // Symmetrische Titelleisten-Höhe, damit die Ampeln vertikal perfekt mittig sitzen.
-    let titlebar_height = if controls.w > 0.5 {
-        (controls.y * 2.0 + controls.h).max(controls.bottom() + 8.0)
-    } else {
-        os_safe.top
-    };
+    let titlebar_height =
+        if controls.w > 0.5 { (controls.y * 2.0 + controls.h).max(controls.bottom() + 8.0) } else { os_safe.top };
 
     let safe_top = if fullscreen { os_safe.top } else { os_safe.top.max(titlebar_height) };
     let safe_area = Edges::new(safe_top, os_safe.right, os_safe.bottom, os_safe.left);
@@ -345,7 +343,14 @@ pub(crate) fn install_menu_bar(app_title: &str) {
         let app_item = NSMenuItem::new(mtm);
         let app_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(app_title));
         let about_title = format!("Über {app_title}");
-        add_item(&app_menu, mtm, &about_title, Some(sel!(orderFrontStandardAboutPanel:)), "", NSEventModifierFlags::empty());
+        add_item(
+            &app_menu,
+            mtm,
+            &about_title,
+            Some(sel!(orderFrontStandardAboutPanel:)),
+            "",
+            NSEventModifierFlags::empty(),
+        );
         app_menu.addItem(&NSMenuItem::separatorItem(mtm));
         let hide_title = format!("{app_title} ausblenden");
         add_item(&app_menu, mtm, &hide_title, Some(sel!(hide:)), "h", NSEventModifierFlags::NSEventModifierFlagCommand);
@@ -357,27 +362,69 @@ pub(crate) fn install_menu_bar(app_title: &str) {
             "h",
             NSEventModifierFlags::NSEventModifierFlagCommand | NSEventModifierFlags::NSEventModifierFlagOption,
         );
-        add_item(&app_menu, mtm, "Alle einblenden", Some(sel!(unhideAllApplications:)), "", NSEventModifierFlags::empty());
+        add_item(
+            &app_menu,
+            mtm,
+            "Alle einblenden",
+            Some(sel!(unhideAllApplications:)),
+            "",
+            NSEventModifierFlags::empty(),
+        );
         app_menu.addItem(&NSMenuItem::separatorItem(mtm));
         let quit_title = format!("{app_title} beenden");
-        add_item(&app_menu, mtm, &quit_title, Some(sel!(terminate:)), "q", NSEventModifierFlags::NSEventModifierFlagCommand);
+        add_item(
+            &app_menu,
+            mtm,
+            &quit_title,
+            Some(sel!(terminate:)),
+            "q",
+            NSEventModifierFlags::NSEventModifierFlagCommand,
+        );
         app_item.setSubmenu(Some(&app_menu));
         main_menu.addItem(&app_item);
 
         // --- Bearbeiten ---
         let edit_item = NSMenuItem::new(mtm);
         let edit_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("Bearbeiten"));
-        add_item(&edit_menu, mtm, "Ausschneiden", Some(sel!(cut:)), "x", NSEventModifierFlags::NSEventModifierFlagCommand);
+        add_item(
+            &edit_menu,
+            mtm,
+            "Ausschneiden",
+            Some(sel!(cut:)),
+            "x",
+            NSEventModifierFlags::NSEventModifierFlagCommand,
+        );
         add_item(&edit_menu, mtm, "Kopieren", Some(sel!(copy:)), "c", NSEventModifierFlags::NSEventModifierFlagCommand);
-        add_item(&edit_menu, mtm, "Einfügen", Some(sel!(paste:)), "v", NSEventModifierFlags::NSEventModifierFlagCommand);
-        add_item(&edit_menu, mtm, "Alles auswählen", Some(sel!(selectAll:)), "a", NSEventModifierFlags::NSEventModifierFlagCommand);
+        add_item(
+            &edit_menu,
+            mtm,
+            "Einfügen",
+            Some(sel!(paste:)),
+            "v",
+            NSEventModifierFlags::NSEventModifierFlagCommand,
+        );
+        add_item(
+            &edit_menu,
+            mtm,
+            "Alles auswählen",
+            Some(sel!(selectAll:)),
+            "a",
+            NSEventModifierFlags::NSEventModifierFlagCommand,
+        );
         edit_item.setSubmenu(Some(&edit_menu));
         main_menu.addItem(&edit_item);
 
         // --- Fenster ---
         let win_item = NSMenuItem::new(mtm);
         let win_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("Fenster"));
-        add_item(&win_menu, mtm, "Minimieren", Some(sel!(performMiniaturize:)), "m", NSEventModifierFlags::NSEventModifierFlagCommand);
+        add_item(
+            &win_menu,
+            mtm,
+            "Minimieren",
+            Some(sel!(performMiniaturize:)),
+            "m",
+            NSEventModifierFlags::NSEventModifierFlagCommand,
+        );
         add_item(&win_menu, mtm, "Zoomen", Some(sel!(performZoom:)), "", NSEventModifierFlags::empty());
         add_item(
             &win_menu,
@@ -388,7 +435,14 @@ pub(crate) fn install_menu_bar(app_title: &str) {
             NSEventModifierFlags::NSEventModifierFlagCommand | NSEventModifierFlags::NSEventModifierFlagControl,
         );
         win_menu.addItem(&NSMenuItem::separatorItem(mtm));
-        add_item(&win_menu, mtm, "Schließen", Some(sel!(performClose:)), "w", NSEventModifierFlags::NSEventModifierFlagCommand);
+        add_item(
+            &win_menu,
+            mtm,
+            "Schließen",
+            Some(sel!(performClose:)),
+            "w",
+            NSEventModifierFlags::NSEventModifierFlagCommand,
+        );
         win_item.setSubmenu(Some(&win_menu));
         main_menu.addItem(&win_item);
 
