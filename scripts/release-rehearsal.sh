@@ -8,7 +8,8 @@
 #   scripts/release-rehearsal.sh run [--no-rust] [--install-only] [--keep] [--no-bundle] [--no-dev]
 #       Frischer Nutzer (neues HOME und CARGO_HOME, kein Zugriff aufs Repo), alles automatisch mit
 #       Zeiten: Einzeiler-Installation, velt doctor, velt new demo, cargo build, Screenshot per
-#       cargo run, velt dev (Start + Hot-Patch), velt add, velt bundle, velt self-update --check.
+#       cargo run, velt dev (Start + Hot-Patch + Aufräumen nach Strg+C), velt add, velt bundle,
+#       velt self-update --check.
 #       --no-rust: Nutzer ohne Rust – der Installer installiert „rustup“ (eine Attrappe, die die
 #       vorhandene Toolchain verlinkt, statt 250 MB zu laden). --install-only: nach velt new aufhören.
 #   scripts/release-rehearsal.sh shell [--no-rust]
@@ -354,9 +355,28 @@ dev_session() {
         sleep 0.1
         i=$((i + 1))
     done
-    kill "$dev_pid" 2>/dev/null || true
-    pkill -f "$FRESH/work/demo/target/debug/demo" 2>/dev/null || true
-    wait "$dev_pid" 2>/dev/null || true
+    # Beenden wie mit Strg+C: velt dev muss die App mitnehmen und seine Patch-Datei löschen.
+    kill -INT "$dev_pid" 2>/dev/null || true
+    i=0
+    while kill -0 "$dev_pid" 2>/dev/null && [ "$i" -lt 100 ]; do
+        sleep 0.1
+        i=$((i + 1))
+    done
+    left=""
+    if kill -0 "$dev_pid" 2>/dev/null; then
+        left="velt dev läuft noch"
+        kill "$dev_pid" 2>/dev/null || true
+    fi
+    if pgrep -f "$FRESH/work/demo/target/debug/demo" >/dev/null 2>&1; then
+        left="${left:+$left, }App läuft noch"
+        pkill -f "$FRESH/work/demo/target/debug/demo" 2>/dev/null || true
+    fi
+    [ ! -e "$TMPBASE/velt-hot-$dev_pid.patch" ] || left="${left:+$left, }$TMPBASE/velt-hot-$dev_pid.patch liegt noch"
+    if [ -n "$left" ]; then
+        warn "Nach Strg+C nicht aufgeräumt: $left – Log: $log"
+        return 1
+    fi
+    say "    Strg+C: App beendet, Patch-Datei gelöscht"
     case "$result" in
         patched) grep -m1 "Hot-Patch in [0-9]" "$log" | sed 's/^/    /' ;;
         rebuilt)
@@ -491,5 +511,5 @@ case "$cmd" in
     status) status ;;
     stop) stop_server ;;
     clean) clean ;;
-    *) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

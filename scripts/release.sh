@@ -4,8 +4,9 @@
 #   scripts/release.sh check [<version>] [--tag] [--no-package]
 #       Vorabprüfung: Repo-Slug (Cargo.toml ↔ install.sh/install.ps1), MSRV (Cargo.toml ↔
 #       Installer, Cloud-Setup, Guide), Versionen der internen Abhängigkeiten,
-#       CHANGELOG-Abschnitt, Vorlagen im velt-cli-Paket und `cargo package`
-#       (baut jedes Crate so, wie crates.io es bekäme).
+#       CHANGELOG-Abschnitt, Guide-Kopien für `velt docs` und llms.txt (scripts/build-llms.sh
+#       --check), Vorlagen im velt-cli-Paket und `cargo package` (baut jedes Crate so, wie
+#       crates.io es bekäme).
 #       --tag: es ist das Release selbst (CHANGELOG-Datum gesetzt, Version = <version>).
 #   scripts/release.sh <version> [--no-tag] [--no-package] [--allow-dirty]
 #       Version setzen (Workspace + alle internen Abhängigkeiten + Cargo.lock), CHANGELOG
@@ -225,6 +226,15 @@ check() {
     fi
 
     check_changelog "$version" "$for_tag"
+
+    # Guide: `velt docs` bettet die Kopien in crates/velt-cli/guide ein, website/llms*.txt gehen
+    # auf die Website – beides muss zum Guide (crates/velt/src/guide) passen.
+    if llms=$(scripts/build-llms.sh --check 2>&1); then
+        ok "Guide-Kopien (velt docs) und llms.txt aktuell"
+    else
+        printf '%s\n' "$llms" >&2
+        fail "Guide-Kopien/llms.txt veraltet – scripts/build-llms.sh ausführen und einchecken"
+    fi
 
     # Vorlagen: alles unter templates/ muss im velt-cli-Paket landen (Wurzel-.gitignore ignoriert *.png!)
     if [ -d crates/velt-cli/templates ]; then

@@ -4,8 +4,8 @@ Ein Release ist ein Tag `v<version>`. Alles Weitere erledigt `.github/workflows/
 
 | Job | Was passiert |
 |---|---|
-| **Prüfen** | Tag = `version` in `Cargo.toml`? `scripts/release.sh check --tag`: Repo-Slug und MSRV in Cargo.toml, install.sh und install.ps1 gleich, interne Versionen passen, CHANGELOG-Abschnitt fertig, alle Vorlagen im velt-cli-Paket |
-| **velt (5×)** | `cargo build --release -p velt-cli` für `aarch64-apple-darwin`, `x86_64-apple-darwin` (beide auf `macos-latest`), `x86_64-unknown-linux-musl` (`ubuntu-latest`), `aarch64-unknown-linux-musl` (`ubuntu-24.04-arm`), `x86_64-pc-windows-msvc` (`windows-latest`, CRT statisch). Prüft `velt --version` und dass Linux statisch gelinkt ist, packt mit `scripts/release-package.sh`. **Installer-Probe:** der Einzeiler läuft auf dem Runner gegen das frische Archiv (lokaler Server, SHA-256 inklusive) – `curl … \| sh` auf macOS (arm64) und Linux, `irm … \| iex` mit Windows PowerShell 5.1 auf Windows |
+| **Prüfen** | Tag = `version` in `Cargo.toml`? `scripts/release.sh check --tag`: Repo-Slug in Cargo.toml, install.sh und install.ps1 gleich, MSRV dazu auch in Cloud-Setup und Guide, interne Versionen passen, CHANGELOG-Abschnitt fertig, Guide-Kopien für `velt docs` und `llms.txt` aktuell, alle Vorlagen im velt-cli-Paket |
+| **velt (5×)** | `cargo build --release -p velt-cli` für `aarch64-apple-darwin`, `x86_64-apple-darwin` (beide auf `macos-latest`), `x86_64-unknown-linux-musl` (`ubuntu-latest`), `aarch64-unknown-linux-musl` (`ubuntu-24.04-arm`), `x86_64-pc-windows-msvc` (`windows-latest`, CRT statisch). Prüft `velt --version` und dass Linux statisch gelinkt ist, packt mit `scripts/release-package.sh`. **Installer-Probe:** der Einzeiler läuft auf dem Runner gegen das frische Archiv (lokaler Server, SHA-256 inklusive) – `curl … \| sh` auf macOS (arm64) und Linux, `irm … \| iex` mit Windows PowerShell 5.1 auf Windows; danach muss `velt self-update --check` gegen denselben Server „ist aktuell“ melden |
 | **crates.io-Pakete prüfen** | `cargo package` aller Crates – jedes baut aus seinem Paket |
 | **crates.io** | `scripts/release.sh publish` in der geschützten Umgebung `crates-io`: alle Crates in Abhängigkeitsreihenfolge, schon Veröffentlichtes wird übersprungen |
 | **GitHub-Release** | Archive, `SHA256SUMS`, `install.sh`, `install.ps1`, `VERSION`; Text = CHANGELOG-Abschnitt + Installationsbefehle |
@@ -75,7 +75,8 @@ scripts/release-rehearsal.sh clean          # alles der Probe löschen
 `run` prüft der Reihe nach: Einzeiler (`curl … | sh` gegen den lokalen Server, SHA-256 inklusive),
 `velt --version` in einer neuen Shell, `velt doctor`, `velt new demo` (muss `velt = "<version>"` von
 crates.io eintragen, keinen Pfad), `cargo build` kalt, Screenshot per `cargo run -- --screenshot`,
-`velt dev` bis zum Fenster plus ein Hot-Patch, `velt add command-palette` mit erneutem Build,
+`velt dev` bis zum Fenster plus ein Hot-Patch und Strg+C (App beendet, Patch-Datei gelöscht),
+`velt add command-palette` mit erneutem Build,
 `velt bundle` (macOS) und `velt self-update --check/--dry-run`. Die Velt-Crates kommen dabei aus den
 gepackten `.crate`-Dateien (`[patch.crates-io]` in der config.toml des frischen `CARGO_HOME`), alles
 andere wirklich von crates.io. Geteilt wird nur `RUSTUP_HOME` (die Toolchain), sonst nichts.
@@ -87,6 +88,18 @@ Rechenzeit: der kalte `cargo build` des Demo-Projekts lädt und kompiliert auf d
 (Linux ~230; im Cargo.lock stehen 357, viele nur für andere Plattformen); `velt bundle`
 baut danach noch einmal alles im Release-Profil. Mit `--no-bundle` / `--no-dev` lassen sich Schritte
 weglassen, `--install-only` hört nach `velt new` auf (gut für `--no-rust`).
+
+### Lokal: die CLI für Windows und Linux prüfen
+
+```sh
+scripts/release-cross-clippy.sh     # cargo clippy -p velt-cli für x86_64-pc-windows-msvc und x86_64-unknown-linux-gnu
+```
+
+`velt-update` bringt über `qbsdiff` C-Code mit (`cdivsufsort`), dessen Build-Skript einen
+C-Compiler für das Ziel verlangt – auf dem Mac fehlt der für Windows und Linux. Clippy linkt aber
+nicht: Das Skript setzt `CC_<ziel>`/`AR_<ziel>` auf Attrappen, die nur leere Objekt- und
+Archivdateien anlegen. Fehlende Rust-Ziele holt es mit `rustup target add`. Echte Binaries für die
+Ziele baut nur die CI (Job „velt (5×)“).
 
 ### In GitHub Actions: Probelauf ohne Veröffentlichung
 
@@ -170,6 +183,7 @@ $env:VELT_INSTALL_BASE = 'http://<rechner>:8000'; irm http://<rechner>:8000/inst
 | `scripts/release.sh` | `check`, Version setzen + Tag, `notes`, `crates`, `publish` |
 | `scripts/release-package.sh` | Archive `velt-<ziel>.tar.gz`/`.zip` und `SHA256SUMS` (CI und Probe) |
 | `scripts/release-rehearsal.sh` | lokale Generalprobe |
+| `scripts/release-cross-clippy.sh` | Clippy der CLI für Windows und Linux von einem Mac aus |
 | `.github/workflows/release.yml` | der Release-Ablauf |
 | `crates/velt-cli/Cargo.toml` | `[package.metadata.binstall]` – `cargo binstall velt-cli` nimmt dieselben Archive |
 | `CHANGELOG.md` | Keep a Changelog; der Abschnitt der Version wird zum Release-Text |
