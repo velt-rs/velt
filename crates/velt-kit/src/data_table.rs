@@ -167,6 +167,10 @@ impl<T: 'static> Column<T> {
         self.cmp = None;
         self
     }
+    /// Überschrift der Spalte.
+    pub fn title(&self) -> &str {
+        &self.title
+    }
     /// Text, den die Suche ([`DataTable::search`]) in dieser Spalte findet.
     pub fn search_text(mut self, get: impl Fn(&T) -> String + 'static) -> Self {
         self.text = Some(Rc::new(get));
@@ -531,6 +535,7 @@ pub struct DataTable<T: 'static> {
     empty: Option<(String, String)>,
     height: Option<f32>,
     label: Option<String>,
+    borderless: bool,
 }
 
 impl<T: 'static> DataTable<T> {
@@ -559,6 +564,7 @@ impl<T: 'static> DataTable<T> {
             empty: None,
             height: None,
             label: None,
+            borderless: false,
         }
     }
     /// Spalte anhängen.
@@ -624,6 +630,11 @@ impl<T: 'static> DataTable<T> {
     /// Feste Höhe in pt (sonst füllt die Tabelle ihren Container).
     pub fn height(mut self, h: f32) -> Self {
         self.height = Some(h);
+        self
+    }
+    /// Ohne eigenen Rahmen, Hintergrund und Rundung – für Tabellen in Panes und Fenstern.
+    pub fn borderless(mut self) -> Self {
+        self.borderless = true;
         self
     }
     /// Name für Screenreader (z. B. „Bestellungen“).
@@ -810,10 +821,8 @@ impl<T: 'static> DataTable<T> {
             .when(self.height.is_none(), |c| c.h_full())
             .when_some(self.height, |c, h| c.h(h))
             .min_h(140.0)
-            .bg(t.card)
             .color(t.card_foreground)
-            .squircle(t.radius_lg())
-            .hairline(t.border)
+            .when(!self.borderless, |c| c.bg(t.card).squircle(t.radius_lg()).hairline(t.border))
             .clip()
             .name("DataTable")
             .role(Role::Grid)

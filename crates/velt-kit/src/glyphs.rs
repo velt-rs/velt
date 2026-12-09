@@ -7,6 +7,7 @@ use velt_core::{Color, Point, Rect};
 
 use velt_ui::CanvasCx;
 use velt_ui::{Element, canvas};
+use velt_ui::{Icon, icon};
 
 /// Kit-Symbol (ergänzt [`velt_ui::Icon`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -48,6 +49,34 @@ pub enum Glyph {
 /// Scharfes Kit-Symbol in `size` pt und Farbe `color`.
 pub fn glyph(g: Glyph, size: f32, color: Color) -> Element {
     canvas(move |c| paint_glyph(c, g, color)).square(size).name("Glyph")
+}
+
+/// Symbol für Kit-Komponenten (Werkzeugleiste, Befehle, Sidebar …): eingebautes [`Icon`]
+/// oder Kit-[`Glyph`]. Beide wandeln sich per `.into()`, die APIs nehmen `impl Into<Symbol>`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Symbol {
+    Icon(Icon),
+    Glyph(Glyph),
+}
+
+impl From<Icon> for Symbol {
+    fn from(i: Icon) -> Self {
+        Symbol::Icon(i)
+    }
+}
+
+impl From<Glyph> for Symbol {
+    fn from(g: Glyph) -> Self {
+        Symbol::Glyph(g)
+    }
+}
+
+/// Symbol in `size` pt und Farbe `color`.
+pub(crate) fn symbol(s: Symbol, size: f32, color: Color) -> Element {
+    match s {
+        Symbol::Icon(i) => icon(i).icon_size(size).color(color),
+        Symbol::Glyph(g) => glyph(g, size, color),
+    }
 }
 
 /// Stern für Bewertungen: `fill` 0…1 (halbe Sterne möglich), gefüllter / leerer Anteil in eigenen Farben.

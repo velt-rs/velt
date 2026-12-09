@@ -30,6 +30,8 @@ use velt_core::{Color, Point, Rect};
 
 use velt_ui::*;
 
+mod bars;
+mod color;
 mod data_table;
 mod date;
 mod display;
@@ -39,12 +41,19 @@ mod menu;
 mod nav;
 mod overlays;
 mod pickers;
+mod property_grid;
+mod resizable;
 mod toast;
 
+pub use bars::{
+    NavItem, menubar, nav_link, navigation_menu, status_bar, status_indicator, status_item, toolbar, toolbar_button,
+    toolbar_separator, toolbar_toggle,
+};
+pub use color::{color_input, color_panel, color_panel_with, color_picker, color_swatch, color_swatches};
 pub use data_table::{Column, DataTable, SelectionMode, SortDir, Table, TableState, table, use_table_state};
 pub use date::{Date, month_label, month_name, weekday_label, weekday_short};
 pub use display::{chip, chip_list, chip_removable, empty_state, tag_input};
-pub use glyphs::{Glyph, glyph, star};
+pub use glyphs::{Glyph, Symbol, glyph, star};
 pub use inputs::{
     number_input, radio_cards, radio_group, rating, rating_display, stepper, toggle_group, toggle_group_icons,
     toggle_group_multi,
@@ -53,6 +62,8 @@ pub use menu::{MenuEntry, context_menu, context_menu_at, dropdown_menu, dropdown
 pub use nav::{TreeNode, breadcrumb, pagination, steps, steps_detailed, tree_view};
 pub use overlays::{SheetSide, drawer, hover_card, sheet, sheet_with_size};
 pub use pickers::{calendar, combobox, date_picker};
+pub use property_grid::PropertyGrid;
+pub use resizable::{Pane, Resizable, resizable_h, resizable_v};
 pub use toast::{
     Toast, ToastId, ToastKind, dismiss_all_toasts, dismiss_toast, toast, toast_error, toast_info, toast_loading,
     toast_success, toast_warning, toaster, update_toast,
