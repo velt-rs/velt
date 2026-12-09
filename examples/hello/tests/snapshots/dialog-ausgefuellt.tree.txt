@@ -1,0 +1,12 @@
+window "Hallo Velt" 620x480 [modal]
+  group
+    dialog "Live-Patch Testdialog" description="Ändere Abstände oder Button-Texte im Code – Dialog, Fokus & Eingaben bleiben erhalten." [modal]
+      label "Live-Patch Testdialog"
+      label "Ändere Abstände oder Button-Texte im Code – Dialog, Fokus & Eingaben bleiben erhalten."
+      button "Close"
+      label "Name"
+      textbox "z. B. Ada Lovelace" value="Ada Lovelace"
+      label "E-Mail"
+      textbox "ada@velt.rs" value="ada@example.org" [focused]
+      button "Abbrechen"
+      button "Speichern"

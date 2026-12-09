@@ -215,7 +215,7 @@ fn eur(cents: u64) -> String {
     format!("{} €", format_number(cents as f64 / 100.0, 2))
 }
 
-fn main() {
+pub fn main() {
     // Kataloge einmal beim Start laden; die Sprache setzt `App::locale(..)` bzw. `--locale`.
     let _ = i18n::load_translations("en", include_str!("../locales/en.txt"));
     let _ = i18n::load_translations("de", include_str!("../locales/de.txt"));
@@ -1260,18 +1260,9 @@ fn command_dialog(s: S) -> Element {
         let lbl = t!("cmd.go_to", page = p.title());
         if matches(&lbl) {
             any = true;
-            let sc = match i {
-                0 => "⌘1",
-                1 => "⌘2",
-                2 => "⌘3",
-                3 => "⌘4",
-                4 => "⌘5",
-                5 => "⌘6",
-                6 => "⌘7",
-                7 => "⌘8",
-                _ => "⌘9",
-            };
-            list = list.child(menu_item(Some(p.icon()), &lbl, Some(sc)).on_click(move |_| {
+            // ⌘1 … ⌘9 für die ersten neun Seiten (wie die Tastenbehandlung), danach ohne Kürzel.
+            let sc = (i < 9).then(|| format!("⌘{}", i + 1));
+            list = list.child(menu_item(Some(p.icon()), &lbl, sc.as_deref()).on_click(move |_| {
                 s.page.set(p);
                 s.cmd_open.set(false);
             }));

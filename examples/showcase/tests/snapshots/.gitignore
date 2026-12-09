@@ -1,0 +1,3 @@
+# velt::testing: Ergebnisse fehlgeschlagener Vergleiche – nicht einchecken
+*.actual.*
+*.diff.png

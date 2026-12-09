@@ -18,7 +18,7 @@
 //! | 7 | [Routing, forms and i18n](crate::guide::routing_forms_i18n) | Pages with history, validated forms, translations and number formats |
 //! | 8 | [Theming and motion](crate::guide::theming_and_motion) | Themes, dark mode, design tokens, springs, enter and layout animations |
 //! | 9 | [Text input and accessibility](crate::guide::text_input_and_accessibility) | Text fields, focus, keyboard shortcuts, screen readers |
-//! | 10 | [Testing and headless](crate::guide::testing_and_headless) | Screenshots, the script language, `--dump-tree`, CI |
+//! | 10 | [Testing and headless](crate::guide::testing_and_headless) | UI tests with `cargo test` (`velt::testing`), screenshots, the script language, `--dump-tree`, CI |
 //! | 11 | [CLI](crate::guide::cli) | Every `velt` command and flag |
 //! | 12 | [Packaging and updates](crate::guide::packaging_and_updates) | `.app`/`.dmg`, signing, notarization, signed delta updates |
 //! | 13 | [Recipes](crate::guide::recipes) | Copy-paste solutions for common app features |

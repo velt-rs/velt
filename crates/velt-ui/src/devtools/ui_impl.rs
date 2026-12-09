@@ -6,7 +6,6 @@
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
-use std::time::Instant;
 use velt_core::{Color, Edges, FxHashMap, Point, Rect};
 
 use super::{ERROR_HOOK, ERROR_SHOW, ERRORS, Ui, request_frame, with_path};
@@ -104,7 +103,7 @@ fn report(what: &str, msg: &str, at: Option<&str>, text: &str, path: Option<&(St
     let _ = write!(hook_text, "\n  Hinweis: {hint}");
     ERRORS.with(|e| {
         let mut e = e.borrow_mut();
-        e.push((banner, Instant::now()));
+        e.push((banner, velt_core::clock::now()));
         let n = e.len();
         if n > 3 {
             e.drain(..n - 3);
@@ -757,7 +756,7 @@ impl Ui {
                 });
             }
         }
-        let now = Instant::now();
+        let now = velt_core::clock::now();
         let errors = ERRORS.with(|e| {
             e.borrow().iter().filter(|(_, at)| now.duration_since(*at) < ERROR_SHOW).map(|(m, _)| m.clone()).collect()
         });

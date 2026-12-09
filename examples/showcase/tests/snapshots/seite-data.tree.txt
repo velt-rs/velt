@@ -1,0 +1,245 @@
+window "Velt" 1320x840
+  label "V"
+  label "Velt UI"
+  label "shadcn · GPU-native"
+  label "v0.1"
+  label "WORKSPACE"
+  button "Overview"
+  button "Components"
+  button "Motion"
+  button "Lists 1M"
+  button "Typography"
+  button "Glass"
+  button "Media"
+  button "Kit"
+  button "Data"
+  button "Controls"
+  label "THEME"
+  button "zinc"
+  button "neutral"
+  button "slate"
+  button "stone"
+  button "Monochrome"
+  button "Blue"
+  button "Violet"
+  button "Emerald"
+  button "Rose"
+  button "Orange"
+  label "Dark mode"
+  switch [checked]
+  label "⌘K"
+  label "Commands"
+  label "⌘⇧I"
+  label "Inspector"
+  label "Data"
+  label "DataTable: 100,000 rows, sorting, resizing, selection & keyboard"
+  button "Search or command … ⌘K"
+  button "Toggle light / dark"
+  button "Inspector"
+  button "New"
+  heading "Orders"
+  label "Virtual DataTable – click a header to sort, drag its edge to resize, ⇧/⌘-click to select, ↑↓ after a click."
+  menubar
+    menuitem "File" [collapsed]
+    menuitem "Edit" [collapsed]
+    menuitem "View" [collapsed]
+  label "100,000 rows · virtual"
+  toolbar "Toolbar"
+    textbox "Search orders …" value=""
+    tablist
+      tab "All" [selected]
+      tab "Paid"
+      tab "Open"
+      tab "Shipped"
+      tab "Cancelled"
+    button "Simulate loading" [unchecked]
+    button "Reset column widths"
+    button "Export CSV"
+    button "Inspector" [checked]
+  grid "Orders" value="100,000 rows"
+    checkbox "Select all" [unchecked]
+    columnheader "Order" description="Sortable"
+      button "Order"
+    columnheader "Customer" description="Sortable"
+      button "Customer"
+    columnheader "Status" description="Sortable"
+      button "Status"
+    columnheader "Payment" description="Sortable"
+      button "Payment"
+    columnheader "Date" description="Sortable"
+      button "Date"
+    scrollview
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10000"
+        cell
+          label "Willi Zimmermann"
+          label "willi.zimmermann@example.com"
+        cell
+          label "Paid"
+        cell
+          label "Visa"
+        cell
+          label "12/09/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10001"
+        cell
+          label "Hannes Wolf"
+          label "hannes.wolf@example.com"
+        cell
+          label "Open"
+        cell
+          label "PayPal"
+        cell
+          label "12/07/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10002"
+        cell
+          label "Noah Wolf"
+          label "noah.wolf@example.com"
+        cell
+          label "Paid"
+        cell
+          label "SEPA"
+        cell
+          label "12/07/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10003"
+        cell
+          label "Hannes Lange"
+          label "hannes.lange@example.com"
+        cell
+          label "Open"
+        cell
+          label "PayPal"
+        cell
+          label "12/09/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10004"
+        cell
+          label "Willi Schwarz"
+          label "willi.schwarz@example.com"
+        cell
+          label "Paid"
+        cell
+          label "SEPA"
+        cell
+          label "12/08/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10005"
+        cell
+          label "Zoe Klein"
+          label "zoe.klein@example.com"
+        cell
+          label "Paid"
+        cell
+          label "Mastercard"
+        cell
+          label "12/09/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10006"
+        cell
+          label "Yara Klein"
+          label "yara.klein@example.com"
+        cell
+          label "Cancelled"
+        cell
+          label "PayPal"
+        cell
+          label "12/07/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10007"
+        cell
+          label "Simon Richter"
+          label "simon.richter@example.com"
+        cell
+          label "Shipped"
+        cell
+          label "SEPA"
+        cell
+          label "12/08/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10008"
+        cell
+          label "Jonas Schmidt"
+          label "jonas.schmidt@example.com"
+        cell
+          label "Paid"
+        cell
+          label "PayPal"
+        cell
+          label "12/07/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10009"
+        cell
+          label "Anna Hoffmann"
+          label "anna.hoffmann@example.com"
+        cell
+          label "Open"
+        cell
+          label "Klarna"
+        cell
+          label "12/08/2026"
+  label "Inspector"
+  scrollview
+    grid
+      button "Order" [expanded]
+      row
+        cell
+          label "Order"
+        cell
+          label "–"
+      button "Fulfilment" [expanded]
+      row
+        cell
+          label "Priority"
+        cell
+          combobox "Priority" value="Normal"
+            label "Normal"
+      row
+        cell
+          label "Discount %"
+        cell
+          spinbutton "Discount %" value="5.0" range=5/0..50
+            label "5.0"
+      row
+        cell
+          label "Gift wrap"
+        cell
+          switch "Gift wrap" [unchecked]
+      row
+        cell
+          label "Label color"
+        cell
+          colorwell "Color" value="#408bff" [collapsed]
+            label "#408bff"
+      row
+        cell
+          label "Note"
+        cell
+          textbox "Note" value="Leave at the door"
+  splitter "Resize" value="70 %" range=70/0..100
+  status
+    label "100,000 orders"
+    label "Double-click or Enter opens an order · ⌘A selects all"
+    label "Synced"
+    label "UTF-8"

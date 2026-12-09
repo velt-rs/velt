@@ -440,9 +440,12 @@ panic = "unwind"
 "#;
 
 pub fn app_cargo_toml(name: &str, source: &VeltSource, ws: &Workspace) -> String {
+    // Dev-Dependency: dieselbe Quelle, dazu `testing` für tests/ui.rs (velt::testing).
+    let at =
+        if let VeltSource::Crates(req) = source { format!("version = {}", toml_str(req)) } else { source.location() };
     let mut out = format!(
         "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\nrust-version = \"{msrv}\"\n\n\
-         [dependencies]\n{dep}\n",
+         [dependencies]\n{dep}\n\n[dev-dependencies]\nvelt = {{ {at}, features = [\"testing\"] }}\n",
         msrv = env!("CARGO_PKG_RUST_VERSION"),
         dep = source.app_dep()
     );
@@ -960,6 +963,7 @@ mod tests {
         assert_eq!(created.git, None, "--no-git");
         let manifest = fs::read_to_string(app.join("Cargo.toml")).unwrap();
         assert!(manifest.contains("\n[dependencies]\nvelt = \"0.2\"\n"), "{manifest}");
+        assert!(manifest.contains("\n[dev-dependencies]\nvelt = { version = \"0.2\", features = [\"testing\"] }\n"));
         assert!(!manifest.contains("[workspace]"));
         cargo_reads_manifest(&app).unwrap();
 

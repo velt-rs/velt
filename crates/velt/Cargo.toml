@@ -39,6 +39,8 @@ webp = ["velt-ui/webp"]
 media = ["svg", "icons", "gif", "webp"]
 # Alles zusammen (Cloud + Auto-Updater + Schlüsselbund + Medien).
 full = ["cloud", "updater", "secrets", "media"]
+# UI-Tests mit `cargo test` (`velt::testing`): nur unter [dev-dependencies] einschalten.
+testing = ["dep:velt-testing"]
 
 [dependencies]
 velt-core.workspace = true
@@ -48,6 +50,7 @@ velt-ui.workspace = true
 velt-kit = { workspace = true, optional = true }
 velt-shell.workspace = true
 velt-update = { path = "../velt-update", version = "0.1.0", optional = true }
+velt-testing = { workspace = true, optional = true }
 
 [dev-dependencies]
 # Guide-Beispiel: async-Bibliothek in use_resource blockierend ausführen.

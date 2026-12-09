@@ -3643,6 +3643,7 @@ dependencies = [
  "velt-kit",
  "velt-render",
  "velt-shell",
+ "velt-testing",
  "velt-text",
  "velt-ui",
  "velt-update",
@@ -3725,6 +3726,19 @@ dependencies = [
  "velt-update",
  "windows-sys 0.52.0",
  "winit",
+]
+
+[[package]]
+name = "velt-testing"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "pollster",
+ "velt-core",
+ "velt-render",
+ "velt-shell",
+ "velt-text",
+ "velt-ui",
 ]
 
 [[package]]

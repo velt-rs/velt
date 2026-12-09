@@ -8,3 +8,7 @@ publish = false
 
 [dependencies]
 velt = { workspace = true, features = ["media"] }
+
+[dev-dependencies]
+# UI-Tests mit `cargo test` (tests/ui.rs): velt::testing.
+velt = { workspace = true, features = ["media", "testing"] }

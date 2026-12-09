@@ -8,7 +8,7 @@
 
 use std::time::{Duration, Instant};
 
-use velt_core::{Point, Rect, Size};
+use velt_core::{Point, Rect, Size, clock};
 use velt_ui::devtools::{self, Found, Json, Level, NotFound, Selector};
 use velt_ui::{Key, KeyEvent, Modifiers, MouseButton, ScrollPhase, ThemeMode, Ui};
 
@@ -20,7 +20,7 @@ const SETTLE_MAX: Duration = Duration::from_millis(2500);
 const SETTLE_FRAMES: u32 = 600;
 
 /// Wo ein Befehl ausgeführt wird: offscreen (Headless) oder im Fenster.
-pub(crate) trait Host {
+pub trait Host {
     fn ui(&mut self) -> &mut Ui;
     /// Einen Frame bauen, layouten und zeichnen (im Fenster auch anzeigen).
     fn frame(&mut self);
@@ -39,7 +39,7 @@ pub(crate) trait Host {
 
 /// Fehler eines Befehls – mit maschinenlesbarem Code und einem Hinweis für den nächsten Versuch.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct CmdError {
+pub struct CmdError {
     /// `bad_request`, `not_found`, `occluded`, `timeout`, `failed`, `unauthorized`
     pub code: &'static str,
     pub message: String,
@@ -110,7 +110,7 @@ pub(crate) const COMMANDS: &[(&str, &str)] = &[
 ];
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Command {
+pub enum Command {
     Ping,
     Info,
     Tree {
@@ -454,8 +454,8 @@ pub(crate) const KEY_NAMES: &[&str] = &[
     "f12",
 ];
 
-/// `primary`/`mod` = ⌘ auf macOS, sonst Strg.
-pub(crate) const MODIFIER_NAMES: &[&str] = &["shift", "ctrl", "alt", "cmd", "primary", "mod"];
+/// `primary`/`mod`/`cmdorctrl` = ⌘ auf macOS, sonst Strg.
+pub(crate) const MODIFIER_NAMES: &[&str] = &["shift", "ctrl", "alt", "cmd", "primary", "mod", "cmdorctrl"];
 
 /// `cmd+shift+s` bzw. Taste + Modifier → (Taste, Modifier) in Normalform.
 fn parse_key_spec(key: &str, mods: &str) -> Result<(String, String), String> {
@@ -501,7 +501,8 @@ fn parse_key_spec(key: &str, mods: &str) -> Result<(String, String), String> {
             "ctrl" | "control" => "ctrl",
             "alt" | "option" | "opt" => "alt",
             "cmd" | "command" | "meta" | "super" | "win" => "cmd",
-            "primary" | "mod" => "primary",
+            // `CmdOrCtrl` wie in Electron/Tauri-Menüs.
+            "primary" | "mod" | "cmdorctrl" | "commandorcontrol" | "cmdorcontrol" | "commandorctrl" => "primary",
             other => return Err(format!("unbekannter Modifier '{other}' (erlaubt: {})", MODIFIER_NAMES.join(", "))),
         };
         if !out.contains(&m) {
@@ -513,7 +514,7 @@ fn parse_key_spec(key: &str, mods: &str) -> Result<(String, String), String> {
 
 /// Tastendruck wie von der Shell (Taste in Normalform, Modifier mit `+` verbunden).
 pub(crate) fn key_event(name: &str, mods: &str) -> KeyEvent {
-    let primary = mods.split(['+', ',', '-']).any(|m| m == "primary" || m == "mod");
+    let primary = mods.split(['+', ',', '-']).any(|m| matches!(m, "primary" | "mod" | "cmdorctrl"));
     let has = |m: &str| mods.split(['+', ',', '-']).any(|x| x == m);
     let modifiers = Modifiers {
         shift: has("shift"),
@@ -562,7 +563,7 @@ fn char_event(c: char) -> KeyEvent {
 
 // ====================================================================== Ausführung
 
-pub(crate) enum Poll {
+pub enum Poll {
     /// Spätestens dann erneut abfragen.
     Pending(Instant),
     Ready(Result<Json, CmdError>),
@@ -580,7 +581,7 @@ enum Phase {
 }
 
 /// Ein laufender Befehl.
-pub(crate) struct Exec {
+pub struct Exec {
     cmd: Command,
     /// Live-Modus: vor dem Lesen einen ausstehenden Frame zeichnen, nach Aktionen auf Ruhe warten
     /// und neue Fehler mitmelden. Scripts laufen ohne (wie bisher: genau ein Frame je Schritt).
@@ -649,7 +650,7 @@ impl Exec {
     }
 
     pub fn poll(&mut self, host: &mut dyn Host) -> Poll {
-        let now = Instant::now();
+        let now = clock::now();
         match std::mem::replace(&mut self.phase, Phase::Done) {
             Phase::Start => {
                 self.log_mark = last_log_seq();
@@ -657,7 +658,7 @@ impl Exec {
             }
             Phase::Until(t) => {
                 host.tick();
-                if Instant::now() >= t {
+                if clock::now() >= t {
                     if matches!(self.cmd, Command::Perf { .. }) {
                         Poll::Ready(Ok(host.ui().devtools_perf()))
                     } else {
@@ -686,7 +687,7 @@ impl Exec {
                 host.tick();
                 let vp = host.ui().viewport();
                 let reached = (vp.w - want.w).abs() < 1.0 && (vp.h - want.h).abs() < 1.0;
-                if reached || Instant::now() >= deadline {
+                if reached || clock::now() >= deadline {
                     let mut r = Json::obj().with("viewport", size_json(vp));
                     if !reached {
                         r.set("note", "Das Fenster hat eine andere Größe angenommen (Mindestgröße oder Bildschirm).");
@@ -711,11 +712,7 @@ impl Exec {
 
     /// Ergebnis einer Aktion: im Live-Modus erst auf Ruhe warten.
     fn finish(&mut self, host: &mut dyn Host, result: Json) -> Poll {
-        if self.settle {
-            self.settle_step(host, result, Instant::now() + SETTLE_MAX, 0)
-        } else {
-            Poll::Ready(Ok(result))
-        }
+        if self.settle { self.settle_step(host, result, clock::now() + SETTLE_MAX, 0) } else { Poll::Ready(Ok(result)) }
     }
 
     fn settle_step(&mut self, host: &mut dyn Host, result: Json, deadline: Instant, frames: u32) -> Poll {
@@ -723,12 +720,12 @@ impl Exec {
         if frames > 0 && !busy {
             return Poll::Ready(Ok(self.decorate(result, true)));
         }
-        if Instant::now() >= deadline || frames >= SETTLE_FRAMES {
+        if clock::now() >= deadline || frames >= SETTLE_FRAMES {
             return Poll::Ready(Ok(self.decorate(result, false)));
         }
         host.tick();
         self.phase = Phase::Settle { result, deadline, frames: frames + 1 };
-        Poll::Pending(if host.headless() { Instant::now() } else { Instant::now() + TICK })
+        Poll::Pending(if host.headless() { clock::now() } else { clock::now() + TICK })
     }
 
     fn decorate(&self, mut result: Json, settled: bool) -> Json {
@@ -767,7 +764,7 @@ impl Exec {
     }
 
     fn start(&mut self, host: &mut dyn Host) -> Result<Poll, CmdError> {
-        let now = Instant::now();
+        let now = clock::now();
         Ok(match self.cmd.clone() {
             Command::Ping => Poll::Ready(Ok(Json::obj().with("pong", true))),
             Command::Info => {
@@ -1012,11 +1009,11 @@ impl Exec {
         let deadline = if deadline == started { started + Duration::from_millis(timeout_ms as u64) } else { deadline };
         self.fresh(host);
         let found = host.ui().devtools_find_visible(&target);
-        let waited = started.elapsed().as_millis() as u64;
+        let waited = clock::now().duration_since(started).as_millis() as u64;
         match (found, gone) {
             (Ok(f), false) => return Poll::Ready(Ok(Json::obj().with("found", f.to_json()).with("waited_ms", waited))),
             (Err(_), true) => return Poll::Ready(Ok(Json::obj().with("gone", true).with("waited_ms", waited))),
-            (res, _) if Instant::now() >= deadline => {
+            (res, _) if clock::now() >= deadline => {
                 let mut e = if gone {
                     CmdError::new("timeout", format!("{} ist nach {timeout_ms} ms noch sichtbar", target.describe()))
                 } else {
@@ -1032,7 +1029,7 @@ impl Exec {
         }
         host.tick();
         self.phase = Phase::WaitFor { deadline, started };
-        Poll::Pending(Instant::now() + TICK)
+        Poll::Pending(clock::now() + TICK)
     }
 }
 
@@ -1234,7 +1231,7 @@ pub(crate) const STEPS: &[(&str, &str)] = &[
 
 /// Ein geprüfter Schritt mit Herkunft (für Meldungen).
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Step {
+pub struct Step {
     pub cmd: Command,
     /// 1-basiert: Zeile im Script.
     pub line: usize,
@@ -1248,7 +1245,7 @@ pub(crate) struct Step {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct ScriptError {
+pub struct ScriptError {
     pub line: usize,
     pub index: usize,
     pub src: String,
@@ -1264,7 +1261,7 @@ impl std::fmt::Display for ScriptError {
 /// Prüft das ganze Script, bevor irgendetwas ausgeführt wird. Schritte sind durch `;` oder
 /// Zeilenumbrüche getrennt; Zeilen, die mit `#` beginnen, sind Kommentare.
 /// Liefert *alle* Fehler auf einmal, damit man sie in einem Durchgang beheben kann.
-pub(crate) fn parse_script(src: &str) -> Result<Vec<Step>, Vec<ScriptError>> {
+pub fn parse_script(src: &str) -> Result<Vec<Step>, Vec<ScriptError>> {
     let mut steps = Vec::new();
     let mut errors = Vec::new();
     let mut index = 0;
@@ -1466,7 +1463,7 @@ fn parse_step(raw: &str) -> Result<Parsed, String> {
 
 /// Ergebnis eines Script-Laufs (für die Schlusszeile).
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Outcome {
+pub struct Outcome {
     pub total: usize,
     pub done: usize,
     pub checks: usize,
@@ -1497,7 +1494,7 @@ impl Outcome {
 }
 
 /// Führt Script-Schritte nacheinander aus – mit genau einem Frame nach jedem Schritt (wie seit v0.1).
-pub(crate) struct ScriptRun {
+pub struct ScriptRun {
     steps: Vec<Step>,
     i: usize,
     current: Option<Exec>,
@@ -1801,6 +1798,13 @@ mod tests {
         assert_eq!(ev.modifiers.ctrl, !cfg!(target_os = "macos"));
         assert!(ev.text.is_none(), "Kürzel tippen keinen Text");
         assert_eq!(key_event("space", "").text.as_deref(), Some(" "));
+        // `CmdOrCtrl` wie in Electron/Tauri – in JSON/Tests in jeder Schreibweise, im Script klein.
+        assert_eq!(
+            cmd(r#"{"cmd":"press","key":"CmdOrCtrl+Shift+Z"}"#).unwrap(),
+            Command::Press { key: "Z".into(), mods: "primary+shift".into(), repeat: 1 }
+        );
+        assert_eq!(key_event("z", "cmdorctrl").modifiers, key_event("z", "primary").modifiers);
+        assert!(parse_script("key z cmdorctrl+shift").is_ok());
     }
 
     #[test]

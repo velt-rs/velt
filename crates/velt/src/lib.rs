@@ -86,14 +86,15 @@
 //! | `webp` | no | WebP images (lossy, lossless, animated) |
 //! | `media` | no | `svg` + `icons` + `gif` + `webp` |
 //! | `full` | no | `cloud` + `updater` + `secrets` + `media` |
+//! | `testing` | no | UI tests with `cargo test` (`velt::testing`) — enable it under `[dev-dependencies]` |
 //!
 //! ## Crate map
 //!
 //! `use velt::prelude::*;` is all an app needs. The building blocks are re-exported for advanced use:
 //! [`core`] (signals, springs, colors, geometry), [`ui`] (elements, layout,
 //! widgets, theme, router, forms, i18n), `kit` (extra components, feature `kit`),
-//! [`render`] (wgpu renderer), [`text_engine`] (text shaping) and
-//! `update` (delta updates, feature `updater`).
+//! [`render`] (wgpu renderer), [`text_engine`] (text shaping),
+//! `update` (delta updates, feature `updater`) and `testing` (UI tests, feature `testing`).
 //!
 //! ## For AI coding agents
 //!
@@ -115,6 +116,10 @@ pub use velt_shell::{
     UpdateStatus, auto_download_enabled, check_for_updates, dismiss_update, install_update, relaunch_app,
     set_auto_download, update_configured, update_current_version, update_status,
 };
+/// UI tests with plain `cargo test`: [`TestApp`](testing::TestApp) clicks, types and checks a
+/// headless app; tree and image snapshots. Feature `testing`, meant for `[dev-dependencies]`.
+#[cfg(feature = "testing")]
+pub use velt_testing as testing;
 pub use velt_text as text_engine;
 pub use velt_ui as ui;
 #[cfg(feature = "updater")]
@@ -239,7 +244,21 @@ macro_rules! __doc_media {
 
 #[doc(hidden)]
 #[macro_export]
+#[cfg(feature = "testing")]
+macro_rules! __doc_testing {
+    ($($t:tt)*) => { $($t)* };
+}
+
+#[doc(hidden)]
+#[macro_export]
 #[cfg(not(feature = "media"))]
 macro_rules! __doc_media {
+    ($($t:tt)*) => {};
+}
+
+#[doc(hidden)]
+#[macro_export]
+#[cfg(not(feature = "testing"))]
+macro_rules! __doc_testing {
     ($($t:tt)*) => {};
 }

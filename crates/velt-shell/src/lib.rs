@@ -42,6 +42,8 @@ pub mod os;
 mod perf;
 #[cfg(feature = "secrets")]
 pub mod secrets;
+#[doc(hidden)]
+pub mod test_support;
 #[cfg(feature = "updater")]
 pub mod updater;
 #[cfg(test)]
@@ -66,6 +68,7 @@ static PROXY: OnceLock<Mutex<Option<EventLoopProxy<UserEvent>>>> = OnceLock::new
 /// Download in `cloud::spawn_bg`). Wirkt im Fenster (Event-Loop-Proxy) wie headless: Scripts und
 /// der Headless-Server holen den Weckruf im nächsten Frame ab. Vor `App::run` ohne Wirkung.
 pub fn wake_ui() {
+    test_support::note_wake();
     velt_core::wake::wake_main();
 }
 
@@ -192,6 +195,11 @@ impl App {
 
     /// Startet die App. Mit `--screenshot <datei.png>` läuft sie headless (ohne Fenster).
     pub fn run(self) {
+        // `velt::testing`: nur einsammeln – kein Fenster, keine Kommandozeile.
+        if test_support::capturing() {
+            test_support::store(self);
+            return;
+        }
         let start = Instant::now();
         let trace = std::env::var_os("VELT_TRACE").is_some();
         let mut t_mark = start;
