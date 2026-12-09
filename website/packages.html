@@ -298,8 +298,8 @@ a.p-name:hover {
         <p class="card__meta"><a class="link" href="https://crates.io/crates/velt">crates.io</a> · <a class="link" href="https://docs.rs/velt">docs.rs</a></p>
       </article>
       <article class="card">
-        <div class="p-top"><h3><a class="p-name" href="https://crates.io/crates/velt-kit">velt-kit</a></h3><span class="badge">on by default</span></div>
-        <p>The component kit: toasts, menus, combobox, calendar and date picker, sheets, tree view, pagination and more. <code>velt</code> includes it through the <code>kit</code> feature, which new projects already have.</p>
+        <div class="p-top"><h3><a class="p-name" href="https://crates.io/crates/velt-kit">velt-kit</a></h3><span class="badge">feature kit</span></div>
+        <p>The optional component kit includes toasts, menus, comboboxes, date pickers, sheets, tree views and data tables. Enable it on your <code>velt</code> dependency through the <code>kit</code> feature.</p>
         <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt add kit</code><button class="copy" type="button" aria-label="Copy velt add kit"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
         <p class="card__meta"><a class="link" href="https://crates.io/crates/velt-kit">crates.io</a> · <a class="link" href="https://docs.rs/velt-kit">docs.rs</a> · <a class="link" href="/components.html">See the components</a></p>
       </article>
@@ -326,18 +326,18 @@ a.p-name:hover {
 <pre><code data-lang="toml">[dependencies]
 velt = { version = "0.2", features = ["full"] }</code></pre>
         </div>
-        <p>To leave the kit out of a small tool, set <code>default-features = false</code> and list only <code>features = ["a11y"]</code>.</p>
+        <p>A new project includes the core widgets, layout and signals. Enable each optional feature as you use it.</p>
       </div>
       <div class="table-wrap">
         <table class="table p-table">
           <thead><tr><th scope="col">Feature</th><th scope="col">What it adds</th><th scope="col">Default</th></tr></thead>
           <tbody>
             <tr><td><code>a11y</code></td><td>Screen reader support through AccessKit</td><td><span class="p-on">on</span></td></tr>
-            <tr><td><code>kit</code></td><td>The component kit, <code>velt-kit</code></td><td><span class="p-on">on</span></td></tr>
+            <tr><td><code>kit</code></td><td>The component kit, <code>velt-kit</code></td><td>off</td></tr>
             <tr><td><code>cloud</code></td><td>HTTP client and JSON preferences: <code>velt::cloud::http_*</code>, <code>prefs_*</code></td><td>off</td></tr>
             <tr><td><code>updater</code></td><td>Signed delta updates: <code>App::updater</code>, <code>velt::update</code></td><td>off</td></tr>
             <tr><td><code>secrets</code></td><td>API keys and tokens in the system keychain: <code>velt::secrets</code></td><td>off</td></tr>
-            <tr><td><code>full</code></td><td><code>cloud</code>, <code>updater</code> and <code>secrets</code> together</td><td>off</td></tr>
+            <tr><td><code>full</code></td><td><code>kit</code>, <code>cloud</code>, <code>updater</code>, <code>secrets</code>, <code>media</code> and <code>desktop</code></td><td>off</td></tr>
           </tbody>
         </table>
       </div>

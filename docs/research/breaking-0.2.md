@@ -37,6 +37,10 @@ appends a bullet under its area: what changed, the migration in one line, and th
   suggestion. (api-1)
 
 ## Widgets
+- The component kit is opt-in. Add `features = ["kit"]` to the `velt` dependency or run
+  `velt add kit` to keep using toasts, dropdown menus, comboboxes, pickers, sheets, tables and
+  other kit exports. `full` includes the kit. Core widgets and layout primitives are available
+  by default. (api-2)
 - `popover` now toggles `open` itself when the trigger is clicked and closes on a click outside
   and on Escape. A trigger that already toggles `open` in its `on_click` keeps working (it
   toggles once); the `.on_click(move |_| open.toggle())` can go. The trigger reports

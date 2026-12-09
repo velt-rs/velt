@@ -165,7 +165,7 @@ done
 {
   echo "# Velt: the complete guide"
   echo
-  echo "> Velt is a GPU-native desktop UI framework in pure Rust: declarative views built from signals, shadcn/ui components and Tailwind classes, spring animations, a headless test runner with screenshots and UI-tree dumps, and signed delta updates."
+  echo "> Velt is a GPU-native desktop UI framework in pure Rust with declarative views built from signals, composable elements, spring animations and a headless test runner. The component kit and signed delta updater are optional."
   echo
   echo "This is the whole Velt guide as one Markdown file, written for AI coding agents and humans."
   echo "Every Rust sample is compiled as a doctest against the release it ships with."

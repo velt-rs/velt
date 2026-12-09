@@ -106,7 +106,7 @@ const COMMANDS: &[&str] = &[
     "self-update",
 ];
 
-const HELP: &str = r#"velt – GPU-native Desktop-Apps in Rust (shadcn/ui, 120 FPS, signierte Delta-Updates)
+const HELP: &str = r#"velt – GPU-native Desktop-Apps in Rust
 
 AUFRUF:
   velt <befehl> [optionen]              Details: velt <befehl> --help  (oder: velt help <befehl>)
@@ -118,7 +118,7 @@ PROJEKT:
                                         (plugin = eigenes UI-Paket `velt-<name>` zum Veröffentlichen)
   velt add <paket…> [--force]           Fertige UI-Pakete installieren/aktualisieren (eigene Änderungen
                                         bleiben erhalten; --force sichert sie als .bak und überschreibt)
-  velt add kit                          Komponenten-Kit (Paket velt-kit) aktivieren
+  velt add kit                          Optionales Komponenten-Kit (Paket velt-kit) aktivieren
   velt add <name>                       Plugin `velt-<name>` von crates.io installieren (wie npm install)
   velt add --crate <crate…>             Beliebige Cargo-Crates hinzufügen (cargo add)
   velt list                             Alle installierbaren Velt-Pakete & Templates

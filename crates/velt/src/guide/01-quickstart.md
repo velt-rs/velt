@@ -42,6 +42,10 @@ container – see [The `velt` CLI](crate::guide::cli).
 
 To add Velt to an existing crate instead: `cargo add velt`.
 
+The standard dependency includes layout, styling, signals and basic widgets such as buttons,
+inputs and dialogs. For menus, date pickers, toasts and other kit components, run
+`velt add kit` in your project or enable `features = ["kit"]` on your `velt` dependency.
+
 ## Your first app
 
 Replace `src/main.rs` with:
@@ -121,5 +125,6 @@ See [Testing and headless](crate::guide::testing_and_headless) for the full scri
 
 - [Mental model](crate::guide::mental_model) — how a frame works and what triggers a rebuild.
 - [Layout and styling](crate::guide::layout_and_styling) — rows, columns, sizing and `.tw()`.
+- [Components](crate::guide::components) — build a responsive component with local state.
 - [Widgets catalog](crate::guide::widgets_catalog) — everything you can put on screen.
 - [Recipes](crate::guide::recipes) — complete solutions for common app features.

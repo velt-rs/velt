@@ -40,6 +40,10 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features --locked
       - name: Clippy (ohne Screenreader – default-features = false)
         run: cargo clippy -p velt -p velt-shell --no-default-features --locked
+      # Der Workspace aktiviert kit über showcase. Die Standard-Doku getrennt prüfen.
+      - name: Guide-Doctests mit Standard-Features
+        if: runner.os == 'macOS'
+        run: cargo test -p velt --doc --locked
       - name: Tests
         run: cargo test --workspace --all-features --locked
       - name: crates.io-Paket (Trockenlauf)

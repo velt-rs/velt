@@ -40,8 +40,9 @@ MCP clients get the same as tools: `.mcp.json` starts `velt mcp` (`velt_build`, 
   (MCP: `velt_docs`). Search before guessing an API: names are close to shadcn/ui and Tailwind,
   but not identical.
 - `velt docs recipes` (app shell, modal form, table, command palette, async loading …),
-  `velt docs widgets`, `velt docs layout`, `velt docs testing`, `velt docs troubleshooting`,
-  `velt docs api` (every prelude item in one line).
+  `velt docs components` (build your own components with layout and local state), `velt docs
+  widgets`, `velt docs layout`, `velt docs testing`, `velt docs troubleshooting`, `velt docs api`
+  (every prelude item in one line).
 - Online: <https://docs.rs/velt/latest/velt/guide/index.html>; the whole guide as one file:
   `velt docs --llms` or <https://velt.edgarkessler.de/llms-full.txt>.
 
@@ -49,8 +50,7 @@ MCP clients get the same as tools: `.mcp.json` starts `velt mcp` (`velt_build`, 
 
 **Structure**
 
-1. Start every file with `use velt::prelude::*;` — it contains nearly everything (not in it:
-   `velt::ui::clipboard`, `velt::secrets`).
+1. Import the builders, widgets and signals with `use velt::prelude::*;`.
 2. `main()` creates the app state once, then runs
    `App::new(move |_cx| root_view(state)).title("{{name}}").size(1100.0, 720.0).run()`.
 3. Components are plain functions returning `Element`. Pass state as `Signal<T>` (it is
@@ -91,9 +91,10 @@ MCP clients get the same as tools: `.mcp.json` starts `velt mcp` (`velt_build`, 
 
 **Widgets**
 
-19. Use the built-in widgets before writing your own: `button_primary`, `input`, `select`,
-    `switch`, `Dialog`, `Sheet`, `dropdown_menu`, `combobox`, `date_picker`, `toast_success` …
-    Ready-made screens and components: `velt list`, then `velt add <package>`.
+19. Core widgets (`button_primary`, `input`, `select`, `switch`, `Dialog`) are available by
+    default. Compose them with layout primitives to build your own components. For `Sheet`,
+    `dropdown_menu`, `combobox`, `date_picker` or `toast_success`, enable the optional kit with
+    `velt add kit`. Use `velt list` for installable components.
 20. Widget labels take `&str` (`button(&label)`); text helpers take `String`, `&str` or a
     signal (`text(count)`).
 21. Toasts (`toast_success(..)` …) show up on their own; there is no `toaster()` to mount.
@@ -126,7 +127,7 @@ MCP clients get the same as tools: `.mcp.json` starts `velt mcp` (`velt_build`, 
 |---|---|
 | `src/` | the code: `main()` with app state and root view, components as functions |
 | `src/components/` | packages installed with `velt add` — editable source |
-| `Cargo.toml` | `velt` dependency and features (`cloud`, `updater`, `secrets`) |
+| `Cargo.toml` | `velt` dependency and features (`kit`, `cloud`, `updater`, `secrets`) |
 | `.github/workflows/ci.yml` | CI: format, clippy, tests and headless screenshots on Linux |
 | `.mcp.json`, `.devcontainer/` | `velt mcp` for MCP clients; dev container with software rendering |
 | `keys/` | update signing key from `velt keygen` — never commit it |

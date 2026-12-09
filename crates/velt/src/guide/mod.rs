@@ -36,15 +36,15 @@
 
 // Die Kapitel sind Markdown-Dateien; jede wird als Doku eines leeren Moduls eingebunden, damit
 // docs.rs sie als eigene Seite zeigt und `cargo test --doc` jedes Beispiel übersetzt.
-// Die Beispiele benutzen das Komponenten-Kit – ohne Feature `kit` bleiben die Seiten leer.
+// Die Kapitel sind immer zu lesen. Beispiele mit dem optionalen Kit stehen in
+// `# velt::__doc_kit! {` … `# }`, damit auch die Kernbeispiele ohne Kit getestet werden.
 // Neues Kapitel: Datei anlegen, hier eintragen, `crates/velt-cli/src/docs.rs` ergänzen und
 // `scripts/build-llms.sh` laufen lassen (`--check` meldet fehlende Einträge).
 
 macro_rules! chapter {
     ($(#[$meta:meta])* $name:ident, $file:literal) => {
         $(#[$meta])*
-        #[cfg_attr(feature = "kit", doc = include_str!($file))]
-        #[cfg_attr(not(feature = "kit"), doc = "This chapter needs the default `kit` feature.")]
+        #[doc = include_str!($file)]
         pub mod $name {}
     };
 }

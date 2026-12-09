@@ -95,6 +95,12 @@ Elements are built, not cloned. Call the function that builds them twice.
 Feature-gated: add `features = ["cloud"]`, `["updater"]` or `["secrets"]` to the `velt`
 dependency.
 
+### "cannot find function `toast_success`" (or `combobox`, `date_picker`, `DataTable`)
+
+Enable the optional component kit with `velt add kit` or add `"kit"` to the `features` list
+of the `velt` dependency in `Cargo.toml`. Code migrating from Velt 0.1 needs this opt-in if
+it used these components. The same names are available in `velt::prelude` once the feature is on.
+
 ### "cannot find function `svg`" (or `lucide`, `VectorPath`, `Stroke`)
 
 Feature-gated as well: `svg`, `icons` and `vector`, or all media features at once with

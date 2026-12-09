@@ -19,6 +19,78 @@ There is no component trait, no macro and no registration. Components compose by
 each other; the view function is just the outermost one. Name parameters so they do not
 shadow prelude functions (`label_text` instead of `label`, `title_text` instead of `title`).
 
+## Build a responsive component
+
+This app uses the default `velt` dependency. Each card owns its disclosure state. The view
+chooses the number of grid columns based on the window width in logical points.
+
+```rust,no_run
+use velt::prelude::*;
+
+#[track_caller]
+fn details_card(title_text: &str, details: &str, toggle_id: &str) -> Element {
+    let expanded = use_state(|| false);
+    let show_details = expanded.get();
+    let t = theme();
+    col()
+        .w_full()
+        .p(16.0)
+        .gap(8.0)
+        .bg(t.card)
+        .squircle(t.radius_lg())
+        .hairline(t.border)
+        .child(
+            row()
+                .w_full()
+                .wrap()
+                .gap(8.0)
+                .items_center()
+                .justify_between()
+                .child(heading(title_text))
+                .child(
+                    button(if show_details { "Hide details" } else { "Show details" })
+                        .aria_expanded(show_details)
+                        .test_id(toggle_id)
+                        .on_click(move |_| expanded.toggle()),
+                ),
+        )
+        .child_if(show_details, || body(details))
+}
+
+fn main() {
+    App::new(|cx| {
+        let columns = if cx.viewport().w < 640.0 { 1 } else { 2 };
+        col()
+            .full()
+            .bg(theme().background)
+            .child(titlebar_spacer())
+            .child(
+                scroll().grow(1.0).w_full().child(
+                    grid(columns)
+                        .w_full()
+                        .max_w(920.0)
+                        .mx_auto()
+                        .p(20.0)
+                        .gap(12.0)
+                        .child(details_card("Build", "The release build passed.", "build-details"))
+                        .child(details_card("Tests", "All tests passed.", "test-details")),
+                ),
+            )
+    })
+    .title("Release status")
+    .size(800.0, 480.0)
+    .run();
+}
+```
+
+`#[track_caller]` gives each card its own state at the call site. Put shared state in the
+parent and pass a `Signal` when more than one component needs to update the same value.
+Save the example as `src/main.rs` to check the narrow layout and the disclosure with one command.
+
+```sh
+cargo run -- --size 480x440 --script "click-id build-details; assert-text The release build passed." --screenshot cards.png
+```
+
 ## Parameters: data, signals, callbacks, slots
 
 ```rust

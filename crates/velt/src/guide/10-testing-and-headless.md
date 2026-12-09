@@ -202,7 +202,7 @@ window "demo" 860x580
   button "Auto"
   button "Light"
   button "Dark"
-  label "Gebaut mit Velt – GPU-native, 120 FPS & shadcn/ui."
+  label "Gebaut mit Velt – GPU-native Desktop-UI in Rust."
   label "Klicks: 2"
   button "Reset" #reset-btn
   button "+1" #inc-btn

@@ -530,6 +530,7 @@ velt dev           # with hot reload: spacing, colors and texts change live
 
 ```bash
 velt add command-palette            # ready-made components into src/components/ (all: velt list)
+velt add kit                        # optional kit: menus, toasts, date pickers and tables
 velt docs --search "modal form"     # the Velt guide, offline (chapters: velt docs)
 cargo run -- --screenshot app.png   # render headless – also for UI tests in CI
 velt bundle                         # package for this OS: .app/.dmg, .zip/installer, .tar.gz/.deb
