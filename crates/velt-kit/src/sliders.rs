@@ -116,25 +116,35 @@ fn thumb(f: f32, id: u64, label: String, v: f32, min: f32, max: f32, step: f32, 
         .child(keyboard_focus(knob, id, t))
 }
 
-/// Schieberegler von `min` bis `max` im Raster `step` (0 = stufenlos).
+/// Schieberegler von `min` bis `max` im Raster `step` (0 = stufenlos). `.on_change(|v| ..)`
+/// bekommt den neuen Wert als Zahl (`"35"`, `"0.5"`).
 #[track_caller]
 pub fn slider_with(value: Signal<f32>, min: f32, max: f32, step: f32) -> Element {
     let id = use_id();
     let t = theme();
     let v = snap(value.get(), min, max, step);
     let f = frac(v, min, max);
-    let set = move |x: f32| value.set_if_changed(snap(x, min, max, step));
+    let changed = ChangeSlot::new();
+    let set = move |x: f32, changed: &ChangeSlot| {
+        let next = snap(x, min, max, step);
+        if value.get() != next {
+            value.set(next);
+            changed.emit(&next.to_string());
+        }
+    };
+    let (on_drag, on_key) = (changed.clone(), changed.clone());
     stack()
         .w_full()
         .h(22.0)
         .cursor(Cursor::Pointer)
         .name("Slider")
+        .change_slot(&changed)
         .on_drag(move |e| {
             if e.phase == DragPhase::Start {
                 claim_keys(id);
             }
             let x = (e.local.x - K * 0.5) / (e.rect.w - K).max(1.0);
-            set(min + x.clamp(0.0, 1.0) * (max - min));
+            set(min + x.clamp(0.0, 1.0) * (max - min), &on_drag);
         })
         .on_key(move |k| {
             if !owns_keys(id) {
@@ -142,7 +152,7 @@ pub fn slider_with(value: Signal<f32>, min: f32, max: f32, step: f32) -> Element
             }
             match key_value(k, value.get(), min, max, step) {
                 Some(x) => {
-                    set(x);
+                    set(x, &on_key);
                     true
                 }
                 None => false,

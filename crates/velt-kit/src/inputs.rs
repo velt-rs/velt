@@ -1,6 +1,8 @@
 //! Eingabe-Bausteine: Radio-Gruppen, Toggle-Gruppen, Zahlenfeld (Stepper) und Sterne-Bewertung.
 //! Nach einem Klick hinein reagieren sie auch auf Pfeiltasten.
 
+use std::rc::Rc;
+
 use velt_core::{Color, Signal, Spring};
 
 use super::glyphs::star;
@@ -11,20 +13,43 @@ use velt_ui::{Key, KeyEvent};
 use velt_ui::{Theme, theme};
 use velt_ui::{use_id, use_state};
 
-/// Pfeiltasten für Einfach-Auswahl (←/↑ zurück, →/↓ vor, mit Umlauf).
-fn cycle_key(k: &KeyEvent, n: usize, sel: Signal<usize>) -> bool {
-    if n == 0 {
-        return false;
+/// Einfach-Auswahl mit `.on_change`: übernimmt einen Index und meldet die Beschriftung.
+#[derive(Clone)]
+struct Choice {
+    sel: Signal<usize>,
+    labels: Rc<[String]>,
+    changed: ChangeSlot,
+}
+
+impl Choice {
+    fn new(sel: Signal<usize>, labels: impl IntoIterator<Item = String>) -> Choice {
+        Choice { sel, labels: labels.into_iter().collect(), changed: ChangeSlot::new() }
     }
-    let cur = sel.get().min(n - 1);
-    match k.key {
-        Key::Left | Key::Up => sel.set((cur + n - 1) % n),
-        Key::Right | Key::Down => sel.set((cur + 1) % n),
-        Key::Home => sel.set(0),
-        Key::End => sel.set(n - 1),
-        _ => return false,
+
+    fn pick(&self, i: usize) {
+        if self.sel.get() != i {
+            self.sel.set(i);
+            self.changed.emit(self.labels.get(i).map_or("", |s| s.as_str()));
+        }
     }
-    true
+
+    /// Pfeiltasten (←/↑ zurück, →/↓ vor, mit Umlauf), Pos1/Ende.
+    fn key(&self, k: &KeyEvent) -> bool {
+        let n = self.labels.len();
+        if n == 0 {
+            return false;
+        }
+        let cur = self.sel.get().min(n - 1);
+        let next = match k.key {
+            Key::Left | Key::Up => (cur + n - 1) % n,
+            Key::Right | Key::Down => (cur + 1) % n,
+            Key::Home => 0,
+            Key::End => n - 1,
+            _ => return false,
+        };
+        self.pick(next);
+        true
+    }
 }
 
 // ------------------------------------------------------------------ Radio
@@ -50,15 +75,22 @@ fn radio_dot(on: bool, t: Theme) -> Element {
 }
 
 /// shadcn RadioGroup (senkrecht). `.direction(Direction::Row)` stellt sie waagerecht.
+/// `.on_change(|label| ..)` bekommt die Beschriftung der gewählten Option.
 #[track_caller]
 pub fn radio_group(options: &[&str], selected: Signal<usize>) -> Element {
     let owner = use_id();
     let t = theme();
     let cur = selected.get();
-    let n = options.len();
-    col().gap(11.0).name("RadioGroup").on_key(move |k| owns_keys(owner) && cycle_key(k, n, selected)).children(
-        options.iter().enumerate().map(|(i, o)| {
+    let choice = Choice::new(selected, options.iter().map(|o| o.to_string()));
+    let keys = choice.clone();
+    col()
+        .gap(11.0)
+        .name("RadioGroup")
+        .change_slot(&choice.changed)
+        .on_key(move |k| owns_keys(owner) && keys.key(k))
+        .children(options.iter().enumerate().map(|(i, o)| {
             let on = i == cur;
+            let c = choice.clone();
             let item = row()
                 .gap(9.0)
                 .items_center()
@@ -66,26 +98,33 @@ pub fn radio_group(options: &[&str], selected: Signal<usize>) -> Element {
                 .cursor(Cursor::Pointer)
                 .on_click(move |_| {
                     claim_keys(owner);
-                    selected.set(i);
+                    c.pick(i);
                 })
                 .child(radio_dot(on, t))
                 .child(text(*o).font_size(13.0).color(t.foreground).nowrap());
             focus_ring(item, t)
-        }),
-    )
+        }))
 }
 
 /// Radio-Karten (Titel + Beschreibung je Option, ausgewählte Karte mit Primär-Rahmen).
+/// `.on_change(|title| ..)` bekommt den Titel der gewählten Karte.
 #[track_caller]
 pub fn radio_cards(options: &[(&str, &str)], selected: Signal<usize>) -> Element {
     let owner = use_id();
     let t = theme();
     let cur = selected.get();
-    let n = options.len();
-    col().gap(8.0).w_full().name("RadioCards").on_key(move |k| owns_keys(owner) && cycle_key(k, n, selected)).children(
-        options.iter().enumerate().map(|(i, (title_text, desc))| {
+    let choice = Choice::new(selected, options.iter().map(|(title, _)| title.to_string()));
+    let keys = choice.clone();
+    col()
+        .gap(8.0)
+        .w_full()
+        .name("RadioCards")
+        .change_slot(&choice.changed)
+        .on_key(move |k| owns_keys(owner) && keys.key(k))
+        .children(options.iter().enumerate().map(|(i, (title_text, desc))| {
             let on = i == cur;
             let hover = t.accent.fade(0.5);
+            let c = choice.clone();
             let card = row()
                 .w_full()
                 .p(12.0)
@@ -99,7 +138,7 @@ pub fn radio_cards(options: &[(&str, &str)], selected: Signal<usize>) -> Element
                 .cursor(Cursor::Pointer)
                 .on_click(move |_| {
                     claim_keys(owner);
-                    selected.set(i);
+                    c.pick(i);
                 })
                 .child(
                     col()
@@ -110,8 +149,7 @@ pub fn radio_cards(options: &[(&str, &str)], selected: Signal<usize>) -> Element
                 )
                 .child(div().pt(1.0).child(radio_dot(on, t)));
             focus_ring(card, t)
-        }),
-    )
+        }))
 }
 
 // ------------------------------------------------------------------ Toggle-Gruppe
@@ -147,38 +185,48 @@ fn toggle_item(on: bool, child: Element, t: Theme) -> Element {
     focus_ring(item, t)
 }
 
-/// Toggle-Gruppe mit Einfach-Auswahl (z. B. Ausrichtung, Ansicht).
+/// Toggle-Gruppe mit Einfach-Auswahl (z. B. Ausrichtung, Ansicht). `.on_change(|label| ..)`
+/// bekommt die Beschriftung der gewählten Option.
 #[track_caller]
 pub fn toggle_group(options: &[&str], selected: Signal<usize>) -> Element {
     let owner = use_id();
     let t = theme();
     let cur = selected.get();
-    let n = options.len();
-    toggle_shell(t).name("ToggleGroup").on_key(move |k| owns_keys(owner) && cycle_key(k, n, selected)).children(
-        options.iter().enumerate().map(|(i, o)| {
+    let choice = Choice::new(selected, options.iter().map(|o| o.to_string()));
+    let keys = choice.clone();
+    toggle_shell(t)
+        .name("ToggleGroup")
+        .change_slot(&choice.changed)
+        .on_key(move |k| owns_keys(owner) && keys.key(k))
+        .children(options.iter().enumerate().map(|(i, o)| {
+            let c = choice.clone();
             toggle_item(i == cur, text(*o).font_size(12.5).medium().nowrap(), t).on_click(move |_| {
                 claim_keys(owner);
-                selected.set(i);
+                c.pick(i);
             })
-        }),
-    )
+        }))
 }
 
 /// Toggle-Gruppe nur mit Icons (Einfach-Auswahl), z. B. Listen-/Kachelansicht.
+/// `.on_change(|index| ..)` bekommt den Index der gewählten Option als Text (`"0"`, `"1"` …).
 #[track_caller]
 pub fn toggle_group_icons(icons: &[Icon], selected: Signal<usize>) -> Element {
     let owner = use_id();
     let t = theme();
     let cur = selected.get();
-    let n = icons.len();
-    toggle_shell(t).name("ToggleGroup").on_key(move |k| owns_keys(owner) && cycle_key(k, n, selected)).children(
-        icons.iter().enumerate().map(|(i, ic)| {
+    let choice = Choice::new(selected, (0..icons.len()).map(|i| i.to_string()));
+    let keys = choice.clone();
+    toggle_shell(t)
+        .name("ToggleGroup")
+        .change_slot(&choice.changed)
+        .on_key(move |k| owns_keys(owner) && keys.key(k))
+        .children(icons.iter().enumerate().map(|(i, ic)| {
+            let c = choice.clone();
             toggle_item(i == cur, icon(*ic).icon_size(15.0), t).px(7.0).on_click(move |_| {
                 claim_keys(owner);
-                selected.set(i);
+                c.pick(i);
             })
-        }),
-    )
+        }))
 }
 
 /// Mehrfach-Auswahl umschalten (Index rein/raus, sortiert).

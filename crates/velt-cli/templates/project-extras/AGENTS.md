@@ -101,7 +101,9 @@ MCP clients get the same as tools: `.mcp.json` starts `velt mcp` (`velt_build`, 
     `false`. A modal focuses its first text field when it opens.
 23. `.on_submit(..)`, `.on_change(..)`, `.secure()` and `.multiline(..)` work on text fields
     and on wrappers that contain one (`search_input`, `form.field`); elsewhere they do nothing
-    (debug builds log a warning).
+    (debug builds log a warning). `.on_change(|value| ..)` also works on `switch`, `checkbox`,
+    `slider`, `select`, `tabs`, `segmented`, `radio_group`, `toggle_group` and `combobox`:
+    `value` is text (label, `"true"`/`"false"`, number); the signal already holds the new value.
 24. Shortcuts: one `.on_key(|k| ..)` on the root; use `k.modifiers.primary()` (⌘ on macOS,
     Ctrl elsewhere) and return `true` only for keys you handled.
 

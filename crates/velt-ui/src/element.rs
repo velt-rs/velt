@@ -27,6 +27,46 @@ pub type ClickFn = Rc<dyn Fn(&EventCx)>;
 pub type HoverFn = Rc<dyn Fn(bool)>;
 pub type KeyFn = Rc<dyn Fn(&KeyEvent) -> bool>;
 pub type SubmitFn = Rc<dyn Fn(&str)>;
+
+/// Verbindet `.on_change(..)` am fertigen Auswahl-Widget mit den Handlern darin. So bauen
+/// `switch`, `select`, `tabs` & Co. ihr `on_change` – und eigene Widgets genauso:
+///
+/// ```ignore
+/// pub fn size_picker(value: Signal<usize>) -> Element {
+///     let changed = ChangeSlot::new();
+///     let buttons = ["S", "M", "L"].into_iter().enumerate().map(|(i, label)| {
+///         let changed = changed.clone();
+///         button_outline(label).on_click(move |_| {
+///             if value.get() != i {
+///                 value.set(i);
+///                 changed.emit(label); // nach dem Setzen des Signals
+///             }
+///         })
+///     });
+///     row().gap(4.0).children(buttons).change_slot(&changed)
+/// }
+/// ```
+#[derive(Clone, Default)]
+pub struct ChangeSlot(Rc<RefCell<Option<SubmitFn>>>);
+
+impl ChangeSlot {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Eine Änderung durch den Nutzer an `.on_change(..)` melden, mit dem neuen Wert als Text
+    /// (Beschriftung der gewählten Option, `"true"`/`"false"`, die Zahl).
+    pub fn emit(&self, value: &str) {
+        let f = self.0.borrow().clone();
+        if let Some(f) = f {
+            f(value);
+        }
+    }
+
+    fn set(&self, f: SubmitFn) {
+        *self.0.borrow_mut() = Some(f);
+    }
+}
 pub type RowFn = Rc<dyn Fn(usize) -> Element>;
 pub type PaintFn = Rc<dyn Fn(&mut CanvasCx)>;
 
@@ -70,6 +110,8 @@ pub(crate) struct ElementExtra {
     pub scroll_handle: Option<crate::scroll_handle::ScrollHandle>,
     /// `.autofocus()`: Fokus, sobald das Element erscheint.
     pub autofocus: bool,
+    /// Auswahl-Widget: hier landet `.on_change(..)` (siehe [`ChangeSlot`]).
+    pub change: Option<ChangeSlot>,
 }
 
 /// Erscheinungs-Animation: Startwerte, von denen aus das Element einfedert.
@@ -345,6 +387,11 @@ pub fn text(s: impl IntoText) -> Element {
     }))
 }
 
+enum ChangeTarget<'a> {
+    Field(&'a mut InputSpec),
+    Slot(&'a ChangeSlot),
+}
+
 /// `.on_submit(..)` & Co. auf einem Element ohne Textfeld: im Debug-Build einmal je Aufrufstelle
 /// warnen, statt still nichts zu tun.
 #[cold]
@@ -373,10 +420,13 @@ fn warn_no_field(method: &str, at: &'static Location<'static>) {
         vec![
             (
                 "hint".to_string(),
-                crate::devtools::Json::from(
+                crate::devtools::Json::from(if method == "on_change" {
+                    "Wirkt auf Textfelder, Auswahl-Widgets (`switch`, `checkbox`, `select`, `tabs`, `segmented`, \
+                     `slider`, `radio_group`, `toggle_group`, `combobox`) und Elemente, die eins davon enthalten."
+                } else {
                     "Wirkt auf `input`, `text_input`, `textarea`, `raw_input` und auf Elemente, die eins enthalten \
-                     (`search_input`, `form.field` …).",
-                ),
+                     (`search_input`, `form.field` …)."
+                }),
             ),
             ("location".to_string(), crate::devtools::Json::from(at.to_string())),
         ],
@@ -1218,14 +1268,25 @@ impl Element {
         }
         self
     }
-    /// Nach jeder Änderung im Textfeld, mit dem neuen Text (das Signal ist schon aktualisiert).
-    /// Auf einem Element, das ein Textfeld enthält, geht der Handler an dieses Feld.
+    /// Nach jeder Änderung durch den Nutzer, mit dem neuen Wert als Text; das gebundene Signal
+    /// ist schon aktualisiert. Textfelder liefern ihren Text, Auswahl-Widgets (`select`, `tabs`,
+    /// `segmented`, `radio_group`, `toggle_group`, `combobox`) die Beschriftung der gewählten
+    /// Option, `switch`/`checkbox` `"true"`/`"false"`, `slider` die Zahl. Auf einem Element, das
+    /// ein solches enthält (`search_input`, `form.field`), geht der Handler an das erste darin.
     #[track_caller]
     pub fn on_change(mut self, f: impl Fn(&str) + 'static) -> Self {
-        match self.field_spec() {
-            Some(s) => s.on_change = Some(Rc::new(f)),
+        match self.change_target() {
+            Some(ChangeTarget::Field(s)) => s.on_change = Some(Rc::new(f)),
+            Some(ChangeTarget::Slot(slot)) => slot.set(Rc::new(f)),
             None => warn_no_field("on_change", Location::caller()),
         }
+        self
+    }
+
+    /// Für eigene Auswahl-Widgets: `.on_change(..)` an diesem Element landet in `slot`, das
+    /// Widget meldet Änderungen mit [`ChangeSlot::emit`].
+    pub fn change_slot(mut self, slot: &ChangeSlot) -> Self {
+        self.extra_mut().change = Some(slot.clone());
         self
     }
     /// Mehrzeiliges Textfeld mit mindestens `rows` Zeilen (wächst mit dem Inhalt). Wie
@@ -1259,6 +1320,18 @@ impl Element {
             return Some(s);
         }
         self.children.iter_mut().find_map(Element::field_spec)
+    }
+
+    /// Wohin `.on_change(..)` geht: Textfeld oder Auswahl-Widget, das Element selbst oder das
+    /// erste darin.
+    fn change_target(&mut self) -> Option<ChangeTarget<'_>> {
+        if let Kind::TextInput(s) = &mut self.kind {
+            return Some(ChangeTarget::Field(s));
+        }
+        if let Some(slot) = self.extra.as_deref().and_then(|e| e.change.as_ref()) {
+            return Some(ChangeTarget::Slot(slot));
+        }
+        self.children.iter_mut().find_map(Element::change_target)
     }
 
     // --- Typografie (wird an Kinder vererbt) ---

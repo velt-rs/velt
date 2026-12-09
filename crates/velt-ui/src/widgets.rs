@@ -292,10 +292,18 @@ pub fn icon_button_outline(ic: Icon) -> Element {
 
 // ------------------------------------------------------------------ Eingaben (shadcn-Stil)
 
+/// `"true"`/`"false"` für `.on_change(..)` an Schaltern.
+pub(crate) fn bool_text(b: bool) -> &'static str {
+    if b { "true" } else { "false" }
+}
+
 /// shadcn Switch – kompakt (38×22), hoher Kontrast, Knopf federt per Layout-Animation.
+/// `.on_change(|v| ..)` bekommt `"true"`/`"false"`.
 pub fn toggle(on: Signal<bool>) -> Element {
     let t = theme();
     let v = on.get();
+    let changed = ChangeSlot::new();
+    let ch = changed.clone();
     let track_off = t.switch_track();
     let knob = if v { t.primary_foreground } else { Color::WHITE };
     let knob_shadow = [Shadow::new(Color::rgba(0.0, 0.0, 0.0, 0.22), 0.0, 1.0, 3.0, 0.0), Shadow::NONE];
@@ -307,7 +315,11 @@ pub fn toggle(on: Signal<bool>) -> Element {
         .justify(if v { Justify::End } else { Justify::Start })
         .transition(Spring::SNAPPY)
         .active(|v| v.scale(0.95))
-        .on_click(move |_| on.toggle())
+        .on_click(move |_| {
+            on.toggle();
+            ch.emit(bool_text(on.get()));
+        })
+        .change_slot(&changed)
         .role(crate::a11y::Role::Switch)
         .aria_checked(v)
         .focused(move |v| v.ring(2.0, t.ring.fade(0.45)))
@@ -321,15 +333,22 @@ pub fn switch(on: Signal<bool>) -> Element {
     toggle(on)
 }
 
-/// shadcn Checkbox (16×16, scharfe Kante, Vektor-Häkchen).
+/// shadcn Checkbox (16×16, scharfe Kante, Vektor-Häkchen). `.on_change(|v| ..)` bekommt
+/// `"true"`/`"false"`.
 pub fn checkbox(checked: Signal<bool>, lbl: &str) -> Element {
     let t = theme();
     let v = checked.get();
     let ring = t.ring;
+    let changed = ChangeSlot::new();
+    let ch = changed.clone();
     row()
         .gap(9.0)
         .cursor(Cursor::Pointer)
-        .on_click(move |_| checked.toggle())
+        .on_click(move |_| {
+            checked.toggle();
+            ch.emit(bool_text(checked.get()));
+        })
+        .change_slot(&changed)
         .role(crate::a11y::Role::CheckBox)
         .aria_checked(v)
         .focused(move |v| v.ring(2.0, ring.fade(0.45)))
@@ -354,11 +373,14 @@ pub fn checkbox(checked: Signal<bool>, lbl: &str) -> Element {
         .child(text(lbl).font_size(13.0).color(t.foreground))
 }
 
-/// shadcn Slider (0..1) mit sauberer Spur und gerahmtem Thumb.
+/// shadcn Slider (0..1) mit sauberer Spur und gerahmtem Thumb. `.on_change(|v| ..)` bekommt
+/// den neuen Wert als Zahl (`"0.25"`).
 pub fn slider(value: Signal<f32>) -> Element {
     let t = theme();
     let v = value.get().clamp(0.0, 1.0);
     const K: f32 = 16.0;
+    let changed = ChangeSlot::new();
+    let ch = changed.clone();
     stack()
         .h(22.0)
         .w_full()
@@ -367,9 +389,13 @@ pub fn slider(value: Signal<f32>) -> Element {
         .aria_range(v, 0.0, 1.0)
         .aria_value(format!("{:.0} %", v * 100.0))
         .on_drag(move |e| {
-            let x = (e.local.x - K * 0.5) / (e.rect.w - K).max(1.0);
-            value.set(x.clamp(0.0, 1.0));
+            let x = ((e.local.x - K * 0.5) / (e.rect.w - K).max(1.0)).clamp(0.0, 1.0);
+            if value.get() != x {
+                value.set(x);
+                ch.emit(&x.to_string());
+            }
         })
+        .change_slot(&changed)
         .child(row().w_full().px(K * 0.5).child(div().h(5.0).w_full().rounded_full().bg(t.muted)))
         .child(
             row()
@@ -409,14 +435,21 @@ pub fn segmented(options: &[&str], selected: Signal<usize>) -> Element {
             .shadows(t.shadow_xs())
             .animate_layout(Spring::new(0.28, 0.84)),
     );
+    let changed = ChangeSlot::new();
     let labels = row().h_full().children(options.iter().enumerate().map(|(i, o)| {
         let active = i == sel;
+        let (ch, label) = (changed.clone(), o.to_string());
         stack()
             .w(cell_w)
             .h_full()
             .center()
             .cursor(Cursor::Pointer)
-            .on_click(move |_| selected.set(i))
+            .on_click(move |_| {
+                if selected.get() != i {
+                    selected.set(i);
+                    ch.emit(&label);
+                }
+            })
             .role(crate::a11y::Role::Tab)
             .aria_selected(active)
             .child(text(*o).font_size(12.5).medium().nowrap().color(if active {
@@ -432,6 +465,7 @@ pub fn segmented(options: &[&str], selected: Signal<usize>) -> Element {
         .squircle(t.radius_md().max(7.0))
         .bg(t.muted)
         .role(crate::a11y::Role::TabList)
+        .change_slot(&changed)
         .child(indicator.aria_hidden())
         .child(labels)
 }
@@ -1295,10 +1329,12 @@ pub fn select(options: &[&str], selected: Signal<usize>) -> Element {
         .child(text(current_label).font_size(13.0).nowrap())
         .child(icon(Icon::ChevronDown).icon_size(13.5).color(t.muted_foreground));
 
+    let changed = ChangeSlot::new();
     let items: Vec<String> = options.iter().map(|s| (*s).to_string()).collect();
     let list = col().min_w(160.0).children(items.into_iter().enumerate().map(|(i, lbl)| {
         let is_sel = i == cur;
         let h_bg = t.accent;
+        let (ch, label) = (changed.clone(), lbl.clone());
         row()
             .h(30.0)
             .w_full()
@@ -1310,14 +1346,17 @@ pub fn select(options: &[&str], selected: Signal<usize>) -> Element {
             .hover(move |v| v.bg(h_bg))
             .cursor(Cursor::Pointer)
             .on_click(move |_| {
-                selected.set(i);
                 open.set(false);
+                if selected.get() != i {
+                    selected.set(i);
+                    ch.emit(&label);
+                }
             })
             .child(text(lbl).font_size(12.5).grow(1.0).nowrap())
             .child_if(is_sel, || icon(Icon::Check).icon_size(13.0).color(t.foreground))
     }));
 
-    popover(open, trigger, Placement::BottomStart, list)
+    popover(open, trigger, Placement::BottomStart, list).change_slot(&changed)
 }
 
 /// Aufklappbares shadcn Accordion (Zustand per `use_state`). Von außen steuern:

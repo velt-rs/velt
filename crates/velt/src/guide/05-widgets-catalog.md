@@ -244,6 +244,42 @@ Both work with the keyboard: ←/↓ and →/↑ move one step (⇧ ten), PageUp
 Home/End jump to the ends. A click on the track of `slider_range` moves the closer thumb; the
 thumbs cannot cross.
 
+### Reacting to a change
+
+The signal is the value: read it in the view, and the control updates when you set it from code.
+For a side effect when the user changes it (save a setting, reload a list), add
+`.on_change(|value| ..)` — the same method as on text fields. It runs after the signal was
+updated, only when the value really changed (also by keyboard), and gets the new value as text:
+
+| Widget | `value` |
+|---|---|
+| `switch`, `toggle`, `checkbox` | `"true"` / `"false"` |
+| `slider`, `slider_with` *kit* | the number, e.g. `"0.25"` |
+| `select`, `segmented`, `tabs`, `radio_group` *kit*, `toggle_group` *kit*, `combobox` *kit* | label of the chosen option (`combobox`: `""` when cleared) |
+| `radio_cards` *kit* | title of the chosen card |
+| `toggle_group_icons` *kit* | index of the chosen icon (`"0"`, `"1"` …) |
+
+```rust
+use velt::prelude::*;
+
+let wifi = Signal::new(true);
+let sort = Signal::new(0_usize);
+let status = Signal::new(String::new());
+let settings = col()
+    .gap(12.0)
+    .child(switch(wifi).on_change(|on| println!("Wi-Fi: {on}"))) // "true" / "false"
+    .child(
+        select(&["Newest", "Oldest", "Name"], sort)
+            .on_change(move |label| status.set(format!("Sorted by {label}"))),
+    );
+# let _ = settings;
+```
+
+On a wrapper (a `row` with a label and a `switch`, a form row) `.on_change` goes to the first
+control inside. The other widgets in the table above (`slider_range`, `number_input`, the date
+and color pickers …) have no `on_change` yet: read their signal. Building your own control:
+`velt::ui::ChangeSlot` connects `.on_change` to your handlers.
+
 ## Chips *kit*
 
 ```rust

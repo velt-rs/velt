@@ -80,6 +80,7 @@ pub(crate) fn pop_word(s: &mut String) {
 
 /// Durchsuchbares Select (shadcn Combobox): Klick öffnet, Tippen filtert sofort,
 /// ↑/↓ wählen, Enter übernimmt, Esc schließt. Erneutes Wählen der aktuellen Option hebt sie auf.
+/// `.on_change(|label| ..)` bekommt die Beschriftung der gewählten Option (`""` nach dem Aufheben).
 #[track_caller]
 pub fn combobox(options: &[&str], selected: Signal<Option<usize>>, placeholder: &str) -> Element {
     let open = use_state(|| false);
@@ -104,7 +105,8 @@ pub fn combobox(options: &[&str], selected: Signal<Option<usize>>, placeholder: 
                 .color(if label.is_some() { t.foreground } else { t.muted_foreground }),
         )
         .child(glyph(Glyph::ChevronsUpDown, 14.0, t.muted_foreground));
-    let wrap = stack().items_start().child(trigger);
+    let changed = ChangeSlot::new();
+    let wrap = stack().items_start().change_slot(&changed).child(trigger);
     if !open.get() {
         return wrap;
     }
@@ -112,9 +114,14 @@ pub fn combobox(options: &[&str], selected: Signal<Option<usize>>, placeholder: 
     let q = query.get();
     let matches = Rc::new(filter_options(&opts, &q));
     let hi_i = hi.get().min(matches.len().saturating_sub(1));
-    let choose = move |oi: usize| {
-        selected.set(if cur == Some(oi) { None } else { Some(oi) });
-        open.set(false);
+    let choose = {
+        let opts = opts.clone();
+        Rc::new(move |oi: usize| {
+            let next = if cur == Some(oi) { None } else { Some(oi) };
+            selected.set(next);
+            open.set(false);
+            changed.emit(next.and_then(|i| opts.get(i)).map_or("", |s| s.as_str()));
+        })
     };
 
     let caret = div().w(1.5).h(16.0).bg(t.foreground).pulse();
@@ -149,6 +156,7 @@ pub fn combobox(options: &[&str], selected: Signal<Option<usize>>, placeholder: 
             .map(|(k, &oi)| {
                 let active = k == hi_i;
                 let is_sel = cur == Some(oi);
+                let choose = choose.clone();
                 row()
                     .h(32.0)
                     .w_full()
@@ -179,7 +187,7 @@ pub fn combobox(options: &[&str], selected: Signal<Option<usize>>, placeholder: 
         .clip()
         .name("ComboboxList")
         .enter(POP_IN)
-        .on_key(move |k| combobox_key(k, query, hi, open, &m, &choose))
+        .on_key(move |k| combobox_key(k, query, hi, open, &m, &*choose))
         .child(search)
         .child(list);
     wrap.child(dismiss_layer(move |_| open.set(false), move |_| open.set(false))).child(modal_anchored(

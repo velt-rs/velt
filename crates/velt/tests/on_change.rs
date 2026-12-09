@@ -1,0 +1,93 @@
+//! `.on_change(..)` an Auswahl-Widgets: Wert als Text, nur bei echter Änderung, auch per Tastatur
+//! und über einen Wrapper.
+#![cfg(all(feature = "testing", feature = "kit"))]
+
+use velt::prelude::*;
+use velt::testing::TestApp;
+
+fn last(seen: Signal<Vec<String>>) -> String {
+    seen.with(|s| s.last().cloned().unwrap_or_default())
+}
+
+#[test]
+fn on_change_an_auswahl_widgets() {
+    let wifi = Signal::new(false);
+    let agree = Signal::new(false);
+    let size = Signal::new(0usize);
+    let tab = Signal::new(0usize);
+    let volume = Signal::new(0.5f32);
+    let plan = Signal::new(0usize);
+    let align = Signal::new(0usize);
+    let fruit = Signal::new(None::<usize>);
+    let price = Signal::new(50.0f32);
+    let notify = Signal::new(false);
+    let seen = Signal::new(Vec::<String>::new());
+    let note = move |name: &'static str| move |v: &str| seen.update(|s| s.push(format!("{name}={v}")));
+    let mut app = TestApp::new(move |_| {
+        col()
+            .p(16.0)
+            .gap(10.0)
+            .child(switch(wifi).test_id("wifi").on_change(note("wifi")))
+            .child(checkbox(agree, "Agree to terms").on_change(note("agree")))
+            .child(select(&["Small", "Medium", "Large"], size).test_id("size").on_change(note("size")))
+            .child(tabs(&["Account", "Password"], tab).on_change(note("tab")))
+            .child(slider(volume).test_id("volume").on_change(note("volume")))
+            .child(radio_group(&["Free plan", "Pro plan"], plan).on_change(note("plan")))
+            .child(toggle_group(&["Align left", "Align right"], align).on_change(note("align")))
+            .child(combobox(&["Apple", "Pear"], fruit, "Pick a fruit").test_id("fruit").on_change(note("fruit")))
+            .child(slider_with(price, 0.0, 100.0, 5.0).test_id("price").on_change(note("price")))
+            // Wrapper: `.on_change` geht an den Schalter darin.
+            .child(row().gap(8.0).child(text("Notifications")).child(switch(notify)).on_change(note("notify")))
+    })
+    .size(600.0, 900.0);
+
+    app.click("#wifi");
+    assert_eq!(last(seen), "wifi=true");
+    assert!(wifi.get());
+    app.click("Agree to terms");
+    assert_eq!(last(seen), "agree=true");
+
+    app.click("#size").click("Medium");
+    assert_eq!(last(seen), "size=Medium");
+    assert_eq!(size.get(), 1);
+
+    app.click("Password");
+    assert_eq!(last(seen), "tab=Password");
+    let n = seen.with(|s| s.len());
+    app.click("Password");
+    assert_eq!(seen.with(|s| s.len()), n, "gleiche Option: kein on_change");
+
+    let b = app.find("#volume").bounds;
+    app.drag("#volume", &format!("{},{}", b.x + b.w + 20.0, b.y + b.h / 2.0));
+    assert_eq!(last(seen), "volume=1");
+
+    app.click("Pro plan");
+    assert_eq!(last(seen), "plan=Pro plan");
+    app.press("Up");
+    assert_eq!(last(seen), "plan=Free plan", "Pfeiltasten melden auch");
+    assert_eq!(plan.get(), 0);
+
+    app.click("Align right");
+    assert_eq!(last(seen), "align=Align right");
+
+    app.click("Pick a fruit").click("Pear");
+    assert_eq!(last(seen), "fruit=Pear");
+    // Wieder öffnen: der Auslöser zeigt jetzt „Pear“, die Option in der Liste liegt darüber.
+    app.click("Pear");
+    let item = app.find_all("role:button:Pear").pop().unwrap().center();
+    app.click(&format!("{},{}", item.x, item.y));
+    assert_eq!(last(seen), "fruit=", "Aufheben meldet leeren Text");
+    assert_eq!(fruit.get(), None);
+
+    let p = app.find("#price").bounds;
+    app.drag("#price", &format!("{},{}", p.x + p.w + 20.0, p.y + p.h / 2.0));
+    assert_eq!(last(seen), "price=100");
+    app.press("Left");
+    assert_eq!(last(seen), "price=95");
+
+    let switches = app.find_all("role:switch");
+    let c = switches[1].center();
+    app.click(&format!("{},{}", c.x, c.y));
+    assert_eq!(last(seen), "notify=true");
+    app.assert_no_errors();
+}

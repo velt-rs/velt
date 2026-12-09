@@ -204,6 +204,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `color_input(value)` | *kit* text field for a CSS color with preview |
 | `color_swatches(value, colors)` | *kit* clickable color swatches |
 | `color_swatch(color, size)` | *kit* static color square |
+| `.on_change(\|value\| ..)` | after the user changed a text field or a selection widget (`switch`, `checkbox`, `slider`, `select`, `tabs`, `segmented`, `radio_group`, `toggle_group`, `combobox` …); `value` is the text, the chosen label, `"true"`/`"false"` or the number |
 
 ## Display and feedback
 
