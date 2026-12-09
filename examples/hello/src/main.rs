@@ -35,25 +35,27 @@ pub fn main() {
                 ]
                 .w(420.0),
             ),
-            dialog(
-                dialog_open,
-                "Live-Patch Testdialog",
-                "Ändere Abstände oder Button-Texte im Code – Dialog, Fokus & Eingaben bleiben erhalten.",
-                vstack![
-                    field_label("Name"),
-                    input(name, "z. B. Ada Lovelace"),
-                    field_label("E-Mail"),
-                    input(email, "ada@velt.rs"),
-                ]
-                .gap(8.0),
-                hstack![
-                    button_outline("Abbrechen").on_click(dialog_open.set_to(false)),
-                    button_primary("Speichern").on_click(dialog_open.set_to(false)),
-                ]
-                .w_full()
-                .justify_end()
-                .gap(8.0),
-            ),
+            Dialog::new(dialog_open)
+                .title("Live-Patch Testdialog")
+                .description("Ändere Abstände oder Button-Texte im Code – Dialog, Fokus & Eingaben bleiben erhalten.")
+                .child(
+                    vstack![
+                        field_label("Name"),
+                        input(name, "z. B. Ada Lovelace"),
+                        field_label("E-Mail"),
+                        input(email, "ada@velt.rs"),
+                    ]
+                    .gap(8.0)
+                )
+                .footer(
+                    hstack![
+                        button_outline("Abbrechen").on_click(dialog_open.set_to(false)),
+                        button_primary("Speichern").on_click(dialog_open.set_to(false)),
+                    ]
+                    .w_full()
+                    .justify_end()
+                    .gap(8.0)
+                ),
         ]
         .tw("w-full h-full bg-background")
     })

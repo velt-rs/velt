@@ -11,7 +11,7 @@ use velt_shell::App;
 use velt_shell::test_support::{self, CmdError, Command, Exec, Host, Poll, ScriptRun, parse_script};
 use velt_text::TextSystem;
 use velt_ui::devtools::{self, DevTree, Json, NotFound, Selector};
-use velt_ui::{Cx, Element, MouseButton, Theme, ThemeMode, Ui, WindowAction, WindowMetrics};
+use velt_ui::{Cx, Element, MouseButton, ThemeMode, Ui, WindowAction, WindowMetrics};
 
 use crate::gpu::{self, Gpu};
 use crate::image::Image;
@@ -53,8 +53,8 @@ struct Config {
     scale: f32,
     /// `None`: wie die App es vorgibt; „System“ ist in Tests hell.
     mode: Option<ThemeMode>,
-    /// `App::theme(..)`.
-    theme: Option<Theme>,
+    /// `App::theme(..)` / `App::theme_recipe(..)`.
+    theme: Option<test_support::StartTheme>,
     /// `None`: `en-US`.
     locale: Option<String>,
     font_dir: Option<PathBuf>,
@@ -255,16 +255,8 @@ impl TestApp {
         let cfg = &mut self.cfg;
         // Theme wie beim echten Start (velt-shell `App::run`), mit „System = hell“.
         let system_dark = cfg.mode == Some(ThemeMode::Dark);
-        match cfg.theme {
-            None => velt_ui::set_system_dark_instant(system_dark),
-            Some(t) => {
-                velt_ui::set_theme_instant(t);
-                let explicit_dark = velt_ui::is_dark();
-                velt_ui::set_system_dark_instant(system_dark);
-                velt_ui::set_dark(explicit_dark);
-                velt_ui::set_theme_instant(velt_ui::target_theme());
-            }
-        }
+        test_support::apply_start_theme(cfg.theme.as_ref());
+        velt_ui::set_system_dark_instant(system_dark);
         if let Some(mode) = cfg.mode {
             velt_ui::set_theme_mode(mode);
             velt_ui::set_theme_instant(velt_ui::target_theme());

@@ -128,8 +128,8 @@ let form = col()
 ```
 
 `.on_submit(|text| ..)` (Enter), `.on_change(|text| ..)`, `.secure()` and `.multiline(rows)`
-work on `input`, `text_input`, `textarea` and `raw_input` only — `search_input` returns a row
-around the field, so react to its signal instead. See
+work on every text field, and on elements that contain one (`search_input`, `form.field`): there
+they go to the field inside. See
 [Text input and accessibility](https://docs.rs/velt/latest/velt/guide/text_input_and_accessibility/index.html).
 
 ### Input groups and one-time codes *kit*
@@ -182,19 +182,24 @@ let controls = col()
 | `checkbox(Signal<bool>, label)` | checked | label is clickable |
 | `slider(Signal<f32>)` | `0.0..=1.0` | map to your range yourself |
 | `segmented(&[&str], Signal<usize>)` / `tabs(..)` | selected index | sliding pill; render the page yourself |
-| `select(&[&str], Signal<usize>)` | selected index | dropdown in a portal |
+| `select(&[&str], Signal<usize>)` | selected index | dropdown in a portal; `Signal<Option<usize>>` starts empty |
 | `radio_group(&[&str], Signal<usize>)` *kit* | selected index | vertical; `.direction(Direction::Row)` for horizontal |
 | `radio_cards(&[(&str, &str)], Signal<usize>)` *kit* | selected index | title + description cards |
 | `toggle_group(&[&str], Signal<usize>)` *kit* | selected index | joined toggle buttons |
 | `toggle_group_icons(&[Icon], Signal<usize>)` *kit* | selected index | icon-only |
 | `toggle_group_multi(&[&str], Signal<Vec<usize>>)` *kit* | selected indices | multi-select |
-| `combobox(&[&str], Signal<Option<usize>>, placeholder)` *kit* | selected index | searchable select |
+| `combobox(&[&str], Signal<Option<usize>>, placeholder)` *kit* | selected index | searchable select; `Signal<usize>` works too |
 | `number_input(Signal<f64>, min, max, step)` / `stepper(..)` *kit* | number | −/+ buttons, arrow keys |
 | `rating(Signal<u8>, max)` *kit* | stars | `rating_display(4.5, 5)` is read-only |
 | `tag_input(Signal<Vec<String>>, placeholder)` *kit* | tags | Enter adds, × removes |
 | `slider_with(Signal<f32>, min, max, step)` *kit* | value in `min..=max` | snaps to `step` (`0.0` = continuous) |
 | `slider_range(Signal<(f32, f32)>, min, max, step)` *kit* | `(from, to)` | two thumbs |
 | `toggle_button(Signal<bool>, label)` *kit* | pressed | see Buttons above |
+
+`select` and `combobox` take either signal type. A `Signal<usize>` always has an option chosen.
+A `Signal<Option<usize>>` starts empty (`Signal::new(None)`) and shows a placeholder until the
+user picks something: `select` shows "Select …" (translated), `combobox` its `placeholder`;
+choosing the current option of a `combobox` again clears it back to `None`.
 
 ```rust
 use velt::prelude::*;
@@ -234,6 +239,41 @@ let sliders = col()
 Both work with the keyboard: ←/↓ and →/↑ move one step (⇧ ten), PageUp/PageDown ten steps,
 Home/End jump to the ends. A click on the track of `slider_range` moves the closer thumb; the
 thumbs cannot cross.
+
+### Reacting to a change
+
+The signal is the value: read it in the view, and the control updates when you set it from code.
+For a side effect when the user changes it (save a setting, reload a list), add
+`.on_change(|value| ..)` — the same method as on text fields. It runs after the signal was
+updated, only when the value really changed (also by keyboard), and gets the new value as text:
+
+| Widget | `value` |
+|---|---|
+| `switch`, `toggle`, `checkbox` | `"true"` / `"false"` |
+| `slider`, `slider_with` *kit* | the number, e.g. `"0.25"` |
+| `select`, `segmented`, `tabs`, `radio_group` *kit*, `toggle_group` *kit*, `combobox` *kit* | label of the chosen option (`combobox`: `""` when cleared) |
+| `radio_cards` *kit* | title of the chosen card |
+| `toggle_group_icons` *kit* | index of the chosen icon (`"0"`, `"1"` …) |
+
+```rust
+use velt::prelude::*;
+
+let wifi = Signal::new(true);
+let sort = Signal::new(0_usize);
+let status = Signal::new(String::new());
+let settings = col()
+    .gap(12.0)
+    .child(switch(wifi).on_change(|on| println!("Wi-Fi: {on}"))) // "true" / "false"
+    .child(
+        select(&["Newest", "Oldest", "Name"], sort)
+            .on_change(move |label| status.set(format!("Sorted by {label}"))),
+    );
+```
+
+On a wrapper (a `row` with a label and a `switch`, a form row) `.on_change` goes to the first
+control inside. The other widgets in the table above (`slider_range`, `number_input`, the date
+and color pickers …) have no `on_change` yet: read their signal. Building your own control:
+`velt::ui::ChangeSlot` connects `.on_change` to your handlers.
 
 ## Chips *kit*
 
@@ -347,19 +387,13 @@ Space too). `.icon(..)` and `.height(..)` (default 168) adjust it.
 
 ### Toasts *kit*
 
-Mount `toaster()` **once** at the root, then call the `toast*` functions from anywhere on the UI
-thread (handlers, timers):
+Call the `toast*` functions from anywhere on the UI thread (handlers, timers). The toast stack
+appears on top of the app by itself, bottom right; there is nothing to mount:
 
 ```rust
 use velt::prelude::*;
 
-fn root(content: Element) -> Element {
-    stack().full().child(content).child(toaster())
-}
-
-let ui = root(button_primary("Save").on_click(|_| {
-    toast_success("Saved");
-}));
+let ui = button_primary("Save").on_click(|_| toast_success("Saved"));
 ```
 
 ```rust
@@ -394,6 +428,8 @@ let c = card()
     .child(card_footer().child(button("Cancel")).child(button_primary("Invite")));
 let kpi = stat_card("Revenue", "12,480 €", "+8.2 % vs. last month", Icon::ArrowUpRight);
 let faq = accordion("What is Velt?", body("A GPU-native UI framework in pure Rust."));
+let details_open = Signal::new(true);
+let details = accordion_with(details_open, "Details", body("Starts open; set the signal to fold it."));
 ```
 
 | Function | Purpose |
@@ -403,6 +439,7 @@ let faq = accordion("What is Velt?", body("A GPU-native UI framework in pure Rus
 | `card_box![..]` | `card()` with children |
 | `stat_card(label, value, delta, Icon)` | dashboard KPI |
 | `accordion(title, content)` | collapsible section (own open state) |
+| `accordion_with(Signal<bool>, title, content)` | the same with your open state (start open, "expand all", only one open) |
 | `collapsible(Signal<bool>, trigger, content)` *kit* | content shown while open; a click on the trigger toggles |
 | `item(title)` *kit* | list or settings row with icon or media, description and actions |
 | `divider()` / `separator()` | hairline separator |
@@ -486,20 +523,21 @@ use velt::prelude::*;
 let open = Signal::new(false);
 let ui = col()
     .child(button_primary("Delete project").on_click(move |_| open.set(true)))
-    .child(dialog(
-        open,
-        "Delete project?",
-        "This cannot be undone.",
-        body("All files will be removed."),
-        row().gap(8.0).justify_end()
-            .child(button("Cancel").on_click(move |_| open.set(false)))
-            .child(button_destructive("Delete").on_click(move |_| open.set(false))),
-    ));
+    .child(
+        Dialog::new(open)
+            .title("Delete project?")
+            .description("This cannot be undone.")
+            .child(body("All files will be removed."))
+            .footer(button("Cancel").on_click(move |_| open.set(false)))
+            .footer(button_destructive("Delete").on_click(move |_| open.set(false))),
+    );
 ```
 
-`dialog(open, title, description, content, footer)` is modal, centered, closes on Escape and on
-a click outside, and keeps Tab inside. Pass `div()` for an empty content or footer.
-`dialog_with_width(open, width, ..)` sets the width (default 460).
+`Dialog::new(open)` is modal, centered, closes on Escape, on a click outside and with its ×
+button, and keeps Tab inside. Add what you need: `.title(..)`, `.description(..)`, content with
+`.child(..)` (several stack up), buttons with `.footer(..)` (bottom right, side by side) and
+`.width(..)` (default 460); leave out the rest. It is not an `Element` itself: pass it to
+`.child(..)`, or end a function that returns `Element` with `.into()`.
 
 ### Alert dialog *kit*
 
@@ -513,7 +551,7 @@ let confirm = alert_dialog(open, "Delete this project?", "This permanently remov
 let ui = col().child(button_destructive("Delete").on_click(move |_| open.set(true))).child(confirm);
 ```
 
-`alert_dialog(open, title, description)` asks for a confirmation. Unlike `dialog` it does not
+`alert_dialog(open, title, description)` asks for a confirmation. Unlike `Dialog` it does not
 close on a click outside — only through its buttons or Escape. `.action(label, f)` sets the main
 button (runs `f`, then closes), `.cancel(label)` renames the cancel button and `.destructive()`
 makes the main button red.
@@ -526,7 +564,7 @@ use velt::prelude::*;
 let open = Signal::new(false);
 let more = popover(
     open,
-    button("Options").on_click(move |_| open.toggle()),
+    button("Options"),
     Placement::BottomStart,
     col()
         .child(menu_item(Some(Icon::Copy), "Duplicate", Some("⌘D")).on_click(move |_| open.set(false)))
@@ -534,9 +572,11 @@ let more = popover(
 );
 ```
 
-`popover(open, trigger, placement, content)` only shows and hides the panel — toggle `open`
-in the trigger's `on_click` and close it from the content. For menus with keyboard navigation
-and click-outside handling use `dropdown_menu` (below).
+`popover(open, trigger, placement, content)`: a click on the trigger opens and closes it, a
+click outside or Escape closes it; close it from the content with `open.set(false)`. (A trigger
+that toggles `open` in its own `on_click` still toggles only once.) `Placement` has `Bottom*`,
+`Top*`, `Right*` and `Left*` with `Start`/`Center`/`End`; the panel flips to the other side
+when there is no room. For menus with keyboard navigation use `dropdown_menu` (below).
 
 ### Sheet, drawer and hover card *kit*
 
@@ -544,17 +584,30 @@ and click-outside handling use `dropdown_menu` (below).
 use velt::prelude::*;
 
 let open = Signal::new(false);
+let filters_open = Signal::new(false);
 let drawer_open = Signal::new(false);
 let ui = col()
     .child(button("Edit profile").on_click(move |_| open.set(true)))
-    .child(sheet(open, SheetSide::Right, "Edit profile", "Changes are saved automatically.", col().child(text("…")), div()))
-    .child(sheet_with_size(Signal::new(false), SheetSide::Left, 280.0, "Filters", "", div(), div()))
-    .child(drawer(drawer_open, "Move goal", "Set your daily activity goal.", div(), button_primary("Submit")))
+    .child(
+        Sheet::new(open)
+            .title("Edit profile")
+            .description("Changes are saved automatically.")
+            .child(text("…")),
+    )
+    .child(Sheet::new(filters_open).side(SheetSide::Left).width(280.0).title("Filters"))
+    .child(
+        Sheet::drawer(drawer_open)
+            .title("Move goal")
+            .description("Set your daily activity goal.")
+            .footer(button_primary("Submit")),
+    )
     .child(hover_card(button_link("@velt"), col().gap(4.0).child(text("Velt")).child(muted("GPU-native UI in Rust"))));
 ```
 
-`sheet(open, side, title, description, content, footer)` slides in from `SheetSide::Right`
-(default), `Left`, `Top` or `Bottom`; `drawer(..)` is a bottom sheet with a handle;
+`Sheet::new(open)` slides in from `SheetSide::Right` (default); `.side(..)` picks `Left`, `Top`
+or `Bottom`, `.width(..)` sets the width of a side panel (default 400) and `.height(..)` the
+height of a top or bottom one (default: its content). `Sheet::drawer(open)` is a bottom sheet
+with a handle. Title, description, `.child(..)` and `.footer(..)` work as on `Dialog`.
 `hover_card(trigger, content)` opens after hovering briefly. All close on Escape and backdrop
 clicks and animate out.
 

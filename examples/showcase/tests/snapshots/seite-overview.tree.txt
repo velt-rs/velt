@@ -1,8 +1,7 @@
 window "Velt" 1320x840
-  label "V"
   label "Velt UI"
   label "shadcn · GPU-native"
-  label "v0.1"
+  label "v0.1.0"
   label "WORKSPACE"
   button "Overview"
   button "Components"
@@ -79,7 +78,7 @@ window "Velt" 1320x840
     button "Save"
     label "Team"
     label "5 members in the workspace"
-    button
+    button [collapsed]
     label "LH"
     label "Lena Hoffmann"
     label "Design Lead"

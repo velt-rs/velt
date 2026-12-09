@@ -5,14 +5,14 @@ Agents that fix an item mark it `[x]` and add the commit or a short note. Items 
 **owner:** belong to a specific agent and should not be touched by others.
 
 **Theme**
-- [ ] 1. `App::theme(t)` is overwritten in windowed mode (it works headless) → have it install a recipe, or add `App::theme_recipe`.
-- [ ] 2. `token_names()` returns snake_case but `token()` expects kebab-case → accept both.
+- [x] 1. `App::theme(t)` is overwritten in windowed mode (it works headless) → have it install a recipe, or add `App::theme_recipe`. — done (api-1): `App::theme(t)` installs `t` as a recipe and pins its mode (also fixed in `velt::testing`, which had the same bug); new `App::theme_recipe(|dark| ..)`.
+- [x] 2. `token_names()` returns snake_case but `token()` expects kebab-case → accept both. — done (api-1): `token()` already took both; now without allocating, documented on both functions and tested for every name; `.tw` colors take both too.
 - [ ] 3. `ThemeMode::label()` returns German only → go through i18n keys.
 
 **Tailwind (`.tw`)**
-- [ ] 4. Unknown classes are silently ignored (`inline-flex`, `space-y-*`, `gap-x-*`, `border-4`, `rounded-t-*`, `dark:` …) → warn in debug builds and add aliases.
-- [ ] 5. The color whitelist misses `sidebar-primary-foreground`, `sidebar-accent-foreground`, `sidebar-ring`, `success/warning/info-foreground`, `shadow`, `overlay`, `glass` → derive it from `Theme::token_names()`.
-- [ ] 6. `tw` only takes `&'static str` → error message pointing to `tw_dyn`.
+- [x] 4. Unknown classes are silently ignored (`inline-flex`, `space-y-*`, `gap-x-*`, `border-4`, `rounded-t-*`, `dark:` …) → warn in debug builds and add aliases. — done (api-1): debug builds log `velt tw: …` once per class with call site and hint (closest class, or how Velt does `block`/`z-*`/`overflow-auto`/breakpoints); all listed classes plus `dark:` added; no-ops like `relative`/`shrink-0` accepted.
+- [x] 5. The color whitelist misses `sidebar-primary-foreground`, `sidebar-accent-foreground`, `sidebar-ring`, `success/warning/info-foreground`, `shadow`, `overlay`, `glass` → derive it from `Theme::token_names()`. — done (api-1): `.tw` colors resolve through the same token list as `Theme::token`; a test covers every token.
+- [x] 6. `tw` only takes `&'static str` → error message pointing to `tw_dyn`. — done differently (api-1): `tw` takes any string (`impl AsRef<str>`; cached by address with a content check, then by content), so there is no error to explain; `tw_dyn` is deprecated.
 
 **Naming and signatures**
 - [ ] 7. `Element::shadows([Shadow; 2])` but `Visual::shadows(a, b)` → one signature.
@@ -31,20 +31,20 @@ Agents that fix an item mark it `[x]` and add the commit or a short note. Items 
 - [ ] 20. Prelude names are easily shadowed by local variables (`text`, `title`, `label`, `input`, `card`, `select`, …) → document it; long term, consider namespacing.
 
 **Widgets**
-- [ ] 21. `select` uses `Signal<usize>` but `combobox` uses `Signal<Option<usize>>` → unify, or add `select_opt`.
-- [ ] 22. `slider` is fixed to 0..1 → add `slider_range(min, max, step)`.
-- [ ] 23. Selection widgets (`switch`, `select`, `segmented`, `tabs`, `slider`, `radio_group`, `combobox`) have no change callback → add `.on_change`.
-- [ ] 24. `on_submit`, `on_change`, `secure` and `multiline` silently do nothing on non-input elements (`search_input`, `form.field`) → forward them to the inner input, or panic in debug.
-- [ ] 25. There is no way to move focus from code (only modals auto-focus) → `.autofocus()` / `focus(test_id)`.
-- [ ] 26. `popover` has no outside-click or Escape handling and no self-toggle → handle both like `dropdown_menu_with`.
-- [ ] 27. `Placement` lacks `RightEnd` and `LeftEnd` → add them.
-- [ ] 28. `toaster()` must be mounted by hand, otherwise toasts are invisible → mount it automatically in `App`.
-- [ ] 29. The toast functions return `ToastId`, so `.on_click(|_| toast(..))` does not compile → let handlers accept any return type, or return `()` and add `toast_with_id`.
-- [ ] 30. `dialog` and `sheet` take many positional `&str`s and need `div()` for empty slots → a builder: `Dialog::new(open).title(..).footer(..)`.
-- [ ] 31. `accordion` has no external open state → `accordion_with(open, ..)`.
-- [ ] 32. `line_chart` contains dead code (`let _ = c;`) → clean up.
-- [ ] 33. `ImageFit` is exported but there is no `.fit()` builder, and the image module docs mention `.fit()` → add it.
-- [ ] 34. Scrolling is vertical only → add `scroll_x()`.
+- [x] 21. `select` uses `Signal<usize>` but `combobox` uses `Signal<Option<usize>>` → unify, or add `select_opt`. — done (api-1): both take `impl SelectedIndex` (sealed, implemented for `Signal<usize>` and `Signal<Option<usize>>`; `Signal::new(0)` / `Signal::new(None)` infer without annotations). `None` shows a placeholder (`select`: translated "Select …", `combobox`: its argument); only an `Option` signal clears on re-choosing in `combobox`. No `select_opt`; a custom `select` placeholder is left for a later builder.
+- [x] 22. `slider` is fixed to 0..1 → add `slider_range(min, max, step)`. — already done (`355a823`): `slider_with(value, min, max, step)` for one value, `slider_range(Signal<(f32, f32)>, min, max, step)` for two thumbs (velt-kit).
+- [x] 23. Selection widgets (`switch`, `select`, `segmented`, `tabs`, `slider`, `radio_group`, `combobox`) have no change callback → add `.on_change`. — done (api-1): the same `.on_change(|value: &str| ..)` as on text fields (one name and signature, so closures infer without annotations); fires after the signal was set, only on a real change, also by keyboard; `value` = chosen label / `"true"`/`"false"` / number. Also `checkbox`, `slider_with`, `radio_cards`, `toggle_group(_icons)`. Custom widgets: `ChangeSlot` + `.change_slot(..)`. Not yet: `slider_range`, `toggle_group_multi`, number/date/color pickers (read the signal).
+- [x] 24. `on_submit`, `on_change`, `secure` and `multiline` silently do nothing on non-input elements (`search_input`, `form.field`) → forward them to the inner input, or panic in debug. — done (api-1): they go to the first text field inside; with none, debug builds log a warning once per call site (no panic: a wrong modifier should not kill the app).
+- [x] 25. There is no way to move focus from code (only modals auto-focus) → `.autofocus()` / `focus(test_id)`. — done (api-1): `Element::autofocus()` (once per appearance, also inside dialogs; targets the first focusable element inside, e.g. the field of `input(..)`) and `focus(test_id)` (next frame, warning in the log if nothing matches).
+- [x] 26. `popover` has no outside-click or Escape handling and no self-toggle → handle both like `dropdown_menu_with`. — done (api-1): trigger toggles (wrapping an existing `on_click`, so old call sites toggle once), dismiss layer + Escape close, trigger reports expanded/collapsed.
+- [x] 27. `Placement` lacks `RightEnd` and `LeftEnd` → add them. — done (api-1): plus horizontal flip for `Right*`/`Left*` when there is no room.
+- [x] 28. `toaster()` must be mounted by hand, otherwise toasts are invisible → mount it automatically in `App`. — done (api-1): the first toast registers the stack as a root layer (`velt_ui::add_root_layer`, works windowed, headless and in `TestApp` without a velt-shell → velt-kit dependency); `toaster()` is a deprecated no-op so old `.child(toaster())` code cannot draw toasts twice.
+- [x] 29. The toast functions return `ToastId`, so `.on_click(|_| toast(..))` does not compile → let handlers accept any return type, or return `()` and add `toast_with_id`. — done (api-1): handlers accept any return type and discard it (`on_click`, `on_press`, `on_drag`, `on_hover`, `on_pointer_move`, `on_context_menu`, `on_submit`, `on_change` and the kit callbacks: `on_select`, `action`, `on_activate`, `on_complete`, `on_browse`, `NavItem::link`, `CommandItem::new` …); a discarded `Result` logs a debug warning with the call site. Toast functions keep returning `ToastId`.
+- [x] 30. `dialog` and `sheet` take many positional `&str`s and need `div()` for empty slots → a builder: `Dialog::new(open).title(..).footer(..)`. — done (api-1): `Dialog::new(open)` and kit `Sheet::new(open)` / `Sheet::drawer(open)` with `.title` (live-patchable), `.description`, `.child`/`.children`, `.footer` (right-aligned, repeatable), `.width` (and `.side`/`.height` on sheets); `Into<Element>`. `dialog`, `dialog_with_width`, `sheet`, `sheet_with_size`, `drawer` stay as `#[deprecated]` wrappers with unchanged output.
+- [x] 31. `accordion` has no external open state → `accordion_with(open, ..)`. — done (api-1): `accordion_with(open: Signal<bool>, title, content)`; `accordion` calls it with `use_state`.
+- [x] 32. `line_chart` contains dead code (`let _ = c;`) → clean up. — done (api-1): removed.
+- [x] 33. `ImageFit` is exported but there is no `.fit()` builder, and the image module docs mention `.fit()` → add it. — already done (`5e3625b`): `image(..).fit(ImageFit::Cover)`.
+- [x] 34. Scrolling is vertical only → add `scroll_x()`. — done (api-1): `scroll_x()` (children in a row, height from content), horizontal scrollbar, gesture latching, cross-axis gestures go to an outer scroller of the other axis, the plain wheel scrolls a strip when nothing outside scrolls vertically; `ScrollHandle` works on it.
 
 **State, hooks and forms**
 - [x] 35. `Signal::new` inside the view leaks silently → a debug warning when called during a build. **owner:** state agent — done (`dfc6179`): debug builds warn once per call site when the same `Signal::new` runs in a second build (a lazily created global is fine), pointing to `use_state`; hook initializers and code outside builds stay silent; no cost in release builds.

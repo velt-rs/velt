@@ -305,6 +305,32 @@ fn hell_dunkel_groesse_sprache() {
     assert!(app.tree_text().starts_with("window \"Velt\" 400x300\n"));
 }
 
+/// `App::theme(t)` bleibt nach dem Start stehen (früher baute der Hell/Dunkel-Abgleich das
+/// Standard-Theme neu), `App::theme_recipe` folgt dem Modus.
+#[test]
+fn app_theme_und_theme_rezept() {
+    use velt_ui::Theme;
+    let blau = Theme::zinc(false).with_primary("blue");
+    let mut app = TestApp::from_app(velt_shell::App::new(|_cx| text("x")).theme(blau));
+    app.assert_visible("x");
+    assert_eq!(velt_ui::theme(), blau, "festes Theme überlebt den Start");
+    app.set_dark(true);
+    assert!(velt_ui::is_dark());
+    app.set_dark(false);
+    assert_eq!(velt_ui::theme(), blau, "zurück im eigenen Modus: wieder das eigene Theme");
+
+    std::thread::spawn(|| {
+        let app = velt_shell::App::new(|_cx| text("y")).theme_recipe(|dark| Theme::zinc(dark).with_primary("violet"));
+        let mut app = TestApp::from_app(app).dark();
+        app.assert_visible("y");
+        assert_eq!(velt_ui::theme(), Theme::zinc(true).with_primary("violet"));
+        app.set_dark(false);
+        assert_eq!(velt_ui::theme(), Theme::zinc(false).with_primary("violet"));
+    })
+    .join()
+    .unwrap();
+}
+
 #[test]
 fn viele_apps_parallel() {
     let handles: Vec<_> = (1..=4)

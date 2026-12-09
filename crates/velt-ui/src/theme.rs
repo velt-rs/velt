@@ -34,6 +34,29 @@ macro_rules! for_each_color {
     };
 }
 
+macro_rules! token_list {
+    ($($f:ident),*) => {
+        &[$(stringify!($f),)* "chart_1", "chart_2", "chart_3", "chart_4", "chart_5"]
+    };
+}
+
+/// Alle Farb-Tokens (Feldnamen in snake_case).
+const TOKEN_NAMES: &[&str] = for_each_color!(token_list);
+const CHART_NAMES: [&str; 5] = ["chart_1", "chart_2", "chart_3", "chart_4", "chart_5"];
+
+/// `name` (kebab- oder snake_case) bezeichnet das Token `field` (snake_case) – ohne Allokation.
+fn same_token(name: &str, field: &str) -> bool {
+    name.len() == field.len() && name.bytes().zip(field.bytes()).all(|(a, b)| a == b || (a == b'-' && b == b'_'))
+}
+
+/// Feldname (snake_case) des Farb-Tokens `name` (kebab- oder snake_case), z. B. für `.tw("bg-…")`.
+pub(crate) fn token_key(name: &str) -> Option<&'static str> {
+    if same_token(name, "sidebar_background") {
+        return Some("sidebar");
+    }
+    TOKEN_NAMES.iter().copied().find(|n| same_token(name, n))
+}
+
 /// Ein komplettes Theme. Feldnamen = shadcn-Variablen in snake_case
 /// (`--muted-foreground` → `muted_foreground`), plus ein paar Velt-Extras
 /// (`success`, `warning`, `info`, `shadow`, `overlay`, `glass`).
@@ -531,51 +554,42 @@ impl Theme {
         out
     }
 
-    /// Token per shadcn-Name (`"muted-foreground"`, `"primary"`, `"chart-2"` …).
+    /// Farb-Token per Name: shadcn-Schreibweise (`"muted-foreground"`, `"chart-2"`) oder Feldname
+    /// (`"muted_foreground"`, wie [`Theme::token_names`] sie liefert) – beides geht.
     pub fn token(&self, name: &str) -> Option<Color> {
-        let key = name.replace('-', "_");
         macro_rules! find {
-            ($($f:ident),*) => { $( if key == stringify!($f) { return Some(self.$f); } )* };
+            ($($f:ident),*) => { $( if same_token(name, stringify!($f)) { return Some(self.$f); } )* };
         }
         for_each_color!(find);
-        match key.as_str() {
-            "sidebar_background" => Some(self.sidebar),
-            "chart_1" => Some(self.chart[0]),
-            "chart_2" => Some(self.chart[1]),
-            "chart_3" => Some(self.chart[2]),
-            "chart_4" => Some(self.chart[3]),
-            "chart_5" => Some(self.chart[4]),
-            _ => None,
+        if same_token(name, "sidebar_background") {
+            return Some(self.sidebar);
         }
+        CHART_NAMES.iter().position(|c| same_token(name, c)).map(|i| self.chart[i])
     }
 
     fn set_token(&mut self, name: &str, c: Color) -> bool {
-        let key = name.replace('-', "_");
         macro_rules! set {
-            ($($f:ident),*) => { $( if key == stringify!($f) { self.$f = c; return true; } )* };
+            ($($f:ident),*) => { $( if same_token(name, stringify!($f)) { self.$f = c; return true; } )* };
         }
         for_each_color!(set);
-        match key.as_str() {
-            "sidebar_background" => self.sidebar = c,
-            "chart_1" => self.chart[0] = c,
-            "chart_2" => self.chart[1] = c,
-            "chart_3" => self.chart[2] = c,
-            "chart_4" => self.chart[3] = c,
-            "chart_5" => self.chart[4] = c,
-            _ => return false,
+        if same_token(name, "sidebar_background") {
+            self.sidebar = c;
+            return true;
         }
-        true
+        match CHART_NAMES.iter().position(|n| same_token(name, n)) {
+            Some(i) => {
+                self.chart[i] = c;
+                true
+            }
+            None => false,
+        }
     }
 
-    /// Namen aller Farb-Tokens (für Doku, Inspector, KI).
+    /// Namen aller Farb-Tokens als Feldnamen in snake_case (`muted_foreground`, `chart_1` …) –
+    /// für Doku, Inspector, KI. [`Theme::token`] und die Tailwind-Farbklassen (`bg-muted-foreground`)
+    /// nehmen jeden davon, auch in shadcn-Schreibweise mit Bindestrich.
     pub fn token_names() -> Vec<&'static str> {
-        let mut v = Vec::new();
-        macro_rules! names {
-            ($($f:ident),*) => { $( v.push(stringify!($f)); )* };
-        }
-        for_each_color!(names);
-        v.extend(["chart_1", "chart_2", "chart_3", "chart_4", "chart_5"]);
-        v
+        TOKEN_NAMES.to_vec()
     }
 
     /// shadcn-Theme aus CSS übernehmen – so wie es ui.shadcn.com/themes, tweakcn & Co.
@@ -1111,5 +1125,20 @@ mod tests {
         assert_eq!(t.token("primary"), Some(t.primary));
         assert_eq!(t.token("muted-foreground"), Some(t.muted_foreground));
         assert!(Theme::token_names().contains(&"popover_foreground"));
+    }
+
+    #[test]
+    fn token_namen_in_beiden_schreibweisen() {
+        let t = Theme::zinc(false);
+        for name in Theme::token_names() {
+            let kebab = name.replace('_', "-");
+            assert!(t.token(name).is_some(), "{name}");
+            assert_eq!(t.token(&kebab), t.token(name), "{kebab}");
+            assert_eq!(token_key(&kebab), Some(name));
+        }
+        assert_eq!(t.token("chart-3"), Some(t.chart[2]));
+        assert_eq!(t.token("sidebar-background"), Some(t.sidebar));
+        assert_eq!(t.token("primary-"), None);
+        assert_eq!(t.token("nope"), None);
     }
 }

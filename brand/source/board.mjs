@@ -1,272 +1,139 @@
-// The identity board (brand/board.png) and the comparison of the three directions (brand/alternatives/compare.png).
-// Every picture on them is rendered at the pixel size it is shown at, nothing is scaled by the board, except the
-// marked pixel zooms (nearest neighbour). node brand/source/board.mjs
+// Präsentationstafel brand/board.png: Marke und Konstruktion, Lockups hell/dunkel, App-Icon bei 1024/128/32/16 px,
+// Favicon im Browser-Tab (hell/dunkel), das Icon im macOS-Dock zwischen echten App-Marken, die Palette.
+//   node brand/source/board.mjs        (läuft auch in build.mjs mit)
+// Die Dock-Nachbarn kommen aus Simple Icons (CC0) und dienen nur dem Vergleich.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { render, dataUri, font, word } from './geo.mjs';
-import { COLOR, OK } from './velt.mjs';
+import { fileURLToPath } from 'node:url';
+import * as G from './geo.mjs';
+import { C, MARK, mark, lockup, appIcons, favicon } from './brand.mjs';
+import { velt } from './mark.mjs';
 
-const ROOT = new URL('../../', import.meta.url).pathname.replace(/\/$/, ''), B = join(ROOT, 'brand'), DOCK = join(ROOT, '.auro-logo', 'dock'); // Dock icons: extracted locally from /Applications, not committed
-const read = (f) => readFileSync(join(B, f), 'utf8');
-const f2 = (v) => +v.toFixed(2);
-const pngOf = (svg, w, bg) => render(svg, w, bg).png();
-const img = (png, x, y, w, h, pixel = false) => `<image href="${dataUri(png)}" x="${f2(x)}" y="${f2(y)}" width="${f2(w)}" height="${f2(h)}"${pixel ? ' image-rendering="optimizeSpeed"' : ''}/>`;
-// an SVG rendered at exactly the width it is shown at
-function place(svg, x, y, w) { const r = render(svg, w); return { s: img(r.png(), x, y, r.width, r.height), h: r.height, w: r.width }; }
-const ratio = (svg) => { const m = svg.match(/viewBox="([^"]+)"/)[1].split(/\s+/).map(Number); return m[3] / m[2]; };
-const M5 = await font('manrope', 500), M6 = await font('manrope', 600), M4 = await font('manrope', 400);
-function text(s, x, y, size, fill, { weight = 500, anchor = 'start' } = {}) {
-  const ft = weight >= 600 ? M6 : weight <= 400 ? M4 : M5, w = word(ft, s, size, 0, 0, 0).right;
-  const x0 = anchor === 'middle' ? x - w / 2 : anchor === 'end' ? x - w : x;
-  return `<path d="${word(ft, s, size, x0, y, 0).d}" fill="${fill}"/>`;
-}
-const plate = (x, y, w, h, fill, r = 20) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}"/>`;
-const LIGHT = '#fafafb', DARK = '#09090b', MUTED = '#6b6b74', MUTED_D = '#8b8b94';
-const svgOf = (W, H, body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${body}</svg>`;
+const OUT = fileURLToPath(new URL('../', import.meta.url)); // brand/
+const SIMPLE_ICONS = join(G.MODULES, 'simple-icons', 'icons');
 
-// the favicon in each colour scheme (the shipped favicon.svg switches with prefers-color-scheme)
-const fav = read('favicon.svg');
-const favLight = fav.replace(/<style>.*<\/style>/, '').replace('class="p"', `fill="${COLOR.ink}"`).replace('class="l"', `fill="${COLOR.lensLight}"`);
-const favDark = fav.replace(/<style>.*<\/style>/, '').replace('class="p"', `fill="${COLOR.paneLight}"`).replace('class="l"', `fill="${COLOR.lensDark}"`);
-const SI = process.env.HOME + '/.cache/auro-logo/simple-icons-16.36.0/node_modules/simple-icons/icons/';
-const simple = (slug, color) => readFileSync(SI + slug + '.svg', 'utf8').replace('<svg ', `<svg fill="${color}" `);
+export async function buildBoard() {
+  const { app: APP, small: SMALL } = appIcons(), FAV = favicon().plain;
+  const FAV_DARK = FAV.replace(C.blue, C.blueLight);
+  const img = (svg, x, y, w, h) => { const r = G.render(svg, w * 2); return `<image href="${G.dataUri(r.png())}" x="${x}" y="${y}" width="${w}" height="${h ?? (r.height / r.width) * w}"/>`; };
+  const pngImg = (png, x, y, w, h, pix) => `<image href="${G.dataUri(png)}" x="${x}" y="${y}" width="${w}" height="${h}"${pix ? ' image-rendering="optimizeSpeed"' : ''}/>`;
+  const px = (svg, size) => G.render(svg, size).png(); // in echter Pixelgröße gerastert
+  const ft = await G.font('archivo', 600), ftR = await G.font('archivo', 500);
+  const T = (s, x, y, size, fill, { font = ftR, anchor = 'start', track = 0 } = {}) => {
+    const w = G.word(font, s, size, 0, 0, track), b = G.bounds(w.d), dx = anchor === 'middle' ? -(b.x + b.w / 2) : anchor === 'end' ? -(b.x + b.w) : 0;
+    return `<path d="${w.d}" fill="${fill}" transform="translate(${G.f(x + dx)} ${G.f(y)})"/>`;
+  };
+  const label = (s, x, y, fill = '#71717a', o = {}) => T(s, x, y, 15, fill, o);
 
-// ---------------------------------------------------------------- browser tab mock, drawn at scale k (1 or 2)
-function browser(dark, k, width) {
-  const strip = dark ? '#1f1f23' : '#dee1e6', tab = dark ? '#35363a' : '#ffffff', ink = dark ? '#e8eaed' : '#1f1f1f', dim = dark ? '#9aa0a6' : '#5f6368';
-  const field = dark ? '#202124' : '#f1f3f4';
-  const H = 84 * k;
-  let s = `<rect width="${width * k}" height="${H}" fill="${strip}"/>`;
-  // tabs: ours active, then two neighbours with their real favicons, for honest scale
-  const tabs = [
-    { t: 'Velt – GPU-native desktop UI in pure Rust', icon: dark ? favDark : favLight, active: true },
-    { t: 'velt – GitHub', icon: simple('github', dark ? '#e8eaed' : '#181717') },
-    { t: 'velt – Docs.rs', icon: simple('docsdotrs', dark ? '#e8eaed' : '#000000') },
-  ];
-  let x = 8 * k;
-  const tw = 164 * k;
-  for (const T of tabs) {
-    if (T.active) s += `<path d="M${x} ${40 * k}V${12 * k}q0 -${8 * k} ${8 * k} -${8 * k}H${x + tw - 8 * k}q${8 * k} 0 ${8 * k} ${8 * k}V${40 * k}Z" fill="${tab}"/>`;
-    const fp = render(T.icon, 16 * k).png();
-    s += img(fp, x + 12 * k, 14 * k, 16 * k, 16 * k);
-    s += `<text x="${x + 36 * k}" y="${26.5 * k}" font-family="Helvetica Neue, Helvetica, Arial" font-size="${12 * k}" fill="${T.active ? ink : dim}">${T.t.length > 16 ? T.t.slice(0, 15) + '…' : T.t}</text>`;
-    s += `<text x="${x + tw - 22 * k}" y="${26 * k}" font-family="Helvetica Neue, Helvetica, Arial" font-size="${12 * k}" fill="${dim}">×</text>`;
-    if (!T.active) s += `<rect x="${x + tw}" y="${14 * k}" width="${1 * k}" height="${16 * k}" fill="${dim}" opacity="0.4"/>`;
-    x += tw;
-  }
-  // toolbar with the address field
-  s += `<rect y="${40 * k}" width="${width * k}" height="${44 * k}" fill="${tab}"/>`;
-  s += `<rect x="${96 * k}" y="${46 * k}" width="${(width - 120) * k}" height="${32 * k}" rx="${16 * k}" fill="${field}"/>`;
-  s += `<text x="${118 * k}" y="${66.5 * k}" font-family="Helvetica Neue, Helvetica, Arial" font-size="${13.5 * k}" fill="${ink}">velt.edgarkessler.de</text>`;
-  for (let i = 0; i < 3; i++) s += `<circle cx="${(20 + i * 24) * k}" cy="${62 * k}" r="${6 * k}" fill="none" stroke="${dim}" stroke-width="${1.4 * k}"/>`;
-  return { svg: svgOf(width * k, H, s), w: width * k, h: H };
-}
+  const W = 2000, M = mark(), mb = M.b;
+  let body = '', y = 0;
 
-// ---------------------------------------------------------------- Dock row with real app icons
-function dock(dark, s, candidate) {
-  const apps = ['Finder', 'Safari', 'Xcode', 'Terminal', null, 'Raycast', 'Google-Chrome', 'Claude', 'Spotify', 'Notes', 'System-Settings'];
-  const pad = Math.round(s * 0.14), w = apps.length * (s + pad) + pad, h = s + 2 * pad;
-  let body = `<rect width="${w}" height="${h}" rx="${h * 0.3}" fill="${dark ? '#1e1e22' : '#e9e9ee'}" stroke="${dark ? '#3a3a40' : '#ffffff'}" stroke-opacity="0.6"/>`;
-  apps.forEach((a, i) => {
-    const x = pad + i * (s + pad);
-    if (a) {
-      // the Dock's own pictures, shrunk by the renderer from 512 px like macOS does
-      const p = readFileSync(join(DOCK, a + '.png'));
-      body += `<image href="${dataUri(p)}" x="${x}" y="${pad}" width="${s}" height="${s}"/>`;
-    } else body += img(render(candidate, s).png(), x, pad, s, s);
-  });
-  return { svg: svgOf(w, h, body), w, h };
-}
-
-// ================================================================ board.png
-{
-  const W = 2400, M = 72, G = 32, CW = (W - 2 * M - G) / 2;
-  let y = M, body = '';
-  body += text('Velt', M, y + 44, 48, '#0b0b0d', { weight: 600 });
-  body += text('Identity board · the world behind a pane', M + 132, y + 44, 26, MUTED);
-  body += text('GPU-native desktop UI in pure Rust', W - M, y + 44, 22, MUTED, { anchor: 'end' });
-  y += 100;
-  // 1. the mark on light and dark
+  // ---------- 1. Kopf, Marke und Konstruktion
   {
-    const h = 620;
-    body += plate(M, y, CW, h, LIGHT) + plate(M + CW + G, y, CW, h, DARK);
-    const a = place(read('mark.svg'), M + CW / 2 - 190, y + h / 2 - 190, 380), b = place(read('mark-dark.svg'), M + CW + G + CW / 2 - 190, y + h / 2 - 190, 380);
-    body += a.s + b.s;
-    body += text('mark.svg', M + 28, y + h - 28, 18, MUTED) + text('mark-dark.svg', M + CW + G + 28, y + h - 28, 18, MUTED_D);
-    y += h + G;
-  }
-  // 2. lockups on light and dark
-  {
-    const h = 340, lw = 720;
-    body += plate(M, y, CW, h, LIGHT) + plate(M + CW + G, y, CW, h, DARK);
-    const l = read('lockup-light.svg'), d = read('lockup-dark.svg'), lh = lw * ratio(l);
-    body += place(l, M + (CW - lw) / 2, y + (h - lh) / 2, lw).s + place(d, M + CW + G + (CW - lw) / 2, y + (h - lh) / 2, lw).s;
-    body += text('lockup-light.svg', M + 28, y + h - 28, 18, MUTED) + text('lockup-dark.svg', M + CW + G + 28, y + h - 28, 18, MUTED_D);
-    // small lockups: the smallest size the README allows
-    const sw = 120, sh = sw * ratio(l);
-    body += place(l, M + CW - 28 - sw, y + 28, sw).s + place(d, M + CW + G + CW - 28 - sw, y + 28, sw).s;
-    y += h + G;
-  }
-  // 3. the app icon at 1024, 128, 64, 32, 16 and the pixels at 32 and 16
-  {
-    const h = 1112, app = read('app-icon.svg'), small = read('app-icon-small.svg');
-    body += plate(M, y, CW, h, '#e4e4e8');
-    body += place(app, M + (CW - 1024) / 2, y + (h - 1024) / 2, 1024).s;
-    body += text('app-icon.svg at 1024 px', M + 28, y + h - 24, 18, MUTED);
-    const x0 = M + CW + G, rows = [['#1e1e22', MUTED_D], ['#f4f4f6', MUTED]];
-    let yy = y;
-    for (const [bg, lab] of rows) {
-      body += plate(x0, yy, CW, 252, bg);
-      let x = x0 + 48;
-      for (const s of [128, 64, 32, 16]) {
-        body += place(s <= 32 ? small : app, x, yy + 40 + (128 - s) / 2, s).s;
-        body += text(`${s}`, x + s / 2, yy + 214, 16, lab, { anchor: 'middle' });
-        x += s + 56;
-      }
-      // the same at 32 and 16, eight times enlarged, pixel for pixel
-      for (const [s, zx] of [[32, x0 + 640], [16, x0 + 900]]) {
-        const p = render(small, s, bg === '#1e1e22' ? '#1e1e22' : '#f4f4f6').png();
-        const z = s === 32 ? 192 : 160;
-        body += img(p, zx, yy + 30, z, z, true) + text(`${s} px × ${z / s}`, zx + z / 2, yy + 236, 14, lab, { anchor: 'middle' });
-      }
-      yy += 252 + 24;
+    const H = 880;
+    body += `<rect x="0" y="${y}" width="${W}" height="${H}" fill="${C.paper}"/>`;
+    body += T('Velt', 80, y + 92, 40, C.ink, { font: ft }) + T('The squircle at speed', 80, y + 132, 22, C.muteLight);
+    // die Marke groß
+    const s = 560 / mb.w;
+    body += `<g transform="translate(${80 - mb.x * s} ${y + 230 - mb.y * s}) scale(${s})"><path d="${M.d}" fill="${C.blue}"/></g>`;
+    body += label('mark.svg', 80, y + 230 + mb.h * s + 60);
+    // Konstruktion: das 3:4-Velt-Squircle in Ruhe (Haarlinie), die Parabelbahnen seiner Kanten, das Ergebnis
+    const cx0 = 1000, cs = 0.5, top = y + 230, h = 1000 * cs, rest = velt({ h, at: [cx0, top], ...MARK, A: 0, lead: 1 }).d;
+    const swept = velt({ h, at: [cx0, top], ...MARK }).d, A = MARK.A, w = MARK.ratio * h;
+    body += `<path d="${swept}" fill="${C.blue}" opacity="0.14"/>`;
+    body += `<path d="${rest}" fill="none" stroke="#a1a1aa" stroke-width="1.5" stroke-dasharray="6 6"/>`;
+    for (const fx of [0, w]) { // die beiden senkrechten Kanten werden Parabeln
+      const pts = Array.from({ length: 41 }, (_, i) => { const t = i / 40; return [cx0 + fx + A * h * t * t, top + h - t * h]; });
+      body += `<path d="M${pts.map((p) => p.map(G.f).join(' ')).join('L')}" fill="none" stroke="${C.blue}" stroke-width="1.5"/>`;
     }
-    // favicon at 16 and 32 on both grounds, enlarged; then favicon.ico (the tile) and the touch icon
-    const ph = h - (yy - y);
-    body += plate(x0, yy, CW, ph, '#ffffff');
-    body += plate(x0 + CW / 2, yy, CW / 2, ph, DARK, 20);
-    body += `<rect x="${x0 + CW / 2}" y="${yy}" width="20" height="${ph}" fill="${DARK}"/>`;
-    const fy = yy + 36, tile = readFileSync(join(B, 'favicon-tile.svg'), 'utf8');
-    const touch = readFileSync(join(B, 'apple-touch-icon.png'));
-    for (const [i, [svg, bg, lab]] of [[favLight, '#ffffff', MUTED], [favDark, DARK, MUTED_D]].entries()) {
-      const bx = x0 + i * (CW / 2) + 36;
-      body += img(render(svg, 16, bg).png(), bx, fy, 160, 160, true) + img(render(svg, 32, bg).png(), bx + 184, fy, 160, 160, true);
-      body += place(svg, bx + 372, fy + 64, 16).s + place(svg, bx + 404, fy + 56, 32).s;
-      body += text('favicon.svg · 16 px ×10 · 32 px ×5 · true size', bx, fy + 196, 14, lab);
-      const ty = fy + 236;
-      body += img(render(tile, 16, bg).png(), bx, ty, 128, 128, true) + img(render(tile, 32, bg).png(), bx + 148, ty, 128, 128, true);
-      body += place(tile, bx + 300, ty + 56, 16).s + place(tile, bx + 328, ty + 48, 32).s + place(tile, bx + 372, ty + 40, 48).s;
-      body += text('favicon.ico · 16 · 32 · 48', bx, ty + 160, 14, lab);
-      body += `<image href="${dataUri(touch)}" x="${bx + 300}" y="${ty + 108}" width="90" height="90"/>`;
-      body += text('apple-touch-icon (iOS rounds it)', bx + 300, ty + 220, 13, lab);
+    for (let i = 1; i <= 4; i++) { // Abtastzeilen: jede Zeile wird später erfasst und ist darum weiter voraus
+      const t = i / 5, yy = top + h - t * h, x0 = cx0 - 30, x1 = cx0 + w + A * h * t * t;
+      body += `<line x1="${x0}" y1="${yy}" x2="${G.f(x1 + 30)}" y2="${yy}" stroke="#d4d4d8" stroke-width="1"/>`;
+      body += `<line x1="${cx0 + w}" y1="${yy}" x2="${G.f(cx0 + w + A * h * t * t)}" y2="${yy}" stroke="${C.blue}" stroke-width="3"/>`;
     }
-    y += h + G;
+    body += `<path d="${swept}" fill="none" stroke="${C.ink}" stroke-width="2"/>`;
+    body += `<line x1="${cx0 - 60}" y1="${top + h}" x2="${cx0 + w + A * h + 60}" y2="${top + h}" stroke="${C.ink}" stroke-width="1"/>`;
+    body += label('at rest: a 3:4 Velt squircle (superellipse n = 4, corners h/4)', cx0, top + h + 46, C.muteLight);
+    body += label('at speed: every row moves on by 0.8 · h · t²  (t = height above the base)', cx0, top + h + 72, C.muteLight);
+    body += label('the base is still at rest, the top is already ahead: one frame of constant acceleration', cx0, top + h + 98, C.muteLight);
+    y += H;
   }
-  // 4. the favicon in a browser tab, light and dark, at 2x (Retina) and 1x
+  // ---------- 2. Lockups auf hellem und dunklem Grund
   {
-    const h = 330;
-    for (const [i, dark] of [false, true].entries()) {
-      const x = M + i * (CW + G);
-      body += plate(x, y, CW, h, dark ? '#2a2a2e' : '#d4d4d8');
-      const b2 = browser(dark, 2, 512), b1 = browser(dark, 1, 512);
-      body += img(render(b2.svg, b2.w).png(), x + 32, y + 32, b2.w, b2.h);
-      body += img(render(b1.svg, b1.w).png(), x + 32, y + 32 + b2.h + 24, b1.w, b1.h);
-      body += text(dark ? 'dark tab bar · 2x (Retina) and 1x' : 'light tab bar · 2x (Retina) and 1x', x + CW - 28, y + h - 24, 16, dark ? MUTED_D : '#52525b', { anchor: 'end' });
+    const H = 340, half = W / 2;
+    for (const [k, bg, mf, inkf, name] of [[0, '#ffffff', C.blue, C.ink, 'lockup-light.svg'], [1, C.night, C.blueLight, C.paper, 'lockup-dark.svg']]) {
+      const L = await lockup({ size: 170, markFill: mf, inkFill: inkf });
+      body += `<rect x="${k * half}" y="${y}" width="${half}" height="${H}" fill="${bg}"/>`;
+      body += `<g transform="translate(${k * half + half / 2 - L.w / 2} ${y + H / 2 - L.baseline / 2 - 10})">${L.body}</g>`;
+      body += label(name, k * half + 40, y + H - 30, k ? '#71717a' : '#a1a1aa');
     }
-    y += h + G;
+    y += H;
   }
-  // 5. the Dock: the icon among real app icons, dark and light, at 128 and 64
+  // ---------- 3. App-Icon bei 1024 / 128 / 32 / 16 auf hellem und dunklem Grund
   {
-    const app = read('app-icon.svg'), d1 = dock(true, 128, app), d2 = dock(false, 128, app), d3 = dock(true, 64, app), d4 = dock(false, 64, app);
-    const h = 2 * d1.h + d3.h + 4 * 28 + 40;
-    body += plate(M, y, W - 2 * M, h, '#6b6f7a');
-    const cx = M + (W - 2 * M - d1.w) / 2;
-    body += img(render(d1.svg, d1.w).png(), cx, y + 28, d1.w, d1.h) + img(render(d2.svg, d2.w).png(), cx, y + 56 + d1.h, d2.w, d2.h);
-    const sx = M + (W - 2 * M - 2 * d3.w - 28) / 2, sy = y + 84 + 2 * d1.h;
-    body += img(render(d3.svg, d3.w).png(), sx, sy, d3.w, d3.h) + img(render(d4.svg, d4.w).png(), sx + d3.w + 28, sy, d4.w, d4.h);
-    body += text('Dock, 128 and 64 px, next to Finder, Safari, Xcode, Terminal, Raycast, Chrome, Claude, Spotify, Notes, Settings', M + 28, y + h - 22, 16, '#e4e4e7');
-    y += h + G;
+    const H = 640;
+    for (const [k, bg, fg] of [[0, '#f4f4f5', '#71717a'], [1, '#18181b', '#a1a1aa']]) {
+      const x0 = k * (W / 2), yy = y;
+      body += `<rect x="${x0}" y="${yy}" width="${W / 2}" height="${H}" fill="${bg}"/>`;
+      body += pngImg(G.render(APP, 1024).png(), x0 + 50, yy + 60, 440, 440) + label('1024 px (shown at 43 %)', x0 + 50, yy + 560, fg);
+      body += pngImg(px(APP, 128), x0 + 540, yy + 60, 128, 128) + label('128', x0 + 540, yy + 222, fg);
+      body += pngImg(px(SMALL, 32), x0 + 700, yy + 108, 32, 32) + label('32', x0 + 700, yy + 222, fg);
+      body += pngImg(px(SMALL, 16), x0 + 760, yy + 116, 16, 16) + label('16', x0 + 760, yy + 222, fg);
+      body += pngImg(px(SMALL, 32), x0 + 540, yy + 280, 192, 192, true) + label('32 px, every pixel ×6', x0 + 540, yy + 506, fg);
+      body += pngImg(px(SMALL, 16), x0 + 760, yy + 280, 192, 192, true) + label('16 px, every pixel ×12', x0 + 760, yy + 506, fg);
+    }
+    y += H;
   }
-  // 6. colour, one-colour marks, and the surface
+  // ---------- 4. Favicon im Browser-Tab, hell und dunkel
   {
-    const h = 584;
-    body += plate(M, y, CW, h, LIGHT);
-    const sw = [
-      ['Velt Blue', COLOR.blue, OK.blue], ['Lens on dark', COLOR.lensDark, OK.lensDark], ['Lens on light', COLOR.lensLight, OK.lensLight],
-      ['Ink', COLOR.ink, null], ['Pane on dark', COLOR.paneLight, null], ['Tile', 'url(#tileg)', null],
-    ];
-    body += `<defs><linearGradient id="tileg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${COLOR.tileTop}"/><stop offset="1" stop-color="${COLOR.tileBottom}"/></linearGradient></defs>`;
-    sw.forEach(([name, hex, lch], i) => {
-      const cx = M + 40 + (i % 3) * 340, cy = y + 40 + Math.floor(i / 3) * 170;
-      body += `<rect x="${cx}" y="${cy}" width="96" height="96" rx="22" fill="${hex}" stroke="#d4d4d8"/>`;
-      body += text(name, cx + 112, cy + 30, 18, '#0b0b0d', { weight: 600 });
-      body += text(name === 'Tile' ? `${COLOR.tileTop} – ${COLOR.tileBottom}` : hex, cx + 112, cy + 58, 16, MUTED);
-      if (lch) body += text(`oklch(${lch[0]} ${lch[1]} ${lch[2]})`, cx + 112, cy + 84, 14, MUTED);
-      if (name === 'Tile') body += text(`oklch L ${OK.tileTop[0]} – ${OK.tileBottom[0]}, hue ${OK.tileTop[2]}`, cx + 112, cy + 84, 14, MUTED);
+    const H = 340, tabs = [['#dfe1e5', '#ffffff', '#1f1f1f', '#5f6368', FAV], ['#1f1f1f', '#3c3c3c', '#e8eaed', '#9aa0a6', FAV_DARK]];
+    body += `<rect x="0" y="${y}" width="${W}" height="${H}" fill="${C.paper}"/>`;
+    tabs.forEach(([strip, tab, text, dim, fav], k) => {
+      const x0 = 60 + k * 960, y0 = y + 60, w = 880;
+      body += `<rect x="${x0}" y="${y0}" width="${w}" height="150" rx="12" fill="${strip}"/>`;
+      body += `<path d="M${x0 + 16} ${y0 + 46}q8 0 8 -8v-14q0 -10 10 -10h220q10 0 10 10v14q0 8 8 8z" fill="${tab}"/>`;
+      body += `<rect x="${x0}" y="${y0 + 46}" width="${w}" height="104" fill="${tab}"/><rect x="${x0}" y="${y0 + 138}" width="${w}" height="12" rx="0" fill="${tab}"/>`;
+      body += pngImg(px(fav, 32), x0 + 44, y0 + 22, 16, 16); // 16 CSS-px bei 2×, wie ein Retina-Tab
+      body += `<text x="${x0 + 68}" y="${y0 + 35}" font-size="12.5" font-family="Helvetica" fill="${text}">Velt — GPU-native desktop UI</text>`;
+      body += `<text x="${x0 + 250}" y="${y0 + 35}" font-size="13" font-family="Helvetica" fill="${dim}">×</text>`;
+      body += pngImg(px(FAV.replace(C.blue, k ? C.blueLight : C.blue), 16), x0 + 300, y0 + 22, 16, 16);
+      body += `<text x="${x0 + 324}" y="${y0 + 35}" font-size="12.5" font-family="Helvetica" fill="${dim}">1x tab: favicon at 16 px</text>`;
+      body += `<rect x="${x0 + 16}" y="${y0 + 62}" width="${w - 32}" height="34" rx="17" fill="${strip}"/>`;
+      body += pngImg(px(fav, 16), x0 + 40, y0 + 230 - 60, 96, 96, true);
+      body += `<text x="${x0 + 150}" y="${y0 + 222}" font-size="14" font-family="Helvetica" fill="#71717a">favicon.svg at 16 px, every pixel ×6</text>`;
     });
-    const my = y + 380;
-    body += place(read('mark-mono.svg'), M + 40, my, 150).s;
-    body += plate(M + 230, my - 10, 170, 170, '#0b0b0d', 16) + place(read('mark-mono-white.svg'), M + 240, my, 150).s;
-    body += text('one colour: the lens is cut out', M + 440, my + 70, 18, '#0b0b0d', { weight: 600 });
-    body += text('mark-mono.svg, mark-mono-white.svg', M + 440, my + 98, 16, MUTED);
-    // the surface: og-image
-    const og = readFileSync(join(B, 'og-image.png'));
-    body += `<clipPath id="ogc"><rect x="${M + CW + G}" y="${y}" width="${CW}" height="${h}" rx="20"/></clipPath><image href="${dataUri(og)}" x="${M + CW + G}" y="${y}" width="${CW}" height="${f2(CW * 630 / 1200)}" clip-path="url(#ogc)"/>`;
-    y += h + G;
+    y += H;
   }
-  // 7. README headers on GitHub's light and dark page
+  // ---------- 5. macOS-Dock zwischen echten App-Marken (Simple Icons, nur für Maßstab und Vergleich)
   {
-    const h = 264;
-    body += plate(M, y, CW, h, '#ffffff') + plate(M + CW + G, y, CW, h, '#0d1117');
-    body += place(read('readme-header-light.svg'), M + (CW - 880) / 2, y + 32, 880).s + place(read('readme-header-dark.svg'), M + CW + G + (CW - 880) / 2, y + 32, 880).s;
-    y += h + M;
+    const H = 300;
+    const peer = (slug, bg, fg = '#ffffff') => G.icon({ bg, body: `<g transform="translate(272 272) scale(20)"><path d="${readFileSync(join(SIMPLE_ICONS, slug + '.svg'), 'utf8').match(/ d="([^"]+)"/)[1]}" fill="${fg}"/></g>` });
+    const icons = [['github', '#181717'], ['linear', '#5e6ad2'], ['raycast', '#ff6363'], ['zedindustries', '#084ccf'], ['figma', '#1e1e1e', '#f24e1e'], [null],
+      ['warp', '#01a4ff'], ['vercel', '#000000'], ['discord', '#5865f2'], ['docker', '#2496ed'], ['notion', '#ffffff', '#000000']].map(([s, bg, fg]) => (s ? peer(s, bg, fg) : APP));
+    const size = 104, gap = 14, dw = icons.length * (size + gap) + 30, dx = (W - dw) / 2, dy = y + 120;
+    body += `<rect x="0" y="${y}" width="${W}" height="${H}" fill="url(#wall)"/>`;
+    body += `<rect x="${dx}" y="${dy}" width="${dw}" height="${size + 28}" rx="30" fill="#ffffff" fill-opacity="0.22" stroke="#ffffff" stroke-opacity="0.3"/>`;
+    icons.forEach((s, i) => { body += img(s, dx + 22 + i * (size + gap), dy + 14, size, size); });
+    body += `<circle cx="${dx + 22 + 5 * (size + gap) + size / 2}" cy="${dy + size + 22}" r="3" fill="#ffffff" fill-opacity="0.85"/>`;
+    body += label('In the Dock, between GitHub, Linear, Raycast, Zed, Figma, Warp, Vercel, Discord, Docker and Notion (Simple Icons, for comparison only)', 80, y + 50, '#e4e4e7');
+    y += H;
   }
-  const svg = svgOf(W, y, `<rect width="${W}" height="${y}" fill="#ececef"/>` + body);
-  writeFileSync(join(B, 'board.png'), render(svg, W).png());
-  console.log('board.png', W, 'x', y);
+  // ---------- 6. Palette
+  {
+    const H = 230, sw = [['Velt Blue', C.blue, 'oklch(0.561 0.239 266)'], ['Blue Light', C.blueLight, 'oklch(0.715 0.147 267)'], ['Tile top', C.blueTop, 'oklch(0.609 0.212 262)'], ['Tile bottom', C.blueBottom, 'oklch(0.531 0.245 268)'], ['Ink', C.ink, 'oklch(0.141 0.004 286)'], ['Night', C.night, 'oklch(0.151 0.006 286)'], ['Paper', C.paper, 'oklch(0.985 0.001 286)']];
+    body += `<rect x="0" y="${y}" width="${W}" height="${H}" fill="${C.paper}"/>`;
+    const cw = (W - 160 - 6 * 20) / 7;
+    sw.forEach(([n, hex, ok], i) => {
+      const x = 80 + i * (cw + 20);
+      body += `<rect x="${x}" y="${y + 40}" width="${cw}" height="90" rx="14" fill="${hex}" stroke="#e4e4e7"/>`;
+      body += T(n, x, y + 162, 17, C.ink, { font: ft }) + label(hex, x, y + 186, C.muteLight) + label(ok, x, y + 208);
+    });
+    y += H;
+  }
+  const defs = `<defs><linearGradient id="wall" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1e2a4a"/><stop offset="0.55" stop-color="#3b3f6b"/><stop offset="1" stop-color="#6b4f7a"/></linearGradient></defs>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${y}" viewBox="0 0 ${W} ${y}">${defs}${body}</svg>`;
+  writeFileSync(join(OUT, 'board.png'), G.render(svg, W).png());
+  console.log('  brand/board.png', W, '×', y);
 }
 
-// ================================================================ compare.png
-{
-  const A = join(B, 'alternatives');
-  const dirs = [
-    { name: 'Glass', tag: 'chosen', dir: B, idea: 'A world behind a pane of glass: Welt, seen through', idea2: 'Velt’s squircle. The lens is the world through the pane.', score: 'craft 85 · idea 4 · system 5 · ownership 4 · poster 4', look: 'one-colour lookalike: 0.73 mintlify (unrelated)' },
-    { name: 'Field', tag: 'runner-up', dir: join(A, 'field'), idea: 'Radius = distance: a sharp square and two bands', idea2: 'of its own distance field. Corners round with distance.', score: 'craft 70 · idea 5 · system 5 · ownership 2 · poster 4', look: 'reads as Square / a target; bands merge at 32 px' },
-    { name: 'Continuum', tag: 'runner-up', dir: join(A, 'continuum'), idea: 'Feld › Velt › Welt: square, squircle, circle', idea2: 'stepping down the diagonal, each in front of the last.', score: 'craft 75 · idea 4 · system 4 · ownership 3 · poster 3', look: 'lookalike 0.76 spectrum; reads as layers / copy' },
-  ];
-  const W = 2400, M = 64, G = 32, CW = (W - 2 * M - 2 * G) / 3;
-  let body = '', H = 0;
-  dirs.forEach((D, i) => {
-    const x = M + i * (CW + G), r = (f) => readFileSync(join(D.dir, f), 'utf8');
-    let y = M;
-    body += text(D.name, x, y + 40, 40, '#0b0b0d', { weight: 600 });
-    body += text(D.tag, x + CW, y + 40, 20, D.tag === 'chosen' ? COLOR.blue : MUTED, { anchor: 'end', weight: 600 });
-    body += text(D.idea, x, y + 80, 19, '#3f3f46') + text(D.idea2, x, y + 106, 19, '#3f3f46');
-    y += 132;
-    // icon at 384
-    body += plate(x, y, CW, 440, '#e4e4e8') + place(r('app-icon.svg'), x + (CW - 384) / 2, y + 28, 384).s;
-    y += 440 + 16;
-    // true sizes on dark and light
-    let small;
-    try { small = r('app-icon-small.svg'); } catch { small = r('app-icon.svg'); }
-    for (const bg of ['#1e1e22', '#f4f4f6']) {
-      body += plate(x, y, CW, 176, bg);
-      let xx = x + 32;
-      for (const s of [128, 64, 32, 16]) { body += place(s <= 32 ? small : r('app-icon.svg'), xx, y + 24 + (128 - s) / 2, s).s; xx += s + 40; }
-      const p = render(small, 16, bg).png();
-      body += img(p, x + CW - 32 - 128, y + 24, 128, 128, true);
-      y += 176 + 12;
-    }
-    y += 4;
-    // the mark on light and dark, one colour
-    const hw = (CW - 12) / 2;
-    body += plate(x, y, hw, 300, LIGHT) + plate(x + hw + 12, y, hw, 300, DARK);
-    body += place(r('mark.svg'), x + hw / 2 - 110, y + 40, 220).s + place(r('mark-dark.svg'), x + hw + 12 + hw / 2 - 110, y + 40, 220).s;
-    y += 300 + 12;
-    body += plate(x, y, CW, 200, '#ffffff') + place(r('mark-mono.svg'), x + 40, y + 30, 140).s;
-    body += text('one colour', x + 220, y + 96, 18, MUTED);
-    y += 200 + 12;
-    // lockups
-    for (const [f, bg] of [['lockup-light.svg', LIGHT], ['lockup-dark.svg', DARK]]) {
-      const s = r(f), lw = 480, lh = lw * ratio(s);
-      body += plate(x, y, CW, 190, bg) + place(s, x + (CW - lw) / 2, y + (190 - lh) / 2, lw).s;
-      y += 190 + 12;
-    }
-    y += 12;
-    body += text(D.score, x, y + 24, 19, '#0b0b0d', { weight: 600 }) + text(D.look, x, y + 54, 17, MUTED);
-    H = Math.max(H, y + 54 + M);
-  });
-  const svg = svgOf(W, H, `<rect width="${W}" height="${H}" fill="#ececef"/>` + body);
-  writeFileSync(join(A, 'compare.png'), render(svg, W).png());
-  console.log('compare.png', W, 'x', H);
-}
+if (process.argv[1] === fileURLToPath(import.meta.url)) await buildBoard();

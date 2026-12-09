@@ -188,9 +188,13 @@ fn measure_content(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
             Size::new(s, s)
         }
         Kind::Image(spec) => crate::image::intrinsic_size(spec, avail),
-        Kind::Scroll => {
+        Kind::Scroll { x: false } => {
             let c = measure_stack(el, Size::new(avail.w, f32::INFINITY), cx);
             Size::new(c.w, if avail.h.is_finite() { c.h.min(avail.h) } else { c.h })
+        }
+        Kind::Scroll { x: true } => {
+            let c = measure_stack(el, Size::new(f32::INFINITY, avail.h), cx);
+            Size::new(if avail.w.is_finite() { c.w.min(avail.w) } else { c.w }, c.h)
         }
         Kind::Memo(cell) => {
             let mut c = cell.borrow_mut();
@@ -356,7 +360,7 @@ pub(crate) fn arrange(el: &mut Element, rect: Rect, cx: &mut LayoutCx) {
                 el.text_layout = Some(text_layout(spec, inner.w, cx));
             }
         }
-        Kind::Scroll => arrange_scroll(el, inner, cx),
+        Kind::Scroll { x } => arrange_scroll(el, inner, *x, cx),
         Kind::VirtualList { .. } => arrange_virtual(el, inner, cx),
         Kind::Container => match el.layout.direction {
             Direction::Grid => arrange_grid(el, inner, cx),
@@ -811,16 +815,22 @@ fn arrange_grid(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
 
 // ------------------------------------------------------------------ Scroll & Listen
 
-fn arrange_scroll(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
-    let content = measure_stack(el, Size::new(inner.w, f32::INFINITY), cx);
-    let h = content.h.max(inner.h);
-    el.content = Size::new(inner.w, content.h);
+/// `horizontal`: Inhalt darf breiter sein als der Bereich (statt höher).
+fn arrange_scroll(el: &mut Element, inner: Rect, horizontal: bool, cx: &mut LayoutCx) {
+    let (content, area) = if horizontal {
+        let c = measure_stack(el, Size::new(f32::INFINITY, inner.h), cx);
+        el.content = Size::new(c.w, inner.h);
+        (c, Rect::new(inner.x, inner.y, c.w.max(inner.w), inner.h))
+    } else {
+        let c = measure_stack(el, Size::new(inner.w, f32::INFINITY), cx);
+        el.content = Size::new(inner.w, c.h);
+        (c, Rect::new(inner.x, inner.y, inner.w, c.h.max(inner.h)))
+    };
     let mut saved = el.layout.direction;
     if saved == Direction::Stack {
-        saved = Direction::Column;
+        saved = if horizontal { Direction::Row } else { Direction::Column };
     }
     let dir = std::mem::replace(&mut el.layout.direction, saved);
-    let area = Rect::new(inner.x, inner.y, inner.w, h);
     match saved {
         Direction::Grid => arrange_grid(el, area, cx),
         Direction::Row if el.layout.wrap => arrange_wrap(el, area, cx),
@@ -830,9 +840,10 @@ fn arrange_scroll(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
     let handle = el.extra.as_ref().and_then(|e| e.scroll_handle);
     let st = cx.store.scroll(el.id);
     st.is_virtual = false;
-    st.max = (content.h - inner.h).max(0.0) as f64;
-    st.viewport = inner.h;
-    st.content = content.h;
+    let (content, viewport) = if horizontal { (content.w, inner.w) } else { (content.h, inner.h) };
+    st.max = (content - viewport).max(0.0) as f64;
+    st.viewport = viewport;
+    st.content = content;
     if st.max <= 0.5 {
         st.offset = 0.0;
         st.target = None;

@@ -27,6 +27,46 @@ pub type ClickFn = Rc<dyn Fn(&EventCx)>;
 pub type HoverFn = Rc<dyn Fn(bool)>;
 pub type KeyFn = Rc<dyn Fn(&KeyEvent) -> bool>;
 pub type SubmitFn = Rc<dyn Fn(&str)>;
+
+/// Verbindet `.on_change(..)` am fertigen Auswahl-Widget mit den Handlern darin. So bauen
+/// `switch`, `select`, `tabs` & Co. ihr `on_change` – und eigene Widgets genauso:
+///
+/// ```ignore
+/// pub fn size_picker(value: Signal<usize>) -> Element {
+///     let changed = ChangeSlot::new();
+///     let buttons = ["S", "M", "L"].into_iter().enumerate().map(|(i, label)| {
+///         let changed = changed.clone();
+///         button_outline(label).on_click(move |_| {
+///             if value.get() != i {
+///                 value.set(i);
+///                 changed.emit(label); // nach dem Setzen des Signals
+///             }
+///         })
+///     });
+///     row().gap(4.0).children(buttons).change_slot(&changed)
+/// }
+/// ```
+#[derive(Clone, Default)]
+pub struct ChangeSlot(Rc<RefCell<Option<SubmitFn>>>);
+
+impl ChangeSlot {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Eine Änderung durch den Nutzer an `.on_change(..)` melden, mit dem neuen Wert als Text
+    /// (Beschriftung der gewählten Option, `"true"`/`"false"`, die Zahl).
+    pub fn emit(&self, value: &str) {
+        let f = self.0.borrow().clone();
+        if let Some(f) = f {
+            f(value);
+        }
+    }
+
+    fn set(&self, f: SubmitFn) {
+        *self.0.borrow_mut() = Some(f);
+    }
+}
 pub type RowFn = Rc<dyn Fn(usize) -> Element>;
 pub type PaintFn = Rc<dyn Fn(&mut CanvasCx)>;
 
@@ -68,6 +108,10 @@ pub(crate) struct ElementExtra {
     pub a11y: Option<Box<crate::a11y::A11ySpec>>,
     /// Programmgesteuertes Scrollen (`.scroll_handle(..)` an `scroll()`/`virtual_list`).
     pub scroll_handle: Option<crate::scroll_handle::ScrollHandle>,
+    /// `.autofocus()`: Fokus, sobald das Element erscheint.
+    pub autofocus: bool,
+    /// Auswahl-Widget: hier landet `.on_change(..)` (siehe [`ChangeSlot`]).
+    pub change: Option<ChangeSlot>,
 }
 
 /// Erscheinungs-Animation: Startwerte, von denen aus das Element einfedert.
@@ -120,7 +164,10 @@ pub(crate) struct InputSpec {
 pub(crate) enum Kind {
     Container,
     Text(TextSpec),
-    Scroll,
+    /// Scrollbereich; `x`: waagerecht statt senkrecht.
+    Scroll {
+        x: bool,
+    },
     VirtualList {
         count: usize,
         row_height: f32,
@@ -340,9 +387,91 @@ pub fn text(s: impl IntoText) -> Element {
     }))
 }
 
-/// Scrollbarer Bereich (vertikal) mit Trackpad-Momentum & Gummiband.
+enum ChangeTarget<'a> {
+    Field(&'a mut InputSpec),
+    Slot(&'a ChangeSlot),
+}
+
+/// Handler dürfen etwas zurückgeben, der Wert wird verworfen – ein `Result` meldet der
+/// Debug-Build aber einmal je Aufrufstelle, damit kein Fehler still verschwindet. Für eigene
+/// Builder-Methoden mit `#[track_caller]`, die Handler entgegennehmen.
+#[doc(hidden)]
+#[track_caller]
+pub fn check_handler_return<R>() {
+    if cfg!(debug_assertions) && std::any::type_name::<R>().starts_with("core::result::Result<") {
+        warn_at(
+            Location::caller(),
+            "result",
+            "Handler gibt ein `Result` zurück, das verworfen wird".to_string(),
+            "Fehler im Handler behandeln (`if let Err(e) = … { report_error(e.to_string()) }`) oder bewusst \
+             mit `.ok();` verwerfen.",
+        );
+    }
+}
+
+/// Debug-Warnung einmal je Aufrufstelle und Art.
+#[cold]
+fn warn_at(at: &'static Location<'static>, kind: &'static str, msg: String, hint: &str) {
+    thread_local! {
+        static WARNED: RefCell<Vec<(&'static Location<'static>, &'static str)>> = const { RefCell::new(Vec::new()) };
+    }
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    let first = WARNED.with(|w| {
+        let mut w = w.borrow_mut();
+        let first = !w.contains(&(at, kind));
+        if first {
+            w.push((at, kind));
+        }
+        first
+    });
+    if !first {
+        return;
+    }
+    crate::devtools::log::log_with(
+        crate::devtools::Level::Warn,
+        "element",
+        &format!("{msg} ({at})"),
+        vec![
+            ("hint".to_string(), crate::devtools::Json::from(hint)),
+            ("location".to_string(), crate::devtools::Json::from(at.to_string())),
+        ],
+    );
+}
+
+/// `.on_submit(..)` & Co. auf einem Element ohne Textfeld: im Debug-Build einmal je Aufrufstelle
+/// warnen, statt still nichts zu tun.
+#[cold]
+fn warn_no_field(method: &'static str, at: &'static Location<'static>) {
+    warn_at(
+        at,
+        method,
+        format!(".{method}(..) wirkt hier nicht: das Element ist kein Textfeld und enthält keins"),
+        if method == "on_change" {
+            "Wirkt auf Textfelder, Auswahl-Widgets (`switch`, `checkbox`, `select`, `tabs`, `segmented`, `slider`, \
+             `radio_group`, `toggle_group`, `combobox`) und Elemente, die eins davon enthalten."
+        } else {
+            "Wirkt auf `input`, `text_input`, `textarea`, `raw_input` und auf Elemente, die eins enthalten \
+             (`search_input`, `form.field` …)."
+        },
+    );
+}
+
+/// Scrollbarer Bereich (senkrecht) mit Trackpad-Momentum & Gummiband. Kinder stehen
+/// untereinander wie in `col()`; waagerecht scrollt [`scroll_x`].
 pub fn scroll() -> Element {
-    let mut e = Element::new(Kind::Scroll);
+    let mut e = Element::new(Kind::Scroll { x: false });
+    e.clip = true;
+    e
+}
+
+/// Waagerecht scrollbarer Bereich: Kinder stehen nebeneinander wie in `row()` und dürfen
+/// zusammen breiter sein als der Bereich (Karten-Leisten, breite Tabellen). Trackpad und
+/// Shift+Mausrad scrollen waagerecht; das bloße Mausrad nur, wenn außen nichts senkrecht scrollt.
+pub fn scroll_x() -> Element {
+    let mut e = Element::new(Kind::Scroll { x: true });
+    e.layout.direction = Direction::Row;
     e.clip = true;
     e
 }
@@ -476,19 +605,23 @@ impl Element {
     // --- Tailwind ---
     /// Tailwind-Klassen (Teilmenge von Tailwind v4 mit shadcn-Tokens), z. B.
     /// `"flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm hover:bg-accent"`.
-    /// Wird pro Aufrufstelle **einmal** übersetzt und danach über die Adresse gecacht.
+    /// Nimmt jeden String – Literal, `String`, `&str` (`.tw(format!("gap-{n}"))`); übersetzt wird
+    /// jeder Klassen-String einmal, danach kommt er aus dem Cache. Unbekannte Klassen meldet der
+    /// Debug-Build einmal im Log (`velt tw: …`), mit Aufrufstelle und Vorschlag.
     #[track_caller]
-    pub fn tw(self, classes: &'static str) -> Self {
-        if let Some(patched) = hot::str_at(Location::caller(), "tw", 0) {
-            crate::tw::apply_dyn(self, &patched)
-        } else {
-            crate::tw::apply_static(self, classes)
+    pub fn tw(self, classes: impl AsRef<str>) -> Self {
+        let at = Location::caller();
+        match hot::str_at(at, "tw", 0) {
+            Some(patched) => crate::tw::apply(self, &patched, at),
+            None => crate::tw::apply(self, classes.as_ref(), at),
         }
     }
 
-    /// Wie `tw`, aber für zur Laufzeit gebaute Klassen (Cache über den Inhalt).
+    /// Früher für zur Laufzeit gebaute Klassen – `tw` nimmt inzwischen jeden String.
+    #[deprecated(since = "0.2.0", note = "`.tw(..)` nimmt jeden String (auch `String` und `&str`)")]
+    #[track_caller]
     pub fn tw_dyn(self, classes: &str) -> Self {
-        crate::tw::apply_dyn(self, classes)
+        crate::tw::apply(self, classes, Location::caller())
     }
 
     // --- Richtung ---
@@ -1001,6 +1134,14 @@ impl Element {
         }
         self
     }
+    /// Bekommt den Tastaturfokus, sobald es erscheint (Dialog öffnet sich, Seite wechselt) – das
+    /// Element selbst oder das erste fokussierbare darin, z. B. das Textfeld in `search_input(..)`.
+    /// Danach entscheidet der Nutzer; erst wenn das Element verschwindet und wiederkommt, greift
+    /// es erneut. Fokus aus einem Handler heraus: [`focus`](crate::focus).
+    pub fn autofocus(mut self) -> Self {
+        self.extra_mut().autofocus = true;
+        self
+    }
 
     // --- Barrierefreiheit (Screenreader) ---
     fn a11y_mut(&mut self) -> &mut crate::a11y::A11ySpec {
@@ -1106,35 +1247,64 @@ impl Element {
     }
 
     // --- Events ---
-    pub fn on_click(mut self, f: impl Fn(&EventCx) + 'static) -> Self {
-        self.extra_mut().handlers.click = Some(Rc::new(f));
+    // Handler dürfen etwas zurückgeben (`.on_click(|_| toast(..))`); der Wert wird verworfen.
+
+    /// Klick (auch Enter/Leertaste, wenn fokussiert). Macht das Element fokussierbar.
+    #[track_caller]
+    pub fn on_click<R>(mut self, f: impl Fn(&EventCx) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        self.extra_mut().handlers.click = Some(Rc::new(move |e: &EventCx| {
+            f(e);
+        }));
         if self.cursor.is_none() {
             self.cursor = Some(Cursor::Pointer);
         }
         self.focusable = true;
         self
     }
-    pub fn on_press(mut self, f: impl Fn(&EventCx) + 'static) -> Self {
-        self.extra_mut().handlers.press = Some(Rc::new(f));
+    /// Maustaste gedrückt (vor dem Loslassen).
+    #[track_caller]
+    pub fn on_press<R>(mut self, f: impl Fn(&EventCx) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        self.extra_mut().handlers.press = Some(Rc::new(move |e: &EventCx| {
+            f(e);
+        }));
         self
     }
     /// Drag mit Phase Start/Move/End, `local` ist relativ zum Element.
-    pub fn on_drag(mut self, f: impl Fn(&EventCx) + 'static) -> Self {
-        self.extra_mut().handlers.drag = Some(Rc::new(f));
+    #[track_caller]
+    pub fn on_drag<R>(mut self, f: impl Fn(&EventCx) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        self.extra_mut().handlers.drag = Some(Rc::new(move |e: &EventCx| {
+            f(e);
+        }));
         self
     }
-    pub fn on_hover(mut self, f: impl Fn(bool) + 'static) -> Self {
-        self.extra_mut().handlers.hover = Some(Rc::new(f));
+    /// Maus kommt (`true`) oder geht (`false`).
+    #[track_caller]
+    pub fn on_hover<R>(mut self, f: impl Fn(bool) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        self.extra_mut().handlers.hover = Some(Rc::new(move |h: bool| {
+            f(h);
+        }));
         self
     }
     /// Mausbewegung innerhalb des Elements (ideal für interaktive Charts & Scrubbing).
-    pub fn on_pointer_move(mut self, f: impl Fn(&EventCx) + 'static) -> Self {
-        self.extra_mut().handlers.pointer_move = Some(Rc::new(f));
+    #[track_caller]
+    pub fn on_pointer_move<R>(mut self, f: impl Fn(&EventCx) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        self.extra_mut().handlers.pointer_move = Some(Rc::new(move |e: &EventCx| {
+            f(e);
+        }));
         self
     }
     /// Rechtsklick (Kontextmenü). `pos` im Event ist die Mausposition im Fenster.
-    pub fn on_context_menu(mut self, f: impl Fn(&EventCx) + 'static) -> Self {
-        self.extra_mut().handlers.context = Some(Rc::new(f));
+    #[track_caller]
+    pub fn on_context_menu<R>(mut self, f: impl Fn(&EventCx) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        self.extra_mut().handlers.context = Some(Rc::new(move |e: &EventCx| {
+            f(e);
+        }));
         self
     }
     /// Tastatur-Handler (oberstes Element zuerst). `true` = verbraucht.
@@ -1142,34 +1312,89 @@ impl Element {
         self.extra_mut().handlers.key = Some(Rc::new(f));
         self
     }
-    /// Enter in einem Textfeld.
-    pub fn on_submit(mut self, f: impl Fn(&str) + 'static) -> Self {
-        if let Kind::TextInput(s) = &mut self.kind {
-            s.on_submit = Some(Rc::new(f));
+    /// Enter im Textfeld (⌘Enter in `textarea`), mit dem aktuellen Text. Auf einem Element, das
+    /// ein Textfeld enthält (`search_input`, `form.field` …), geht der Handler an dieses Feld.
+    #[track_caller]
+    pub fn on_submit<R>(mut self, f: impl Fn(&str) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        match self.field_spec() {
+            Some(s) => {
+                s.on_submit = Some(Rc::new(move |t: &str| {
+                    f(t);
+                }))
+            }
+            None => warn_no_field("on_submit", Location::caller()),
         }
         self
     }
-    /// Jede Änderung in einem Textfeld.
-    pub fn on_change(mut self, f: impl Fn(&str) + 'static) -> Self {
-        if let Kind::TextInput(s) = &mut self.kind {
-            s.on_change = Some(Rc::new(f));
+    /// Nach jeder Änderung durch den Nutzer, mit dem neuen Wert als Text; das gebundene Signal
+    /// ist schon aktualisiert. Textfelder liefern ihren Text, Auswahl-Widgets (`select`, `tabs`,
+    /// `segmented`, `radio_group`, `toggle_group`, `combobox`) die Beschriftung der gewählten
+    /// Option, `switch`/`checkbox` `"true"`/`"false"`, `slider` die Zahl. Auf einem Element, das
+    /// ein solches enthält (`search_input`, `form.field`), geht der Handler an das erste darin.
+    #[track_caller]
+    pub fn on_change<R>(mut self, f: impl Fn(&str) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        let f: SubmitFn = Rc::new(move |t: &str| {
+            f(t);
+        });
+        match self.change_target() {
+            Some(ChangeTarget::Field(s)) => s.on_change = Some(f),
+            Some(ChangeTarget::Slot(slot)) => slot.set(f),
+            None => warn_no_field("on_change", Location::caller()),
         }
         self
     }
-    /// Mehrzeiliges Textfeld mit mindestens `rows` Zeilen (wächst mit dem Inhalt).
+
+    /// Für eigene Auswahl-Widgets: `.on_change(..)` an diesem Element landet in `slot`, das
+    /// Widget meldet Änderungen mit [`ChangeSlot::emit`].
+    pub fn change_slot(mut self, slot: &ChangeSlot) -> Self {
+        self.extra_mut().change = Some(slot.clone());
+        self
+    }
+    /// Mehrzeiliges Textfeld mit mindestens `rows` Zeilen (wächst mit dem Inhalt). Wie
+    /// `on_submit` auch auf Elementen, die ein Textfeld enthalten.
+    #[track_caller]
     pub fn multiline(mut self, rows: u16) -> Self {
-        if let Kind::TextInput(s) = &mut self.kind {
-            s.multiline = true;
-            s.rows = rows.max(1);
+        match self.field_spec() {
+            Some(s) => {
+                s.multiline = true;
+                s.rows = rows.max(1);
+            }
+            None => warn_no_field("multiline", Location::caller()),
         }
         self
     }
-    /// Passwortfeld: Zeichen werden als Punkte gezeigt.
+    /// Passwortfeld: Zeichen werden als Punkte gezeigt. Wie `on_submit` auch auf Elementen, die
+    /// ein Textfeld enthalten.
+    #[track_caller]
     pub fn secure(mut self) -> Self {
-        if let Kind::TextInput(s) = &mut self.kind {
-            s.secure = true;
+        match self.field_spec() {
+            Some(s) => s.secure = true,
+            None => warn_no_field("secure", Location::caller()),
         }
         self
+    }
+
+    /// Das Textfeld für `on_submit`, `on_change`, `secure` und `multiline`: das Element selbst
+    /// oder das erste darin (Wrapper wie `search_input` oder `form.field`).
+    fn field_spec(&mut self) -> Option<&mut InputSpec> {
+        if let Kind::TextInput(s) = &mut self.kind {
+            return Some(s);
+        }
+        self.children.iter_mut().find_map(Element::field_spec)
+    }
+
+    /// Wohin `.on_change(..)` geht: Textfeld oder Auswahl-Widget, das Element selbst oder das
+    /// erste darin.
+    fn change_target(&mut self) -> Option<ChangeTarget<'_>> {
+        if let Kind::TextInput(s) = &mut self.kind {
+            return Some(ChangeTarget::Field(s));
+        }
+        if let Some(slot) = self.extra.as_deref().and_then(|e| e.change.as_ref()) {
+            return Some(ChangeTarget::Slot(slot));
+        }
+        self.children.iter_mut().find_map(Element::change_target)
     }
 
     // --- Typografie (wird an Kinder vererbt) ---

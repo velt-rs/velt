@@ -324,6 +324,13 @@ pub fn use_id() -> u64 {
     next_key(site_hash(Location::caller())).0
 }
 
+/// Wie [`use_id`] für eine mitgebrachte Aufrufstelle – für Builder, die erst beim Umwandeln in
+/// ein `Element` bauen (`Sheet::new` merkt sich die Stelle, `From<Sheet>` fragt hier).
+#[doc(hidden)]
+pub fn use_id_at(at: &'static Location<'static>) -> u64 {
+    next_key(site_hash(at)).0
+}
+
 /// Baut `f` in einem eigenen Schlüssel-Bereich: Zustand darin hängt am Schlüssel,
 /// nicht an der Position (für Listen, die sich umsortieren).
 pub fn with_key<K: Hash, R>(key: K, f: impl FnOnce() -> R) -> R {

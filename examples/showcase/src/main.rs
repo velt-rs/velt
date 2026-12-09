@@ -320,8 +320,13 @@ fn app(s: S, cx: &mut Cx) -> Element {
         .child(share_dialog(s))
         .child(command_dialog(s))
         .child(toasts(s))
-        .child(toaster())
 }
+
+/// Die Marke aus `brand/` – dieselbe Datei wie überall, gezeichnet von Velts eigenem `svg(…)`.
+const MARK_WHITE: &str = include_str!("../../../brand/mark-mono-white.svg");
+/// Verlauf der App-Kachel (`brand/README.md`: Tile top → Tile bottom).
+const TILE_TOP: Color = Color::hex(0x3379ff);
+const TILE_BOTTOM: Color = Color::hex(0x3452f6);
 
 fn sidebar(s: S) -> Element {
     let t = theme();
@@ -372,12 +377,16 @@ fn sidebar(s: S) -> Element {
                 .gap(10.0)
                 .items_center()
                 .child(
+                    // Die Marke weiß auf der App-Kachel, wie das App-Icon in kleinen Größen. Der Name
+                    // steht daneben, darum ist sie für Screenreader nur Schmuck.
                     stack()
                         .size(28.0, 28.0)
                         .squircle(7.0)
-                        .bg(t.primary)
+                        .gradient(180.0, TILE_TOP, TILE_BOTTOM)
                         .center()
-                        .child(text("V").font_size(14.0).bold().color(t.primary_foreground)),
+                        .aria_hidden()
+                        // optische Mitte wie im App-Icon: die Spitze läuft voraus, die Masse liegt hinten
+                        .child(svg(MARK_WHITE).w(20.0).offset(0.8, 0.0)),
                 )
                 .child(
                     col()
@@ -385,7 +394,7 @@ fn sidebar(s: S) -> Element {
                         .child(text("shadcn · GPU-native").font_size(11.0).color(t.muted_foreground)),
                 )
                 .child(spacer())
-                .child(badge_outline("v0.1")),
+                .child(badge_outline(concat!("v", env!("CARGO_PKG_VERSION")))),
         )
         .child(
             col()
@@ -681,12 +690,7 @@ fn team_card(s: S) -> Element {
                 .items_start()
                 .pb(4.0)
                 .child(card_header(&t!("team.title"), &t!("team.members")))
-                .child(popover(
-                    s.menu_open,
-                    icon_button_outline(Icon::MoreHorizontal).on_click(move |_| s.menu_open.toggle()),
-                    Placement::BottomEnd,
-                    menu,
-                )),
+                .child(popover(s.menu_open, icon_button_outline(Icon::MoreHorizontal), Placement::BottomEnd, menu)),
         )
         .children(people.into_iter().map(|(name, role, hue, status)| {
             let initials: String = name.split(' ').filter_map(|w| w.chars().next()).collect();
@@ -1243,7 +1247,12 @@ fn share_dialog(s: S) -> Element {
             toast(s, t!("dialog.sent"));
         }));
 
-    dialog(s.modal, &t!("overview.share"), &t!("dialog.desc"), body_el, footer_el)
+    Dialog::new(s.modal)
+        .title(&t!("overview.share"))
+        .description(&t!("dialog.desc"))
+        .child(body_el)
+        .footer(footer_el)
+        .into()
 }
 
 fn command_dialog(s: S) -> Element {

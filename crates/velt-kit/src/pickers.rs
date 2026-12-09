@@ -8,6 +8,7 @@ use super::date::{Date, month_label, weekday_label};
 use super::glyphs::{Glyph, glyph};
 use super::{Action, POP_IN, claim_keys, dismiss_layer, focus_ring, ghost_square, modal_anchored, owns_keys, surface};
 use velt_ui::Placement;
+use velt_ui::widgets::SelectedIndex;
 use velt_ui::*;
 use velt_ui::{Icon, icon};
 use velt_ui::{Key, KeyEvent};
@@ -79,15 +80,18 @@ pub(crate) fn pop_word(s: &mut String) {
 }
 
 /// Durchsuchbares Select (shadcn Combobox): Klick öffnet, Tippen filtert sofort,
-/// ↑/↓ wählen, Enter übernimmt, Esc schließt. Erneutes Wählen der aktuellen Option hebt sie auf.
+/// ↑/↓ wählen, Enter übernimmt, Esc schließt. `selected` wie bei `select`: ein
+/// `Signal<Option<usize>>` startet leer (zeigt `placeholder`), erneutes Wählen der aktuellen
+/// Option hebt sie auf; ein `Signal<usize>` hat immer eine Option gewählt.
+/// `.on_change(|label| ..)` bekommt die Beschriftung der gewählten Option (`""` nach dem Aufheben).
 #[track_caller]
-pub fn combobox(options: &[&str], selected: Signal<Option<usize>>, placeholder: &str) -> Element {
+pub fn combobox(options: &[&str], selected: impl SelectedIndex, placeholder: &str) -> Element {
     let open = use_state(|| false);
     let query = use_state(String::new);
     let hi = use_state(|| 0usize);
     let t = theme();
     let opts: Rc<Vec<String>> = Rc::new(options.iter().map(|s| (*s).to_string()).collect());
-    let cur = selected.get().filter(|&i| i < opts.len());
+    let cur = selected.index_among(opts.len());
     let label = cur.map(|i| opts[i].clone());
     let trigger = field_trigger(t)
         .name("Combobox")
@@ -104,7 +108,8 @@ pub fn combobox(options: &[&str], selected: Signal<Option<usize>>, placeholder: 
                 .color(if label.is_some() { t.foreground } else { t.muted_foreground }),
         )
         .child(glyph(Glyph::ChevronsUpDown, 14.0, t.muted_foreground));
-    let wrap = stack().items_start().child(trigger);
+    let changed = ChangeSlot::new();
+    let wrap = stack().items_start().change_slot(&changed).child(trigger);
     if !open.get() {
         return wrap;
     }
@@ -112,9 +117,16 @@ pub fn combobox(options: &[&str], selected: Signal<Option<usize>>, placeholder: 
     let q = query.get();
     let matches = Rc::new(filter_options(&opts, &q));
     let hi_i = hi.get().min(matches.len().saturating_sub(1));
-    let choose = move |oi: usize| {
-        selected.set(if cur == Some(oi) { None } else { Some(oi) });
-        open.set(false);
+    let choose = {
+        let opts = opts.clone();
+        Rc::new(move |oi: usize| {
+            open.set(false);
+            let next = if cur == Some(oi) && selected.can_clear() { None } else { Some(oi) };
+            if next != selected.selected_index() {
+                selected.set_selected_index(next);
+                changed.emit(next.and_then(|i| opts.get(i)).map_or("", |s| s.as_str()));
+            }
+        })
     };
 
     let caret = div().w(1.5).h(16.0).bg(t.foreground).pulse();
@@ -149,6 +161,7 @@ pub fn combobox(options: &[&str], selected: Signal<Option<usize>>, placeholder: 
             .map(|(k, &oi)| {
                 let active = k == hi_i;
                 let is_sel = cur == Some(oi);
+                let choose = choose.clone();
                 row()
                     .h(32.0)
                     .w_full()
@@ -179,7 +192,7 @@ pub fn combobox(options: &[&str], selected: Signal<Option<usize>>, placeholder: 
         .clip()
         .name("ComboboxList")
         .enter(POP_IN)
-        .on_key(move |k| combobox_key(k, query, hi, open, &m, &choose))
+        .on_key(move |k| combobox_key(k, query, hi, open, &m, &*choose))
         .child(search)
         .child(list);
     wrap.child(dismiss_layer(move |_| open.set(false), move |_| open.set(false))).child(modal_anchored(

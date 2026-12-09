@@ -13,6 +13,56 @@ appends a bullet under its area: what changed, the migration in one line, and th
   bytes (was 4). (state)
 - `Signal::live_count()` is deprecated; use `velt::core::signal_count()`. (state)
 
+## Theme
+- `App::theme(t)` now really keeps `t` in windowed mode (before, the start-up light/dark sync
+  replaced it with the default theme) and pins the mode to `t.dark`, so the OS appearance no longer
+  switches it. For a custom theme that follows light/dark use the new
+  `App::theme_recipe(|dark| ..)`. (api-1)
+
+## Tailwind classes (`.tw`)
+- `.tw(..)` takes any string (`impl AsRef<str>`): `.tw(format!("gap-{n}"))` works. `tw_dyn` is
+  deprecated – replace `.tw_dyn(&s)` with `.tw(&s)`. (api-1)
+- Classes that were silently ignored now apply: `inline-flex`, `space-x/y-*`, `gap-x-*`,
+  `border-N`/`border-x`/`border-y`/`border-t-N`, `rounded-t/b/l/r/tl/tr/br/bl-*`, `dark:`,
+  `font-thin/extralight/black`, `text-5xl/6xl`, `leading-loose`, `ring-4`, `max-w-7xl/none`, and
+  every theme color token (`sidebar-ring`, `success-foreground`, `shadow`, …). Remove such classes
+  if a layout relied on them doing nothing. (api-1)
+- `gap-y-N` on a column now spaces the children (it was a no-op there); `border-t border-b` now
+  borders both sides (the last one used to win). (api-1)
+- Debug builds log a warning (`velt tw: …`) once per unknown class, with the call site and a
+  suggestion. (api-1)
+
+## Widgets
+- `popover` now toggles `open` itself when the trigger is clicked and closes on a click outside
+  and on Escape. A trigger that already toggles `open` in its `on_click` keeps working (it
+  toggles once); the `.on_click(move |_| open.toggle())` can go. The trigger reports
+  `[expanded]`/`[collapsed]` to screen readers (tree snapshots show it). (api-1)
+- `Placement` has two new variants `RightEnd` and `LeftEnd`; exhaustive `match`es need them.
+  `Right*`/`Left*` placements now flip to the other side when there is no room. (api-1)
+- New `scroll_x()`. Shift+mouse wheel now scrolls horizontally on every platform (macOS already
+  did); on Windows/Linux it no longer scrolls a vertical `scroll()`. A trackpad gesture stays
+  with the scroll area it started in. (api-1)
+- `dialog(..)`, `dialog_with_width(..)` and kit `sheet(..)`, `sheet_with_size(..)`, `drawer(..)`
+  are deprecated: `Dialog::new(open).title(..).description(..).child(..).footer(..)` (`.width(..)`),
+  `Sheet::new(open).side(..).width(..)`/`.height(..)…`, `Sheet::drawer(open)…`; leave out empty
+  parts instead of passing `div()`. A builder is not an `Element`: `.child(dialog)` takes it,
+  as a return value add `.into()`. (api-1)
+- `select(..)` and kit `combobox(..)` take `impl SelectedIndex` (`Signal<usize>` or
+  `Signal<Option<usize>>`) instead of one concrete signal type. Only a signal whose type came
+  from the call alone (`Signal::new(Default::default())`) needs a type now: `Signal::new(0_usize)`.
+  (api-1)
+- Toasts appear without `toaster()`; `toaster()` is deprecated and returns an empty element
+  (remove `.child(toaster())`). The stack is always the topmost layer. (api-1)
+- Event handlers (`on_click`, `on_press`, `on_drag`, `on_hover`, `on_pointer_move`,
+  `on_context_menu`, `on_submit`, `on_change`) and the kit callbacks (`on_select`, `action`,
+  `on_activate`, `CommandItem::new` …) now accept closures with any return type, so
+  `.on_click(|_| toast(..))` compiles. A closure whose return type was only inferred from the
+  old `()` (e.g. `|_| Default::default()`) needs an explicit type or a `;`. (api-1)
+- `.on_change(..)` also fires on `switch`, `checkbox`, `slider`, `select`, `segmented`/`tabs`
+  and kit `radio_group`, `radio_cards`, `toggle_group(_icons)`, `combobox`, `slider_with`
+  (value as text); `on_submit`/`on_change`/`secure`/`multiline` on a wrapper such as
+  `search_input` or `form.field` now reach the field inside instead of doing nothing. (api-1)
+
 ## Images and icons
 - `image_rgba(id, w, h, Arc<Vec<u8>>)` is now `image_rgba(w, h, impl Into<Arc<[u8]>>)`: the content
   is the cache key, no ids. (media)

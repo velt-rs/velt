@@ -3,9 +3,10 @@
 //! öffnen, und ein Zähler für `wake_ui()`.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use velt_ui::{Cx, Element, Theme};
+use velt_ui::{BaseColor, Cx, Element, Theme, ThemeMode};
 
 use crate::App;
 pub use crate::devtools_exec::{
@@ -17,9 +18,48 @@ pub struct AppParts {
     pub title: String,
     pub size: (f32, f32),
     pub min_size: (f32, f32),
-    pub theme: Option<Theme>,
+    pub theme: Option<StartTheme>,
     pub locale: Option<String>,
     pub view: Box<dyn FnMut(&mut Cx) -> Element>,
+}
+
+/// Start-Theme aus `App::theme` bzw. `App::theme_recipe`.
+#[derive(Clone)]
+pub struct StartTheme {
+    /// Theme für hell (`false`) und dunkel (`true`).
+    pub recipe: Rc<dyn Fn(bool) -> Theme>,
+    /// `App::theme(t)`: fester Modus (`t.dark`); `None` folgt dem System.
+    pub pinned_dark: Option<bool>,
+}
+
+impl StartTheme {
+    /// `App::theme(t)`: genau `t` für seinen Modus, im anderen das Standard-Theme.
+    pub fn fixed(t: Theme) -> StartTheme {
+        StartTheme {
+            recipe: Rc::new(move |dark| if dark == t.dark { t } else { Theme::shadcn(BaseColor::Zinc, dark) }),
+            pinned_dark: Some(t.dark),
+        }
+    }
+
+    /// `App::theme_recipe(f)`.
+    pub fn recipe(f: impl Fn(bool) -> Theme + 'static) -> StartTheme {
+        StartTheme { recipe: Rc::new(f), pinned_dark: None }
+    }
+}
+
+/// Start-Theme einrichten, bevor der erste Frame läuft (Fenster, headless und `velt::testing`).
+///
+/// Auch ein festes Theme wird als Rezept installiert – sonst baut der erste Hell/Dunkel-Abgleich
+/// mit dem System das Standard-Theme neu und überschreibt es. Es legt außerdem den Modus fest,
+/// damit das System-Erscheinungsbild es nicht umschaltet.
+pub fn apply_start_theme(theme: Option<&StartTheme>) {
+    let Some(theme) = theme else { return };
+    if let Some(dark) = theme.pinned_dark {
+        velt_ui::set_theme_mode(if dark { ThemeMode::Dark } else { ThemeMode::Light });
+    }
+    let recipe = theme.recipe.clone();
+    velt_ui::set_theme_recipe(move |dark| recipe(dark));
+    velt_ui::set_theme_instant(velt_ui::target_theme());
 }
 
 /// Zerlegt eine App in ihre Teile (Updater-Einstellungen fallen weg – Tests prüfen keine Updates).

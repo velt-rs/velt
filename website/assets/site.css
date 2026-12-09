@@ -5,15 +5,17 @@
    22 Inner pages · 23 Utilities · 24 Entrances and scroll motion · 25 Reduced motion and print */
 
 /* ---- 0. Brand: the one place that follows the logo -------------------------------------------------------
-   TODO(v0.2-final): confirm against the final logo (taken from brand/lockup-dark.svg: #3376fb, overlap #accdfc).
-   Everything else derives from these: links, focus rings, highlights, the hero field and the glow behind the product. */
+   The palette of the logo in brand/ (see brand/README.md, "Colours"). Everything else derives from these: links,
+   focus rings, highlights, the hero field and the glow behind the product.
+   Contrast (WCAG 2): Velt Blue is for graphics, not text. It has 4.0:1 on #09090b and 4.9:1 on #fff, enough for focus
+   rings, lines and icons (3:1), but only 4.2:1 on #ececef and 3.5:1 to 4.1:1 on the 14 % tint. Text takes the two
+   text colours; "at worst" is their lowest ratio on any surface of the theme, the tint included. */
 :root {
-  --brand: #3376fb;            /* the logo blue: fills, focus rings, lines, glows (4.9:1 on #09090b) */
-  --brand-2: #accdfc;          /* the logo's overlap tint: second light in the hero field */
-  --brand-deep: #173485;       /* the overlap tint on light grounds */
-  --brand-fill: #2a64e8;       /* brand fills that carry white text (5.1:1) */
-  --brand-text-dark: #8cb2ff;  /* brand-coloured text on dark grounds (9.4:1 on #09090b) */
-  --brand-text-light: #2459d6; /* brand-coloured text on light grounds (6.0:1 on #fff) */
+  --brand: #3260fe;            /* Velt Blue, the mark on light: fills, focus rings, lines, glows */
+  --brand-2: #7a9eff;          /* Blue Light, the mark on dark: second light in the hero field */
+  --brand-fill: #3260fe;       /* brand fills that carry white text (4.9:1) */
+  --brand-text-dark: #7a9eff;  /* brand text on dark grounds (7.7:1 on #09090b, 5.7:1 at worst) */
+  --brand-text-light: #234be8; /* brand text on light grounds, Velt Blue at L 0.50 (6.5:1 on #fff, 4.6:1 at worst) */
 }
 
 /* ---- 1. Tokens: Velt's own zinc theme, dark by default --------------------------------------------------- */
@@ -1402,7 +1404,7 @@ kbd {
   height: 14px;
   border-radius: 50%;
   background: var(--accent-soft) center / 10px no-repeat
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233376fb' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233260fe' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E");
   box-shadow: inset 0 0 0 1px var(--accent-line);
 }
 .checks b,
@@ -1898,7 +1900,7 @@ kbd {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239d9da8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z'/%3E%3Cpath d='M14 3v6h6M8 14h8M8 17h5'/%3E%3C/svg%3E");
 }
 .flow li:nth-child(2)::before {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233376fb' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z'/%3E%3Cpath d='M9 12l2 2 4-4'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233260fe' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z'/%3E%3Cpath d='M9 12l2 2 4-4'/%3E%3C/svg%3E");
 }
 .flow li:nth-child(3)::before {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239d9da8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h10M4 12h16M4 17h7'/%3E%3Cpath d='M17 4l3 3-3 3'/%3E%3C/svg%3E");

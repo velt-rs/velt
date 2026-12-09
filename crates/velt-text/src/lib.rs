@@ -8,6 +8,11 @@
 //! mit der farbigen Emoji-Schrift gesetzt (`emoji`). Feature `fallback-font` (Standard) bringt
 //! eine eingebaute Ersatzschrift für Systeme ohne passende Schrift mit.
 
+#![doc(
+    html_logo_url = "https://velt.edgarkessler.de/assets/brand/mark.svg",
+    html_favicon_url = "https://velt.edgarkessler.de/favicon.svg"
+)]
+
 mod emoji;
 mod families;
 

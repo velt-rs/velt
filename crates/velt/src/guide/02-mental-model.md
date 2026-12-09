@@ -60,7 +60,7 @@ let card_el = col()
 # let _ = card_el;
 ```
 
-- Containers: `col()`, `row()`, `stack()`, `grid(n)`, `scroll()`, `virtual_list(..)`.
+- Containers: `col()`, `row()`, `stack()`, `grid(n)`, `scroll()`, `scroll_x()`, `virtual_list(..)`.
 - Content: `text(..)`, `icon(..)`, `image_*(..)`, `canvas(..)` and all widgets (`button_primary`,
   `input`, `checkbox`, …) which are just functions returning styled elements.
 - `Element` is not `Clone`. To reuse a piece of UI, write a function that returns it.

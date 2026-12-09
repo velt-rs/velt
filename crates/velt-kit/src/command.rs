@@ -46,7 +46,9 @@ pub struct CommandItem {
 
 impl CommandItem {
     /// Befehl mit Beschriftung und Aktion.
-    pub fn new(label: &str, action: impl Fn() + 'static) -> Self {
+    #[track_caller]
+    pub fn new<R>(label: &str, action: impl Fn() -> R + 'static) -> Self {
+        velt_ui::check_handler_return::<R>();
         CommandItem {
             label: label.to_string(),
             keywords: Vec::new(),
@@ -54,7 +56,9 @@ impl CommandItem {
             icon: None,
             shortcut: None,
             disabled: false,
-            action: Rc::new(action),
+            action: Rc::new(move || {
+                action();
+            }),
         }
     }
     /// Gruppe (Überschrift); Einträge derselben Gruppe stehen zusammen.

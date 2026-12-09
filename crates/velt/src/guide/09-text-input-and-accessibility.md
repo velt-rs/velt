@@ -40,9 +40,10 @@ let composer = row()
 - `.secure()`: password field — shows dots; `--dump-tree` never contains the value.
 - `.multiline(rows)`: multi-line with at least `rows` lines, grows with its content
   (`textarea` does this for you).
-- These four only work on the field element itself (`input`, `text_input`, `textarea`,
-  `raw_input`). Wrappers like `search_input` and `form.field` return containers — react to
-  the signal there.
+- These four work on the field (`input`, `text_input`, `textarea`, `raw_input`) and on
+  elements that contain one (`search_input`, `form.field`, an `input_group`): there they go to
+  the first text field inside. On an element without a text field they do nothing, and debug
+  builds log a warning with the call site.
 
 Editing follows the platform's conventions: selection with mouse and Shift+arrows, double-click
 selects all, and IME composition (Japanese, Chinese, Korean) with the candidate window at the
@@ -89,9 +90,32 @@ let filter = row()
 - Modal portals (dialogs, sheets, every `viewport_portal(..)` unless you add `.modal(false)`)
   trap focus: opening one focuses its first text field, Tab stays inside, screen readers see
   only the modal, and focus returns to the previous element when it closes.
-- There is no API to move focus from code; outside modals the user focuses a field by
-  clicking or with Tab.
+- `.autofocus()` focuses an element when it appears: the element itself or the first
+  focusable one inside it (the text field of `search_input(..)`). It fires once per appearance, then
+  the user decides. Inside a dialog it picks that field instead of the first one.
+- `focus("test_id")` moves focus from code, e.g. in a click handler: on the next frame the
+  element with that `.test_id(..)` (or the first focusable element inside it) gets focus. An
+  unknown or hidden id changes nothing and logs a warning.
 - Escape in a text field gives up focus and passes the key on, so one Escape closes a dialog.
+
+```rust
+use velt::prelude::*;
+
+let query = Signal::new(String::new());
+let folder = Signal::new(String::from("Inbox"));
+let renaming = Signal::new(false);
+let toolbar = row()
+    .gap(8.0)
+    .child(input(query, "Search …").grow(1.0).test_id("search"))
+    .child(button_ghost("Clear").on_click(move |_| {
+        query.set(String::new());
+        focus("search"); // back into the field
+    }))
+    // appears after the click and takes the focus right away
+    .child_if(renaming.get(), || input(folder, "Folder name").autofocus())
+    .child(button_outline("Rename").on_click(move |_| renaming.set(true)));
+# let _ = toolbar;
+```
 
 ## Keyboard shortcuts
 
@@ -148,7 +172,9 @@ let root = col().full().on_key(move |k| {
 | `.on_pointer_move(\|e\| ..)` | pointer moves inside (charts, scrubbing) |
 | `.on_context_menu(\|e\| ..)` | right click; `e.pos` in window coordinates |
 
-`EventCx` also has `pos` (window), `rect` (the element on screen) and `modifiers`.
+`EventCx` also has `pos` (window), `rect` (the element on screen) and `modifiers`. Handlers
+may return a value, which is discarded, so `.on_click(|_| toast("Saved"))` works; a discarded
+`Result` logs a warning in debug builds — handle the error instead.
 `.opaque()` makes an element swallow pointer events so nothing below reacts;
 `.drag_window()` lets the user move the window by dragging the element (custom title bars).
 
@@ -190,6 +216,6 @@ let help = input(Signal::new(String::new()), "Email").aria_description("We never
 | `.tooltip(s)` | hover tooltip |
 
 Checklist: every icon-only control has an `aria_label`; custom toggles set `aria_checked`;
-dialogs use `dialog(..)` or a modal portal; nothing important is conveyed by color alone;
+dialogs use `Dialog` or a modal portal; nothing important is conveyed by color alone;
 everything clickable is reachable with Tab. Roles, labels and checked/selected states also
 appear in `--dump-tree`, so agents can verify them headless.

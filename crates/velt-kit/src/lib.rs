@@ -8,7 +8,7 @@
 //! komplett auf Design-Tokens (`theme()`) und denselben Feder-Mikrointeraktionen wie
 //! das Basis-Kit in [`velt_ui::widgets`]:
 //!
-//! - **Feedback:** [`toast`] / [`toaster`] (Sonner-Stapel), [`empty_state`], [`progress_circle`],
+//! - **Feedback:** [`toast`] (Sonner-Stapel, erscheint von selbst), [`empty_state`], [`progress_circle`],
 //!   [`avatar_group`], [`drop_zone`]
 //! - **Menüs:** [`context_menu`], [`dropdown_menu`], [`menubar`] mit Tastatur-Navigation,
 //!   Befehlspalette [`command`] / [`command_dialog`]
@@ -22,15 +22,18 @@
 //!   [`navigation_menu`], [`sidebar`]
 //! - **Layout:** [`resizable_h`] / [`resizable_v`], [`carousel`], [`collapsible`], [`item`],
 //!   [`toolbar`], [`status_bar`]
-//! - **Overlays:** [`sheet`], [`drawer`], [`hover_card`], [`alert_dialog`]
+//! - **Overlays:** [`Sheet`] (auch als [`Sheet::drawer`]), [`hover_card`], [`alert_dialog`]
 //!
 //! ```ignore
 //! use velt::prelude::*;
 //!
-//! stack().full()
-//!     .child(button_primary("Speichern").on_click(|_| { toast_success("Gespeichert"); }))
-//!     .child(toaster()) // einmal an der Wurzel
+//! button_primary("Speichern").on_click(|_| toast_success("Gespeichert"))
 //! ```
+
+#![doc(
+    html_logo_url = "https://velt.edgarkessler.de/assets/brand/mark.svg",
+    html_favicon_url = "https://velt.edgarkessler.de/favicon.svg"
+)]
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -85,16 +88,20 @@ pub use inputs::{
 pub use menu::{MenuEntry, context_menu, context_menu_at, dropdown_menu, dropdown_menu_with};
 pub use nav::{TreeNode, breadcrumb, pagination, steps, steps_detailed, tree_view};
 pub use otp::{InputOtp, input_otp};
-pub use overlays::{SheetSide, drawer, hover_card, sheet, sheet_with_size};
+pub use overlays::{Sheet, SheetSide, hover_card};
+#[allow(deprecated)]
+pub use overlays::{drawer, sheet, sheet_with_size};
 pub use pickers::{calendar, combobox, date_picker};
 pub use property_grid::PropertyGrid;
 pub use resizable::{Pane, Resizable, resizable_h, resizable_v};
 pub use sidebar::{Item, Sidebar, SidebarItem, item, sidebar, sidebar_trigger};
 pub use sliders::{slider_range, slider_with};
 pub use time::{Time, TimePicker, time_picker};
+#[allow(deprecated)]
+pub use toast::toaster;
 pub use toast::{
     Toast, ToastId, ToastKind, dismiss_all_toasts, dismiss_toast, toast, toast_error, toast_info, toast_loading,
-    toast_success, toast_warning, toaster, update_toast,
+    toast_success, toast_warning, update_toast,
 };
 
 /// Rückruf ohne Argumente (Menüpunkt, Toast-Aktion …).

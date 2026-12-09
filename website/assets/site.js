@@ -389,8 +389,8 @@ void main(){
       const cs = getComputedStyle(root);
       const light = currentTheme() === 'light';
       gl.uniform3fv(U.uLine, light ? [0.05, 0.06, 0.1] : [0.86, 0.9, 1.0]);
-      gl.uniform3fv(U.uBrand, hex(cs.getPropertyValue('--brand'), '3376fb'));
-      gl.uniform3fv(U.uBrand2, hex(cs.getPropertyValue(light ? '--brand' : '--brand-2'), 'accdfc'));
+      gl.uniform3fv(U.uBrand, hex(cs.getPropertyValue('--brand'), '3260fe'));
+      gl.uniform3fv(U.uBrand2, hex(cs.getPropertyValue(light ? '--brand' : '--brand-2'), '7a9eff'));
       gl.uniform1f(U.uAmt, parseFloat(cs.getPropertyValue('--field-intensity')) || 1);
     }
 

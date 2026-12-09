@@ -163,64 +163,73 @@ pub fn kit_page() -> Element {
                 ),
         )
         // Modale Panels (Portale) – hängen nur im Baum, sichtbar wenn offen.
-        .child(sheet(
-            sheet_open,
-            SheetSide::Right,
-            &t!("kit.edit_project"),
-            &t!("kit.edit_project_desc"),
-            col()
-                .gap(14.0)
-                .child(field("Name", input(name, "Projektname").w_full()))
-                .child(field(&t!("kit.contact"), input(mail, "name@firma.de").w_full()))
-                // Portal im Portal: die Liste der Combobox liegt über dem Sheet.
-                .child(field(
-                    "Framework",
-                    combobox(&FRAMEWORKS, fw, &t!("kit.choose_framework")).test_id("sheet-combobox"),
-                ))
-                .child(field(
-                    &t!("kit.visibility"),
-                    radio_group(&[&t!("kit.private"), &t!("kit.team"), &t!("kit.public")], visibility),
-                ))
-                .child(checkbox(public, &t!("kit.show_in_search"))),
-            card_footer().child(button_outline("Abbrechen").on_click(move |_| sheet_open.set(false))).child(
-                button_primary("Speichern").on_click(move |_| {
-                    sheet_open.set(false);
-                    toast_success(t!("kit.project_saved"));
-                }),
-            ),
-        ))
-        .child(sheet_with_size(
-            left_open,
-            SheetSide::Left,
-            320.0,
-            &t!("kit.filter"),
-            &t!("kit.filter_desc"),
-            col().gap(12.0).child(checkbox(show_grid, &t!("kit.only_active"))).child(field(
-                &t!("kit.sort_by"),
-                toggle_group(&[&t!("common.name"), &t!("kit.date"), &t!("kit.size")], align),
-            )),
-            card_footer().child(button_primary(&t!("kit.apply")).on_click(move |_| left_open.set(false))),
-        ))
-        .child(drawer(
-            drawer_open,
-            &t!("kit.daily_goal"),
-            &t!("kit.daily_goal_desc"),
-            col()
-                .w_full()
-                .gap(10.0)
-                .items_center()
-                .child(text(format!("{} h", hours(goal.get()))).font_size(40.0).bold().tabular().tracking(-0.03))
-                .child(number_input(goal, 1.0, 12.0, 0.5))
-                .child(caption(t!("kit.recommended"))),
-            row()
-                .w_full()
-                .gap(8.0)
-                .child(button_outline("Abbrechen").grow(1.0).on_click(move |_| drawer_open.set(false)))
-                .child(button_primary(&t!("kit.set_goal")).grow(1.0).on_click(move |_| {
-                    drawer_open.set(false);
-                    toast_success(t!("kit.goal_set", hours = hours(goal.get())));
-                })),
-        ))
+        .child(
+            Sheet::new(sheet_open)
+                .title(&t!("kit.edit_project"))
+                .description(&t!("kit.edit_project_desc"))
+                .child(
+                    col()
+                        .gap(14.0)
+                        .child(field("Name", input(name, "Projektname").w_full()))
+                        .child(field(&t!("kit.contact"), input(mail, "name@firma.de").w_full()))
+                        // Portal im Portal: die Liste der Combobox liegt über dem Sheet.
+                        .child(field(
+                            "Framework",
+                            combobox(&FRAMEWORKS, fw, &t!("kit.choose_framework")).test_id("sheet-combobox"),
+                        ))
+                        .child(field(
+                            &t!("kit.visibility"),
+                            radio_group(&[&t!("kit.private"), &t!("kit.team"), &t!("kit.public")], visibility),
+                        ))
+                        .child(checkbox(public, &t!("kit.show_in_search"))),
+                )
+                .footer(
+                    card_footer().child(button_outline("Abbrechen").on_click(move |_| sheet_open.set(false))).child(
+                        button_primary("Speichern").on_click(move |_| {
+                            sheet_open.set(false);
+                            toast_success(t!("kit.project_saved"));
+                        }),
+                    ),
+                ),
+        )
+        .child(
+            Sheet::new(left_open)
+                .side(SheetSide::Left)
+                .width(320.0)
+                .title(&t!("kit.filter"))
+                .description(&t!("kit.filter_desc"))
+                .child(col().gap(12.0).child(checkbox(show_grid, &t!("kit.only_active"))).child(field(
+                    &t!("kit.sort_by"),
+                    toggle_group(&[&t!("common.name"), &t!("kit.date"), &t!("kit.size")], align),
+                )))
+                .footer(card_footer().child(button_primary(&t!("kit.apply")).on_click(move |_| left_open.set(false)))),
+        )
+        .child(
+            Sheet::drawer(drawer_open)
+                .title(&t!("kit.daily_goal"))
+                .description(&t!("kit.daily_goal_desc"))
+                .child(
+                    col()
+                        .w_full()
+                        .gap(10.0)
+                        .items_center()
+                        .child(
+                            text(format!("{} h", hours(goal.get()))).font_size(40.0).bold().tabular().tracking(-0.03),
+                        )
+                        .child(number_input(goal, 1.0, 12.0, 0.5))
+                        .child(caption(t!("kit.recommended"))),
+                )
+                .footer(
+                    row()
+                        .w_full()
+                        .gap(8.0)
+                        .child(button_outline("Abbrechen").grow(1.0).on_click(move |_| drawer_open.set(false)))
+                        .child(button_primary(&t!("kit.set_goal")).grow(1.0).on_click(move |_| {
+                            drawer_open.set(false);
+                            toast_success(t!("kit.goal_set", hours = hours(goal.get())));
+                        })),
+                ),
+        )
         .map(|c| c.color(t.foreground))
 }
 

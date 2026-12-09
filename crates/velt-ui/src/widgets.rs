@@ -292,10 +292,18 @@ pub fn icon_button_outline(ic: Icon) -> Element {
 
 // ------------------------------------------------------------------ Eingaben (shadcn-Stil)
 
+/// `"true"`/`"false"` für `.on_change(..)` an Schaltern.
+pub(crate) fn bool_text(b: bool) -> &'static str {
+    if b { "true" } else { "false" }
+}
+
 /// shadcn Switch – kompakt (38×22), hoher Kontrast, Knopf federt per Layout-Animation.
+/// `.on_change(|v| ..)` bekommt `"true"`/`"false"`.
 pub fn toggle(on: Signal<bool>) -> Element {
     let t = theme();
     let v = on.get();
+    let changed = ChangeSlot::new();
+    let ch = changed.clone();
     let track_off = t.switch_track();
     let knob = if v { t.primary_foreground } else { Color::WHITE };
     let knob_shadow = [Shadow::new(Color::rgba(0.0, 0.0, 0.0, 0.22), 0.0, 1.0, 3.0, 0.0), Shadow::NONE];
@@ -307,7 +315,11 @@ pub fn toggle(on: Signal<bool>) -> Element {
         .justify(if v { Justify::End } else { Justify::Start })
         .transition(Spring::SNAPPY)
         .active(|v| v.scale(0.95))
-        .on_click(move |_| on.toggle())
+        .on_click(move |_| {
+            on.toggle();
+            ch.emit(bool_text(on.get()));
+        })
+        .change_slot(&changed)
         .role(crate::a11y::Role::Switch)
         .aria_checked(v)
         .focused(move |v| v.ring(2.0, t.ring.fade(0.45)))
@@ -321,15 +333,22 @@ pub fn switch(on: Signal<bool>) -> Element {
     toggle(on)
 }
 
-/// shadcn Checkbox (16×16, scharfe Kante, Vektor-Häkchen).
+/// shadcn Checkbox (16×16, scharfe Kante, Vektor-Häkchen). `.on_change(|v| ..)` bekommt
+/// `"true"`/`"false"`.
 pub fn checkbox(checked: Signal<bool>, lbl: &str) -> Element {
     let t = theme();
     let v = checked.get();
     let ring = t.ring;
+    let changed = ChangeSlot::new();
+    let ch = changed.clone();
     row()
         .gap(9.0)
         .cursor(Cursor::Pointer)
-        .on_click(move |_| checked.toggle())
+        .on_click(move |_| {
+            checked.toggle();
+            ch.emit(bool_text(checked.get()));
+        })
+        .change_slot(&changed)
         .role(crate::a11y::Role::CheckBox)
         .aria_checked(v)
         .focused(move |v| v.ring(2.0, ring.fade(0.45)))
@@ -354,11 +373,14 @@ pub fn checkbox(checked: Signal<bool>, lbl: &str) -> Element {
         .child(text(lbl).font_size(13.0).color(t.foreground))
 }
 
-/// shadcn Slider (0..1) mit sauberer Spur und gerahmtem Thumb.
+/// shadcn Slider (0..1) mit sauberer Spur und gerahmtem Thumb. `.on_change(|v| ..)` bekommt
+/// den neuen Wert als Zahl (`"0.25"`).
 pub fn slider(value: Signal<f32>) -> Element {
     let t = theme();
     let v = value.get().clamp(0.0, 1.0);
     const K: f32 = 16.0;
+    let changed = ChangeSlot::new();
+    let ch = changed.clone();
     stack()
         .h(22.0)
         .w_full()
@@ -367,9 +389,13 @@ pub fn slider(value: Signal<f32>) -> Element {
         .aria_range(v, 0.0, 1.0)
         .aria_value(format!("{:.0} %", v * 100.0))
         .on_drag(move |e| {
-            let x = (e.local.x - K * 0.5) / (e.rect.w - K).max(1.0);
-            value.set(x.clamp(0.0, 1.0));
+            let x = ((e.local.x - K * 0.5) / (e.rect.w - K).max(1.0)).clamp(0.0, 1.0);
+            if value.get() != x {
+                value.set(x);
+                ch.emit(&x.to_string());
+            }
         })
+        .change_slot(&changed)
         .child(row().w_full().px(K * 0.5).child(div().h(5.0).w_full().rounded_full().bg(t.muted)))
         .child(
             row()
@@ -409,14 +435,21 @@ pub fn segmented(options: &[&str], selected: Signal<usize>) -> Element {
             .shadows(t.shadow_xs())
             .animate_layout(Spring::new(0.28, 0.84)),
     );
+    let changed = ChangeSlot::new();
     let labels = row().h_full().children(options.iter().enumerate().map(|(i, o)| {
         let active = i == sel;
+        let (ch, label) = (changed.clone(), o.to_string());
         stack()
             .w(cell_w)
             .h_full()
             .center()
             .cursor(Cursor::Pointer)
-            .on_click(move |_| selected.set(i))
+            .on_click(move |_| {
+                if selected.get() != i {
+                    selected.set(i);
+                    ch.emit(&label);
+                }
+            })
             .role(crate::a11y::Role::Tab)
             .aria_selected(active)
             .child(text(*o).font_size(12.5).medium().nowrap().color(if active {
@@ -432,6 +465,7 @@ pub fn segmented(options: &[&str], selected: Signal<usize>) -> Element {
         .squircle(t.radius_md().max(7.0))
         .bg(t.muted)
         .role(crate::a11y::Role::TabList)
+        .change_slot(&changed)
         .child(indicator.aria_hidden())
         .child(labels)
 }
@@ -822,9 +856,28 @@ pub fn menu_item(ic: Option<Icon>, lbl: &str, shortcut: Option<&str>) -> Element
         .child_opt(shortcut.map(kbd))
 }
 
-/// Verankertes Popover / Dropdown-Menü über `anchored_portal`.
+/// Verankertes Popover: ein Klick auf den Auslöser öffnet und schließt es, ein Klick daneben
+/// oder Escape schließt es. Aus dem Inhalt heraus schließt `open.set(false)`.
+///
+/// Hat der Auslöser schon ein `on_click`, läuft es zuerst; schaltet es `open` selbst um, bleibt
+/// es bei diesem einen Wechsel.
 pub fn popover(open: Signal<bool>, trigger: Element, placement: Placement, content: Element) -> Element {
     let t = theme();
+    let is_open = open.get();
+    let own_click = trigger.extra.as_ref().and_then(|x| x.handlers.click.clone());
+    let trigger = trigger.aria_expanded(is_open).on_click(move |e| {
+        let was = open.get();
+        if let Some(f) = &own_click {
+            f(e);
+        }
+        if open.get() == was {
+            open.set(!was);
+        }
+    });
+    let wrap = stack().name("Popover").child(trigger);
+    if !is_open {
+        return wrap;
+    }
     let panel = col()
         .p(5.0)
         .gap(2.0)
@@ -835,12 +888,197 @@ pub fn popover(open: Signal<bool>, trigger: Element, placement: Placement, conte
         .shadows(t.shadow_lg())
         .opaque()
         .enter(Enter { opacity: 0.0, scale: 0.96, offset: Point::new(0.0, 4.0) })
+        .on_key(move |k| {
+            let esc = k.key == Key::Escape;
+            if esc {
+                open.set(false);
+            }
+            esc
+        })
         .child(content);
-    stack().child(trigger).child_if(open.get(), || anchored_portal(placement, 6.0, panel))
+    wrap.child(dismiss_layer(open)).child(anchored_portal(placement, 6.0, panel))
 }
 
-/// shadcn Dialog mit konfigurierbarer Breite – sanfter Backdrop-Scrim, erhabene Fläche,
-/// seidiger Hell/Dunkel-Wechsel, ESC- & Klick-Schließen.
+/// Unsichtbare Fläche über dem ganzen Fenster, unter einem Overlay: ein Klick (auch rechts)
+/// daneben schließt es. Muss **vor** dem Overlay-Portal eingehängt werden. Ohne Fokus-Falle.
+pub(crate) fn dismiss_layer(open: Signal<bool>) -> Element {
+    viewport_portal(
+        div()
+            .full()
+            .opaque()
+            .cursor(Cursor::Default)
+            .on_press(move |_| open.set(false))
+            .on_context_menu(move |_| open.set(false))
+            .name("DismissLayer"),
+    )
+    .modal(false)
+}
+
+/// shadcn Dialog: zentriert über einem Scrim, schließt mit Esc, Klick daneben und ×.
+/// Fehlende Teile (Beschreibung, Inhalt, Fußzeile) bleiben einfach weg.
+///
+/// ```ignore
+/// Dialog::new(open)
+///     .title("Neues Projekt")
+///     .description("Gib ihm einen Namen.")
+///     .child(input(name, "Name"))
+///     .footer(button_outline("Abbrechen").on_click(move |_| open.set(false)))
+///     .footer(button_primary("Anlegen").on_click(move |_| create()))
+/// ```
+#[must_use = "ein Dialog erscheint erst als Kind: `.child(Dialog::new(open)…)`"]
+pub struct Dialog {
+    open: Signal<bool>,
+    width: f32,
+    title: String,
+    description: String,
+    content: Vec<Element>,
+    footer: Vec<Element>,
+    /// Alte Funktionen `dialog(..)`: Fußzeile genau so, wie übergeben.
+    footer_raw: Option<Element>,
+}
+
+impl Dialog {
+    /// Dialog, der zu sehen ist, solange `open` wahr ist.
+    pub fn new(open: Signal<bool>) -> Dialog {
+        Dialog {
+            open,
+            width: 460.0,
+            title: String::new(),
+            description: String::new(),
+            content: Vec::new(),
+            footer: Vec::new(),
+            footer_raw: None,
+        }
+    }
+
+    /// Überschrift (mit `velt dev` live änderbar).
+    #[track_caller]
+    pub fn title(mut self, title: &str) -> Self {
+        let p = hot::str_at(Location::caller(), "title", 0);
+        self.title = p.as_deref().unwrap_or(title).to_string();
+        self
+    }
+
+    /// Gedämpfte Zeile unter der Überschrift.
+    pub fn description(mut self, description: &str) -> Self {
+        self.description = description.to_string();
+        self
+    }
+
+    /// Breite in pt (Standard 460).
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// Inhalt unter der Überschrift; mehrfach aufrufen für mehrere Elemente untereinander.
+    pub fn child(mut self, el: impl Into<Element>) -> Self {
+        self.content.push(el.into());
+        self
+    }
+
+    /// Mehrere Inhalts-Elemente auf einmal.
+    pub fn children<I, E>(mut self, iter: I) -> Self
+    where
+        I: IntoIterator<Item = E>,
+        E: Into<Element>,
+    {
+        self.content.extend(iter.into_iter().map(Into::into));
+        self
+    }
+
+    /// Unten rechts, meist Buttons; mehrfach aufrufen für mehrere nebeneinander.
+    pub fn footer(mut self, el: impl Into<Element>) -> Self {
+        self.footer.push(el.into());
+        self
+    }
+
+    /// Für die alten Funktionen: Teile genau so übernehmen wie bisher.
+    fn legacy(
+        open: Signal<bool>,
+        width: f32,
+        title: &str,
+        description: &str,
+        content: Element,
+        footer: Element,
+    ) -> Self {
+        let mut d = Dialog::new(open).width(width).description(description).child(content);
+        d.title = title.to_string();
+        d.footer_raw = Some(footer);
+        d
+    }
+}
+
+impl From<Dialog> for Element {
+    fn from(d: Dialog) -> Element {
+        let open = d.open;
+        if !open.get() {
+            return div().hidden(true);
+        }
+        let t = theme();
+        let header = col()
+            .gap(3.0)
+            .grow(1.0)
+            .child(text(d.title.as_str()).font_size(15.0).semibold().tracking(-0.015).color(t.card_foreground))
+            .child_if(!d.description.is_empty(), || {
+                text(d.description.as_str()).font_size(12.5).line_height(1.45).color(t.muted_foreground)
+            });
+        let footer = match d.footer_raw {
+            Some(f) => Some(f),
+            None if d.footer.is_empty() => None,
+            None => Some(row().w_full().justify_end().gap(8.0).children(d.footer)),
+        };
+        let box_el = col()
+            .w(d.width)
+            .p(22.0)
+            .gap(16.0)
+            .bg(t.popover)
+            .color(t.popover_foreground)
+            .squircle(t.radius_xl() + 2.0)
+            .hairline(t.elevated_border())
+            .shadows(t.shadow_2xl())
+            .opaque()
+            .role(crate::a11y::Role::Dialog)
+            .aria_label(d.title.as_str())
+            .aria_description(d.description.as_str())
+            .enter(Enter { opacity: 0.0, scale: 0.96, offset: Point::new(0.0, 10.0) })
+            .child(
+                row().justify_between().items_start().gap(12.0).child(header).child(
+                    icon_button_vec(Icon::X)
+                        .size(28.0, 28.0)
+                        .aria_label(crate::i18n::tr_or("widget.close", "Schließen"))
+                        .on_click(move |_| open.set(false)),
+                ),
+            )
+            .children(d.content)
+            .child_opt(footer);
+
+        viewport_portal(
+            stack()
+                .full()
+                .glass(t.overlay)
+                .center()
+                .opaque()
+                .on_click(move |_| open.set(false))
+                .no_focus()
+                .on_key(move |k| {
+                    if k.key == Key::Escape {
+                        open.set(false);
+                        return true;
+                    }
+                    false
+                })
+                .enter(Enter::FADE)
+                .child(box_el),
+        )
+    }
+}
+
+/// Alter Dialog mit Breite und festen Teilen.
+#[deprecated(
+    since = "0.2.0",
+    note = "Dialog::new(open).width(..).title(..).description(..).child(..).footer(..) – leere Teile einfach weglassen"
+)]
 #[track_caller]
 pub fn dialog_with_width(
     open: Signal<bool>,
@@ -854,69 +1092,28 @@ pub fn dialog_with_width(
     let width = hot::f32_at(loc, "dialog_with_width", 1, width);
     let pt = hot::str_at(loc, "dialog_with_width", 2);
     let pd = hot::str_at(loc, "dialog_with_width", 3);
-    let title_text = pt.as_deref().unwrap_or(title_text);
-    let description = pd.as_deref().unwrap_or(description);
-    if !open.get() {
-        return div().hidden(true);
-    }
-    let t = theme();
-    let box_el = col()
-        .w(width)
-        .p(22.0)
-        .gap(16.0)
-        .bg(t.popover)
-        .color(t.popover_foreground)
-        .squircle(t.radius_xl() + 2.0)
-        .hairline(t.elevated_border())
-        .shadows(t.shadow_2xl())
-        .opaque()
-        .role(crate::a11y::Role::Dialog)
-        .aria_label(title_text)
-        .aria_description(description)
-        .enter(Enter { opacity: 0.0, scale: 0.96, offset: Point::new(0.0, 10.0) })
-        .child(
-            row()
-                .justify_between()
-                .items_start()
-                .gap(12.0)
-                .child(card_header(title_text, description).grow(1.0))
-                .child(
-                    icon_button_vec(Icon::X)
-                        .size(28.0, 28.0)
-                        .aria_label(crate::i18n::tr_or("widget.close", "Schließen"))
-                        .on_click(move |_| open.set(false)),
-                ),
-        )
-        .child(content)
-        .child(footer);
-
-    viewport_portal(
-        stack()
-            .full()
-            .glass(t.overlay)
-            .center()
-            .opaque()
-            .on_click(move |_| open.set(false))
-            .no_focus()
-            .on_key(move |k| {
-                if k.key == Key::Escape {
-                    open.set(false);
-                    return true;
-                }
-                false
-            })
-            .enter(Enter::FADE)
-            .child(box_el),
+    Dialog::legacy(
+        open,
+        width,
+        pt.as_deref().unwrap_or(title_text),
+        pd.as_deref().unwrap_or(description),
+        content,
+        footer,
     )
+    .into()
 }
 
-/// shadcn Dialog über `viewport_portal` (zentriert, Backdrop, ESC- & Klick-Schließen).
+/// Alter Dialog mit festen Teilen.
+#[deprecated(
+    since = "0.2.0",
+    note = "Dialog::new(open).title(..).description(..).child(..).footer(..) – leere Teile einfach weglassen"
+)]
 #[track_caller]
 pub fn dialog(open: Signal<bool>, title_text: &str, description: &str, content: Element, footer: Element) -> Element {
     let loc = Location::caller();
     let pt = hot::str_at(loc, "dialog", 1);
     let pd = hot::str_at(loc, "dialog", 2);
-    dialog_with_width(
+    Dialog::legacy(
         open,
         460.0,
         pt.as_deref().unwrap_or(title_text),
@@ -924,6 +1121,7 @@ pub fn dialog(open: Signal<bool>, title_text: &str, description: &str, content: 
         content,
         footer,
     )
+    .into()
 }
 
 /// 3-Wege-Umschalter für natives Hell / Dunkel / System (`Auto | Hell | Dunkel`)
@@ -1227,13 +1425,73 @@ pub fn split_v(bottom_height: Signal<f32>, min_bottom: f32, max_bottom: f32, top
     col().full().items_stretch().child(top.grow(1.0).w_full()).child(handle).child(bottom.h(bh).w_full())
 }
 
-/// Eigenständiges shadcn Select-Dropdown (Zustand per `use_state`, Portal-Overlay).
+mod sealed {
+    pub trait Sealed {}
+    impl Sealed for velt_core::Signal<usize> {}
+    impl Sealed for velt_core::Signal<Option<usize>> {}
+}
+
+/// Die Auswahl von [`select`] und `combobox` (velt-kit): ein `Signal<usize>` hat immer eine
+/// Option gewählt, ein `Signal<Option<usize>>` darf leer sein (`None` zeigt den Platzhalter,
+/// in `combobox` hebt erneutes Wählen die Auswahl auf). Nur für diese beiden Typen.
+pub trait SelectedIndex: Copy + 'static + sealed::Sealed {
+    /// Gewählter Index wie gespeichert; `None` = nichts gewählt.
+    fn selected_index(&self) -> Option<usize>;
+    /// Wählt `index`; `None` leert ein `Signal<Option<usize>>`, ein `Signal<usize>` bleibt dann,
+    /// wie es ist.
+    fn set_selected_index(&self, index: Option<usize>);
+    /// `true` für `Signal<Option<usize>>`: die Auswahl darf leer sein.
+    fn can_clear(&self) -> bool;
+    /// Gewählter Index unter `len` Optionen: ein `Signal<usize>` außerhalb zeigt die letzte
+    /// Option, eine leere oder zu große `Option`-Auswahl nichts.
+    fn index_among(&self, len: usize) -> Option<usize> {
+        match self.selected_index() {
+            Some(i) if i < len => Some(i),
+            Some(_) if !self.can_clear() => len.checked_sub(1),
+            _ => None,
+        }
+    }
+}
+
+impl SelectedIndex for Signal<usize> {
+    fn selected_index(&self) -> Option<usize> {
+        Some(self.get())
+    }
+    fn set_selected_index(&self, index: Option<usize>) {
+        if let Some(i) = index {
+            self.set(i);
+        }
+    }
+    fn can_clear(&self) -> bool {
+        false
+    }
+}
+
+impl SelectedIndex for Signal<Option<usize>> {
+    fn selected_index(&self) -> Option<usize> {
+        self.get()
+    }
+    fn set_selected_index(&self, index: Option<usize>) {
+        self.set(index);
+    }
+    fn can_clear(&self) -> bool {
+        true
+    }
+}
+
+/// Eigenständiges shadcn Select-Dropdown (Offen-Zustand per `use_state`, Portal-Overlay).
+/// `selected`: `Signal<usize>` (immer eine Option gewählt) oder `Signal<Option<usize>>` (startet
+/// leer, `None` zeigt gedämpft „Auswählen …“) – siehe [`SelectedIndex`]. `.on_change(|label| ..)`
+/// bekommt die Beschriftung der gewählten Option.
 #[track_caller]
-pub fn select(options: &[&str], selected: Signal<usize>) -> Element {
+pub fn select(options: &[&str], selected: impl SelectedIndex) -> Element {
     let open = crate::component::use_state(|| false);
     let t = theme();
-    let cur = selected.get().min(options.len().saturating_sub(1));
-    let current_label = options.get(cur).copied().unwrap_or("");
+    let cur = selected.index_among(options.len());
+    let current = match cur.and_then(|i| options.get(i)) {
+        Some(label) => text(*label),
+        None => text(crate::i18n::tr_or("widget.select", "Auswählen …")).color(t.muted_foreground),
+    };
     let bg = t.surface_control();
     let hover = t.accent;
 
@@ -1252,13 +1510,15 @@ pub fn select(options: &[&str], selected: Signal<usize>) -> Element {
         .transition(Spring::SNAPPY)
         .hover(move |v| v.bg(hover))
         .on_click(move |_| open.toggle())
-        .child(text(current_label).font_size(13.0).nowrap())
+        .child(current.font_size(13.0).nowrap())
         .child(icon(Icon::ChevronDown).icon_size(13.5).color(t.muted_foreground));
 
+    let changed = ChangeSlot::new();
     let items: Vec<String> = options.iter().map(|s| (*s).to_string()).collect();
     let list = col().min_w(160.0).children(items.into_iter().enumerate().map(|(i, lbl)| {
-        let is_sel = i == cur;
+        let is_sel = cur == Some(i);
         let h_bg = t.accent;
+        let (ch, label) = (changed.clone(), lbl.clone());
         row()
             .h(30.0)
             .w_full()
@@ -1270,20 +1530,29 @@ pub fn select(options: &[&str], selected: Signal<usize>) -> Element {
             .hover(move |v| v.bg(h_bg))
             .cursor(Cursor::Pointer)
             .on_click(move |_| {
-                selected.set(i);
                 open.set(false);
+                if selected.selected_index() != Some(i) {
+                    selected.set_selected_index(Some(i));
+                    ch.emit(&label);
+                }
             })
             .child(text(lbl).font_size(12.5).grow(1.0).nowrap())
             .child_if(is_sel, || icon(Icon::Check).icon_size(13.0).color(t.foreground))
     }));
 
-    popover(open, trigger, Placement::BottomStart, list)
+    popover(open, trigger, Placement::BottomStart, list).change_slot(&changed)
 }
 
-/// Aufklappbares shadcn Accordion (Zustand per `use_state`).
+/// Aufklappbares shadcn Accordion (Zustand per `use_state`). Von außen steuern:
+/// [`accordion_with`].
 #[track_caller]
 pub fn accordion(title_text: &str, content: Element) -> Element {
-    let open = crate::component::use_state(|| false);
+    accordion_with(crate::component::use_state(|| false), title_text, content)
+}
+
+/// Accordion mit eigenem Offen-Zustand – zum Vorbelegen, „alle aufklappen“ oder damit immer nur
+/// eines offen ist.
+pub fn accordion_with(open: Signal<bool>, title_text: &str, content: Element) -> Element {
     let t = theme();
     let is_open = open.get();
     let hover = t.accent.fade(0.5);

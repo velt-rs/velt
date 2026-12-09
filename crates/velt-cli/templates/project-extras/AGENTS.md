@@ -82,8 +82,8 @@ MCP clients get the same as tools: `.mcp.json` starts `velt mcp` (`velt_build`, 
 15. Colors come from the theme so dark mode works: `let t = theme();` then `t.primary`,
     `t.card`, `t.muted_foreground`, `t.border`. Don't hard-code colors.
 16. `.tw("flex items-center gap-2 p-4 rounded-lg bg-card border")` supports a documented
-    subset of Tailwind; unknown classes are silently ignored (`velt docs layout` has the full
-    table). Runtime-built classes: `.tw_dyn(&classes)`.
+    subset of Tailwind (`velt docs layout` has the full table); unknown classes are ignored and
+    debug builds log `velt tw: …` with a suggestion. It takes any string: `.tw(format!("gap-{n}"))`.
 17. Round corners with `.radius(r)`, `.squircle(r)` or `.rounded_full()` — `.rounded()` selects
     the rounded *font*.
 18. On macOS the content reaches under the title bar: begin the root (or the sidebar) with
@@ -92,15 +92,18 @@ MCP clients get the same as tools: `.mcp.json` starts `velt mcp` (`velt_build`, 
 **Widgets**
 
 19. Use the built-in widgets before writing your own: `button_primary`, `input`, `select`,
-    `switch`, `dialog`, `sheet`, `dropdown_menu`, `combobox`, `date_picker`, `toast_success` …
+    `switch`, `Dialog`, `Sheet`, `dropdown_menu`, `combobox`, `date_picker`, `toast_success` …
     Ready-made screens and components: `velt list`, then `velt add <package>`.
 20. Widget labels take `&str` (`button(&label)`); text helpers take `String`, `&str` or a
     signal (`text(count)`).
-21. Mount `toaster()` once at the root, otherwise toasts never show.
+21. Toasts (`toast_success(..)` …) show up on their own; there is no `toaster()` to mount.
 22. Dialogs and sheets are driven by an `open: Signal<bool>`; close them by setting it to
     `false`. A modal focuses its first text field when it opens.
-23. `.on_submit(..)` and `.on_change(..)` work on `input`/`textarea` elements only, not on
-    wrappers like `search_input` or `form.field`.
+23. `.on_submit(..)`, `.on_change(..)`, `.secure()` and `.multiline(..)` work on text fields
+    and on wrappers that contain one (`search_input`, `form.field`); elsewhere they do nothing
+    (debug builds log a warning). `.on_change(|value| ..)` also works on `switch`, `checkbox`,
+    `slider`, `select`, `tabs`, `segmented`, `radio_group`, `toggle_group` and `combobox`:
+    `value` is text (label, `"true"`/`"false"`, number); the signal already holds the new value.
 24. Shortcuts: one `.on_key(|k| ..)` on the root; use `k.modifiers.primary()` (⌘ on macOS,
     Ctrl elsewhere) and return `true` only for keys you handled.
 

@@ -111,6 +111,9 @@ thread_local! {
     static ACTIONS: RefCell<Vec<WindowAction>> = const { RefCell::new(Vec::new()) };
     static TOGGLE_INSPECTOR: Cell<bool> = const { Cell::new(false) };
     static WINDOW_METRICS: Cell<WindowMetrics> = Cell::new(WindowMetrics::default());
+    static FOCUS_REQUEST: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// Ebenen über jeder App (`add_root_layer`).
+    static ROOT_LAYERS: RefCell<Vec<(&'static str, LayerFn)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Aktuelle Fenster-Metriken (SafeArea, Traffic-Lights, Eckenradius, Fokus, Vollbild).
@@ -133,6 +136,47 @@ pub fn set_timeout(after: Duration, f: impl FnOnce() + 'static) {
 /// Nächsten Frame anfordern (ohne Rebuild).
 pub fn request_frame() {
     WANT_FRAME.with(|w| w.set(true));
+}
+
+/// Tastaturfokus auf das Element mit dieser `.test_id(..)` legen – im nächsten Frame, also auch
+/// aus einem Handler heraus: `button("Umbenennen").on_click(|_| focus("name"))`. Ist das Element
+/// selbst nicht fokussierbar, bekommt das erste fokussierbare darin den Fokus (das Textfeld in
+/// `search_input(..)`). Gibt es keins, steht eine Warnung im Log. Beim Erscheinen: `.autofocus()`.
+pub fn focus(test_id: &str) {
+    FOCUS_REQUEST.with(|f| *f.borrow_mut() = Some(test_id.to_string()));
+    request_frame();
+}
+
+/// Baut eine Ebene über der App (`add_root_layer`).
+type LayerFn = fn() -> Option<Element>;
+
+/// Eine Ebene über jeder App, ohne dass die App sie einhängt – so erscheint der Toast-Stapel aus
+/// velt-kit. `build` läuft nach jedem Aufbau der View; ihr Element hängt als letztes Kind an der
+/// Wurzel (ein Portal oder versteckt, damit es dort keinen Platz einnimmt). `None` = gerade
+/// nichts. Je `key` einmal; weitere Aufrufe ändern nichts.
+pub fn add_root_layer(key: &'static str, build: fn() -> Option<Element>) {
+    let added = ROOT_LAYERS.with(|l| {
+        let mut l = l.borrow_mut();
+        let new = !l.iter().any(|(k, _)| *k == key);
+        if new {
+            l.push((key, build));
+        }
+        new
+    });
+    if added {
+        request_rebuild();
+    }
+}
+
+/// Angemeldete Ebenen an die frisch gebaute Wurzel hängen (ohne Allokation, wenn keine da sind).
+fn append_root_layers(root: &mut Element) {
+    let n = ROOT_LAYERS.with(|l| l.borrow().len());
+    for i in 0..n {
+        let Some((key, build)) = ROOT_LAYERS.with(|l| l.borrow().get(i).copied()) else { break };
+        if let Some(layer) = build() {
+            root.children.push(layer.key(key));
+        }
+    }
 }
 
 /// View im nächsten Frame neu bauen (für Dauer-Animationen, die vom Build abhängen).
@@ -292,6 +336,11 @@ pub struct Ui {
     pointer: Option<Point>,
     pressed: Option<Pressed>,
     focused: Option<u64>,
+    /// Scrollbereich der laufenden Trackpad-Geste.
+    scroll_latch: Option<u64>,
+    /// `.autofocus()`-Elemente dieses und des letzten Frames (nur neu erschienene bekommen Fokus).
+    autofocus_now: Vec<(u64, Option<u64>)>,
+    autofocus_prev: Vec<u64>,
     modifiers: Modifiers,
     cursor: Cursor,
     viewport: Size,
@@ -344,6 +393,9 @@ impl Ui {
             pointer: None,
             pressed: None,
             focused: None,
+            scroll_latch: None,
+            autofocus_now: Vec::new(),
+            autofocus_prev: Vec::new(),
             modifiers: Modifiers::default(),
             cursor: Cursor::Default,
             viewport: Size::new(800.0, 600.0),
@@ -501,7 +553,14 @@ impl Ui {
             WINDOW_METRICS.with(|w| w.set(self.window));
             let mut cx = Cx { stats: &self.stats, viewport: self.viewport, window: self.window, time };
             // Eine panische View lässt den letzten guten Baum stehen – die App läuft weiter.
-            if let Some(mut el) = guard("View", || velt_core::signal::build_scope(|| view(&mut cx))) {
+            let built = guard("View", || {
+                velt_core::signal::build_scope(|| {
+                    let mut root = view(&mut cx);
+                    append_root_layers(&mut root);
+                    root
+                })
+            });
+            if let Some(mut el) = built {
                 resolve_text(&mut el, &TextProps::default());
                 // Unveränderte Teilbäume behalten ihre Messungen – das Layout misst nur Geändertes.
                 if let Some(mut old) = self.root.take() {
@@ -551,6 +610,7 @@ impl Ui {
         self.key_handlers.clear();
         self.portal_anchors.clear();
         self.painted.clear();
+        self.autofocus_now.clear();
         let mut modal: Option<(usize, u64)> = None;
         let mut pcx = PaintCx {
             scene,
@@ -574,6 +634,7 @@ impl Ui {
             time,
             debug_bounds: self.debug_bounds,
             theme: th,
+            autofocus: &mut self.autofocus_now,
         };
         if let Some(root) = &self.root {
             paint(root, &mut pcx, Ctx::root(th.foreground));
@@ -646,6 +707,7 @@ impl Ui {
                             time,
                             debug_bounds: self.debug_bounds,
                             theme: th,
+                            autofocus: &mut self.autofocus_now,
                         };
                         paint(content, &mut ppcx, Ctx::root(th.foreground));
                         paint_anim |= ppcx.animating;
@@ -666,6 +728,7 @@ impl Ui {
         }
 
         self.update_modal_focus(modal);
+        self.apply_focus_requests();
 
         // 3c) Tooltip bei kurzem Hover-Stillstand.
         if let Some((_, ref tip_text, anchor, since)) = self.hover_tip {
@@ -710,6 +773,7 @@ impl Ui {
                     time,
                     debug_bounds: false,
                     theme: th,
+                    autofocus: &mut self.autofocus_now,
                 };
                 paint(&tip, &mut tpcx, Ctx::root(th.foreground));
             } else {
@@ -757,6 +821,7 @@ impl Ui {
                 time,
                 debug_bounds: false,
                 theme: th,
+                autofocus: &mut self.autofocus_now,
             };
             paint(&banner, &mut bpcx, Ctx::root(th.foreground));
         }
@@ -784,6 +849,7 @@ impl Ui {
                 time,
                 debug_bounds: self.debug_bounds,
                 theme: th,
+                autofocus: &mut self.autofocus_now,
             };
             paint(o, &mut opcx, Ctx::root(th.foreground));
             paint_anim |= opcx.animating;
@@ -888,6 +954,66 @@ impl Ui {
             }
         }
         self.needs_paint = true;
+    }
+
+    /// `.autofocus()` (neu erschienene Elemente) und `focus(test_id)` anwenden – nach dem Zeichnen,
+    /// wenn die Regionen feststehen.
+    fn apply_focus_requests(&mut self) {
+        let mut target = None;
+        for &(id, cand) in &self.autofocus_now {
+            if cand.is_some() && !self.autofocus_prev.contains(&id) {
+                target = cand;
+            }
+        }
+        self.autofocus_prev.clear();
+        self.autofocus_prev.extend(self.autofocus_now.iter().map(|&(id, _)| id));
+        if let Some(tid) = FOCUS_REQUEST.with(|f| f.borrow_mut().take()) {
+            target = self.focus_target(&tid);
+            if target.is_none() {
+                crate::devtools::log::log_with(
+                    crate::devtools::Level::Warn,
+                    "focus",
+                    &format!("focus(\"{tid}\"): kein sichtbares, fokussierbares Element mit dieser test_id"),
+                    vec![(
+                        "hint".to_string(),
+                        crate::devtools::Json::from(
+                            "Das Element braucht `.test_id(..)` und muss gerade zu sehen sein; fokussierbar sind \
+                             Eingabefelder und alles mit `on_click`.",
+                        ),
+                    )],
+                );
+            }
+        }
+        if let Some(t) = target
+            && self.in_focus_scope(t)
+            && self.focused != Some(t)
+        {
+            self.focused = Some(t);
+            if self.region_by_id(t).is_some_and(|r| r.input.is_some()) {
+                self.store.input(t).blink_start = velt_core::clock::now();
+            }
+            self.needs_paint = true;
+        }
+    }
+
+    /// Erstes fokussierbare Element (es selbst oder darin) mit dieser `test_id`.
+    fn focus_target(&self, tid: &str) -> Option<u64> {
+        let root = self.root.as_ref()?;
+        let mut found = None;
+        visit_visible(root, &mut |el| {
+            if el.extra.as_deref().and_then(|e| e.test_id.as_deref()) == Some(tid) {
+                let mut first = None;
+                visit_visible(el, &mut |e| {
+                    if first.is_none() && self.region_by_id(e.id).is_some_and(|r| r.focusable || r.input.is_some()) {
+                        first = Some(e.id);
+                    }
+                });
+                if first.is_some() {
+                    found = first;
+                }
+            }
+        });
+        found
     }
 
     /// Fokussierbare Regionen in Tab-Reihenfolge – bei offenem Modal nur die darin.
@@ -1158,19 +1284,65 @@ impl Ui {
     /// `delta` wie vom System geliefert (positiv = Inhalt nach unten/rechts).
     pub fn scroll(&mut self, delta: Point, precise: bool, phase: ScrollPhase) {
         let Some(p) = self.pointer else { return };
+        let now = velt_core::clock::now();
+        // Shift+Mausrad scrollt waagerecht (macOS liefert das schon so, Windows/Linux nicht).
+        let delta = if self.modifiers.shift && !precise && delta.x == 0.0 { Point::new(delta.y, 0.0) } else { delta };
+        // Eine Trackpad-Geste bleibt bei dem Bereich, in dem sie anfing (auch wenn der Finger
+        // schräg weiterzieht oder der Zeiger den Bereich verlässt).
+        if precise
+            && matches!(phase, ScrollPhase::Moved | ScrollPhase::Ended)
+            && let Some(id) = self.scroll_latch
+            && let Some(r) = self.region_by_id(id)
+        {
+            let (horizontal, virt) = (r.scroll_x, r.scroll_virtual);
+            let d = if horizontal { delta.x } else { delta.y };
+            self.store.scroll(id).input(-d, precise, phase, now);
+            if phase == ScrollPhase::Ended {
+                self.scroll_latch = None;
+            }
+            if virt {
+                self.needs_layout = true;
+            }
+            self.needs_paint = true;
+            return;
+        }
+        if phase == ScrollPhase::Ended {
+            self.scroll_latch = None;
+        }
+        let phase_only = delta.x == 0.0 && delta.y == 0.0;
+        let sideways = delta.x.abs() > delta.y.abs();
         let chain = self.chain(self.hit(p));
-        for i in chain {
-            if self.regions[i].scroll {
-                let id = self.regions[i].id;
-                let virt = self.regions[i].scroll_virtual;
-                self.store.scroll(id).input(-delta.y, precise, phase, velt_core::clock::now());
+        for (n, &i) in chain.iter().enumerate() {
+            let r = &self.regions[i];
+            if r.scroll {
+                let (id, virt, horizontal) = (r.id, r.scroll_virtual, r.scroll_x);
+                let d = if phase_only || horizontal == sideways {
+                    if horizontal { delta.x } else { delta.y }
+                } else if chain[n + 1..]
+                    .iter()
+                    .any(|&j| self.regions[j].scroll && self.regions[j].scroll_x != horizontal)
+                {
+                    // Quer zu diesem Bereich: ein äußerer Bereich der anderen Achse scrollt.
+                    continue;
+                } else if horizontal && !precise {
+                    // Mausrad über einer waagerechten Leiste, außen scrollt nichts senkrecht.
+                    delta.y
+                } else if horizontal {
+                    delta.x
+                } else {
+                    delta.y
+                };
+                self.store.scroll(id).input(-d, precise, phase, now);
+                if precise && !phase_only && phase != ScrollPhase::Ended {
+                    self.scroll_latch = Some(id);
+                }
                 if virt {
                     self.needs_layout = true;
                 }
                 self.needs_paint = true;
                 return;
             }
-            if self.regions[i].opaque {
+            if r.opaque {
                 return;
             }
         }
@@ -1769,7 +1941,7 @@ fn dump_node_json(ui: &Ui, el: &Element, focused: Option<u64>, out: &mut String)
     let kind = match &el.kind {
         Kind::Container => "container",
         Kind::Text(_) => "text",
-        Kind::Scroll => "scroll",
+        Kind::Scroll { .. } => "scroll",
         Kind::VirtualList { .. } => "virtual_list",
         Kind::TextInput(_) => "input",
         Kind::Canvas(_) => "canvas",
@@ -1915,7 +2087,7 @@ mod tests {
     use crate::component::{memo, use_state};
     use crate::element::{col, div, grid, row, scroll, text};
     use crate::overlay::anchored_portal;
-    use crate::widgets::{button_ghost, button_outline, button_primary, dialog, input, progress};
+    use crate::widgets::{Dialog, button_ghost, button_outline, button_primary, input, progress};
     use std::cell::Cell;
     use std::rc::Rc;
     use std::sync::Mutex;
@@ -1985,16 +2157,18 @@ mod tests {
                     btn_l.set(line!() + 1);
                     button_primary("Speichern").test_id("btn-save")
                 });
-            col().full().child(dialog(
-                dialog_open,
-                "Test-Dialog",
-                "Beschreibung",
-                col()
-                    .gap(8.0)
-                    .child(input(name, "Name eingeben").test_id("dlg-name"))
-                    .child(input(email, "E-Mail").test_id("dlg-email")),
-                footer_row,
-            ))
+            col().full().child(
+                Dialog::new(dialog_open)
+                    .title("Test-Dialog")
+                    .description("Beschreibung")
+                    .child(
+                        col()
+                            .gap(8.0)
+                            .child(input(name, "Name eingeben").test_id("dlg-name"))
+                            .child(input(email, "E-Mail").test_id("dlg-email")),
+                    )
+                    .footer(footer_row),
+            )
         };
 
         for _ in 0..8 {
@@ -2252,13 +2426,14 @@ mod tests {
                         .test_id("behind")
                         .on_click(move |_| behind_clicks.update(|n| *n += 1)),
                 )
-                .child(dialog(
-                    open,
-                    "Dialog",
-                    "",
-                    col().child(input(name, "Name").test_id("name")).child(input(mail, "Mail").test_id("mail")),
-                    row().child(button_primary("OK").test_id("ok")),
-                ))
+                .child(
+                    Dialog::new(open)
+                        .title("Dialog")
+                        .child(
+                            col().child(input(name, "Name").test_id("name")).child(input(mail, "Mail").test_id("mail")),
+                        )
+                        .footer(row().child(button_primary("OK").test_id("ok"))),
+                )
         };
         for _ in 0..3 {
             ui.frame(&mut view, &mut scene, &mut atlas);
@@ -2313,7 +2488,7 @@ mod tests {
             col()
                 .full()
                 .child(button_primary("Zählen").test_id("count").on_click(move |_| clicks.update(|n| *n += 1)))
-                .child(dialog(open, "Dialog", "", col().child(input(name, "Name")), row()))
+                .child(Dialog::new(open).title("Dialog").child(col().child(input(name, "Name"))))
         };
         for _ in 0..3 {
             ui.frame(&mut view, &mut scene, &mut atlas);
@@ -2341,6 +2516,205 @@ mod tests {
         assert_eq!(name.get(), "Ada");
     }
 
+    fn click_at(ui: &mut Ui, view: &mut impl FnMut(&mut Cx) -> Element, p: Point) {
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        ui.pointer_move(p);
+        ui.frame(view, &mut scene, &mut atlas);
+        ui.pointer_down(MouseButton::Left);
+        ui.pointer_up(MouseButton::Left);
+        for _ in 0..3 {
+            ui.frame(view, &mut scene, &mut atlas);
+        }
+    }
+
+    /// Handler dürfen etwas zurückgeben (`.on_click(|_| toast(..))`); ein verworfenes `Result`
+    /// meldet der Debug-Build mit Aufrufstelle.
+    #[test]
+    fn handler_mit_rueckgabewert() {
+        use crate::devtools::{Level, log};
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 20.0);
+        ui.set_viewport(Size::new(300.0, 200.0), 1.0);
+        let clicks = Signal::new(0);
+        let mut view = move |_cx: &mut Cx| {
+            col().full().child(div().size(80.0, 40.0).on_click(move |_| {
+                clicks.update(|n| *n += 1);
+                7_u64
+            }))
+        };
+        click_at(&mut ui, &mut view, Point::new(40.0, 20.0));
+        assert_eq!(clicks.get(), 1);
+
+        let (_, before, _) = log::entries_since(u64::MAX, 0, Level::Warn);
+        let _ = div().on_click(|_| "1".parse::<i32>());
+        let _ = div().on_hover(|_| ());
+        let (entries, _, _) = log::entries_since(before, 500, Level::Warn);
+        let warned: Vec<_> = entries.iter().filter(|e| e.msg.contains("`Result`")).collect();
+        assert_eq!(warned.len(), 1, "nur das Result meldet sich");
+        assert!(warned[0].msg.contains("ui.rs"), "{}", warned[0].msg);
+    }
+
+    /// `on_submit`, `on_change` und `secure` an einem Wrapper (`search_input`) gehen an das
+    /// Textfeld darin; ohne Textfeld steht eine Warnung im Log.
+    #[test]
+    fn textfeld_handler_am_wrapper_gehen_ans_feld() {
+        use crate::devtools::{Level, log};
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 20.0);
+        ui.set_viewport(Size::new(600.0, 400.0), 1.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let query = Signal::new(String::new());
+        let submitted = Signal::new(String::new());
+        let changes = Signal::new(0);
+        let mut view = move |_cx: &mut Cx| {
+            col().full().p(20.0).child(
+                crate::widgets::search_input(query, "Suchen")
+                    .test_id("search")
+                    .on_change(move |_| changes.update(|n| *n += 1))
+                    .on_submit(move |t| submitted.set(t.to_string()))
+                    .secure(),
+            )
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        focus("search");
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        typ(&mut ui, "abc");
+        key(&mut ui, Key::Enter, false);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(query.get(), "abc");
+        assert_eq!(changes.get(), 3, "on_change je Tastendruck");
+        assert_eq!(submitted.get(), "abc", "on_submit am Wrapper");
+        assert!(ui.find_by_text("abc").is_none(), "secure am Wrapper: Punkte statt Text");
+
+        let (_, before, _) = log::entries_since(u64::MAX, 0, Level::Warn);
+        let _ = div().on_submit(|_| {});
+        let (entries, _, _) = log::entries_since(before, 500, Level::Warn);
+        assert!(
+            entries
+                .iter()
+                .any(|e| e.target == "element" && e.msg.contains(".on_submit(..)") && e.msg.contains("ui.rs")),
+            "Warnung mit Aufrufstelle"
+        );
+    }
+
+    /// `.autofocus()` greift beim Erscheinen, danach nicht mehr; `focus(test_id)` setzt den Fokus
+    /// aus Code, auch in das Feld eines Wrappers (`search_input`).
+    #[test]
+    fn autofocus_und_focus_per_test_id() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 20.0);
+        ui.set_viewport(Size::new(600.0, 400.0), 1.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let show = Signal::new(false);
+        let name = Signal::new(String::new());
+        let mail = Signal::new(String::new());
+        let mut view = move |_cx: &mut Cx| {
+            col()
+                .full()
+                .p(20.0)
+                .gap(12.0)
+                .child(crate::widgets::search_input(mail, "Mail").test_id("mail"))
+                .child_if(show.get(), || input(name, "Name").autofocus().test_id("name"))
+                .child(button_outline("Leer").test_id("blank"))
+        };
+        let mut frames = |ui: &mut Ui, n: usize| {
+            for _ in 0..n {
+                ui.frame(&mut view, &mut scene, &mut atlas);
+            }
+        };
+        frames(&mut ui, 2);
+        assert_eq!(ui.focused, None);
+        show.set(true);
+        frames(&mut ui, 2);
+        typ(&mut ui, "Ada");
+        assert_eq!(name.get(), "Ada", "neu erschienenes Feld hat den Fokus");
+
+        // Der Nutzer klickt woanders hin: das Feld holt sich den Fokus nicht zurück.
+        let blank = ui.find_by_test_id("blank").unwrap();
+        ui.pointer_move(blank.center());
+        ui.pointer_down(MouseButton::Left);
+        ui.pointer_up(MouseButton::Left);
+        frames(&mut ui, 3);
+        typ(&mut ui, "x");
+        assert_eq!(name.get(), "Ada");
+
+        focus("mail");
+        frames(&mut ui, 1);
+        typ(&mut ui, "a@b");
+        assert_eq!(mail.get(), "a@b", "focus(test_id) setzt den Fokus ins Textfeld des Wrappers");
+
+        let before = ui.focused;
+        focus("gibt-es-nicht");
+        frames(&mut ui, 1);
+        assert_eq!(ui.focused, before, "unbekannte test_id ändert nichts");
+
+        // Verschwinden und wiederkommen: wieder Fokus
+        show.set(false);
+        frames(&mut ui, 2);
+        show.set(true);
+        frames(&mut ui, 2);
+        typ(&mut ui, "!");
+        assert_eq!(name.get(), "Ada!");
+    }
+
+    /// `popover`: der Auslöser schaltet selbst um (auch wenn er es schon selbst tut – dann nur
+    /// einmal), ein Klick daneben und Escape schließen.
+    #[test]
+    fn popover_schaltet_um_und_schliesst_bei_klick_daneben_und_escape() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 20.0);
+        ui.set_viewport(Size::new(700.0, 500.0), 1.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let a = Signal::new(false);
+        let b = Signal::new(false);
+        let mut view = move |_cx: &mut Cx| {
+            col()
+                .full()
+                .p(20.0)
+                .gap(20.0)
+                .child(crate::widgets::popover(
+                    a,
+                    button_outline("Ohne Handler").test_id("a"),
+                    crate::overlay::Placement::BottomStart,
+                    text("Inhalt A").test_id("in-a"),
+                ))
+                .child(crate::widgets::popover(
+                    b,
+                    button_outline("Mit Handler").test_id("b").on_click(move |_| b.toggle()),
+                    crate::overlay::Placement::BottomStart,
+                    text("Inhalt B"),
+                ))
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let ra = ui.find_by_test_id("a").expect("a");
+        let rb = ui.find_by_test_id("b").expect("b");
+
+        click_at(&mut ui, &mut view, ra.center());
+        assert!(a.get(), "Klick auf den Auslöser öffnet");
+        assert!(ui.find_by_test_id("in-a").is_some());
+        click_at(&mut ui, &mut view, Point::new(650.0, 450.0));
+        assert!(!a.get(), "Klick daneben schließt");
+
+        click_at(&mut ui, &mut view, rb.center());
+        assert!(b.get(), "eigener Umschalter + Popover = einmal umgeschaltet");
+        click_at(&mut ui, &mut view, rb.center());
+        assert!(!b.get(), "erneuter Klick auf den Auslöser schließt");
+
+        click_at(&mut ui, &mut view, ra.center());
+        assert!(a.get());
+        key(&mut ui, Key::Escape, false);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert!(!a.get(), "Escape schließt");
+    }
+
     /// Ein Popover in einem Dialog (Combobox, Datepicker, Dropdown) wird gezeichnet, ist
     /// klickbar und taucht im Screenreader-Baum auf.
     #[test]
@@ -2360,7 +2734,7 @@ mod tests {
                 4.0,
                 col().p(6.0).child(button_ghost("Option B").test_id("opt-b").on_click(move |_| picked.set(2))),
             ));
-            col().full().child(dialog(open, "Dialog", "", trigger, row()))
+            col().full().child(Dialog::new(open).title("Dialog").child(trigger))
         };
         for _ in 0..4 {
             ui.frame(&mut view, &mut scene, &mut atlas);
@@ -2458,6 +2832,95 @@ mod tests {
         ui.pointer_down(MouseButton::Left);
         ui.pointer_up(MouseButton::Left);
         assert_eq!(choice.get(), 10, "click-id-Position muss genau Zeile 10 treffen");
+    }
+
+    /// `scroll_x()`: waagerechte Geste scrollt die Leiste, eine senkrechte geht an die Seite
+    /// außen; ohne Scroller außen scrollt auch das Mausrad die Leiste.
+    #[test]
+    fn scroll_x_waagerecht_und_verschachtelt() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 60.0);
+        ui.set_viewport(Size::new(500.0, 400.0), 1.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let mut view = move |_cx: &mut Cx| {
+            let strip = || {
+                crate::element::scroll_x()
+                    .w(300.0)
+                    .gap(10.0)
+                    .test_id("strip")
+                    .children((0..10).map(|i| div().size(100.0, 60.0).test_id(format!("card-{i}"))))
+            };
+            col().full().child(
+                crate::element::scroll()
+                    .h(300.0)
+                    .w_full()
+                    .test_id("page")
+                    .child(strip())
+                    .children((0..10).map(|i| div().h(80.0).w_full().test_id(format!("block-{i}")))),
+            )
+        };
+        let mut frames = |ui: &mut Ui, n: usize| {
+            for _ in 0..n {
+                ui.frame(&mut view, &mut scene, &mut atlas);
+            }
+        };
+        frames(&mut ui, 1);
+        let strip = ui.find_by_test_id("strip").unwrap();
+        assert_eq!((strip.w, strip.h), (300.0, 60.0), "Höhe vom Inhalt, Breite vom Bereich");
+        assert!(ui.find_by_test_id("card-4").is_none(), "Karte 4 liegt rechts außerhalb");
+        let card0 = ui.find_by_test_id("card-0").unwrap();
+        let block2 = ui.find_by_test_id("block-2").unwrap();
+
+        // waagerechte Trackpad-Geste über der Leiste
+        ui.pointer_move(strip.center());
+        for _ in 0..5 {
+            ui.scroll(Point::new(-40.0, -3.0), true, ScrollPhase::Moved);
+            frames(&mut ui, 1);
+        }
+        ui.scroll(Point::ZERO, true, ScrollPhase::Ended);
+        frames(&mut ui, 60);
+        let c3 = ui.find_by_test_id("card-3").expect("Karte 3 nach 200 pt sichtbar");
+        assert!((c3.x - (card0.x + 130.0)).abs() < 1.0, "Leiste ist 200 pt waagerecht gescrollt: {c3:?}");
+        assert_eq!(ui.find_by_test_id("strip").unwrap().y, strip.y, "Seite steht still");
+
+        // senkrechte Geste über der Leiste: die Seite scrollt
+        for _ in 0..3 {
+            ui.scroll(Point::new(0.0, -30.0), true, ScrollPhase::Moved);
+            frames(&mut ui, 1);
+        }
+        ui.scroll(Point::ZERO, true, ScrollPhase::Ended);
+        frames(&mut ui, 60);
+        let b2 = ui.find_by_test_id("block-2").unwrap();
+        assert!((b2.y - (block2.y - 90.0)).abs() < 1.0, "Seite ist 90 pt nach oben gewandert: {b2:?}");
+    }
+
+    #[test]
+    fn scroll_x_mausrad_ohne_scroller_aussen() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 60.0);
+        ui.set_viewport(Size::new(500.0, 200.0), 1.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let mut view = move |_cx: &mut Cx| {
+            col().full().child(
+                crate::element::scroll_x()
+                    .w(300.0)
+                    .test_id("strip")
+                    .children((0..10).map(|i| div().size(100.0, 60.0).test_id(format!("card-{i}")))),
+            )
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let strip = ui.find_by_test_id("strip").unwrap();
+        ui.pointer_move(strip.center());
+        ui.scroll(Point::new(0.0, -120.0), false, ScrollPhase::None);
+        for _ in 0..60 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        let c2 = ui.find_by_test_id("card-2").unwrap();
+        assert!((c2.x - (strip.x + 80.0)).abs() < 1.0, "Mausrad scrollt 120 pt nach rechts: {c2:?}");
     }
 
     #[test]
@@ -2606,13 +3069,12 @@ mod tests {
                 .child(icon_button_vec(crate::icons::Icon::X).aria_label("Leeren").on_click(count.set_to(0)))
                 .child(checkbox(agree, "AGB akzeptiert"))
                 .child(input(pw, "Passwort").secure())
-                .child(dialog(
-                    open,
-                    "Einstellungen",
-                    "",
-                    col().child(text("Inhalt")),
-                    row().child(button_primary("OK")),
-                ))
+                .child(
+                    Dialog::new(open)
+                        .title("Einstellungen")
+                        .child(col().child(text("Inhalt")))
+                        .footer(row().child(button_primary("OK"))),
+                )
         };
         for _ in 0..3 {
             ui.frame(&mut view, &mut scene, &mut atlas);

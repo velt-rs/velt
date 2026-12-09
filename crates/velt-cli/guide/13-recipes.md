@@ -85,21 +85,23 @@ fn new_project_dialog(open: Signal<bool>, projects: Signal<Vec<String>>) -> Elem
         .gap(12.0)
         .child(form.field("Name", name, "My project", &name_rules))
         .child(form.field("Repository", repo, "https://github.com/…", &repo_rules));
-    let footer = row()
-        .gap(8.0)
-        .justify_end()
-        .child(button("Cancel").on_click(move |_| open.set(false)))
-        .child(button_primary("Create").test_id("create-project").on_click(move |_| {
-            if form.submit(&[(name, &name_rules[..]), (repo, &repo_rules[..])]) {
-                projects.update(|p| p.push(name.get()));
-                toast_success(format!("Created {}", name.get()));
-                name.set(String::new());
-                repo.set(String::new());
-                form.reset();
-                open.set(false);
-            }
-        }));
-    dialog(open, "New project", "Give it a name and link a repository.", fields, footer)
+    let create = button_primary("Create").test_id("create-project").on_click(move |_| {
+        if form.submit(&[(name, &name_rules[..]), (repo, &repo_rules[..])]) {
+            projects.update(|p| p.push(name.get()));
+            toast_success(format!("Created {}", name.get()));
+            name.set(String::new());
+            repo.set(String::new());
+            form.reset();
+            open.set(false);
+        }
+    });
+    Dialog::new(open)
+        .title("New project")
+        .description("Give it a name and link a repository.")
+        .child(fields)
+        .footer(button("Cancel").on_click(move |_| open.set(false)))
+        .footer(create)
+        .into()
 }
 
 let open = Signal::new(false);
@@ -110,7 +112,7 @@ let page = col()
 ```
 
 When the dialog opens, its first text field gets keyboard focus; Tab stays inside, Escape and
-a click outside close it. Mount `toaster()` once at the root for the toast (recipe 4).
+a click outside close it. The toast appears on its own.
 
 ## 3. Confirm before deleting
 
@@ -132,19 +134,21 @@ fn file_list(files: Signal<Vec<String>>, confirm_open: Signal<bool>, pending: Si
                 confirm_open.set(true);
             }))
     });
-    let footer = row()
-        .gap(8.0)
-        .justify_end()
-        .child(button("Cancel").on_click(move |_| confirm_open.set(false)))
-        .child(button_destructive("Delete").on_click(move |_| {
-            if let Some(name) = pending.get() {
-                files.update(|v| v.retain(|f| *f != name));
-                toast(format!("Deleted {name}"));
-            }
-            confirm_open.set(false);
-        }));
+    let delete = button_destructive("Delete").on_click(move |_| {
+        if let Some(name) = pending.get() {
+            files.update(|v| v.retain(|f| *f != name));
+            toast(format!("Deleted {name}"));
+        }
+        confirm_open.set(false);
+    });
     let question = format!("\"{}\" will be removed permanently.", pending.get().unwrap_or_default());
-    col().children(rows).child(dialog(confirm_open, "Delete file?", &question, div(), footer))
+    col().children(rows).child(
+        Dialog::new(confirm_open)
+            .title("Delete file?")
+            .description(&question)
+            .footer(button("Cancel").on_click(move |_| confirm_open.set(false)))
+            .footer(delete),
+    )
 }
 ```
 
@@ -185,7 +189,6 @@ fn editor(doc: Signal<String>, saved: Signal<String>) -> Element {
                 )
                 .child(textarea(doc, "Write something …").grow(1.0)),
         )
-        .child(toaster()) // once, at the root
 }
 ```
 
@@ -483,17 +486,14 @@ fn counter_with_shortcuts(count: Signal<i32>, help_open: Signal<bool>) -> Elemen
         })
         .child(title(format!("Count: {}", count.get())))
         .child(muted("↑ / ↓ to change, ? for help"))
-        .child(dialog(
-            help_open,
-            "Keyboard shortcuts",
-            "Work faster without the mouse.",
-            col()
-                .gap(8.0)
+        .child(
+            Dialog::new(help_open)
+                .title("Keyboard shortcuts")
+                .description("Work faster without the mouse.")
                 .child(shortcut_row("↑ / ↓", "Change the count by 1"))
                 .child(shortcut_row("⌘↑ / ⌘↓", "Change the count by 10"))
                 .child(shortcut_row("?", "Show this help")),
-            div(),
-        ))
+        )
 }
 ```
 
@@ -591,8 +591,7 @@ let root = stack()
         false
     })
     .child(text("⌘K opens the palette"))
-    .child(command_palette(open, query, &commands))
-    .child(toaster());
+    .child(command_palette(open, query, &commands));
 ```
 
 `viewport_portal` is modal: the input is focused when the palette opens and Tab stays inside.
