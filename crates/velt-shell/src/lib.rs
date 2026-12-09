@@ -41,6 +41,8 @@ mod macos;
 pub mod os;
 #[cfg(feature = "secrets")]
 pub mod secrets;
+#[doc(hidden)]
+pub mod test_support;
 #[cfg(feature = "updater")]
 pub mod updater;
 
@@ -61,6 +63,7 @@ static PROXY: OnceLock<Mutex<Option<EventLoopProxy<UserEvent>>>> = OnceLock::new
 
 /// Weckt den UI-Event-Loop aus beliebigen Hintergrund-Threads (z. B. nach Async-Download/Stream).
 pub fn wake_ui() {
+    test_support::note_wake();
     if let Some(m) = PROXY.get()
         && let Ok(g) = m.lock()
         && let Some(p) = g.as_ref()
@@ -182,6 +185,11 @@ impl App {
 
     /// Startet die App. Mit `--screenshot <datei.png>` läuft sie headless (ohne Fenster).
     pub fn run(self) {
+        // `velt::testing`: nur einsammeln – kein Fenster, keine Kommandozeile.
+        if test_support::capturing() {
+            test_support::store(self);
+            return;
+        }
         let start = Instant::now();
         let trace = std::env::var_os("VELT_TRACE").is_some();
         let mut t_mark = start;
