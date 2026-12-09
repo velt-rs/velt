@@ -29,16 +29,16 @@ pub fn create(dir: &Path, name: &str, source: &VeltSource) -> Result<String, Str
 name = "{krate}"
 version = "0.1.0"
 edition = "2024"
-description = "Velt-Komponenten: {short}"
+description = "Velt components: {short}"
 license = "MIT OR Apache-2.0"
 readme = "README.md"
-# `velt-plugin` macht das Paket in `velt search` und auf der Velt-Paketseite auffindbar.
+# `velt-plugin` makes the package show up in `velt search` and on the Velt package page.
 keywords = ["velt", "velt-plugin", "gui", "ui", "components"]
 categories = ["gui"]
-# repository = "https://github.com/<du>/{krate}"
+# repository = "https://github.com/<you>/{krate}"
 
 [dependencies]
-# Nur das Nötigste: Apps entscheiden selbst über Kit, Cloud, Updater …
+# Only what the components need: apps choose kit, cloud, updater … themselves.
 {velt_dep}
 
 [dev-dependencies]
@@ -48,7 +48,7 @@ velt = {{ version = {version}{location} }}
     let lib = format!(
         r#"//! # {krate}
 //!
-//! Velt-Komponenten. Installieren: `velt add {short}` (oder `cargo add {krate}`).
+//! Velt components. Install: `velt add {short}` (or `cargo add {krate}`).
 //!
 //! ```ignore
 //! use velt::prelude::*;
@@ -59,14 +59,14 @@ velt = {{ version = {version}{location} }}
 
 use velt::prelude::*;
 
-/// Kennzahl-Kachel: Titel, großer Wert und Veränderung in Prozent (grün/rot).
+/// KPI tile: label, large value and change in percent (green/red).
 ///
-/// Baut nur aus Velt-Bausteinen und Theme-Tokens – passt sich damit automatisch an
-/// Hell/Dunkel und jede Akzentfarbe an.
+/// Built only from Velt elements and theme tokens – so it follows light/dark mode and every
+/// accent color automatically.
 pub fn stat_tile(label: &str, value: impl Into<String>, delta_percent: f32) -> Element {{
     let t = theme();
     let (color, arrow) = if delta_percent >= 0.0 {{ (t.success, "▲") }} else {{ (t.destructive, "▼") }};
-    // `format_number` folgt der App-Sprache: 8,2 (de) / 8.2 (en).
+    // `format_number` follows the app language: 8,2 (de) / 8.2 (en).
     let delta = format!("{{arrow}} {{}} %", format_number(delta_percent.abs() as f64, 1));
     card()
         .gap(6.0)
@@ -74,7 +74,7 @@ pub fn stat_tile(label: &str, value: impl Into<String>, delta_percent: f32) -> E
         .child(caption(label.to_string()))
         .child(text(value.into()).font_size(28.0).bold().tabular().tracking(-0.02))
         .child(text(delta.clone()).font_size(12.0).medium().color(color))
-        // Screenreader lesen die Kachel als eine Einheit vor.
+        // Screen readers announce the tile as one unit.
         .aria_label(format!("{{label}}: {{delta}}"))
 }}
 
@@ -91,7 +91,7 @@ mod tests {{
 "#
     );
     let demo = format!(
-        r#"//! Demo: `cargo run --example demo` – Screenshot für die README:
+        r#"//! Demo: `cargo run --example demo` – screenshot for the README:
 //! `cargo run --example demo -- --screenshot screenshot.png --size 720x320`
 
 use velt::prelude::*;
@@ -114,17 +114,18 @@ fn main() {{
 }}
 "#
     );
+    // Englisch wie die Projekt-Extras (AGENTS.md, CI) – das Paket landet öffentlich auf crates.io.
     let readme = format!(
         r#"# {krate}
 
-Komponenten für [Velt](https://velt.edgarkessler.de) – GPU-native Desktop-UI in Rust.
+Components for [Velt](https://velt.edgarkessler.de) – GPU-native desktop UI in Rust.
 
 ![Demo](screenshot.png)
 
-## Installieren
+## Install
 
 ```bash
-velt add {short}        # oder: cargo add {krate}
+velt add {short}        # or: cargo add {krate}
 ```
 
 ```rust
@@ -134,27 +135,27 @@ use {module}::*;
 stat_tile("Umsatz", "12.480 €", 8.2)
 ```
 
-## Entwickeln
+## Develop
 
 ```bash
-cargo run --example demo                                              # Demo im Fenster
-cargo run --example demo -- --screenshot screenshot.png --size 720x320  # Screenshot für diese README
+cargo run --example demo                                              # the demo in a window
+cargo run --example demo -- --screenshot screenshot.png --size 720x320  # screenshot for this README
 cargo test
 ```
 
-## Veröffentlichen
+## Publish
 
-1. `Cargo.toml`: `description`, `repository` und Version pflegen; das Keyword `velt-plugin` drinlassen.
-2. `cargo publish --dry-run`, dann `cargo publish`.
-3. Ab dann findet man es mit `velt search {short}` und installiert es mit `velt add {short}`.
+1. `Cargo.toml`: keep `description`, `repository` and the version up to date; keep the keyword `velt-plugin`.
+2. `cargo publish --dry-run`, then `cargo publish`.
+3. From then on `velt search {short}` finds it and `velt add {short}` installs it.
 
-Regeln für gute Velt-Pakete: nur Theme-Tokens statt fester Farben (Hell/Dunkel), Tastatur &
-Screenreader mitdenken (`.role()`, `.aria_label()`), `velt` mit `default-features = false` und
-nur den nötigen Features einbinden, Screenshot in der README.
+Good Velt packages use theme tokens instead of fixed colors (light/dark), work with keyboard and
+screen readers (`.role()`, `.aria_label()`), depend on `velt` with `default-features = false` and
+only the features they need, and show a screenshot in the README.
 
-## Lizenz
+## License
 
-MIT oder Apache-2.0
+MIT or Apache-2.0
 "#
     );
     fs::create_dir_all(dir.join("src")).map_err(|e| e.to_string())?;

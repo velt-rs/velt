@@ -12,6 +12,7 @@
 //! | `{{crate_name}}`     | `meine_app` (wie in `use …`)  | `velt_kpi`                     |
 //! | `{{velt_version}}`   | `0.2.0` (Version dieser CLI)  | `0.2.0`                        |
 //! | `{{template}}`       | `minimal`                     | `plugin`                       |
+//! | `{{run}}`            | `cargo run`                   | `cargo run --example demo`     |
 //!
 //! Unbekannte `{{…}}` – etwa `${{ matrix.os }}` in GitHub-Workflows – bleiben unverändert.
 //! Regeln: Extras ersetzen gleichnamige Standarddateien (README.md, AGENTS.md); `.gitignore`
@@ -41,16 +42,19 @@ pub struct Vars<'a> {
     pub crate_name: &'a str,
     pub velt_version: &'a str,
     pub template: &'a str,
+    /// Startbefehl ohne App-Argumente: `cargo run`, bei UI-Paketen `cargo run --example demo`.
+    pub run: &'a str,
 }
 
 impl Vars<'_> {
-    fn pairs(&self) -> [(&'static str, &str); 5] {
+    fn pairs(&self) -> [(&'static str, &str); 6] {
         [
             ("name", self.name),
             ("package_name", self.package_name),
             ("crate_name", self.crate_name),
             ("velt_version", self.velt_version),
             ("template", self.template),
+            ("run", self.run),
         ]
     }
 }
@@ -154,6 +158,7 @@ mod tests {
         crate_name: "meine_app",
         velt_version: "9.8.7",
         template: "dashboard",
+        run: "cargo run",
     };
 
     struct TempDir(PathBuf);
@@ -176,10 +181,12 @@ mod tests {
     #[test]
     fn substitutes_known_placeholders_only() {
         let src = "# {{name}} ({{package_name}}/{{crate_name}}) v{{velt_version}} {{template}}\n\
+                   {{run}} -- --dump-tree -\n\
                    os: ${{ matrix.os }} ${{matrix.os}} {{unbekannt}} {{ name }}";
         assert_eq!(
             substitute(src, &VARS),
             "# meine-app (meine-app/meine_app) v9.8.7 dashboard\n\
+             cargo run -- --dump-tree -\n\
              os: ${{ matrix.os }} ${{matrix.os}} {{unbekannt}} {{ name }}"
         );
     }
@@ -298,10 +305,28 @@ mod tests {
         assert_eq!(report.written.len(), EXTRAS.len());
         for rel in &report.written {
             if let Ok(text) = fs::read_to_string(tmp.0.join(rel)) {
-                for key in ["name", "package_name", "crate_name", "velt_version", "template"] {
+                for (key, _) in VARS.pairs() {
                     assert!(!text.contains(&format!("{{{{{key}}}}}")), "{rel}: Platzhalter {key} nicht ersetzt");
                 }
             }
         }
+    }
+
+    /// Die Extras sind englisch und werben nicht mehr für die alten Spickzettel-Themen
+    /// (`velt docs chart` …) – die heißen jetzt `velt docs --quick <thema>`.
+    #[test]
+    fn extras_advertise_current_commands_only() {
+        for e in EXTRAS {
+            let Ok(text) = std::str::from_utf8(e.bytes) else { continue };
+            for old in ["velt docs [", "velt docs chart", "velt docs theme", "velt docs modal", "velt docs cloud"] {
+                assert!(!text.contains(old), "{}: veraltet `{old}`", e.path);
+            }
+        }
+        let agents = EXTRAS.iter().find(|e| e.path == "AGENTS.md").expect("AGENTS.md in project-extras");
+        let agents = std::str::from_utf8(agents.bytes).unwrap();
+        for want in ["velt docs --search", "velt devtools", ".mcp.json", "{{run}} -- --screenshot"] {
+            assert!(agents.contains(want), "AGENTS.md: `{want}` fehlt");
+        }
+        assert!(EXTRAS.iter().any(|e| e.path == "CLAUDE.md"));
     }
 }

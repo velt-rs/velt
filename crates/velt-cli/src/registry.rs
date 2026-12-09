@@ -1515,34 +1515,6 @@ fn main() {{
     }
 }
 
-pub fn agents_md(name: &str, template: &str) -> String {
-    format!(
-        r#"# {name} – Velt Agent Guide
-
-Dieses Projekt nutzt **Velt** (GPU-native Rust UI, Metal/wgpu, kein WebView, shadcn/ui-Tokens).
-Template: `{template}`
-
-## Schnelle Befehle
-- **Prüfen / Bauen:** `cargo check` / `cargo run --release`
-- **KI-UI-Baum als JSON dumpen:** `cargo run -- --dump-tree tree.json`
-- **Headless UI-Test ausführen:**
-  `cargo run -- --script "assert-id ...; click-id ...; wait 10; assert-text ...; theme light" --screenshot check.png`
-  (Exit-Code 0 = bestanden, 1 = Prüfung fehlgeschlagen, 2 = Script-Fehler wie ein unbekannter Schritt)
-- **Fertige UI-Pakete installieren (`src/components/`):**
-  `velt list`
-  `velt add analytics kanban data-table command-palette updater-ui ai-chat`
-  (Erneutes `velt add` aktualisiert nur unveränderte Dateien; eigene Änderungen bleiben – `velt-components.lock` mit einchecken)
-- **API-Kurzreferenz:** `velt docs [chart|theme|modal|cloud|updater|ai]`
-- **macOS Bundle + gestyltes DMG:** `velt bundle --bin {name} --name "{name}" --dmg`
-
-## Konventionen für Agents
-- Setze `.test_id("eindeutige-id")` auf alle wichtigen Buttons/Inputs/Tabs.
-- Nutze semantische Theme-Tokens (`theme().background`, `theme().card`, `theme().popover`, `theme().border`) statt fester Hex-Farben – dann funktioniert der animierte Dark/Light-Wechsel automatisch perfekt.
-- Blockierende Cloud-/HTTP-Calls immer über `cloud::spawn_bg(|| {{ ... }})` starten (ruft automatisch `wake_ui()` auf).
-"#
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,27 +1,44 @@
 # AGENTS.md — {{name}}
 
-{{name}} is a desktop app built with [Velt](https://docs.rs/velt), a GPU-native UI framework
-in pure Rust. This file tells coding agents how to work on it.
+{{name}} is built with [Velt](https://docs.rs/velt), a GPU-native desktop UI framework in pure
+Rust. This file tells coding agents how to work on it.
 
 ## Run, test, look
 
 ```sh
-velt dev                                             # run; edits to numbers/strings apply live, other edits rebuild
-cargo build                                          # fix every warning
-cargo run -- --screenshot /tmp/shot.png --size 1280x820
-cargo run -- --script "click-id save; wait 10; assert-text Saved" --screenshot /tmp/after.png
-cargo run -- --script "theme dark; wait 30" --screenshot /tmp/dark.png
-cargo run -- --dump-tree -                           # the UI as JSON: texts, test ids, roles, rectangles
+velt dev                       # run; edits to numbers/strings apply live, other edits rebuild
+cargo build                    # fix every warning
+cargo test
+{{run}} -- --screenshot /tmp/shot.png --size 1280x820
+{{run}} -- --script "click-id save; wait 10; assert-text Saved" --screenshot /tmp/after.png
+{{run}} -- --script "theme dark; wait 30" --screenshot /tmp/dark.png
+{{run}} -- --dump-tree -       # the UI as JSON: texts, test ids, roles, rectangles
 ```
 
 Headless exit codes: `0` everything passed, `1` an assertion failed (the screenshot shows the
 state at the failure), `2` the script is invalid. After every visual change, take a screenshot
-and look at it — in light and dark mode.
+and look at it — in light and dark mode. No GPU (CI, containers): set `VELT_GPU=software`.
+
+## Drive the running app
+
+`velt dev` starts the app with devtools, so you can see and use it while it runs:
+
+```sh
+velt devtools tree                     # what is on screen: roles, names, #test_ids, bounds in pt
+velt devtools click '#save'            # target: '#test_id', "visible text", x,y, node:42, role:button
+velt devtools type "Ada" --into '#name'
+velt devtools screenshot /tmp/now.png
+velt devtools logs --follow            # errors with the element path and a fix hint
+```
+
+MCP clients get the same as tools: `.mcp.json` starts `velt mcp` (`velt_build`, `velt_run`,
+`velt_tree`, `velt_click`, `velt_type`, `velt_screenshot`, `velt_logs`, `velt_docs` …).
 
 ## Docs
 
-- `velt docs --search "<terms>"` — the best-matching guide sections with working examples.
-  Search before guessing an API: names are close to shadcn/ui and Tailwind, but not identical.
+- `velt docs --search "<terms>"` — the best-matching guide sections with working examples
+  (MCP: `velt_docs`). Search before guessing an API: names are close to shadcn/ui and Tailwind,
+  but not identical.
 - `velt docs recipes` (app shell, modal form, table, command palette, async loading …),
   `velt docs widgets`, `velt docs layout`, `velt docs testing`, `velt docs troubleshooting`,
   `velt docs api` (every prelude item in one line).
@@ -76,6 +93,7 @@ and look at it — in light and dark mode.
 
 19. Use the built-in widgets before writing your own: `button_primary`, `input`, `select`,
     `switch`, `dialog`, `sheet`, `dropdown_menu`, `combobox`, `date_picker`, `toast_success` …
+    Ready-made screens and components: `velt list`, then `velt add <package>`.
 20. Widget labels take `&str` (`button(&label)`); text helpers take `String`, `&str` or a
     signal (`text(count)`).
 21. Mount `toaster()` once at the root, otherwise toasts never show.
@@ -97,13 +115,15 @@ and look at it — in light and dark mode.
     `secrets`) — never into plain files or the source.
 29. Compiler errors around closures ("use of moved value", E0373, E0525): clone before `move`,
     clone again inside the handler; `velt docs troubleshooting` lists the fixes.
-30. Prefer small focused components and keep `src/main.rs` for app state and the root view.
+30. Prefer small focused components; keep the file with `main()` for app state and the root view.
 
 ## Project layout
 
 | Path | Content |
 |---|---|
-| `src/main.rs` | entry point, app state, root view |
+| `src/` | the code: `main()` with app state and root view, components as functions |
 | `src/components/` | packages installed with `velt add` — editable source |
 | `Cargo.toml` | `velt` dependency and features (`cloud`, `updater`, `secrets`) |
+| `.github/workflows/ci.yml` | CI: format, clippy, tests and headless screenshots on Linux |
+| `.mcp.json`, `.devcontainer/` | `velt mcp` for MCP clients; dev container with software rendering |
 | `keys/` | update signing key from `velt keygen` — never commit it |
