@@ -14,6 +14,7 @@ text and widgets are styled the same way.
 | `stack()` | on top of each other (z-stack) | later children are drawn on top |
 | `grid(n)` | `n` equal columns, then wraps | `.col_span(k)` on a child spans `k` columns |
 | `scroll()` | top to bottom, scrolls vertically | needs a bounded height (`.grow(1.0)`, `.h(..)`) |
+| `scroll_x()` | left to right, scrolls horizontally | needs a bounded width (`.w_full()`, `.w(..)`); height comes from the content |
 | `virtual_list(count, row_h, \|i\| ..)` | only the visible rows | fixed row height, millions of rows |
 | `div()` | same as `col()` | |
 | `spacer()` | — | takes all free space along the parent's main axis |
@@ -31,6 +32,20 @@ let page = col()
         ),
     );
 # let _ = page;
+```
+
+`scroll_x()` is the horizontal counterpart — a strip of cards or a wide table. Inside a vertical
+`scroll()` a horizontal swipe scrolls the strip and a vertical one the page; the plain mouse
+wheel scrolls the strip only when nothing around it scrolls vertically (Shift+wheel always does):
+
+```rust
+use velt::prelude::*;
+
+let strip = scroll_x()
+    .w_full()
+    .gap(12.0)
+    .children((1..=20).map(|i| card().w(160.0).child(text(format!("Card {i}")))));
+# let _ = strip;
 ```
 
 The macros `vstack![a, b, c]`, `hstack![..]`, `zstack![..]` and `card_box![..]` are shorthands

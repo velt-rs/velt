@@ -281,7 +281,7 @@ impl<'a> Walk<'a> {
             Kind::TextInput(_) => Some(Role::TextInput),
             Kind::Text(_) => Some(Role::Label),
             Kind::Image(_) => Some(Role::Image),
-            Kind::Scroll | Kind::VirtualList { .. } => Some(Role::ScrollView),
+            Kind::Scroll { .. } | Kind::VirtualList { .. } => Some(Role::ScrollView),
             _ if clickable && el.children.iter().any(has_interactive) => Some(Role::Group),
             _ if clickable => Some(Role::Button),
             // Nur Drag/Kontextmenü oder eine test_id: für Agents trotzdem sichtbar machen.
@@ -466,7 +466,7 @@ fn kind_name(k: &Kind) -> &'static str {
     match k {
         Kind::Container => "container",
         Kind::Text(_) => "text",
-        Kind::Scroll => "scroll",
+        Kind::Scroll { .. } => "scroll",
         Kind::VirtualList { .. } => "virtual_list",
         Kind::TextInput(_) => "input",
         Kind::Canvas(_) => "canvas",

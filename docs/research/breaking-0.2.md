@@ -39,6 +39,9 @@ appends a bullet under its area: what changed, the migration in one line, and th
   `[expanded]`/`[collapsed]` to screen readers (tree snapshots show it). (api-1)
 - `Placement` has two new variants `RightEnd` and `LeftEnd`; exhaustive `match`es need them.
   `Right*`/`Left*` placements now flip to the other side when there is no room. (api-1)
+- New `scroll_x()`. Shift+mouse wheel now scrolls horizontally on every platform (macOS already
+  did); on Windows/Linux it no longer scrolls a vertical `scroll()`. A trackpad gesture stays
+  with the scroll area it started in. (api-1)
 
 ## Images and icons
 - `image_rgba(id, w, h, Arc<Vec<u8>>)` is now `image_rgba(w, h, impl Into<Arc<[u8]>>)`: the content

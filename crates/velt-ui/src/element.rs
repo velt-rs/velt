@@ -120,7 +120,10 @@ pub(crate) struct InputSpec {
 pub(crate) enum Kind {
     Container,
     Text(TextSpec),
-    Scroll,
+    /// Scrollbereich; `x`: waagerecht statt senkrecht.
+    Scroll {
+        x: bool,
+    },
     VirtualList {
         count: usize,
         row_height: f32,
@@ -340,9 +343,20 @@ pub fn text(s: impl IntoText) -> Element {
     }))
 }
 
-/// Scrollbarer Bereich (vertikal) mit Trackpad-Momentum & Gummiband.
+/// Scrollbarer Bereich (senkrecht) mit Trackpad-Momentum & Gummiband. Kinder stehen
+/// untereinander wie in `col()`; waagerecht scrollt [`scroll_x`].
 pub fn scroll() -> Element {
-    let mut e = Element::new(Kind::Scroll);
+    let mut e = Element::new(Kind::Scroll { x: false });
+    e.clip = true;
+    e
+}
+
+/// Waagerecht scrollbarer Bereich: Kinder stehen nebeneinander wie in `row()` und dürfen
+/// zusammen breiter sein als der Bereich (Karten-Leisten, breite Tabellen). Trackpad und
+/// Shift+Mausrad scrollen waagerecht; das bloße Mausrad nur, wenn außen nichts senkrecht scrollt.
+pub fn scroll_x() -> Element {
+    let mut e = Element::new(Kind::Scroll { x: true });
+    e.layout.direction = Direction::Row;
     e.clip = true;
     e
 }

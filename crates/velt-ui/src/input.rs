@@ -268,6 +268,8 @@ pub(crate) struct HitRegion {
     pub handlers: Handlers,
     pub cursor: Option<Cursor>,
     pub scroll: bool,
+    /// Scrollt waagerecht (`scroll_x()`).
+    pub scroll_x: bool,
     pub scroll_virtual: bool,
     pub drag_window: bool,
     pub opaque: bool,

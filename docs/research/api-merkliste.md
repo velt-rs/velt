@@ -44,7 +44,7 @@ Agents that fix an item mark it `[x]` and add the commit or a short note. Items 
 - [x] 31. `accordion` has no external open state → `accordion_with(open, ..)`. — done (api-1): `accordion_with(open: Signal<bool>, title, content)`; `accordion` calls it with `use_state`.
 - [x] 32. `line_chart` contains dead code (`let _ = c;`) → clean up. — done (api-1): removed.
 - [x] 33. `ImageFit` is exported but there is no `.fit()` builder, and the image module docs mention `.fit()` → add it. — already done (`5e3625b`): `image(..).fit(ImageFit::Cover)`.
-- [ ] 34. Scrolling is vertical only → add `scroll_x()`.
+- [x] 34. Scrolling is vertical only → add `scroll_x()`. — done (api-1): `scroll_x()` (children in a row, height from content), horizontal scrollbar, gesture latching, cross-axis gestures go to an outer scroller of the other axis, the plain wheel scrolls a strip when nothing outside scrolls vertically; `ScrollHandle` works on it.
 
 **State, hooks and forms**
 - [x] 35. `Signal::new` inside the view leaks silently → a debug warning when called during a build. **owner:** state agent — done (`dfc6179`): debug builds warn once per call site when the same `Signal::new` runs in a second build (a lazily created global is fine), pointing to `use_state`; hook initializers and code outside builds stay silent; no cost in release builds.

@@ -292,6 +292,8 @@ pub struct Ui {
     pointer: Option<Point>,
     pressed: Option<Pressed>,
     focused: Option<u64>,
+    /// Scrollbereich der laufenden Trackpad-Geste.
+    scroll_latch: Option<u64>,
     modifiers: Modifiers,
     cursor: Cursor,
     viewport: Size,
@@ -344,6 +346,7 @@ impl Ui {
             pointer: None,
             pressed: None,
             focused: None,
+            scroll_latch: None,
             modifiers: Modifiers::default(),
             cursor: Cursor::Default,
             viewport: Size::new(800.0, 600.0),
@@ -1158,19 +1161,65 @@ impl Ui {
     /// `delta` wie vom System geliefert (positiv = Inhalt nach unten/rechts).
     pub fn scroll(&mut self, delta: Point, precise: bool, phase: ScrollPhase) {
         let Some(p) = self.pointer else { return };
+        let now = velt_core::clock::now();
+        // Shift+Mausrad scrollt waagerecht (macOS liefert das schon so, Windows/Linux nicht).
+        let delta = if self.modifiers.shift && !precise && delta.x == 0.0 { Point::new(delta.y, 0.0) } else { delta };
+        // Eine Trackpad-Geste bleibt bei dem Bereich, in dem sie anfing (auch wenn der Finger
+        // schräg weiterzieht oder der Zeiger den Bereich verlässt).
+        if precise
+            && matches!(phase, ScrollPhase::Moved | ScrollPhase::Ended)
+            && let Some(id) = self.scroll_latch
+            && let Some(r) = self.region_by_id(id)
+        {
+            let (horizontal, virt) = (r.scroll_x, r.scroll_virtual);
+            let d = if horizontal { delta.x } else { delta.y };
+            self.store.scroll(id).input(-d, precise, phase, now);
+            if phase == ScrollPhase::Ended {
+                self.scroll_latch = None;
+            }
+            if virt {
+                self.needs_layout = true;
+            }
+            self.needs_paint = true;
+            return;
+        }
+        if phase == ScrollPhase::Ended {
+            self.scroll_latch = None;
+        }
+        let phase_only = delta.x == 0.0 && delta.y == 0.0;
+        let sideways = delta.x.abs() > delta.y.abs();
         let chain = self.chain(self.hit(p));
-        for i in chain {
-            if self.regions[i].scroll {
-                let id = self.regions[i].id;
-                let virt = self.regions[i].scroll_virtual;
-                self.store.scroll(id).input(-delta.y, precise, phase, velt_core::clock::now());
+        for (n, &i) in chain.iter().enumerate() {
+            let r = &self.regions[i];
+            if r.scroll {
+                let (id, virt, horizontal) = (r.id, r.scroll_virtual, r.scroll_x);
+                let d = if phase_only || horizontal == sideways {
+                    if horizontal { delta.x } else { delta.y }
+                } else if chain[n + 1..]
+                    .iter()
+                    .any(|&j| self.regions[j].scroll && self.regions[j].scroll_x != horizontal)
+                {
+                    // Quer zu diesem Bereich: ein äußerer Bereich der anderen Achse scrollt.
+                    continue;
+                } else if horizontal && !precise {
+                    // Mausrad über einer waagerechten Leiste, außen scrollt nichts senkrecht.
+                    delta.y
+                } else if horizontal {
+                    delta.x
+                } else {
+                    delta.y
+                };
+                self.store.scroll(id).input(-d, precise, phase, now);
+                if precise && !phase_only && phase != ScrollPhase::Ended {
+                    self.scroll_latch = Some(id);
+                }
                 if virt {
                     self.needs_layout = true;
                 }
                 self.needs_paint = true;
                 return;
             }
-            if self.regions[i].opaque {
+            if r.opaque {
                 return;
             }
         }
@@ -1749,7 +1798,7 @@ fn dump_node_json(ui: &Ui, el: &Element, focused: Option<u64>, out: &mut String)
     let kind = match &el.kind {
         Kind::Container => "container",
         Kind::Text(_) => "text",
-        Kind::Scroll => "scroll",
+        Kind::Scroll { .. } => "scroll",
         Kind::VirtualList { .. } => "virtual_list",
         Kind::TextInput(_) => "input",
         Kind::Canvas(_) => "canvas",
@@ -2344,6 +2393,95 @@ mod tests {
         ui.pointer_down(MouseButton::Left);
         ui.pointer_up(MouseButton::Left);
         assert_eq!(choice.get(), 10, "click-id-Position muss genau Zeile 10 treffen");
+    }
+
+    /// `scroll_x()`: waagerechte Geste scrollt die Leiste, eine senkrechte geht an die Seite
+    /// außen; ohne Scroller außen scrollt auch das Mausrad die Leiste.
+    #[test]
+    fn scroll_x_waagerecht_und_verschachtelt() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 60.0);
+        ui.set_viewport(Size::new(500.0, 400.0), 1.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let mut view = move |_cx: &mut Cx| {
+            let strip = || {
+                crate::element::scroll_x()
+                    .w(300.0)
+                    .gap(10.0)
+                    .test_id("strip")
+                    .children((0..10).map(|i| div().size(100.0, 60.0).test_id(format!("card-{i}"))))
+            };
+            col().full().child(
+                crate::element::scroll()
+                    .h(300.0)
+                    .w_full()
+                    .test_id("page")
+                    .child(strip())
+                    .children((0..10).map(|i| div().h(80.0).w_full().test_id(format!("block-{i}")))),
+            )
+        };
+        let mut frames = |ui: &mut Ui, n: usize| {
+            for _ in 0..n {
+                ui.frame(&mut view, &mut scene, &mut atlas);
+            }
+        };
+        frames(&mut ui, 1);
+        let strip = ui.find_by_test_id("strip").unwrap();
+        assert_eq!((strip.w, strip.h), (300.0, 60.0), "Höhe vom Inhalt, Breite vom Bereich");
+        assert!(ui.find_by_test_id("card-4").is_none(), "Karte 4 liegt rechts außerhalb");
+        let card0 = ui.find_by_test_id("card-0").unwrap();
+        let block2 = ui.find_by_test_id("block-2").unwrap();
+
+        // waagerechte Trackpad-Geste über der Leiste
+        ui.pointer_move(strip.center());
+        for _ in 0..5 {
+            ui.scroll(Point::new(-40.0, -3.0), true, ScrollPhase::Moved);
+            frames(&mut ui, 1);
+        }
+        ui.scroll(Point::ZERO, true, ScrollPhase::Ended);
+        frames(&mut ui, 60);
+        let c3 = ui.find_by_test_id("card-3").expect("Karte 3 nach 200 pt sichtbar");
+        assert!((c3.x - (card0.x + 130.0)).abs() < 1.0, "Leiste ist 200 pt waagerecht gescrollt: {c3:?}");
+        assert_eq!(ui.find_by_test_id("strip").unwrap().y, strip.y, "Seite steht still");
+
+        // senkrechte Geste über der Leiste: die Seite scrollt
+        for _ in 0..3 {
+            ui.scroll(Point::new(0.0, -30.0), true, ScrollPhase::Moved);
+            frames(&mut ui, 1);
+        }
+        ui.scroll(Point::ZERO, true, ScrollPhase::Ended);
+        frames(&mut ui, 60);
+        let b2 = ui.find_by_test_id("block-2").unwrap();
+        assert!((b2.y - (block2.y - 90.0)).abs() < 1.0, "Seite ist 90 pt nach oben gewandert: {b2:?}");
+    }
+
+    #[test]
+    fn scroll_x_mausrad_ohne_scroller_aussen() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 60.0);
+        ui.set_viewport(Size::new(500.0, 200.0), 1.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let mut view = move |_cx: &mut Cx| {
+            col().full().child(
+                crate::element::scroll_x()
+                    .w(300.0)
+                    .test_id("strip")
+                    .children((0..10).map(|i| div().size(100.0, 60.0).test_id(format!("card-{i}")))),
+            )
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let strip = ui.find_by_test_id("strip").unwrap();
+        ui.pointer_move(strip.center());
+        ui.scroll(Point::new(0.0, -120.0), false, ScrollPhase::None);
+        for _ in 0..60 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        let c2 = ui.find_by_test_id("card-2").unwrap();
+        assert!((c2.x - (strip.x + 80.0)).abs() < 1.0, "Mausrad scrollt 120 pt nach rechts: {c2:?}");
     }
 
     #[test]

@@ -51,8 +51,9 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `grid(cols)` | grid with `cols` equal columns |
 | `div()` | plain container (vertical); also the empty element |
 | `scroll()` | vertical scroll area with momentum |
+| `scroll_x()` | horizontal scroll area (children in a row) |
 | `virtual_list(count, row_h, build)` | scroll list that builds only visible rows |
-| `ScrollHandle` | scroll a `scroll()` or `virtual_list` from code (`.scroll_handle(h)`): `scroll_to`, `scroll_to_bottom`, `reveal`, `reveal_row`, `offset` … |
+| `ScrollHandle` | scroll a `scroll()`, `scroll_x()` or `virtual_list` from code (`.scroll_handle(h)`): `scroll_to`, `scroll_to_bottom`, `reveal`, `reveal_row`, `offset` … |
 | `use_scroll_handle()` | component-local `ScrollHandle` |
 | `spacer()` | flexible empty space |
 | `vstack![..]`, `hstack![..]`, `zstack![..]` | `col()`, `row()`, `stack()` with children |

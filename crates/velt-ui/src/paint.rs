@@ -346,7 +346,7 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
             || el.cursor.is_some()
             || el.opaque
             || el.drag_window
-            || matches!(el.kind, Kind::Scroll | Kind::VirtualList { .. } | Kind::TextInput(_)));
+            || matches!(el.kind, Kind::Scroll { .. } | Kind::VirtualList { .. } | Kind::TextInput(_)));
     let mut region = ctx.parent_region;
     if interactive {
         let handlers = ex.map(|e| e.handlers.clone()).unwrap_or_default();
@@ -359,7 +359,8 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
             parent: ctx.parent_region,
             handlers,
             cursor: el.cursor,
-            scroll: matches!(el.kind, Kind::Scroll | Kind::VirtualList { .. }),
+            scroll: matches!(el.kind, Kind::Scroll { .. } | Kind::VirtualList { .. }),
+            scroll_x: matches!(el.kind, Kind::Scroll { x: true }),
             scroll_virtual: matches!(el.kind, Kind::VirtualList { .. }),
             drag_window: el.drag_window,
             opaque: el.opaque,
@@ -518,7 +519,8 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
     }
 
     // --- Kinder ---------------------------------------------------------------------
-    let is_scroll = matches!(el.kind, Kind::Scroll);
+    let is_scroll = matches!(el.kind, Kind::Scroll { .. });
+    let horizontal = matches!(el.kind, Kind::Scroll { x: true });
     let is_list = matches!(el.kind, Kind::VirtualList { .. });
     let has_memo = matches!(el.kind, Kind::Memo(_));
     if !el.children.is_empty() || has_memo {
@@ -537,7 +539,8 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
         }
         if is_scroll {
             let off = cx.store.peek(id).and_then(|e| e.scroll.as_ref()).map(|s| s.offset).unwrap_or(0.0) as f32;
-            cctx.xf = Transform::translate(Point::new(0.0, -off)).then(&xf);
+            let shift = if horizontal { Point::new(-off, 0.0) } else { Point::new(0.0, -off) };
+            cctx.xf = Transform::translate(shift).then(&xf);
         }
         if let Kind::Memo(cell) = &el.kind {
             let c = cell.borrow();
@@ -550,7 +553,7 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
     }
 
     if is_scroll || is_list {
-        paint_scrollbar(cx, id, screen, opacity, clip);
+        paint_scrollbar(cx, id, screen, horizontal, opacity, clip);
     }
 }
 
@@ -581,7 +584,7 @@ fn visible_children(el: &Element, cctx: &Ctx) -> (usize, usize) {
     (from, to)
 }
 
-fn paint_scrollbar(cx: &mut PaintCx, id: u64, screen: Rect, opacity: f32, clip: Clip) {
+fn paint_scrollbar(cx: &mut PaintCx, id: u64, screen: Rect, horizontal: bool, opacity: f32, clip: Clip) {
     let Some(st) = cx.store.touch(id).and_then(|e| e.scroll.as_ref()) else { return };
     let a = st.bar.value();
     if a <= 0.01 || st.max <= 0.5 {
@@ -601,7 +604,12 @@ fn paint_scrollbar(cx: &mut PaintCx, id: u64, screen: Rect, opacity: f32, clip: 
     thumb = (thumb - over * 0.5).max(12.0);
     let travel = vh - 4.0 - thumb;
     let t = (st.offset / st.max).clamp(0.0, 1.0) as f32;
-    let r = Rect::new(screen.right() - 7.5, screen.y + 2.0 + travel * t, 5.0, thumb).scale(cx.scale);
+    let r = if horizontal {
+        Rect::new(screen.x + 2.0 + travel * t, screen.bottom() - 7.5, thumb, 5.0)
+    } else {
+        Rect::new(screen.right() - 7.5, screen.y + 2.0 + travel * t, 5.0, thumb)
+    }
+    .scale(cx.scale);
     let color = cx.theme.foreground.fade(0.34 * a * opacity);
     cx.scene.rect(r, 2.5 * cx.scale, color, clip);
 }
