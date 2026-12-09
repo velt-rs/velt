@@ -296,6 +296,16 @@ fn write_icns(icon: &icon::AppIcon, dst: &Path) -> Result<(), String> {
     res
 }
 
+/// Launch Services' Werkzeug zum An- und Abmelden von Apps.
+const LSREGISTER: &str =
+    "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+
+/// Einhängepunkt aus der Ausgabe von `hdiutil attach` (`/dev/disk4s1 <Tab> Apple_HFS <Tab> /Volumes/Notes`;
+/// der Name darf Leerzeichen enthalten).
+pub fn mount_point(attach_stdout: &str) -> Option<&str> {
+    attach_stdout.lines().find_map(|l| l.find("/Volumes/").map(|i| l[i..].trim_end()))
+}
+
 fn build_dmg(ctx: &Ctx, app_dir: &Path, sign: &SignPlan) -> Result<PathBuf, String> {
     let (dist, app_name, version) = (ctx.dist, &ctx.meta.name, &ctx.meta.version);
     println!("+ Gestylten macOS DMG-Installer bauen …");
@@ -365,6 +375,11 @@ end tell"#
         );
         let _ = Command::new("osascript").args(["-e", &script]).status();
         let _ = Command::new("sync").status();
+        // Der Finder meldet die App auf dem Volume bei Launch Services an, samt URL-Schema – nach dem
+        // Aushängen bliebe ein toter Eintrag /Volumes/<Name>/<Name>.app zurück, der das Schema beansprucht.
+        if let Some(mount) = mount_point(&stdout) {
+            let _ = Command::new(LSREGISTER).arg("-u").arg(Path::new(mount).join(&app_bundle_file)).status();
+        }
         if let Some(dev) = device {
             let _ = Command::new("hdiutil").args(["detach", dev, "-quiet"]).status();
         }
@@ -606,6 +621,14 @@ mod tests {
             docs: vec![],
             arch: "aarch64".into(),
         }
+    }
+
+    #[test]
+    fn mount_point_from_hdiutil_attach() {
+        let out = "/dev/disk4          \tGUID_partition_scheme          \t\n\
+                   /dev/disk4s1        \tApple_HFS                      \t/Volumes/My Notes  \n";
+        assert_eq!(mount_point(out), Some("/Volumes/My Notes"));
+        assert_eq!(mount_point("/dev/disk4\tGUID_partition_scheme\n"), None);
     }
 
     #[test]
