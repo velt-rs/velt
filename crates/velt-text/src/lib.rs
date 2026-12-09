@@ -8,13 +8,13 @@
 //! mit der farbigen Emoji-Schrift gesetzt (`emoji`). Feature `fallback-font` (Standard) bringt
 //! eine eingebaute Ersatzschrift für Systeme ohne passende Schrift mit.
 
-mod emoji;
-mod families;
-
 #![doc(
     html_logo_url = "https://velt.edgarkessler.de/assets/brand/mark.svg",
     html_favicon_url = "https://velt.edgarkessler.de/favicon.svg"
 )]
+
+mod emoji;
+mod families;
 
 use cosmic_text::{
     Align, Attrs, Buffer, CacheKey, Family, FeatureTag, FontFeatures, FontSystem, LayoutGlyph, Metrics, Shaping, Style,
