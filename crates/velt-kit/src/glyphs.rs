@@ -25,6 +25,24 @@ pub enum Glyph {
     Mail,
     ChevronsUpDown,
     Undo,
+    Redo,
+    ArrowUp,
+    ArrowDown,
+    ArrowUpDown,
+    GripVertical,
+    GripHorizontal,
+    Clock,
+    Upload,
+    Download,
+    PanelLeft,
+    Filter,
+    Columns,
+    Bold,
+    Italic,
+    Underline,
+    AlignLeft,
+    AlignCenter,
+    AlignRight,
 }
 
 /// Scharfes Kit-Symbol in `size` pt und Farbe `color`.
@@ -250,6 +268,104 @@ fn paint_glyph(c: &mut CanvasCx, g: Glyph, color: Color) {
             }));
             pts.push(p(11.0, 20.0));
             c.polyline(&pts, sw, color);
+        }
+        Glyph::Redo => {
+            poly(c, &[(15.0, 14.0), (20.0, 9.0), (15.0, 4.0)]);
+            let mut pts = vec![p(20.0, 9.0)];
+            pts.extend((0..=12).map(|i| {
+                let a = (-90.0 - i as f32 * 15.0f32).to_radians();
+                p(9.5 + a.cos() * 5.5, 14.5 + a.sin() * 5.5)
+            }));
+            pts.push(p(13.0, 20.0));
+            c.polyline(&pts, sw, color);
+        }
+        Glyph::ArrowUp => {
+            poly(c, &[(12.0, 19.0), (12.0, 5.0)]);
+            poly(c, &[(5.0, 12.0), (12.0, 5.0), (19.0, 12.0)]);
+        }
+        Glyph::ArrowDown => {
+            poly(c, &[(12.0, 5.0), (12.0, 19.0)]);
+            poly(c, &[(19.0, 12.0), (12.0, 19.0), (5.0, 12.0)]);
+        }
+        Glyph::ArrowUpDown => {
+            poly(c, &[(21.0, 16.0), (17.0, 20.0), (13.0, 16.0)]);
+            poly(c, &[(17.0, 20.0), (17.0, 4.0)]);
+            poly(c, &[(3.0, 8.0), (7.0, 4.0), (11.0, 8.0)]);
+            poly(c, &[(7.0, 4.0), (7.0, 20.0)]);
+        }
+        Glyph::GripVertical | Glyph::GripHorizontal => {
+            let r = 1.15 * s;
+            for (a, b) in [(9.0, 5.0), (9.0, 12.0), (9.0, 19.0), (15.0, 5.0), (15.0, 12.0), (15.0, 19.0)] {
+                let (x, y) = if g == Glyph::GripVertical { (a, b) } else { (b, a) };
+                c.circle(p(x, y), r, color);
+            }
+        }
+        Glyph::Clock => {
+            let r = 9.5 * s;
+            c.arc(p(12.0, 12.0), r + sw * 0.5, r - sw * 0.5, 0.0, 360.0, false, color);
+            poly(c, &[(12.0, 6.5), (12.0, 12.0), (15.8, 14.0)]);
+        }
+        Glyph::Upload | Glyph::Download => {
+            poly(c, &[(21.0, 15.0), (21.0, 19.0), (19.0, 21.0), (5.0, 21.0), (3.0, 19.0), (3.0, 15.0)]);
+            if g == Glyph::Upload {
+                poly(c, &[(17.0, 8.0), (12.0, 3.0), (7.0, 8.0)]);
+            } else {
+                poly(c, &[(7.0, 10.0), (12.0, 15.0), (17.0, 10.0)]);
+            }
+            poly(c, &[(12.0, 3.0), (12.0, 15.0)]);
+        }
+        Glyph::PanelLeft => {
+            c.stroke(rect(3.0, 3.0, 18.0, 18.0), 2.2 * s, sw, color);
+            poly(c, &[(9.0, 3.5), (9.0, 20.5)]);
+        }
+        Glyph::Filter => {
+            poly(c, &[(22.0, 3.0), (2.0, 3.0), (10.0, 12.5), (10.0, 19.0), (14.0, 21.0), (14.0, 12.5), (22.0, 3.0)]);
+        }
+        Glyph::Columns => {
+            c.stroke(rect(3.0, 3.0, 18.0, 18.0), 2.2 * s, sw, color);
+            poly(c, &[(12.0, 3.5), (12.0, 20.5)]);
+        }
+        Glyph::Bold => {
+            let mut pts = vec![p(7.0, 12.0), p(7.0, 4.0), p(13.5, 4.0)];
+            pts.extend((0..=8).map(|i| {
+                let a = (-90.0 + i as f32 * 22.5f32).to_radians();
+                p(13.5 + a.cos() * 4.0, 8.0 + a.sin() * 4.0)
+            }));
+            pts.push(p(7.0, 12.0));
+            pts.push(p(14.5, 12.0));
+            pts.extend((0..=8).map(|i| {
+                let a = (-90.0 + i as f32 * 22.5f32).to_radians();
+                p(14.5 + a.cos() * 4.0, 16.0 + a.sin() * 4.0)
+            }));
+            pts.push(p(7.0, 20.0));
+            pts.push(p(7.0, 12.0));
+            c.polyline(&pts, sw * 1.15, color);
+        }
+        Glyph::Italic => {
+            poly(c, &[(19.0, 4.0), (10.0, 4.0)]);
+            poly(c, &[(14.0, 20.0), (5.0, 20.0)]);
+            poly(c, &[(15.0, 4.0), (9.0, 20.0)]);
+        }
+        Glyph::Underline => {
+            let mut pts = vec![p(6.0, 4.0), p(6.0, 10.0)];
+            pts.extend((0..=12).map(|i| {
+                let a = (180.0 - i as f32 * 15.0f32).to_radians();
+                p(12.0 + a.cos() * 6.0, 10.0 + a.sin() * 6.0)
+            }));
+            pts.push(p(18.0, 4.0));
+            c.polyline(&pts, sw, color);
+            poly(c, &[(4.0, 20.5), (20.0, 20.5)]);
+        }
+        Glyph::AlignLeft | Glyph::AlignCenter | Glyph::AlignRight => {
+            let rows: [(f32, f32); 3] = match g {
+                Glyph::AlignLeft => [(3.0, 21.0), (3.0, 15.0), (3.0, 17.0)],
+                Glyph::AlignCenter => [(3.0, 21.0), (7.0, 17.0), (5.0, 19.0)],
+                _ => [(3.0, 21.0), (9.0, 21.0), (7.0, 21.0)],
+            };
+            for (k, (x0, x1)) in rows.into_iter().enumerate() {
+                let y = 6.0 + k as f32 * 6.0;
+                poly(c, &[(x0, y), (x1, y)]);
+            }
         }
     }
 }

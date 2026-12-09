@@ -135,12 +135,12 @@ pub mod prelude {
     pub use velt_ui::{
         Align, Anchor, Background, BaseColor, CanvasCx, ControlsSide, Cursor, Cx, Direction, DragPhase, Effect,
         Element, Enter, EventCx, FrameStats, HAIRLINE, Icon, ImageFit, IntoText, Justify, Key, KeyEvent, Length,
-        Modifiers, Placement, Shadow, Theme, ThemeMode, Visual, WindowAction, WindowMetrics, anchored_portal,
-        base_color, canvas, col, div, grid, icon, image_rgba, is_dark, memo, palette, point_portal, portal,
-        request_frame, request_rebuild, row, scroll, set_base_color, set_dark, set_system_dark, set_theme,
+        Modifiers, Placement, ScrollHandle, Shadow, Theme, ThemeMode, Visual, WindowAction, WindowMetrics,
+        anchored_portal, base_color, canvas, col, div, grid, icon, image_rgba, is_dark, memo, palette, point_portal,
+        portal, request_frame, request_rebuild, row, scroll, set_base_color, set_dark, set_system_dark, set_theme,
         set_theme_instant, set_theme_mode, set_theme_recipe, set_timeout, sides, spacer, stack, target_theme, text,
-        theme, theme_mode, toggle_inspector, use_id, use_state, viewport_portal, virtual_list, watch_theme_file,
-        window_action, window_metrics, with_key,
+        theme, theme_mode, toggle_inspector, use_id, use_scroll_handle, use_state, viewport_portal, virtual_list,
+        watch_theme_file, window_action, window_metrics, with_key,
     };
     pub use velt_ui::{
         Form, Router, Rule, form_valid, format_number, locale, set_locale, tr, tr_n, use_form, validate,
@@ -149,12 +149,13 @@ pub mod prelude {
     // Komponenten-Kit (Feature `kit`, Paket `velt-kit`) – explizit, damit nichts mehrdeutig wird.
     #[cfg(feature = "kit")]
     pub use velt_kit::{
-        Date, Glyph, MenuEntry, SheetSide, Toast, ToastId, ToastKind, TreeNode, breadcrumb, calendar, chip, chip_list,
-        chip_removable, combobox, context_menu, context_menu_at, date_picker, dismiss_all_toasts, dismiss_toast,
-        drawer, dropdown_menu, dropdown_menu_with, empty_state, glyph, hover_card, number_input, pagination,
-        radio_cards, radio_group, rating, rating_display, sheet, sheet_with_size, star, stepper, steps, steps_detailed,
-        tag_input, toast, toast_error, toast_info, toast_loading, toast_success, toast_warning, toaster, toggle_group,
-        toggle_group_icons, toggle_group_multi, tree_view, update_toast,
+        Column, DataTable, Date, Glyph, MenuEntry, SelectionMode, SheetSide, SortDir, Table, TableState, Toast,
+        ToastId, ToastKind, TreeNode, breadcrumb, calendar, chip, chip_list, chip_removable, combobox, context_menu,
+        context_menu_at, date_picker, dismiss_all_toasts, dismiss_toast, drawer, dropdown_menu, dropdown_menu_with,
+        empty_state, glyph, hover_card, number_input, pagination, radio_cards, radio_group, rating, rating_display,
+        sheet, sheet_with_size, star, stepper, steps, steps_detailed, table, tag_input, toast, toast_error, toast_info,
+        toast_loading, toast_success, toast_warning, toaster, toggle_group, toggle_group_icons, toggle_group_multi,
+        tree_view, update_toast, use_table_state,
     };
 }
 

@@ -30,6 +30,7 @@ use velt_core::{Color, Point, Rect};
 
 use velt_ui::*;
 
+mod data_table;
 mod date;
 mod display;
 mod glyphs;
@@ -40,6 +41,7 @@ mod overlays;
 mod pickers;
 mod toast;
 
+pub use data_table::{Column, DataTable, SelectionMode, SortDir, Table, TableState, table, use_table_state};
 pub use date::{Date, month_label, month_name, weekday_label, weekday_short};
 pub use display::{chip, chip_list, chip_removable, empty_state, tag_input};
 pub use glyphs::{Glyph, glyph, star};
@@ -72,13 +74,23 @@ thread_local! {
 /// schon selbst übersetzt hat, bleiben dabei stehen; fehlt ein Text in der aktiven Sprache,
 /// gilt Englisch. Die Sprache wechselt zur Laufzeit mit `set_locale(..)`.
 pub(crate) fn tr(key: &str) -> String {
+    load_locales();
+    velt_ui::i18n::tr(key)
+}
+
+/// Eingebauter Text in Ein- oder Mehrzahl (`key.one`, `key.other`; `{n}` im Zahlenformat der Sprache).
+pub(crate) fn tr_n(key: &str, n: i64) -> String {
+    load_locales();
+    velt_ui::i18n::tr_n(key, n)
+}
+
+fn load_locales() {
     LOCALES.with(|loaded| {
         if !loaded.replace(true) {
             let _ = velt_ui::i18n::load_default_translations("en", include_str!("../locales/en.txt"));
             let _ = velt_ui::i18n::load_default_translations("de", include_str!("../locales/de.txt"));
         }
     });
-    velt_ui::i18n::tr(key)
 }
 
 // ------------------------------------------------------------------ Tastatur-Besitz
@@ -104,6 +116,20 @@ pub(crate) fn owns_keys(id: u64) -> bool {
 pub(crate) fn focus_ring(e: Element, t: Theme) -> Element {
     let c = t.ring.fade(0.45);
     e.focused(move |v| v.ring(2.0, c))
+}
+
+/// Fokus-Ring **und** Tastatur-Besitz: Erreicht man das Element per Tab, gehören die
+/// Pfeiltasten ab dann dieser Komponente – genau wie nach einem Klick hinein.
+pub(crate) fn keyboard_focus(e: Element, owner: u64, t: Theme) -> Element {
+    let c = t.ring.fade(0.45);
+    e.focusable().focused(move |v| {
+        if !owns_keys(owner) {
+            claim_keys(owner);
+            // Sichtbare Tastatur-Markierung (aktive Zeile, Zelle …) beim nächsten Frame zeigen.
+            request_rebuild();
+        }
+        v.ring(2.0, c)
+    })
 }
 
 /// Element nicht per Tab erreichbar machen (z. B. unsichtbare Klickflächen).
