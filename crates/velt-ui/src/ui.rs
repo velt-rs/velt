@@ -470,8 +470,8 @@ impl Ui {
             if let Some(mut el) = guard("View", || view(&mut cx)) {
                 resolve_text(&mut el, &TextProps::default());
                 // Unveränderte Teilbäume behalten ihre Messungen – das Layout misst nur Geändertes.
-                if let Some(old) = &self.root {
-                    reuse_layout(&mut el, old);
+                if let Some(mut old) = self.root.take() {
+                    reuse_layout(&mut el, &mut old);
                 }
                 self.root = Some(el);
             } else if self.root.is_none() {

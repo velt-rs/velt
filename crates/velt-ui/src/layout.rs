@@ -904,8 +904,9 @@ pub(crate) fn measure_free(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> 
 /// Layout-Stil, gleicher Text, gleiche Schlüssel und Kinder), übernehmen Messungen, Rechtecke und
 /// Text-Layouts des alten Baums. Das Layout rechnet dann nur noch, was sich wirklich geändert hat –
 /// Tippen in ein Suchfeld vermisst nicht mehr die ganze Liste daneben. Gibt zurück, ob der ganze
-/// Teilbaum gleich ist.
-pub(crate) fn reuse_layout(new: &mut Element, old: &Element) -> bool {
+/// Teilbaum gleich ist. Räumt den alten Baum dabei ab: verglichene Kinder werden gleich freigegeben,
+/// solange sie noch im Cache liegen, und Text-Layouts wandern ohne Referenzzählung herüber.
+pub(crate) fn reuse_layout(new: &mut Element, old: &mut Element) -> bool {
     let mut same = new.layout == old.layout && new.key == old.key && new.children.len() == old.children.len();
     match (&new.kind, &old.kind) {
         (Kind::Container, Kind::Container) | (Kind::Canvas(_), Kind::Canvas(_)) => {}
@@ -926,12 +927,14 @@ pub(crate) fn reuse_layout(new: &mut Element, old: &Element) -> bool {
         _ => same = false,
     }
     // Auch unter einem geänderten Element bleiben gleiche Teilbäume erhalten.
-    for (n, o) in new.children.iter_mut().zip(&old.children) {
+    for (n, o) in new.children.iter_mut().zip(old.children.iter_mut()) {
         same &= reuse_layout(n, o);
     }
+    // Die Rekursion hat die Enkel schon freigegeben – jetzt die verglichenen Kinder, solange sie warm sind.
+    drop(std::mem::take(&mut old.children));
     if same {
         new.measure_cache = old.measure_cache;
-        new.text_layout = old.text_layout.clone();
+        new.text_layout = old.text_layout.take();
         new.rect = old.rect;
         new.id = old.id;
         new.content = old.content;
@@ -991,18 +994,19 @@ mod tests {
         let lines = |root: &Element| root.children[2].children[0].text_layout.as_ref().map(|l| l.lines.len());
         let mut old = tree("Titel");
         let first = lay(&mut old, &mut ts, 400.0);
+        let old_lines = lines(&old);
 
         // Gleicher Baum neu gebaut: nichts wird neu gesetzt, Ergebnis identisch.
         let mut same = tree("Titel");
-        assert!(reuse_layout(&mut same, &old));
+        assert!(reuse_layout(&mut same, &mut old));
         ts.reset_stats();
         assert_eq!(lay(&mut same, &mut ts, 400.0), first);
         assert_eq!(ts.stats.hits + ts.stats.misses, 0, "unveränderter Baum neu vermessen: {:?}", ts.stats);
-        assert_eq!(lines(&same), lines(&old));
+        assert_eq!(lines(&same), old_lines);
 
         // Geänderter Titel: nur er wird neu gesetzt – und das Ergebnis gleicht einem frischen Layout.
         let mut changed = tree("Ein deutlich längerer Titel");
-        assert!(!reuse_layout(&mut changed, &same));
+        assert!(!reuse_layout(&mut changed, &mut same));
         ts.reset_stats();
         let got = lay(&mut changed, &mut ts, 400.0);
         // 103 Texte im Baum: neu gesetzt wird nur der Titel, abgefragt nur seine Zeile.
@@ -1011,13 +1015,14 @@ mod tests {
         assert_eq!(got, lay(&mut tree("Ein deutlich längerer Titel"), &mut ts, 400.0));
 
         // Andere Breite nach dem Rebuild: übernommene Umbrüche dürfen nicht stehen bleiben.
+        let changed_lines = lines(&changed);
         let mut narrow = tree("Ein deutlich längerer Titel");
-        assert!(reuse_layout(&mut narrow, &changed));
+        assert!(reuse_layout(&mut narrow, &mut changed));
         let got = lay(&mut narrow, &mut ts, 220.0);
         let mut fresh = tree("Ein deutlich längerer Titel");
         assert_eq!(got, lay(&mut fresh, &mut ts, 220.0));
         assert_eq!(lines(&narrow), lines(&fresh));
-        assert!(lines(&narrow) > lines(&changed), "schmaler muss öfter umbrechen");
+        assert!(lines(&narrow) > changed_lines, "schmaler muss öfter umbrechen");
 
         // Neue Schriften eingemischt (`Ui::merge_fonts` leert Text-Layouts und Messungen): der
         // nächste Rebuild darf das Geleerte nicht übernehmen, sonst fehlt der Text.
@@ -1028,7 +1033,7 @@ mod tests {
         }
         clear(&mut narrow);
         let mut next = tree("Ein deutlich längerer Titel");
-        assert!(!reuse_layout(&mut next, &narrow));
+        assert!(!reuse_layout(&mut next, &mut narrow));
         assert_eq!(lay(&mut next, &mut ts, 220.0), got);
         assert_eq!(lines(&next), lines(&fresh));
         assert!(next.children[0].children[1].text_layout.is_some(), "Text nach Schriftwechsel ohne Layout");
