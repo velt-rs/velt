@@ -228,9 +228,12 @@ pub fn updater_modal(open: Signal<bool>) -> Element {
     PackageSpec {
         id: "data-table",
         mod_name: "data_table",
-        summary: "Sortier- & filterbare Datentabelle mit Suchfeld und Status-Badges",
-        usage: "components::data_table::data_table(&rows, search_signal)",
+        summary: "Datentabelle (Kit): virtuell, sortier- & filterbar, Spaltenbreiten, Mehrfachauswahl, Status-Badges",
+        usage: "components::data_table::data_table(rows_signal, search_signal)",
         code: r#"#![allow(dead_code)]
+//! Datentabelle auf Basis von `DataTable` aus dem Kit: baut nur sichtbare Zeilen (auch
+//! 100.000 Einträge scrollen flüssig), sortiert per Klick auf den Spaltenkopf, Spaltenbreiten
+//! lassen sich ziehen, Auswahl mit ⇧/⌘-Klick und Tastatur (↑↓, Leertaste, ⌘A, Enter, Esc).
 use velt::prelude::*;
 
 #[derive(Clone)]
@@ -240,49 +243,42 @@ pub struct DataRow {
     pub metric: String,
 }
 
-pub fn data_table(rows: &[DataRow], query: Signal<String>) -> Element {
-    let t = theme();
-    let q = query.get().to_lowercase();
-    let filtered: Vec<&DataRow> = rows
-        .iter()
-        .filter(|r| q.is_empty() || r.name.to_lowercase().contains(&q) || r.status.to_lowercase().contains(&q))
-        .collect();
-
+#[track_caller]
+pub fn data_table(rows: Signal<Vec<DataRow>>, query: Signal<String>) -> Element {
+    let state = use_table_state();
+    let selected = state.selected_count();
+    let status_color = |s: &str| match s {
+        "Aktiv" | "Active" => theme().success,
+        "Fehler" | "Error" => theme().destructive,
+        _ => theme().muted_foreground,
+    };
     col()
         .w_full()
         .gap(10.0)
-        .child(search_input(query, "Einträge filtern …"))
         .child(
-            col()
+            row()
                 .w_full()
-                .bg(t.card)
-                .squircle(t.radius_lg())
-                .hairline(t.border)
-                .clip()
-                .child(
-                    row()
-                        .w_full()
-                        .px(12.0)
-                        .py(9.0)
-                        .bg(t.muted.fade(0.5))
-                        .border_b(HAIRLINE, t.border)
-                        .child(label("NAME").grow(1.0))
-                        .child(label("STATUS").w(110.0))
-                        .child(label("WERT").w(90.0)),
+                .gap(10.0)
+                .items_center()
+                .child(search_input(query, "Einträge filtern …").grow(1.0))
+                .child_if(selected > 0, || badge_secondary(&format!("{selected} ausgewählt"))),
+        )
+        .child(
+            DataTable::new(rows)
+                .column(Column::text("Name", |r: &DataRow| r.name.clone()).grow().min_width(160.0))
+                .column(
+                    Column::new("Status", move |r: &DataRow| badge(&r.status, status_color(&r.status)))
+                        .width(130.0)
+                        .sort_by_key(|r: &DataRow| r.status.clone())
+                        .search_text(|r: &DataRow| r.status.clone()),
                 )
-                .children(filtered.into_iter().map(|r| {
-                    let hover = t.accent.fade(0.45);
-                    row()
-                        .w_full()
-                        .px(12.0)
-                        .py(9.0)
-                        .items_center()
-                        .border_b(HAIRLINE, t.border)
-                        .hover(move |v| v.bg(hover))
-                        .child(text(r.name.clone()).font_size(13.0).medium().grow(1.0))
-                        .child(div().w(110.0).child(badge_outline(&r.status)))
-                        .child(text(r.metric.clone()).mono().font_size(12.0).tabular().w(90.0))
-                })),
+                .column(Column::text("Wert", |r: &DataRow| r.metric.clone()).width(110.0).align_end())
+                .state(state)
+                .selection(SelectionMode::Multi)
+                .search(query)
+                .empty("Keine Treffer", "Suchbegriff ändern oder Filter zurücksetzen.")
+                .label("Einträge")
+                .height(420.0),
         )
 }
 "#,
@@ -678,11 +674,13 @@ pub fn cmd_add(args: &[String]) -> Result<(), String> {
     let need_cloud = pkgs.iter().any(|p| matches!(p.id, "ai-chat" | "cloud-sync"));
     let need_updater = pkgs.iter().any(|p| p.id == "updater-ui");
     let need_secrets = pkgs.iter().any(|p| p.id == "auth-modal");
-    let feats: Vec<&str> = [("cloud", need_cloud), ("updater", need_updater), ("secrets", need_secrets)]
-        .into_iter()
-        .filter(|(_, on)| *on)
-        .map(|(f, _)| f)
-        .collect();
+    let need_kit = pkgs.iter().any(|p| p.id == "data-table") && !want_kit;
+    let feats: Vec<&str> =
+        [("cloud", need_cloud), ("updater", need_updater), ("secrets", need_secrets), ("kit", need_kit)]
+            .into_iter()
+            .filter(|(_, on)| *on)
+            .map(|(f, _)| f)
+            .collect();
     if !feats.is_empty() {
         ensure_velt_features(root, &feats);
     }

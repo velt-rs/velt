@@ -52,6 +52,8 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `div()` | plain container (vertical); also the empty element |
 | `scroll()` | vertical scroll area with momentum |
 | `virtual_list(count, row_h, build)` | scroll list that builds only visible rows |
+| `ScrollHandle` | scroll a `scroll()` or `virtual_list` from code (`.scroll_handle(h)`): `scroll_to`, `scroll_to_bottom`, `reveal`, `reveal_row`, `offset` … |
+| `use_scroll_handle()` | component-local `ScrollHandle` |
 | `spacer()` | flexible empty space |
 | `vstack![..]`, `hstack![..]`, `zstack![..]` | `col()`, `row()`, `stack()` with children |
 | `card_box![..]` | `card()` with children |
@@ -66,7 +68,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `Justify` | main-axis distribution |
 | `Edges` | per-side values (`.padding(Edges)`, safe area) |
 | `Corners` | per-corner radii (`.radii(Corners)`) |
-| `sides` | bit flags `TOP`, `RIGHT`, `BOTTOM`, `LEFT`, `ALL` |
+| `sides` | bit flags `TOP`, `RIGHT`, `BOTTOM`, `LEFT`, `ALL` (for `.border_sides(..)`, `.border_only(..)`) |
 | `Point`, `Size`, `Rect` | geometry in pt |
 | `HAIRLINE` | border width meaning "exactly one physical pixel" |
 
@@ -127,6 +129,9 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `code_inline(s)` | inline code |
 | `markdown(src)` | renders headings, lists, emphasis, links and code blocks |
 | `kbd(keys)` | keyboard key cap, e.g. `kbd("⌘K")` |
+| `kbd_group(keys)` | *kit* key sequence from single caps, e.g. `kbd_group(&["⌘", "⇧", "P"])` |
+| `lead(s)` | *kit* larger, muted introduction paragraph |
+| `blockquote(s)` | *kit* quotation with a rule on the left |
 
 ## Buttons
 
@@ -145,6 +150,10 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `icon_button(symbol)` | square button with a text symbol |
 | `icon_button_vec(icon)` | square button with a vector `Icon` |
 | `icon_button_outline(icon)` | square outline button with an `Icon` |
+| `toggle_button(on, label)` | *kit* button that stays pressed while `on` is true (`Signal<bool>`) |
+| `Toggle` | *kit* builder of `toggle_button`: `icon`, `icon_only`, `outline`, `small`, `large` |
+| `button_group(buttons)` | *kit* joins buttons into one bar |
+| `button_group_vertical(buttons)` | *kit* joins buttons vertically |
 
 ## Inputs and selection
 
@@ -154,10 +163,16 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `text_input(value, placeholder)` | same as `input` |
 | `textarea(value, placeholder)` | multi-line text field |
 | `search_input(value, placeholder)` | text field with a search icon |
+| `input_group(value, placeholder)` | *kit* text field with addons (icon, text, button) inside the border |
+| `InputGroup` | *kit* builder: `leading`, `trailing`, `leading_icon`, `leading_text`, `trailing_text`, `secure`, `on_submit` |
+| `input_otp(value, length)` | *kit* one-time code boxes over a real text field |
+| `InputOtp` | *kit* builder: `groups`, `alphanumeric`, `invalid`, `label`, `on_complete` |
 | `checkbox(checked, label)` | checkbox with label (`Signal<bool>`) |
 | `switch(on)` | on/off switch (`Signal<bool>`) |
 | `toggle(on)` | same as `switch` |
 | `slider(value)` | slider for `Signal<f32>` in 0.0–1.0 |
+| `slider_with(value, min, max, step)` | *kit* slider over your own range, snapping to `step` |
+| `slider_range(value, min, max, step)` | *kit* slider with two thumbs (`Signal<(f32, f32)>`) |
 | `select(options, selected)` | dropdown select (`Signal<usize>`) |
 | `segmented(options, selected)` | segmented control (`Signal<usize>`) |
 | `tabs(options, selected)` | tab bar (`Signal<usize>`) |
@@ -176,6 +191,18 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `date_picker(selected, placeholder)` | *kit* date field with calendar popover |
 | `calendar(selected)` | *kit* month calendar (`Signal<Option<Date>>`) |
 | `Date` | *kit* calendar date: `ymd`, `today`, `add_days`, `iso`, `weekday` … |
+| `calendar_range(range)` | *kit* two-month calendar for a `Signal<Option<DateRange>>` |
+| `date_range_picker(range, placeholder)` | *kit* date range field with calendar popover and presets |
+| `DateRange` | *kit* `start ..= end`: `new`, `days`, `contains`, `format_short`, `format_long` |
+| `time_picker(value)` | *kit* time field with hour and minute columns (`Signal<Option<Time>>`) |
+| `TimePicker` | *kit* builder: `placeholder`, `step`, `hour12` |
+| `Time` | *kit* time of day: `new`, `hm`, `parse`, `add_minutes`, `format_24h`, `format_12h`, `iso` |
+| `color_picker(value)` | *kit* color field with picker popover (`Signal<Color>`) |
+| `color_panel(value)` | *kit* inline color picker: area, hue, alpha, text field, swatches |
+| `color_panel_with(value, swatches, alpha)` | *kit* inline picker with your own swatches and optional alpha |
+| `color_input(value)` | *kit* text field for a CSS color with preview |
+| `color_swatches(value, colors)` | *kit* clickable color swatches |
+| `color_swatch(color, size)` | *kit* static color square |
 
 ## Display and feedback
 
@@ -193,10 +220,18 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `skeleton(w, h)` | pulsing placeholder |
 | `avatar(initials, hue, size)` | round avatar with initials |
 | `empty_state(icon, title, description)` | *kit* placeholder for empty lists and results |
+| `progress_circle(value, size)` | *kit* circular progress (0.0–1.0) with percentage |
+| `avatar_group(people, size, max)` | *kit* overlapping avatars with "+N" |
+| `separator_vertical()` | *kit* vertical hairline separator |
+| `drop_zone(title, description)` | *kit* dashed target for dropped files |
+| `DropZone` | *kit* builder: `active`, `icon`, `on_browse`, `height` |
+| `item(title)` | *kit* list or settings row with media, description and actions |
+| `Item` | *kit* builder: `description`, `icon`, `media`, `actions`, `outline`, `muted`, `on_click` |
 | `icon(icon)` | vector icon element (`.icon_size(..)`, `.color(..)`, `.spin()`) |
 | `Icon` | built-in vector icons (`Check`, `X`, `Plus`, `Search`, `Settings`, `Copy` …) |
 | `glyph(g, size, color)` | *kit* extra icon (folder, file, trash, user, mail …) |
 | `Glyph` | *kit* the extra icon set |
+| `Symbol` | *kit* an `Icon` or a `Glyph` (parameters take `impl Into<Symbol>`) |
 | `image_file(path)` | PNG/JPEG from disk, reloaded when the file changes |
 | `image_bytes(bytes)` | embedded PNG/JPEG (`include_bytes!`) |
 | `image_rgba(id, w, h, pixels)` | image from raw RGBA8 pixels (`Arc<Vec<u8>>`, `id` identifies the content) |
@@ -211,11 +246,18 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `card_footer()` | right-aligned action row for a card |
 | `stat_card(label, value, delta, icon)` | KPI card |
 | `accordion(title, content)` | collapsible section |
+| `collapsible(open, trigger, content)` | *kit* content shown while `open`; the trigger toggles it |
+| `carousel(slides)` | *kit* slides with snapping, arrows, dots and keyboard |
+| `Carousel` | *kit* builder: `index`, `height`, `per_view`, `gap`, `looping`, `arrows`, `dots`, `label` |
 | `divider()` / `separator()` | hairline separator |
 | `titlebar_spacer()` | draggable strip as tall as the macOS title bar |
 | `controls_spacer()` | horizontal room for the macOS traffic lights |
 | `split_h(width, min, max, left, right)` | horizontal split with a draggable divider |
 | `split_v(height, min, max, top, bottom)` | vertical split with a draggable divider |
+| `resizable_h(sizes, panes)` | *kit* any number of resizable panes side by side (`Signal<Vec<f32>>` fractions) |
+| `resizable_v(sizes, panes)` | *kit* resizable panes stacked |
+| `Pane` | *kit* one pane: `new(content)`, `min`, `max` |
+| `Resizable` | *kit* a pane group; `with_handle()` shows grips |
 
 ## Overlays and menus
 
@@ -223,6 +265,11 @@ item pages of the API reference; the chapters linked per group explain how the p
 |---|---|
 | `dialog(open, title, description, content, footer)` | modal dialog |
 | `dialog_with_width(open, width, ..)` | modal dialog with a custom width |
+| `alert_dialog(open, title, description)` | *kit* confirmation dialog that ignores clicks outside |
+| `AlertDialog` | *kit* builder: `action`, `cancel`, `destructive` |
+| `command(items)` | *kit* searchable command list |
+| `command_dialog(open, items)` | *kit* command palette in a modal (bind ⌘K in your app) |
+| `CommandItem` | *kit* command: `new(label, action)`, `group`, `icon`, `shortcut`, `keywords`, `disabled` |
 | `popover(open, trigger, placement, content)` | floating panel next to a trigger |
 | `menu_item(icon, label, shortcut)` | row for menus and popovers |
 | `sheet(open, side, title, description, content, footer)` | *kit* panel sliding in from a side |
@@ -234,6 +281,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `dropdown_menu_with(open, placement, trigger, entries)` | *kit* dropdown menu with your own open state |
 | `context_menu(area, entries)` | *kit* right-click menu at the pointer |
 | `context_menu_at(open_at, area, entries)` | *kit* context menu with your own state |
+| `menubar(menus)` | *kit* in-window menu bar (`Vec<(&str, Vec<MenuEntry>)>`) |
 | `MenuEntry` | *kit* menu entry: `item`, `label`, `separator` + `icon`, `glyph`, `shortcut`, `checked`, `disabled`, `destructive`, `on_select` |
 | `portal(content)` | render above everything, positioned at the parent |
 | `anchored_portal(placement, offset, content)` | portal placed next to its parent |
@@ -267,6 +315,39 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `steps_detailed(items, current)` | *kit* step indicator with descriptions |
 | `tree_view(nodes, selected)` | *kit* expandable tree (`Signal<Option<String>>` of node ids) |
 | `TreeNode` | *kit* tree node: `new(id, label)`, `children`, `expanded`, `badge` |
+| `navigation_menu(items)` | *kit* top navigation with panels that open on hover |
+| `NavItem` | *kit* entry of `navigation_menu`: `link(label, f)`, `menu(label, content)`, `active` |
+| `nav_link(title, description, f)` | *kit* two-line link for navigation panels |
+| `sidebar()` | *kit* app sidebar with groups, badges and an icon-rail mode |
+| `Sidebar` | *kit* builder: `header`, `group`, `items`, `footer`, `collapsed`, `width` |
+| `SidebarItem` | *kit* sidebar entry: `new(label)`, `icon`, `badge`, `active`, `on_click` |
+| `sidebar_trigger(collapsed)` | *kit* button that collapses and expands the sidebar |
+
+## Tables *kit*
+
+| Item | Description |
+|---|---|
+| `DataTable` | virtualized table over `Signal<Vec<T>>`: `column`, `state`, `selection`, `checkboxes`, `search`, `filter`, `on_activate`, `loading`, `empty`, `height` … |
+| `Column` | column: `text(title, get)`, `new(title, cell)`, `width`, `min_width`, `grow`, `align_end`, `sort_by_key`, `search_text` … |
+| `TableState` | selection, sorting, column widths and scrolling of a `DataTable` (`Copy`) |
+| `use_table_state()` | component-local `TableState` |
+| `SelectionMode` | `None`, `Single`, `Multi` |
+| `SortDir` | `Asc`, `Desc` |
+| `Table` | static table: `new(headers)`, `row`, `rows`, `align_end`, `footer`, `caption` |
+| `table(headers, rows)` | static table in one call |
+
+## Desktop app building blocks *kit*
+
+| Item | Description |
+|---|---|
+| `toolbar(items)` | row of tool buttons, separators and other controls |
+| `toolbar_button(symbol, label)` | 30 × 30 icon button; `label` is tooltip and accessible name |
+| `toolbar_toggle(on, symbol, label)` | tool button with pressed state (`Signal<bool>`) |
+| `toolbar_separator()` | vertical separator between tool groups |
+| `status_bar(left, right)` | status strip along the bottom of a window |
+| `status_item(symbol, label)` | status bar entry (`Option<Symbol>`) |
+| `status_indicator(color, label)` | colored dot with text |
+| `PropertyGrid` | inspector list: `section`, `text`, `string`, `number`, `toggle`, `choice`, `color`, `row` |
 
 ## Charts
 
@@ -315,7 +396,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 
 | Item | Description |
 |---|---|
-| `Role` | semantic role for `.role(..)` (`Button`, `CheckBox`, `Dialog`, `Heading` …) |
+| `Role` | semantic role for `.role(..)` (`Button`, `CheckBox`, `Dialog`, `Heading`, `Grid`, `Row`, `ColumnHeader`, `MenuBar`, `Toolbar`, `Splitter`, `Status`, `Navigation`, `SpinButton`, `ColorWell` …) |
 | `A11yTree` | the semantic tree of a window (built while a screen reader runs) |
 | `A11yNode` | one node of that tree |
 | `A11yAction` | action requested by assistive technology (click, focus …) |

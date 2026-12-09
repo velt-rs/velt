@@ -8,13 +8,21 @@
 //! komplett auf Design-Tokens (`theme()`) und denselben Feder-Mikrointeraktionen wie
 //! das Basis-Kit in [`velt_ui::widgets`]:
 //!
-//! - **Feedback:** [`toast`] / [`toaster`] (Sonner-Stapel), [`empty_state`]
-//! - **Menüs:** [`context_menu`], [`dropdown_menu`] mit Tastatur-Navigation
-//! - **Eingaben:** [`radio_group`], [`radio_cards`], [`toggle_group`], [`number_input`],
-//!   [`rating`], [`combobox`], [`tag_input`], [`chip`]
-//! - **Datum:** [`calendar`], [`date_picker`] (eigene Kalender-Mathematik, ohne `chrono`)
-//! - **Navigation:** [`breadcrumb`], [`pagination`], [`steps`], [`tree_view`]
-//! - **Overlays:** [`sheet`], [`drawer`], [`hover_card`]
+//! - **Feedback:** [`toast`] / [`toaster`] (Sonner-Stapel), [`empty_state`], [`progress_circle`],
+//!   [`avatar_group`], [`drop_zone`]
+//! - **Menüs:** [`context_menu`], [`dropdown_menu`], [`menubar`] mit Tastatur-Navigation,
+//!   Befehlspalette [`command`] / [`command_dialog`]
+//! - **Eingaben:** [`radio_group`], [`radio_cards`], [`toggle_group`], [`toggle_button`],
+//!   [`button_group`], [`number_input`], [`rating`], [`combobox`], [`tag_input`], [`chip`],
+//!   [`slider_with`], [`slider_range`], [`input_group`], [`input_otp`], [`color_picker`]
+//! - **Datum & Zeit:** [`calendar`], [`date_picker`], [`calendar_range`], [`date_range_picker`],
+//!   [`time_picker`] (eigene Kalender-Mathematik, ohne `chrono`)
+//! - **Daten:** [`DataTable`] (virtuell, sortier- und filterbar), [`Table`], [`PropertyGrid`]
+//! - **Navigation:** [`breadcrumb`], [`pagination`], [`steps`], [`tree_view`],
+//!   [`navigation_menu`], [`sidebar`]
+//! - **Layout:** [`resizable_h`] / [`resizable_v`], [`carousel`], [`collapsible`], [`item`],
+//!   [`toolbar`], [`status_bar`]
+//! - **Overlays:** [`sheet`], [`drawer`], [`hover_card`], [`alert_dialog`]
 //!
 //! ```ignore
 //! use velt::prelude::*;
@@ -30,27 +38,60 @@ use velt_core::{Color, Point, Rect};
 
 use velt_ui::*;
 
+mod bars;
+mod carousel;
+mod color;
+mod command;
+mod data_table;
 mod date;
+mod date_range;
 mod display;
+mod extras;
 mod glyphs;
 mod inputs;
 mod menu;
 mod nav;
+mod otp;
 mod overlays;
 mod pickers;
+mod property_grid;
+mod resizable;
+mod sidebar;
+mod sliders;
+mod time;
 mod toast;
 
+pub use bars::{
+    NavItem, menubar, nav_link, navigation_menu, status_bar, status_indicator, status_item, toolbar, toolbar_button,
+    toolbar_separator, toolbar_toggle,
+};
+pub use carousel::{Carousel, carousel};
+pub use color::{color_input, color_panel, color_panel_with, color_picker, color_swatch, color_swatches};
+pub use command::{CommandItem, command, command_dialog};
+pub use data_table::{Column, DataTable, SelectionMode, SortDir, Table, TableState, table, use_table_state};
 pub use date::{Date, month_label, month_name, weekday_label, weekday_short};
+pub use date_range::{DateRange, calendar_range, date_range_picker};
 pub use display::{chip, chip_list, chip_removable, empty_state, tag_input};
-pub use glyphs::{Glyph, glyph, star};
+pub use extras::{
+    AlertDialog, DropZone, InputGroup, Toggle, alert_dialog, avatar_group, blockquote, button_group,
+    button_group_vertical, collapsible, drop_zone, input_group, kbd_group, lead, progress_circle, separator_vertical,
+    toggle_button,
+};
+pub use glyphs::{Glyph, Symbol, glyph, star};
 pub use inputs::{
     number_input, radio_cards, radio_group, rating, rating_display, stepper, toggle_group, toggle_group_icons,
     toggle_group_multi,
 };
 pub use menu::{MenuEntry, context_menu, context_menu_at, dropdown_menu, dropdown_menu_with};
 pub use nav::{TreeNode, breadcrumb, pagination, steps, steps_detailed, tree_view};
+pub use otp::{InputOtp, input_otp};
 pub use overlays::{SheetSide, drawer, hover_card, sheet, sheet_with_size};
 pub use pickers::{calendar, combobox, date_picker};
+pub use property_grid::PropertyGrid;
+pub use resizable::{Pane, Resizable, resizable_h, resizable_v};
+pub use sidebar::{Item, Sidebar, SidebarItem, item, sidebar, sidebar_trigger};
+pub use sliders::{slider_range, slider_with};
+pub use time::{Time, TimePicker, time_picker};
 pub use toast::{
     Toast, ToastId, ToastKind, dismiss_all_toasts, dismiss_toast, toast, toast_error, toast_info, toast_loading,
     toast_success, toast_warning, toaster, update_toast,
@@ -58,6 +99,9 @@ pub use toast::{
 
 /// Rückruf ohne Argumente (Menüpunkt, Toast-Aktion …).
 pub(crate) type Action = Rc<dyn Fn()>;
+
+/// Rückruf mit Text (Eingabe abgeschickt, Code vollständig …).
+pub(crate) type TextAction = Rc<dyn Fn(&str)>;
 
 // ------------------------------------------------------------------ Eingebaute Texte (i18n)
 
@@ -72,13 +116,23 @@ thread_local! {
 /// schon selbst übersetzt hat, bleiben dabei stehen; fehlt ein Text in der aktiven Sprache,
 /// gilt Englisch. Die Sprache wechselt zur Laufzeit mit `set_locale(..)`.
 pub(crate) fn tr(key: &str) -> String {
+    load_locales();
+    velt_ui::i18n::tr(key)
+}
+
+/// Eingebauter Text in Ein- oder Mehrzahl (`key.one`, `key.other`; `{n}` im Zahlenformat der Sprache).
+pub(crate) fn tr_n(key: &str, n: i64) -> String {
+    load_locales();
+    velt_ui::i18n::tr_n(key, n)
+}
+
+fn load_locales() {
     LOCALES.with(|loaded| {
         if !loaded.replace(true) {
             let _ = velt_ui::i18n::load_default_translations("en", include_str!("../locales/en.txt"));
             let _ = velt_ui::i18n::load_default_translations("de", include_str!("../locales/de.txt"));
         }
     });
-    velt_ui::i18n::tr(key)
 }
 
 // ------------------------------------------------------------------ Tastatur-Besitz
@@ -104,6 +158,20 @@ pub(crate) fn owns_keys(id: u64) -> bool {
 pub(crate) fn focus_ring(e: Element, t: Theme) -> Element {
     let c = t.ring.fade(0.45);
     e.focused(move |v| v.ring(2.0, c))
+}
+
+/// Fokus-Ring **und** Tastatur-Besitz: Erreicht man das Element per Tab, gehören die
+/// Pfeiltasten ab dann dieser Komponente – genau wie nach einem Klick hinein.
+pub(crate) fn keyboard_focus(e: Element, owner: u64, t: Theme) -> Element {
+    let c = t.ring.fade(0.45);
+    e.focusable().focused(move |v| {
+        if !owns_keys(owner) {
+            claim_keys(owner);
+            // Sichtbare Tastatur-Markierung (aktive Zeile, Zelle …) beim nächsten Frame zeigen.
+            request_rebuild();
+        }
+        v.ring(2.0, c)
+    })
 }
 
 /// Element nicht per Tab erreichbar machen (z. B. unsichtbare Klickflächen).

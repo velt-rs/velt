@@ -137,12 +137,12 @@ pub mod prelude {
     pub use velt_ui::{
         Align, Anchor, Background, BaseColor, CanvasCx, ControlsSide, Cursor, Cx, Direction, DragPhase, Effect,
         Element, Enter, EventCx, FrameStats, HAIRLINE, Icon, ImageFit, IntoText, Justify, Key, KeyEvent, Length,
-        Modifiers, Placement, Resource, ResourceState, Shadow, Theme, ThemeMode, Visual, WindowAction, WindowMetrics,
-        anchored_portal, base_color, canvas, col, div, grid, icon, image_rgba, is_dark, memo, palette, point_portal,
-        portal, request_frame, request_rebuild, row, scroll, set_base_color, set_dark, set_system_dark, set_theme,
-        set_theme_instant, set_theme_mode, set_theme_recipe, set_timeout, sides, spacer, stack, target_theme, text,
-        theme, theme_mode, toggle_inspector, use_id, use_memo, use_resource, use_state, viewport_portal, virtual_list,
-        watch_theme_file, window_action, window_metrics, with_key,
+        Modifiers, Placement, Resource, ResourceState, ScrollHandle, Shadow, Theme, ThemeMode, Visual, WindowAction,
+        WindowMetrics, anchored_portal, base_color, canvas, col, div, grid, icon, image_rgba, is_dark, memo, palette,
+        point_portal, portal, request_frame, request_rebuild, row, scroll, set_base_color, set_dark, set_system_dark,
+        set_theme, set_theme_instant, set_theme_mode, set_theme_recipe, set_timeout, sides, spacer, stack,
+        target_theme, text, theme, theme_mode, toggle_inspector, use_id, use_memo, use_resource, use_scroll_handle,
+        use_state, viewport_portal, virtual_list, watch_theme_file, window_action, window_metrics, with_key,
     };
     pub use velt_ui::{
         Form, Router, Rule, form_valid, format_number, locale, set_locale, tr, tr_n, use_form, validate,
@@ -151,12 +151,20 @@ pub mod prelude {
     // Komponenten-Kit (Feature `kit`, Paket `velt-kit`) – explizit, damit nichts mehrdeutig wird.
     #[cfg(feature = "kit")]
     pub use velt_kit::{
-        Date, Glyph, MenuEntry, SheetSide, Toast, ToastId, ToastKind, TreeNode, breadcrumb, calendar, chip, chip_list,
-        chip_removable, combobox, context_menu, context_menu_at, date_picker, dismiss_all_toasts, dismiss_toast,
-        drawer, dropdown_menu, dropdown_menu_with, empty_state, glyph, hover_card, number_input, pagination,
-        radio_cards, radio_group, rating, rating_display, sheet, sheet_with_size, star, stepper, steps, steps_detailed,
-        tag_input, toast, toast_error, toast_info, toast_loading, toast_success, toast_warning, toaster, toggle_group,
-        toggle_group_icons, toggle_group_multi, tree_view, update_toast,
+        AlertDialog, Carousel, Column, CommandItem, DataTable, Date, DateRange, DropZone, Glyph, InputGroup, InputOtp,
+        Item, MenuEntry, NavItem, Pane, PropertyGrid, Resizable, SelectionMode, SheetSide, Sidebar, SidebarItem,
+        SortDir, Symbol, Table, TableState, Time, TimePicker, Toast, ToastId, ToastKind, Toggle, TreeNode,
+        alert_dialog, avatar_group, blockquote, breadcrumb, button_group, button_group_vertical, calendar,
+        calendar_range, carousel, chip, chip_list, chip_removable, collapsible, color_input, color_panel,
+        color_panel_with, color_picker, color_swatch, color_swatches, combobox, command, command_dialog, context_menu,
+        context_menu_at, date_picker, date_range_picker, dismiss_all_toasts, dismiss_toast, drawer, drop_zone,
+        dropdown_menu, dropdown_menu_with, empty_state, glyph, hover_card, input_group, input_otp, item, kbd_group,
+        lead, menubar, nav_link, navigation_menu, number_input, pagination, progress_circle, radio_cards, radio_group,
+        rating, rating_display, resizable_h, resizable_v, separator_vertical, sheet, sheet_with_size, sidebar,
+        sidebar_trigger, slider_range, slider_with, star, status_bar, status_indicator, status_item, stepper, steps,
+        steps_detailed, table, tag_input, time_picker, toast, toast_error, toast_info, toast_loading, toast_success,
+        toast_warning, toaster, toggle_button, toggle_group, toggle_group_icons, toggle_group_multi, toolbar,
+        toolbar_button, toolbar_separator, toolbar_toggle, tree_view, update_toast, use_table_state,
     };
 }
 

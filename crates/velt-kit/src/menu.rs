@@ -104,7 +104,7 @@ impl MenuEntry {
         self.on_select = Some(Rc::new(f));
         self
     }
-    fn selectable(&self) -> bool {
+    pub(crate) fn selectable(&self) -> bool {
         self.kind == EntryKind::Item && !self.disabled
     }
 }
@@ -227,7 +227,7 @@ fn entry_row(
 }
 
 /// Menü-Fläche inkl. Tastatur-Handler.
-fn menu_panel(entries: Rc<Vec<MenuEntry>>, hi: Signal<Option<usize>>, close: Action) -> Element {
+pub(crate) fn menu_panel(entries: Rc<Vec<MenuEntry>>, hi: Signal<Option<usize>>, close: Action) -> Element {
     let t = theme();
     let cur = hi.get();
     let lead = entries.iter().any(|e| e.icon.is_some() || e.glyph.is_some() || e.checked.is_some());

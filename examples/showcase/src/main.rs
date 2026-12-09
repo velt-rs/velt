@@ -6,6 +6,8 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use velt::prelude::*;
 
+mod controls_page;
+mod data_page;
 mod kit_page;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -17,11 +19,22 @@ enum Page {
     Typography,
     Glass,
     Kit,
+    Data,
+    Controls,
 }
 
 impl Page {
-    const ALL: [Page; 7] =
-        [Page::Overview, Page::Components, Page::Motion, Page::Lists, Page::Typography, Page::Glass, Page::Kit];
+    const ALL: [Page; 9] = [
+        Page::Overview,
+        Page::Components,
+        Page::Motion,
+        Page::Lists,
+        Page::Typography,
+        Page::Glass,
+        Page::Kit,
+        Page::Data,
+        Page::Controls,
+    ];
 
     fn title(self) -> String {
         match self {
@@ -32,6 +45,8 @@ impl Page {
             Page::Typography => t!("nav.typography"),
             Page::Glass => t!("nav.glass"),
             Page::Kit => t!("nav.kit"),
+            Page::Data => t!("nav.data"),
+            Page::Controls => t!("nav.controls"),
         }
     }
 
@@ -44,6 +59,8 @@ impl Page {
             Page::Typography => t!("nav.typography_sub"),
             Page::Glass => t!("nav.glass_sub"),
             Page::Kit => t!("nav.kit_sub"),
+            Page::Data => t!("nav.data_sub"),
+            Page::Controls => t!("nav.controls_sub"),
         }
     }
 
@@ -56,6 +73,8 @@ impl Page {
             Page::Typography => Icon::Type,
             Page::Glass => Icon::Sparkles,
             Page::Kit => Icon::Palette,
+            Page::Data => Icon::Sliders,
+            Page::Controls => Icon::Command,
         }
     }
 
@@ -488,6 +507,9 @@ fn content(s: S, cx: &mut Cx) -> Element {
     if page == Page::Lists {
         return col().grow(1.0).w_full().px(24.0).py(20.0).key("lists").enter(enter).child(lists_page());
     }
+    if page == Page::Data {
+        return col().grow(1.0).w_full().px(24.0).py(20.0).key("data").enter(enter).child(data_page::data_page());
+    }
     let body = match page {
         Page::Overview => overview(s, cx),
         Page::Components => components(s),
@@ -495,7 +517,8 @@ fn content(s: S, cx: &mut Cx) -> Element {
         Page::Typography => typography(),
         Page::Glass => glass_page(s),
         Page::Kit => kit_page::kit_page(),
-        Page::Lists => unreachable!(),
+        Page::Controls => controls_page::controls_page(),
+        Page::Lists | Page::Data => unreachable!(),
     };
     scroll()
         .grow(1.0)
@@ -1237,7 +1260,9 @@ fn command_dialog(s: S) -> Element {
                 3 => "⌘4",
                 4 => "⌘5",
                 5 => "⌘6",
-                _ => "⌘7",
+                6 => "⌘7",
+                7 => "⌘8",
+                _ => "⌘9",
             };
             list = list.child(menu_item(Some(p.icon()), &lbl, Some(sc)).on_click(move |_| {
                 s.page.set(p);

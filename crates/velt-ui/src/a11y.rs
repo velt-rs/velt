@@ -49,6 +49,24 @@ pub enum Role {
     TreeItem,
     Grid,
     Cell,
+    /// Zeile einer Tabelle/eines Grids.
+    Row,
+    /// Spaltenkopf (sortierbar über Klick).
+    ColumnHeader,
+    /// Menüleiste im Fenster (Datei, Bearbeiten …).
+    MenuBar,
+    /// Werkzeugleiste.
+    Toolbar,
+    /// Ziehbarer Trenner zwischen Bereichen (Wert = Position in %).
+    Splitter,
+    /// Statusleiste / Statusmeldung.
+    Status,
+    /// Navigationsbereich (Seitenleiste, Navigationsmenü).
+    Navigation,
+    /// Feld mit Auf/Ab-Schritten (Zeit, Zahl).
+    SpinButton,
+    /// Farbauswahl.
+    ColorWell,
 }
 
 impl Role {
@@ -68,6 +86,10 @@ impl Role {
                 | Role::ProgressBar
                 | Role::Label
                 | Role::Heading
+                | Role::ColumnHeader
+                | Role::Splitter
+                | Role::SpinButton
+                | Role::ColorWell
         )
     }
 
@@ -105,6 +127,15 @@ impl Role {
             Role::TreeItem => "treeitem",
             Role::Grid => "grid",
             Role::Cell => "cell",
+            Role::Row => "row",
+            Role::ColumnHeader => "columnheader",
+            Role::MenuBar => "menubar",
+            Role::Toolbar => "toolbar",
+            Role::Splitter => "splitter",
+            Role::Status => "status",
+            Role::Navigation => "navigation",
+            Role::SpinButton => "spinbutton",
+            Role::ColorWell => "colorwell",
         }
     }
 }

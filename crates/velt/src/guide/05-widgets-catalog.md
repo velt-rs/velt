@@ -1,6 +1,6 @@
 # Widgets catalog
 
-> Every built-in widget and every kit component with a short example: text styles, buttons, inputs, selection controls, feedback, cards, overlays, menus, navigation, dates, charts, images and canvas.
+> Every built-in widget and every kit component with a short example: text styles, buttons and button groups, inputs, sliders, color pickers, feedback, cards, split panes, carousel, overlays, command palette, menus, navigation, sidebar, dates and times, data tables, toolbar, status bar, property grid, charts, images and canvas.
 
 All widgets are functions in `velt::prelude` that return an `Element`, so you can keep styling
 them (`.w_full()`, `.tw("…")`, `.test_id("…")`, `.tooltip("…")`). Stateful widgets take a
@@ -23,6 +23,8 @@ component. Kit components (marked *kit*) need the default `kit` feature.
 | `code_inline(s)` | inline code pill |
 | `text(s)` | unstyled text, inherits from its parent |
 | `markdown(src)` | headings, paragraphs, lists, quotes, `**bold**`, inline and fenced code, `---` |
+| `lead(s)` *kit* | introduction paragraph: larger, muted |
+| `blockquote(s)` *kit* | quotation with a rule on the left |
 
 ```rust
 use velt::prelude::*;
@@ -39,6 +41,17 @@ let article = col()
 
 All text helpers take `impl IntoText`: `&str`, `String`, `&String`, `Cow<str>` or a
 `Signal<T: Display>`. Numbers need `.to_string()` or `format!`.
+The kit's `lead(s)` and `blockquote(s)` take a `&str`:
+
+```rust
+use velt::prelude::*;
+
+let intro = col()
+    .gap(12.0)
+    .child(lead("A modal dialog that interrupts the user with important content."))
+    .child(blockquote("After all, everyone enjoys a good joke."));
+# let _ = intro;
+```
 
 ## Buttons
 
@@ -73,6 +86,28 @@ let toolbar = row()
 Labels are `&str`; for computed labels pass `&format!(..)`. Icon-only buttons need an
 `.aria_label(..)` for screen readers.
 
+### Toggle buttons and button groups *kit*
+
+```rust
+use velt::prelude::*;
+
+let bold = Signal::new(false);
+let bar = row()
+    .gap(8.0)
+    .child(toggle_button(bold, "Bold").icon(Glyph::Bold).icon_only())
+    .child(toggle_button(Signal::new(true), "Italic").icon(Glyph::Italic).outline())
+    .child(button_group(vec![button_outline("Archive"), button_outline("Report"), button_outline("Snooze")]))
+    .child(button_group_vertical(vec![icon_button_outline(Icon::ChevronUp), icon_button_outline(Icon::ChevronDown)]));
+# let _ = bar;
+```
+
+`toggle_button(on, label)` (shadcn Toggle) stays pressed while `on` is `true`. Variants:
+`.icon(..)` (an `Icon` or a kit `Glyph`), `.icon_only()` (the label becomes tooltip and
+accessible name), `.outline()`, `.small()`, `.large()`. `button_group(buttons)` and
+`button_group_vertical(buttons)` join buttons into one bar with shared borders and rounded outer
+corners. They use `.border_only(sides)`, which keeps an element's border on the given sides only
+— handy for your own joined controls. For one choice out of several use `toggle_group` (below).
+
 ## Text input
 
 | Function | Purpose |
@@ -101,6 +136,32 @@ let form = col()
 work on `input`, `text_input`, `textarea` and `raw_input` only — `search_input` returns a row
 around the field, so react to its signal instead. See
 [Text input and accessibility](crate::guide::text_input_and_accessibility).
+
+### Input groups and one-time codes *kit*
+
+```rust
+use velt::prelude::*;
+
+let url = Signal::new(String::new());
+let code = Signal::new(String::new());
+let fields = col()
+    .gap(12.0)
+    .child(input_group(url, "example.com").leading_text("https://").trailing(kbd("⌘L")))
+    .child(input_group(Signal::new(String::new()), "Search …").leading_icon(Icon::Search).trailing_text("12 results"))
+    .child(input_otp(code, 6).groups(&[3, 3]).on_complete(|c| println!("verify {c}")));
+# let _ = fields;
+```
+
+`input_group(value, placeholder)` puts addons inside the field border: `.leading_icon(..)`,
+`.leading_text("https://")`, `.trailing_text("EUR")` or any element with `.leading(..)` /
+`.trailing(..)` (a `kbd`, a small `button_ghost`). The text field spans the whole group, so a click
+on a text addon focuses it; `.secure()` and `.on_submit(..)` work as on `input`.
+
+`input_otp(value, length)` shows one box per character on top of a real, invisible text field —
+typing, ⌫, paste (`123-456` too), Tab and screen readers behave as in any input.
+`.groups(&[3, 3])` adds a separator, `.alphanumeric()` allows letters, `.invalid(true)` shows the
+error state, `.label(..)` names the field for screen readers and `.on_complete(|code| ..)` runs
+once every box is filled.
 
 ## Selection controls
 
@@ -138,6 +199,9 @@ let controls = col()
 | `number_input(Signal<f64>, min, max, step)` / `stepper(..)` *kit* | number | −/+ buttons, arrow keys |
 | `rating(Signal<u8>, max)` *kit* | stars | `rating_display(4.5, 5)` is read-only |
 | `tag_input(Signal<Vec<String>>, placeholder)` *kit* | tags | Enter adds, × removes |
+| `slider_with(Signal<f32>, min, max, step)` *kit* | value in `min..=max` | snaps to `step` (`0.0` = continuous) |
+| `slider_range(Signal<(f32, f32)>, min, max, step)` *kit* | `(from, to)` | two thumbs |
+| `toggle_button(Signal<bool>, label)` *kit* | pressed | see Buttons above |
 
 ```rust
 use velt::prelude::*;
@@ -164,6 +228,22 @@ let kit_controls = col()
 # let _ = kit_controls;
 ```
 
+```rust
+use velt::prelude::*;
+
+let temperature = Signal::new(21.5_f32);
+let price = Signal::new((20.0_f32, 80.0_f32));
+let sliders = col()
+    .gap(12.0)
+    .child(slider_with(temperature, 16.0, 28.0, 0.5)) // °C in half steps
+    .child(slider_range(price, 0.0, 100.0, 5.0)); // from/to with two thumbs
+# let _ = sliders;
+```
+
+Both work with the keyboard: ←/↓ and →/↑ move one step (⇧ ten), PageUp/PageDown ten steps,
+Home/End jump to the ends. A click on the track of `slider_range` moves the closer thumb; the
+thumbs cannot cross.
+
 ## Chips *kit*
 
 ```rust
@@ -177,6 +257,34 @@ let chips = row()
     .child(chip_list(tags)); // removable chips bound to a Vec<String>
 # let _ = chips;
 ```
+
+## Color *kit*
+
+```rust
+use velt::prelude::*;
+
+let brand = Signal::new(Color::hex(0x3b82f6));
+let t = theme();
+let colors = col()
+    .gap(12.0)
+    .child(color_picker(brand)) // swatch + hex value; the picker opens in a popover
+    .child(color_input(brand)) // #hex, rgb(), hsl() or oklch()
+    .child(color_swatches(brand, &[t.chart[0], t.chart[1], t.chart[2], t.chart[3]]))
+    .child(color_panel_with(brand, &[], false)); // inline, without swatches and alpha
+# let _ = colors;
+```
+
+| Function | Purpose |
+|---|---|
+| `color_picker(Signal<Color>)` | field with swatch and hex value; the picker opens in a popover |
+| `color_panel(Signal<Color>)` | the picker inline: saturation/brightness area, hue and alpha sliders, text field, swatches |
+| `color_panel_with(value, swatches, alpha)` | the same with your own swatches (`&[]` = none) and optional alpha |
+| `color_input(Signal<Color>)` | text field for a CSS color with a preview in front |
+| `color_swatches(Signal<Color>, &[Color])` | clickable swatches; the current color is ringed |
+| `color_swatch(Color, size)` | static color square (tables, property grids) |
+
+The area and the sliders follow the arrow keys (⇧ for bigger steps); the sliders also take
+Home/End.
 
 ## Feedback and status
 
@@ -207,6 +315,11 @@ let status = col()
 | `avatar(initials, hue, size)` | round avatar; `hue` in OKLCH degrees |
 | `kbd(keys)` | keyboard shortcut cap |
 | `empty_state(Icon, title, description)` *kit* | empty list / no results |
+| `progress_circle(f32, size)` *kit* | circular progress, `0.0..=1.0`; shows the percentage from 40 pt |
+| `avatar_group(&[(initials, hue)], size, max)` *kit* | overlapping avatars, "+N" beyond `max` |
+| `kbd_group(&[&str])` *kit* | key sequence from single caps |
+| `separator_vertical()` *kit* | vertical hairline; give it a height |
+| `drop_zone(title, description)` *kit* | dashed target for dropped files (below) |
 
 ```rust
 use velt::prelude::*;
@@ -215,6 +328,37 @@ let empty = empty_state(Icon::Search, "No results", "Try a different search term
     .child(button("Clear filters"));
 # let _ = empty;
 ```
+
+```rust
+use velt::prelude::*;
+
+let team = row()
+    .gap(12.0)
+    .items_center()
+    .child(progress_circle(0.66, 48.0))
+    .child(avatar_group(&[("AL", 250.0), ("MK", 30.0), ("JS", 140.0), ("TR", 320.0)], 32.0, 3))
+    .child(separator_vertical().h(20.0))
+    .child(kbd_group(&["⌘", "⇧", "P"]));
+# let _ = team;
+```
+
+### File drop zone *kit*
+
+```rust
+use velt::prelude::*;
+
+let zone = drop_zone("Drop files here", "PNG, JPG or PDF, up to 10 MB")
+    .active(velt::os::hovered_file().is_some())
+    .on_browse(|| {
+        let _ = velt::os::pick_file("Choose a file");
+    });
+# let _ = Element::from(zone);
+```
+
+`drop_zone(title, description)` draws the dashed target and leaves the files to you: pass
+`.active(true)` while a file hovers over the window (`velt::os::hovered_file()`), collect drops
+with `velt::os::take_dropped_files()`, and make it clickable with `.on_browse(..)` (Enter and
+Space too). `.icon(..)` and `.height(..)` (default 168) adjust it.
 
 ### Toasts *kit*
 
@@ -276,12 +420,16 @@ let faq = accordion("What is Velt?", body("A GPU-native UI framework in pure Rus
 | `card_box![..]` | `card()` with children |
 | `stat_card(label, value, delta, Icon)` | dashboard KPI |
 | `accordion(title, content)` | collapsible section (own open state) |
+| `collapsible(Signal<bool>, trigger, content)` *kit* | content shown while open; a click on the trigger toggles |
+| `item(title)` *kit* | list or settings row with icon or media, description and actions |
 | `divider()` / `separator()` | hairline separator |
 | `spacer()` | flexible space |
 | `titlebar_spacer()` | draggable space of the macOS title bar height (0 on Windows/Linux) |
 | `controls_spacer()` | horizontal space for the macOS traffic lights |
 | `split_h(Signal<f32>, min, max, left, right)` | draggable horizontal split; the signal is the right pane's width |
 | `split_v(Signal<f32>, min, max, top, bottom)` | draggable vertical split; the signal is the bottom pane's height |
+| `resizable_h(sizes, panes)` / `resizable_v(..)` *kit* | any number of resizable panes (below) |
+| `carousel(slides)` *kit* | slides with snapping, arrows and dots (below) |
 
 ```rust
 use velt::prelude::*;
@@ -290,6 +438,64 @@ let inspector_w = Signal::new(320.0_f32);
 let editor = split_h(inspector_w, 240.0, 520.0, col().p(16.0).child(text("Canvas")), col().p(16.0).child(text("Inspector")));
 # let _ = editor;
 ```
+
+```rust
+use velt::prelude::*;
+
+let open = Signal::new(false);
+let details = collapsible(open, button_ghost("Show details"), col().gap(4.0).child(text("Build 412")).child(text("Signed")));
+let security = item("Two-factor authentication")
+    .description("Protect your account with a second step at sign-in.")
+    .icon(Icon::Settings)
+    .outline()
+    .actions(button_outline("Enable"));
+let video = div().w(320.0).aspect(16.0 / 9.0).bg(theme().muted); // shadcn Aspect Ratio
+# let _ = (details, security, video);
+```
+
+`item(title)` (shadcn Item) takes `.description(..)`, `.icon(..)` (in a small tile) or
+`.media(..)` (avatar, image), `.actions(..)` (button, switch, badge), the `.outline()` and
+`.muted()` variants and `.on_click(..)`, which makes the whole row a button. For a fixed aspect
+ratio, size one axis and add `.aspect(width / height)`.
+
+### Resizable panes *kit*
+
+```rust
+use velt::prelude::*;
+
+let sizes = Signal::new(vec![0.25_f32, 0.5, 0.25]); // shares, sum 1
+let panes = vec![
+    Pane::new(text("Files")).min(160.0),
+    Pane::new(text("Editor")),
+    Pane::new(text("Inspector")).min(200.0).max(420.0),
+];
+let workspace = resizable_h(sizes, panes).with_handle();
+# let _ = Element::from(workspace);
+```
+
+`resizable_h(sizes, panes)` (side by side) and `resizable_v(..)` (stacked) share their space by
+the fractions in `sizes`; a wrong length or sum is corrected on the first drag. Dragging a handle
+only moves its two neighbors, within their `Pane::min` / `Pane::max` in pt (default minimum 48).
+Handles are focusable splitters: the arrow keys move them (⇧ in bigger steps), Home/End go to the
+limits, Enter or a double-click restores the initial sizes. `.with_handle()` shows a grip. For
+two panes with one fixed-size side, `split_h` / `split_v` above are enough.
+
+### Carousel *kit*
+
+```rust
+use velt::prelude::*;
+
+let slides: Vec<Element> = (1..=5).map(|i| card().center().child(heading(format!("Slide {i}")))).collect();
+let index = Signal::new(0_usize);
+let gallery = carousel(slides).index(index).per_view(2).height(180.0).looping(true);
+# let _ = Element::from(gallery);
+```
+
+`carousel(slides)` pages through elements: dragging snaps to the nearest slide, the arrow buttons
+and dots page (`.arrows(false)` and `.dots(false)` hide them), and after a click or Tab
+←/→/Home/End work as well. `.per_view(n)` shows several slides at once, `.gap(..)` (default 16),
+`.height(..)` (default 220), `.looping(true)` starts over after the last slide, `.index(signal)`
+reads or sets the position and `.label(..)` names it for screen readers.
 
 ## Overlays
 
@@ -316,6 +522,24 @@ let ui = col()
 `dialog(open, title, description, content, footer)` is modal, centered, closes on Escape and on
 a click outside, and keeps Tab inside. Pass `div()` for an empty content or footer.
 `dialog_with_width(open, width, ..)` sets the width (default 460).
+
+### Alert dialog *kit*
+
+```rust
+use velt::prelude::*;
+
+let open = Signal::new(false);
+let confirm = alert_dialog(open, "Delete this project?", "This permanently removes the project and its files.")
+    .action("Delete", || println!("deleted"))
+    .destructive();
+let ui = col().child(button_destructive("Delete").on_click(move |_| open.set(true))).child(confirm);
+# let _ = ui;
+```
+
+`alert_dialog(open, title, description)` asks for a confirmation. Unlike `dialog` it does not
+close on a click outside — only through its buttons or Escape. `.action(label, f)` sets the main
+button (runs `f`, then closes), `.cancel(label)` renames the cancel button and `.destructive()`
+makes the main button red.
 
 ### Popover
 
@@ -391,6 +615,56 @@ opens on right-click at the pointer. Both support arrow keys, Enter and Escape. 
 state: `dropdown_menu_with(open, Placement::BottomEnd, trigger, entries)` and
 `context_menu_at(Signal<Option<Point>>, area, entries)`.
 
+```rust
+use velt::prelude::*;
+
+let file = vec![
+    MenuEntry::item("New window").shortcut("⌘N").on_select(|| {}),
+    MenuEntry::separator(),
+    MenuEntry::item("Quit").shortcut("⌘Q").on_select(|| {}),
+];
+let edit = vec![MenuEntry::item("Undo").shortcut("⌘Z").on_select(|| {})];
+let bar = menubar(vec![("File", file), ("Edit", edit)]);
+# let _ = bar;
+```
+
+`menubar(menus)` is the in-window menu bar of desktop apps (shadcn Menubar): a click opens a
+menu, then hovering switches between menus; ←/→ move between menus, ↓ or Enter opens, Escape
+closes. Shortcuts in entries are labels only — handle the keys yourself with `.on_key(..)`.
+
+## Command palette *kit*
+
+```rust
+use velt::prelude::*;
+
+let open = Signal::new(false);
+let items = vec![
+    CommandItem::new("New file", || println!("new")).group("File").icon(Icon::Plus).shortcut("⌘N"),
+    CommandItem::new("Settings", || println!("settings")).group("App").icon(Icon::Settings).keywords(&["preferences"]),
+];
+let app = stack()
+    .full()
+    .child(command(items.clone()).w(320.0)) // inline list
+    .child(command_dialog(open, items)) // modal palette while `open` is true
+    .on_key(move |k| {
+        let hit = k.is_char("k") && k.modifiers.primary(); // ⌘K / Ctrl+K
+        if hit {
+            open.set(true);
+        }
+        hit
+    });
+# let _ = app;
+```
+
+`command(items)` (shadcn Command) is a searchable command list: typing filters and ranks the
+items (prefix, word start, substring, then letters in order; `.keywords(..)` adds hidden
+synonyms), ↑/↓ move, Enter runs the highlighted item. It takes the keyboard after a click or
+Tab. `command_dialog(open, items)` shows the list as a modal palette while `open` is `true`;
+Escape, a click outside or running a command closes it, and the next opening starts with an
+empty search. The kit does not bind ⌘K itself — add the shortcut where it fits your app, as
+above. `CommandItem`: `.group(..)` (heading; items of a group stay together), `.icon(..)`,
+`.shortcut(..)` (display only), `.disabled(true)`.
+
 ## Navigation *kit*
 
 ```rust
@@ -417,6 +691,49 @@ let nav = col()
 Tabs are `segmented(..)`/`tabs(..)` (above) plus your own `match` on the index; page routing
 with history is `Router` ([Routing, forms and i18n](crate::guide::routing_forms_i18n)).
 
+### Navigation menu
+
+```rust
+use velt::prelude::*;
+
+let docs = col()
+    .w(300.0)
+    .child(nav_link("Introduction", "What Velt is and how it renders.", || {}))
+    .child(nav_link("Installation", "Add Velt to a new or existing project.", || {}));
+let nav = navigation_menu(vec![NavItem::menu("Getting started", docs), NavItem::link("Blog", || {}).active(true)]);
+# let _ = nav;
+```
+
+`navigation_menu(items)` (shadcn Navigation Menu) is a website-style top navigation:
+`NavItem::menu(label, content)` opens its panel on hover or click and closes it shortly after the
+pointer leaves, `NavItem::link(label, f)` is a plain link and `.active(true)` marks the current
+page. `nav_link(title, description, f)` is the two-line entry for panels. Keyboard: ←/→ between
+items, Enter or ↓ opens, Escape closes.
+
+### Sidebar
+
+```rust
+use velt::prelude::*;
+
+let collapsed = Signal::new(false);
+let nav = sidebar()
+    .collapsed(collapsed) // true = icon rail
+    .header(text("Acme Inc.").semibold())
+    .group("Workspace", vec![
+        SidebarItem::new("Inbox").icon(Glyph::Inbox).badge("12").active(true).on_click(|| {}),
+        SidebarItem::new("Projects").icon(Glyph::Folder).on_click(|| {}),
+    ]);
+let shell = row().full().child(nav).child(col().grow(1.0).p(12.0).child(sidebar_trigger(collapsed)));
+# let _ = shell;
+```
+
+`sidebar()` (shadcn Sidebar) is the navigation column of an app: `.group(label, items)` or
+`.items(items)` without a heading, `.header(..)` and `.footer(..)` areas and `.width(..)`
+(default 240). `SidebarItem::new(label)` takes `.icon(..)`, `.badge(..)` (a count),
+`.active(true)` and `.on_click(..)`; items are links you can reach with Tab. With
+`.collapsed(signal)` set to `true` the sidebar shrinks to an icon rail (labels become tooltips,
+header and footer hide); `sidebar_trigger(signal)` is the matching toggle button.
+
 ## Dates *kit*
 
 ```rust
@@ -434,6 +751,181 @@ assert_eq!(d.add_days(30).iso(), "2027-01-08");
 `Date` is a small calendar date without time zones: `Date::new(y, m, d)` (checked, `Option`),
 `Date::ymd` (clamped), `today()`, `add_days`, `add_months`, `weekday()` (0 = Monday),
 `to_days`/`from_days`, `format_long()`/`format_short()` (in the UI language), `iso()`.
+
+### Date ranges and times
+
+```rust
+use velt::prelude::*;
+
+let stay = Signal::new(Some(DateRange::new(Date::ymd(2026, 12, 1), Date::ymd(2026, 12, 14))));
+let report = Signal::new(None::<DateRange>);
+let pickers = col().gap(12.0).child(calendar_range(stay)).child(date_range_picker(report, "Pick a date range"));
+# let _ = pickers;
+assert_eq!(stay.get().map(|r| r.days()), Some(14));
+```
+
+`calendar_range(range)` shows two months: the first click sets the start, the second the end,
+with a preview while hovering. After a click or Tab the arrow keys, PageUp/PageDown and Enter
+work; Escape cancels a started range. `date_range_picker(range, placeholder)` is a field with
+that calendar in a popover plus presets (today, last 7 or 30 days, this or last month).
+`DateRange { start, end }`: `new(a, b)` (any order), `days()` (both ends included),
+`contains(d)`, `format_short()`, `format_long()`.
+
+```rust
+use velt::prelude::*;
+
+let alarm = Signal::new(Time::new(7, 30));
+let start = Signal::new(None::<Time>);
+let times = row().gap(12.0).child(time_picker(alarm).step(15)).child(time_picker(start).hour12().placeholder("Start"));
+# let _ = times;
+assert_eq!(Time::parse("2:05 pm"), Time::new(14, 5));
+assert_eq!(Time::hm(23, 30).add_minutes(45).format_24h(), "00:15");
+```
+
+`time_picker(value)` opens hour and minute columns in a popover (↑/↓ change the value, ←/→ or Tab
+switch columns, Enter or Escape close it). `.step(minutes)` sets the minute grid (default 5),
+`.hour12()` adds an AM/PM column. `Time { hour, minute }`: `new(h, m)` (checked), `hm(h, m)`
+(clamped), `parse("14:05" | "1405" | "2:05 pm")`, `add_minutes`, `minutes()`, `format_24h()`,
+`format_12h()`, `iso()`.
+
+## Tables *kit*
+
+```rust
+use velt::prelude::*;
+
+#[derive(Clone)]
+struct User { name: String, role: String, logins: u32 }
+
+let users = Signal::new(vec![User { name: "Ada".into(), role: "Admin".into(), logins: 42 }]);
+let query = Signal::new(String::new());
+let users_table = DataTable::new(users)
+    .column(Column::text("Name", |u: &User| u.name.clone()).grow())
+    .column(Column::new("Role", |u: &User| badge_secondary(&u.role)).sort_by_key(|u: &User| u.role.clone()))
+    .column(Column::text("Logins", |u: &User| u.logins.to_string()).width(90.0).align_end())
+    .search(query)
+    .on_activate(|row| println!("open user {row}"))
+    .height(320.0);
+# let _ = Element::from(users_table);
+```
+
+`DataTable::new(rows)` (shadcn Data Table) shows a `Signal<Vec<T>>` and builds only the visible
+rows, so 100 000 rows scroll smoothly. `rows` stays the source of truth — sorting and filtering
+only change the view.
+
+| Column builder | Effect |
+|---|---|
+| `Column::text(title, get)` | text cell, also searched and sorted in natural order ("2" before "10") |
+| `Column::new(title, cell)` | any element per cell; opt in with `.sort_by(cmp)` / `.sort_by_key(key)` and `.search_text(get)` |
+| `.width(pt)`, `.min_width(pt)`, `.max_width(pt)`, `.grow()` | sizing; drag a header edge to resize, double-click resets |
+| `.align_end()`, `.align_center()` | cell alignment (numbers to the right) |
+| `.unsortable()` | header click does not sort |
+
+A click on a header sorts ascending, then descending, then back to the order of `rows`.
+`.selection(SelectionMode::Multi)` (default: ⌘/Ctrl-click toggles, ⇧-click selects a range),
+`Single` or `None` choose the selection; `.checkboxes()` adds a checkbox column. After a click or
+Tab the keyboard works: ↑/↓, PageUp/PageDown, Home/End, Space (select), ⌘A / Ctrl+A, Enter
+(`.on_activate`, like a double-click), Escape (clear) and ←/→ (scroll wide tables). Further
+options: `.search(signal)` (case-insensitive over the text columns), `.filter(|row| ..)` (signals
+read inside are tracked, other inputs go into `.filter_key(..)`), `.loading(true)` (skeleton
+rows), `.empty(title, description)`, `.height(pt)` (otherwise it fills its parent),
+`.row_height(pt)` (default 36), `.borderless()` for panes and `.label(..)` for screen readers.
+
+To read or change selection and sorting from outside, pass a `TableState` with `.state(..)` —
+`use_table_state()` in a component, `TableState::new()` elsewhere:
+
+```rust
+use velt::prelude::*;
+
+let state = TableState::new();
+state.set_sort(Some((0, SortDir::Desc)));
+state.set_selected(vec![3, 1]);
+assert_eq!(state.selected(), vec![1, 3]); // indices into `rows`, sorted
+state.clear_selection();
+```
+
+It also offers `selected_count()`, `is_selected(i)`, `sort()`, `active()` (the keyboard row),
+`reset_widths()` and `scroll()` (the body's `ScrollHandle`). For a few rows without sorting or
+selection, the static `Table` (shadcn Table) is enough:
+
+```rust
+use velt::prelude::*;
+
+let invoices = Table::new(&["Invoice", "Status", "Amount"])
+    .align_end(2)
+    .row(vec![text("INV001"), badge_outline("Paid"), text("$250.00")])
+    .row(vec![text("INV002"), badge_secondary("Pending"), text("$150.00")])
+    .footer(vec![text("Total"), div(), text("$400.00")])
+    .caption("A list of your recent invoices.");
+# let _ = Element::from(invoices);
+```
+
+`table(headers, rows)` builds the same in one call.
+
+### Scrolling from code
+
+```rust
+use velt::prelude::*;
+
+let handle = ScrollHandle::new(); // in a component: use_scroll_handle()
+let log = scroll().h(240.0).scroll_handle(handle).children((0..200).map(|i| text(format!("Line {i}"))));
+handle.scroll_to_bottom(); // applied on the next layout
+# let _ = log;
+```
+
+Attach a `ScrollHandle` (part of the core, no `kit` needed) to `scroll()` or `virtual_list(..)`
+with `.scroll_handle(h)`; it is `Copy`, so handlers can capture it. `scroll_to(pt)`, `scroll_to_top()`, `scroll_to_bottom()`,
+`reveal(top, height)` and `reveal_row(index)` (virtual lists; both scroll as little as needed)
+take effect on the next frame; `offset()`, `viewport_height()` and `content_height()` report the
+last layout.
+
+## Toolbar, status bar and property grid *kit*
+
+```rust
+use velt::prelude::*;
+
+let bold = Signal::new(false);
+let tools = toolbar(vec![
+    toolbar_button(Glyph::Undo, "Undo").on_click(|_| {}),
+    toolbar_button(Glyph::Redo, "Redo"),
+    toolbar_separator(),
+    toolbar_toggle(bold, Glyph::Bold, "Bold"),
+]);
+let status = status_bar(
+    vec![status_indicator(theme().success, "Connected"), status_item(Some(Glyph::Clock.into()), "Saved")],
+    vec![status_item(None, "Ln 12, Col 4"), status_item(None, "UTF-8")],
+);
+# let _ = (tools, status);
+```
+
+`toolbar(items)` lays out `toolbar_button(symbol, label)` (30 × 30; the label is tooltip and
+accessible name), `toolbar_toggle(signal, symbol, label)` (pressed state), `toolbar_separator()`
+and any other element (a search field, a `select`). It brings no background or border — the app
+decides where it sits. `status_bar(left, right)` is the strip along the bottom of a window with
+`status_item(symbol, label)` entries and `status_indicator(color, label)` (dot and text).
+
+```rust
+use velt::prelude::*;
+
+let name = Signal::new(String::from("Header"));
+let opacity = Signal::new(1.0_f64);
+let fill = Signal::new(Color::hex(0x3b82f6));
+let props = PropertyGrid::new()
+    .section("Layer")
+    .string("Name", name)
+    .number("Opacity", opacity, 0.0, 1.0, 0.05)
+    .toggle("Visible", Signal::new(true))
+    .choice("Blend", &["Normal", "Multiply", "Screen"], Signal::new(0))
+    .section("Fill")
+    .color("Color", fill)
+    .text("Type", "Rectangle");
+# let _ = Element::from(props);
+```
+
+`PropertyGrid` is the inspector of design tools and IDEs: a label column (`.label_width(0.42)`)
+and one editor per row — `.text` (read-only), `.string`, `.number` (drag left/right to scrub;
+after a click ↑/↓, ⇧ for ten steps), `.toggle`, `.choice` (menu), `.color` (swatch with a picker
+popover) or `.row(label, element)` for anything else. `.section(title)` starts a section that
+collapses on click.
 
 ## Theme controls
 
@@ -466,7 +958,9 @@ let icons = row()
 ChevronDown ChevronUp ChevronLeft ArrowRight ArrowUpRight Sun Moon Settings Command Layers
 Sparkles List Type Sliders Bell Info AlertTriangle CheckCircle Terminal LayoutDashboard Palette
 Zap Copy ExternalLink MoreHorizontal Loader`. `Glyph` (kit): `Star Calendar Folder FolderOpen
-File CircleX Trash Inbox Home Pencil User Mail ChevronsUpDown Undo`.
+File CircleX Trash Inbox Home Pencil User Mail ChevronsUpDown Undo Redo ArrowUp ArrowDown
+ArrowUpDown GripVertical GripHorizontal Clock Upload Download PanelLeft Filter Columns Bold Italic
+Underline AlignLeft AlignCenter AlignRight`. Kit parameters of type `impl Into<Symbol>` take both.
 
 ## Images
 
