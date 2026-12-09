@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "examples/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.88"
+repository = "https://github.com/velt-rs/velt"
+
+[workspace.dependencies]
+velt-core = { path = "crates/velt-core" }
+velt-render = { path = "crates/velt-render" }
+velt-text = { path = "crates/velt-text" }
+velt-ui = { path = "crates/velt-ui" }
+velt-shell = { path = "crates/velt-shell" }
+velt = { path = "crates/velt" }
+
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
+winit = "0.30.13"
+cosmic-text = "0.19"
+bytemuck = { version = "1.25", features = ["derive"] }
+pollster = "0.4"
+png = "0.18"
+
+# Schneller Kalt-Erstbuild & Dev-Loop: alles auf opt-level 0 (kein LLVM-Opt auf 100+ Crates),
+# nur der Glyphen-Rasterer (swash) bekommt Stufe 1 für flüssiges Erst-Shaping.
+[profile.dev]
+opt-level = 0
+debug = "line-tables-only"
+
+[profile.dev.package.swash]
+opt-level = 1
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "abort"

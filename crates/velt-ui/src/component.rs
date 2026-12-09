@@ -1,0 +1,344 @@
+//! Komponenten mit eigenem Zustand – wie React-Hooks, aber als `Copy`-Signal.
+//!
+//! ```ignore
+//! /// Eine wiederverwendbare Komponente ist einfach eine Funktion.
+//! fn counter(label: &str) -> Element {
+//!     let n = use_state(|| 0);                // überlebt Rebuilds
+//!     button(&format!("{label}: {}", n.get())).on_click(move |_| n.update(|v| *v += 1))
+//! }
+//! ```
+//!
+//! Identität eines Zustands = Aufrufstelle im Quelltext + Reihenfolge der Aufrufe +
+//! umgebende Schlüssel (`with_key`). Wie bei React gilt: Hooks nicht in wechselnden
+//! Bedingungen aufrufen; in Schleifen über veränderliche Listen `with_key(id, || …)`
+//! benutzen. Zustand, der in einem Build nicht mehr abgefragt wird, wird freigegeben.
+
+use std::any::Any;
+use std::cell::RefCell;
+use std::hash::Hash;
+use std::panic::Location;
+use std::rc::Rc;
+use velt_core::{FxHashMap, Rect, Signal, Size, combine, hash_of};
+
+use crate::element::{Element, Kind};
+use crate::style::TextProps;
+use crate::theme::{Theme, theme};
+
+struct Slot {
+    value: Box<dyn Any>,
+    dispose: fn(&dyn Any),
+    epoch: u64,
+}
+
+#[derive(Default)]
+struct Hooks {
+    slots: FxHashMap<u64, Slot>,
+    /// Pro Schlüssel-Ebene: (Ebene, Zähler je Aufrufstelle).
+    scopes: Vec<(u64, FxHashMap<u64, u32>)>,
+    /// Offene `memo(...)`-Aufnahmen zum Bewahren innerer `use_state`-Slots beim Cache-Hit.
+    touch_stack: Vec<Vec<u64>>,
+    epoch: u64,
+}
+
+thread_local! {
+    static HOOKS: RefCell<Hooks> = RefCell::new(Hooks::default());
+}
+
+fn dispose_signal<T: 'static>(v: &dyn Any) {
+    if let Some(s) = v.downcast_ref::<Signal<T>>() {
+        s.dispose();
+    }
+}
+
+#[inline]
+fn site_hash(loc: &Location<'static>) -> u64 {
+    combine(combine(loc.file().as_ptr() as u64 ^ loc.file().len() as u64, loc.line() as u64), loc.column() as u64)
+}
+
+/// Schlüssel für den nächsten Hook an dieser Aufrufstelle.
+fn next_key(site: u64) -> (u64, u64) {
+    HOOKS.with(|h| {
+        let mut h = h.borrow_mut();
+        if h.scopes.is_empty() {
+            h.scopes.push((0, FxHashMap::default()));
+        }
+        let epoch = h.epoch;
+        let (scope, counters) = h.scopes.last_mut().expect("Scope");
+        let base = combine(*scope, site);
+        let n = counters.entry(base).or_insert(0);
+        let key = combine(base, *n as u64);
+        *n += 1;
+        (key, epoch)
+    })
+}
+
+fn record_hook_key(key: u64) {
+    HOOKS.with(|h| {
+        let mut h = h.borrow_mut();
+        for frame in &mut h.touch_stack {
+            if !frame.contains(&key) {
+                frame.push(key);
+            }
+        }
+    });
+}
+
+fn touch_keys(keys: &[u64]) {
+    if keys.is_empty() {
+        return;
+    }
+    HOOKS.with(|h| {
+        let mut h = h.borrow_mut();
+        let epoch = h.epoch;
+        for &k in keys {
+            if let Some(slot) = h.slots.get_mut(&k) {
+                slot.epoch = epoch;
+            }
+            for frame in &mut h.touch_stack {
+                if !frame.contains(&k) {
+                    frame.push(k);
+                }
+            }
+        }
+    });
+}
+
+/// Zustand einer Komponente. Liefert bei jedem Rebuild dasselbe Signal.
+#[track_caller]
+pub fn use_state<T: 'static>(init: impl FnOnce() -> T) -> Signal<T> {
+    let site = site_hash(Location::caller());
+    let (key, epoch) = next_key(site);
+    record_hook_key(key);
+    let existing = HOOKS.with(|h| {
+        let mut h = h.borrow_mut();
+        h.slots.get_mut(&key).and_then(|slot| {
+            slot.epoch = epoch;
+            slot.value.downcast_ref::<Signal<T>>().copied()
+        })
+    });
+    if let Some(s) = existing {
+        return s;
+    }
+    let s = Signal::new(init());
+    HOOKS.with(|h| {
+        let old = h.borrow_mut().slots.insert(key, Slot { value: Box::new(s), dispose: dispose_signal::<T>, epoch });
+        if let Some(old) = old {
+            (old.dispose)(old.value.as_ref());
+        }
+    });
+    s
+}
+
+/// Gecachter Teilbaum innerhalb eines `memo(...)`-Blocks.
+pub(crate) struct MemoCell {
+    pub child: Element,
+    pub deps: Vec<(u32, u64)>,
+    pub hook_keys: Vec<u64>,
+    pub theme: Theme,
+    pub hot_gen: u64,
+    pub resolved: bool,
+    pub last_inherit: TextProps,
+    pub last_avail: Option<Size>,
+    pub last_measured: Size,
+    pub last_rect: Option<Rect>,
+    pub last_count: usize,
+    pub has_portal: bool,
+    pub has_virtual: bool,
+    #[allow(dead_code)]
+    pub builds: u64,
+}
+
+fn scan_subtree_flags(el: &Element) -> (bool, bool) {
+    let mut portal = el.is_portal();
+    let mut virt = matches!(el.kind, Kind::VirtualList { .. });
+    if let Kind::Memo(cell) = &el.kind {
+        let c = cell.borrow();
+        portal |= c.has_portal;
+        virt |= c.has_virtual;
+    }
+    for c in &el.children {
+        let (p, v) = scan_subtree_flags(c);
+        portal |= p;
+        virt |= v;
+    }
+    (portal, virt)
+}
+
+fn dispose_memo(v: &dyn Any) {
+    let _ = v.downcast_ref::<Rc<RefCell<MemoCell>>>();
+}
+
+/// Speichert einen UI-Teilbaum und baut + layoutet ihn nur neu, wenn sich mindestens ein
+/// darin gelesenes `Signal<T>`, das Theme oder ein Live-Hot-Patch geändert hat.
+///
+/// Ideal für schwere Listen, Grids oder Sidebars neben einem Suchfeld / Live-Ticker.
+#[track_caller]
+pub fn memo<K: Hash>(key: K, build: impl FnOnce() -> Element) -> Element {
+    let site = site_hash(Location::caller());
+    let mem_key = combine(site, hash_of(&key) ^ 0x4D45_4D4F);
+    record_hook_key(mem_key);
+    let cur_theme = theme();
+    let cur_hot = velt_core::hot::generation();
+
+    let cached: Option<Rc<RefCell<MemoCell>>> = HOOKS.with(|h| {
+        let mut h = h.borrow_mut();
+        let epoch = h.epoch;
+        h.slots.get_mut(&mem_key).and_then(|slot| {
+            slot.epoch = epoch;
+            slot.value.downcast_ref::<Rc<RefCell<MemoCell>>>().cloned()
+        })
+    });
+
+    if let Some(rc) = cached {
+        let hit = {
+            let c = rc.borrow();
+            c.theme == cur_theme && c.hot_gen == cur_hot && !velt_core::deps_changed(&c.deps)
+        };
+        if hit {
+            let hook_keys = rc.borrow().hook_keys.clone();
+            touch_keys(&hook_keys);
+            return Element::new(Kind::Memo(rc));
+        }
+
+        HOOKS.with(|h| h.borrow_mut().touch_stack.push(Vec::new()));
+        velt_core::begin_track();
+        let child = with_key(&key, build);
+        let deps = velt_core::end_track();
+        let hook_keys = HOOKS.with(|h| h.borrow_mut().touch_stack.pop().unwrap_or_default());
+        {
+            let mut c = rc.borrow_mut();
+            let (hp, hv) = scan_subtree_flags(&child);
+            c.has_portal = hp;
+            c.has_virtual = hv;
+            c.child = child;
+            c.deps = deps;
+            c.hook_keys = hook_keys;
+            c.theme = cur_theme;
+            c.hot_gen = cur_hot;
+            c.resolved = false;
+            c.last_avail = None;
+            c.last_rect = None;
+            c.builds += 1;
+        }
+        return Element::new(Kind::Memo(rc));
+    }
+
+    HOOKS.with(|h| h.borrow_mut().touch_stack.push(Vec::new()));
+    velt_core::begin_track();
+    let child = with_key(&key, build);
+    let deps = velt_core::end_track();
+    let hook_keys = HOOKS.with(|h| h.borrow_mut().touch_stack.pop().unwrap_or_default());
+    let (has_portal, has_virtual) = scan_subtree_flags(&child);
+
+    let rc = Rc::new(RefCell::new(MemoCell {
+        child,
+        deps,
+        hook_keys,
+        theme: cur_theme,
+        hot_gen: cur_hot,
+        resolved: false,
+        last_inherit: TextProps::default(),
+        last_avail: None,
+        last_measured: Size::ZERO,
+        last_rect: None,
+        last_count: 0,
+        has_portal,
+        has_virtual,
+        builds: 1,
+    }));
+    let epoch = HOOKS.with(|h| h.borrow().epoch);
+    HOOKS.with(|h| {
+        let old = h.borrow_mut().slots.insert(
+            mem_key,
+            Slot { value: Box::new(rc.clone()), dispose: dispose_memo, epoch },
+        );
+        if let Some(old) = old {
+            (old.dispose)(old.value.as_ref());
+        }
+    });
+    Element::new(Kind::Memo(rc))
+}
+
+/// Stabile ID dieser Aufrufstelle (z. B. um Label und Eingabefeld zu verknüpfen).
+#[track_caller]
+pub fn use_id() -> u64 {
+    next_key(site_hash(Location::caller())).0
+}
+
+/// Baut `f` in einem eigenen Schlüssel-Bereich: Zustand darin hängt am Schlüssel,
+/// nicht an der Position (für Listen, die sich umsortieren).
+pub fn with_key<K: Hash, R>(key: K, f: impl FnOnce() -> R) -> R {
+    let k = hash_of(&key);
+    HOOKS.with(|h| {
+        let mut h = h.borrow_mut();
+        let parent = h.scopes.last().map(|s| s.0).unwrap_or(0);
+        h.scopes.push((combine(parent, k), FxHashMap::default()));
+    });
+    let r = f();
+    HOOKS.with(|h| {
+        h.borrow_mut().scopes.pop();
+    });
+    r
+}
+
+/// Vor jedem Build: Zähler zurücksetzen, Zustand aus dem vorletzten Build einsammeln.
+pub(crate) fn begin_build() {
+    let mut dead: Vec<Slot> = Vec::new();
+    HOOKS.with(|h| {
+        let mut h = h.borrow_mut();
+        h.epoch += 1;
+        let keep_from = h.epoch.saturating_sub(1);
+        h.scopes.clear();
+        h.touch_stack.clear();
+        h.scopes.push((0, FxHashMap::default()));
+        let keys: Vec<u64> = h.slots.iter().filter(|(_, s)| s.epoch < keep_from).map(|(k, _)| *k).collect();
+        for k in keys {
+            if let Some(s) = h.slots.remove(&k) {
+                dead.push(s);
+            }
+        }
+    });
+    for s in dead {
+        (s.dispose)(s.value.as_ref());
+    }
+}
+
+/// Anzahl gehaltener Komponenten-Zustände (Inspector).
+pub fn state_count() -> usize {
+    HOOKS.with(|h| h.borrow().slots.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn widget() -> Signal<i32> {
+        use_state(|| 7)
+    }
+
+    #[test]
+    fn state_survives_rebuilds_and_is_collected() {
+        begin_build();
+        let a = widget();
+        let b = widget();
+        a.set(1);
+        b.set(2);
+        begin_build();
+        let a2 = widget();
+        let b2 = widget();
+        assert_eq!((a2.get(), b2.get()), (1, 2));
+        // Ein Build ohne die Komponenten → eingesammelt.
+        begin_build();
+        begin_build();
+        let fresh = widget();
+        assert_eq!(fresh.get(), 7);
+        // Schlüssel trennen Zustand unabhängig von der Reihenfolge.
+        begin_build();
+        let x = with_key("x", widget);
+        x.set(42);
+        begin_build();
+        let _y = with_key("y", widget);
+        let x2 = with_key("x", widget);
+        assert_eq!(x2.get(), 42);
+    }
+}

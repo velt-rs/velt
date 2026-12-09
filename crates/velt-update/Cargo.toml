@@ -1,0 +1,25 @@
+[package]
+name = "velt-update"
+description = "Velt – signierte Delta-Updates (Ed25519 + bsdiff) mit automatischem Rollback für macOS-App-Bundles"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+keywords = ["update", "updater", "delta", "macos", "ed25519"]
+
+[features]
+default = ["http"]
+# HTTP(S)-Transport: ureq + rustls (ring) + System-Zertifikate.
+# Ohne dieses Feature gehen nur file://-URLs (Tests, lokale Spiegel).
+http = ["dep:ureq", "dep:rustls"]
+
+[dependencies]
+ed25519-dalek = "2"
+sha2 = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+qbsdiff = "1.4"
+libc = "0.2"
+getrandom = "0.3"
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }

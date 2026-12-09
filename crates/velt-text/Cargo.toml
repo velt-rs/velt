@@ -1,0 +1,10 @@
+[package]
+name = "velt-text"
+description = "Velt text: shaping, layout cache, glyph rasterization"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+velt-core.workspace = true
+cosmic-text.workspace = true

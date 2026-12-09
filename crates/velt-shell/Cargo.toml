@@ -1,0 +1,47 @@
+[package]
+name = "velt-shell"
+description = "Velt shell: native window, event loop, frame pacing, headless snapshots"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+# HTTP-Client (ureq + rustls) & JSON-Preferences (`cloud::http_*`, `cloud::prefs_*`).
+cloud = ["dep:ureq", "dep:rustls", "dep:serde_json"]
+# Eingebauter Ed25519 + bsdiff Delta-Updater (`App::updater`, `update_status`, …).
+updater = ["dep:velt-update"]
+
+[dependencies]
+velt-core.workspace = true
+velt-render.workspace = true
+velt-text.workspace = true
+velt-ui.workspace = true
+velt-update = { path = "../velt-update", optional = true }
+winit.workspace = true
+pollster.workspace = true
+png.workspace = true
+serde_json = { version = "1", optional = true }
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.5"
+objc2-foundation = { version = "0.2", features = ["NSArray", "NSGeometry", "NSObjCRuntime", "NSString", "NSURL"] }
+objc2-app-kit = { version = "0.2", features = [
+    "NSAppearance",
+    "NSApplication",
+    "NSButton",
+    "NSColor",
+    "NSColorSpace",
+    "NSControl",
+    "NSEvent",
+    "NSMenu",
+    "NSMenuItem",
+    "NSOpenPanel",
+    "NSPanel",
+    "NSResponder",
+    "NSSavePanel",
+    "NSView",
+    "NSWindow",
+] }

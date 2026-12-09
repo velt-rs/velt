@@ -1,0 +1,8 @@
+[package]
+name = "velt-core"
+description = "Velt core: geometry, OKLCH color, signals, spring physics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

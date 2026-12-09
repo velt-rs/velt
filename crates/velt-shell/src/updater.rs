@@ -1,0 +1,336 @@
+//! Eingebauter Auto-Updater für Velt-Apps (`App::updater(app_id, version, url, public_key)`).
+//!
+//! - Startet beim App-Start automatisch den Rollback-Guard + Crash-Hook.
+//! - Markiert die App nach dem ersten erfolgreichen Frame als gesund.
+//! - Prüft nach Wunsch automatisch im Hintergrund auf signierte Ed25519-Releases
+//!   und lädt auf Wunsch bsdiff-Deltas direkt im Hintergrund (`auto_download`).
+//! - Atomarer Bundle-Tausch (`renamex_np`) + Ein-Klick-Neustart (`relaunch_app()`).
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// Aktueller Update-Status (jederzeit aus der View lesbar via `update_status()`).
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum UpdateStatus {
+    #[default]
+    Idle,
+    Checking,
+    UpToDate {
+        checked_at: String,
+    },
+    Available {
+        version: String,
+        current: String,
+        notes: String,
+        pub_date: String,
+        bundle_bytes: u64,
+        delta_bytes: u64,
+    },
+    Downloading {
+        version: String,
+        percent: u8,
+        done_bytes: u64,
+        total_bytes: u64,
+    },
+    Verifying {
+        version: String,
+    },
+    ReadyToRestart {
+        version: String,
+        saved_pct: u8,
+        transferred_bytes: u64,
+    },
+    Error(String),
+}
+
+#[derive(Clone)]
+pub(crate) struct UpdaterConfig {
+    pub manifest_url: String,
+    pub public_key: String,
+    pub app_id: String,
+    pub current_version: String,
+    pub auto_check: bool,
+    pub auto_download: bool,
+}
+
+impl UpdaterConfig {
+    fn to_velt_config(&self) -> Result<velt_update::Config, String> {
+        let pk = velt_update::PublicKey::from_base64(&self.public_key).map_err(|e| e.to_string())?;
+        Ok(velt_update::Config::new(&self.app_id, &self.current_version, &self.manifest_url, pk))
+    }
+}
+
+struct GlobalUpdater {
+    cfg: Mutex<Option<UpdaterConfig>>,
+    status: Mutex<UpdateStatus>,
+    auto_download: AtomicBool,
+}
+
+static STATE: OnceLock<GlobalUpdater> = OnceLock::new();
+
+fn state() -> &'static GlobalUpdater {
+    STATE.get_or_init(|| GlobalUpdater {
+        cfg: Mutex::new(None),
+        status: Mutex::new(UpdateStatus::Idle),
+        auto_download: AtomicBool::new(false),
+    })
+}
+
+fn set_status(st: UpdateStatus) {
+    if let Ok(mut guard) = state().status.lock() {
+        *guard = st;
+    }
+    crate::wake_ui();
+}
+
+fn now_hms() -> String {
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let rfc = velt_update::rfc3339(secs);
+    rfc.split('T').nth(1).map(|t| t.trim_end_matches('Z').to_string()).unwrap_or(rfc)
+}
+
+/// Aktueller Status des eingebauten Auto-Updaters.
+pub fn update_status() -> UpdateStatus {
+    state().status.lock().map(|g| g.clone()).unwrap_or_default()
+}
+
+/// Ist ein Updater (via `App::updater`, `Info.plist` oder `VELT_UPDATE_URL`) konfiguriert?
+pub fn update_configured() -> bool {
+    state().cfg.lock().map(|g| g.is_some()).unwrap_or(false)
+}
+
+/// Konfigurierte App-Version (oder `"0.1.0"`).
+pub fn update_current_version() -> String {
+    state()
+        .cfg
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|c| c.current_version.clone()))
+        .unwrap_or_else(|| "0.1.0".into())
+}
+
+/// Lädt der Updater verfügbare Updates automatisch im Hintergrund?
+pub fn auto_download_enabled() -> bool {
+    state().auto_download.load(Ordering::Relaxed)
+}
+
+/// Schaltet automatisches Hintergrund-Laden von Updates um.
+pub fn set_auto_download(enabled: bool) {
+    if state().auto_download.swap(enabled, Ordering::Relaxed) != enabled {
+        crate::wake_ui();
+    }
+}
+
+/// Schließt ein Update-Banner / setzt Fehlerzustand auf `Idle` zurück.
+pub fn dismiss_update() {
+    set_status(UpdateStatus::Idle);
+}
+
+pub(crate) fn configure(mut cfg: UpdaterConfig) {
+    // Optionales Env-Override für lokales Testen (`VELT_UPDATE_URL=file:///…/manifest.json`).
+    if let Ok(url) = std::env::var("VELT_UPDATE_URL")
+        && !url.trim().is_empty()
+    {
+        cfg.manifest_url = url;
+    }
+    if let Ok(pk) = std::env::var("VELT_UPDATE_PUBKEY")
+        && !pk.trim().is_empty()
+    {
+        cfg.public_key = pk;
+    }
+    state().auto_download.store(cfg.auto_download, Ordering::Relaxed);
+    if let Ok(mut g) = state().cfg.lock() {
+        *g = Some(cfg.clone());
+    }
+    if let Ok(vcfg) = cfg.to_velt_config()
+        && std::env::current_exe().ok().and_then(|e| velt_update::bundle_of_exe(&e)).is_some()
+    {
+        velt_update::install_crash_hook(&vcfg);
+        let _ = velt_update::startup_guard(&vcfg);
+    }
+}
+
+/// Versucht automatisch aus der `Info.plist` des laufenden `.app`-Bundles zu konfigurieren,
+/// falls `App::updater(...)` nicht explizit aufgerufen wurde.
+pub(crate) fn configure_from_bundle_if_needed() {
+    if update_configured() {
+        return;
+    }
+    if let Some(vcfg) = velt_update::Config::from_bundle() {
+        configure(UpdaterConfig {
+            app_id: vcfg.app_id,
+            current_version: vcfg.current_version,
+            manifest_url: vcfg.manifest_url,
+            public_key: vcfg.public_key.to_base64(),
+            auto_check: true,
+            auto_download: false,
+        });
+    }
+}
+
+pub(crate) fn mark_app_healthy() {
+    let cfg = state().cfg.lock().ok().and_then(|g| g.clone());
+    if let Some(c) = cfg
+        && let Ok(vcfg) = c.to_velt_config()
+    {
+        let _ = velt_update::mark_healthy(&vcfg);
+        if c.auto_check {
+            // Kurze Pause nach dem ersten Frame, damit der App-Start 0 ms Overhead hat.
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(1200));
+                check_for_updates();
+            });
+        }
+    }
+}
+
+fn estimate_sizes(vcfg: &velt_update::Config, info: &velt_update::UpdateInfo) -> (u64, u64) {
+    let bundle_bytes: u64 = info
+        .manifest
+        .files
+        .iter()
+        .filter(|f| f.kind == velt_update::EntryKind::File)
+        .map(|f| f.size)
+        .sum();
+    let Ok(bundle) = vcfg.bundle() else {
+        let patch_sum: u64 = info
+            .manifest
+            .files
+            .iter()
+            .filter(|f| f.kind == velt_update::EntryKind::File)
+            .map(|f| f.patches.iter().map(|p| p.size).min().unwrap_or(f.size))
+            .sum();
+        return (bundle_bytes, patch_sum);
+    };
+    let Ok(installed) = velt_update::scan_bundle(&bundle) else {
+        return (bundle_bytes, bundle_bytes);
+    };
+    let local_hashes: std::collections::HashSet<&str> = installed
+        .iter()
+        .filter(|e| e.kind == velt_update::EntryKind::File)
+        .map(|e| e.sha256.as_str())
+        .collect();
+    let mut delta = 0u64;
+    for f in info.manifest.files.iter().filter(|f| f.kind == velt_update::EntryKind::File) {
+        if local_hashes.contains(f.sha256.as_str()) {
+            continue;
+        }
+        let best = f.patches.iter().filter(|p| local_hashes.contains(p.from_sha256.as_str())).map(|p| p.size).min();
+        delta += best.unwrap_or(f.size).min(f.size);
+    }
+    (bundle_bytes, delta)
+}
+
+fn run_download_and_install(vcfg: velt_update::Config, info: velt_update::UpdateInfo) {
+    let ver = info.version.clone();
+    set_status(UpdateStatus::Downloading { version: ver.clone(), percent: 0, done_bytes: 0, total_bytes: 0 });
+    let updater = velt_update::Updater::new(vcfg);
+    match updater.download(&info, |p| {
+        let pct = (p.fraction() * 100.0).clamp(0.0, 100.0) as u8;
+        set_status(UpdateStatus::Downloading {
+            version: ver.clone(),
+            percent: pct,
+            done_bytes: p.done,
+            total_bytes: p.total,
+        });
+    }) {
+        Ok(staged) => {
+            let stats = staged.stats.clone();
+            set_status(UpdateStatus::Verifying { version: ver.clone() });
+            match staged.install() {
+                Ok(_) => {
+                    let saved_pct = if stats.bundle_bytes > 0 && stats.transferred_bytes < stats.bundle_bytes {
+                        (((stats.bundle_bytes - stats.transferred_bytes) as f64 / stats.bundle_bytes as f64) * 100.0)
+                            .round()
+                            .clamp(0.0, 99.0) as u8
+                    } else {
+                        0
+                    };
+                    set_status(UpdateStatus::ReadyToRestart {
+                        version: ver,
+                        saved_pct,
+                        transferred_bytes: stats.transferred_bytes,
+                    });
+                }
+                Err(e) => set_status(UpdateStatus::Error(e.to_string())),
+            }
+        }
+        Err(e) => set_status(UpdateStatus::Error(e.to_string())),
+    }
+}
+
+/// Prüft im Hintergrund-Thread auf ein neues signiertes Release.
+/// Ist `auto_download_enabled()` aktiv, wird das Delta-Update direkt geladen & vorbereitet.
+pub fn check_for_updates() {
+    let cfg = state().cfg.lock().ok().and_then(|g| g.clone());
+    let Some(cfg) = cfg else {
+        set_status(UpdateStatus::Error("Updater nicht konfiguriert (App::updater fehlt)".into()));
+        return;
+    };
+    set_status(UpdateStatus::Checking);
+    std::thread::spawn(move || {
+        let vcfg = match cfg.to_velt_config() {
+            Ok(c) => c,
+            Err(e) => {
+                set_status(UpdateStatus::Error(e));
+                return;
+            }
+        };
+        let updater = velt_update::Updater::new(vcfg.clone());
+        match updater.check() {
+            Ok(Some(info)) => {
+                if auto_download_enabled() {
+                    run_download_and_install(vcfg, info);
+                } else {
+                    let (bundle_bytes, delta_bytes) = estimate_sizes(&vcfg, &info);
+                    set_status(UpdateStatus::Available {
+                        version: info.version,
+                        current: cfg.current_version,
+                        notes: info.notes,
+                        pub_date: info.pub_date,
+                        bundle_bytes,
+                        delta_bytes,
+                    });
+                }
+            }
+            Ok(None) => set_status(UpdateStatus::UpToDate { checked_at: now_hms() }),
+            Err(e) => set_status(UpdateStatus::Error(e.to_string())),
+        }
+    });
+}
+
+/// Lädt das verfügbare Delta-Update herunter, verifiziert Ed25519 + SHA-256 und installiert es atomar.
+pub fn install_update() {
+    let cfg = state().cfg.lock().ok().and_then(|g| g.clone());
+    let Some(cfg) = cfg else { return };
+    set_status(UpdateStatus::Checking);
+    std::thread::spawn(move || {
+        let vcfg = match cfg.to_velt_config() {
+            Ok(c) => c,
+            Err(e) => {
+                set_status(UpdateStatus::Error(e));
+                return;
+            }
+        };
+        let updater = velt_update::Updater::new(vcfg.clone());
+        match updater.check() {
+            Ok(Some(info)) => run_download_and_install(vcfg, info),
+            Ok(None) => set_status(UpdateStatus::UpToDate { checked_at: now_hms() }),
+            Err(e) => set_status(UpdateStatus::Error(e.to_string())),
+        }
+    });
+}
+
+/// Startet die aktualisierte App sauber neu (auf macOS über `open -n <App.app>`).
+pub fn relaunch_app() {
+    if let Ok(exe) = std::env::current_exe() {
+        #[cfg(target_os = "macos")]
+        if let Some(bundle) = velt_update::bundle_of_exe(&exe) {
+            let _ = std::process::Command::new("open").arg("-n").arg(&bundle).spawn();
+            std::process::exit(0);
+        }
+        let _ = std::process::Command::new(exe).spawn();
+        std::process::exit(0);
+    }
+}

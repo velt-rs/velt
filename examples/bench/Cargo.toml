@@ -1,0 +1,13 @@
+[package]
+name = "velt-bench"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+velt = { workspace = true }
+velt-core = { workspace = true }
+velt-render = { workspace = true }
+velt-text = { workspace = true }
+velt-ui = { workspace = true }
+pollster = { workspace = true }

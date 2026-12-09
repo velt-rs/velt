@@ -1,0 +1,25 @@
+[package]
+name = "velt-render"
+description = "Velt GPU renderer: SDF squircles, analytic shadows, glass blur, glyph atlas"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+velt-core.workspace = true
+wgpu.workspace = true
+bytemuck.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { workspace = true, features = ["metal"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+wgpu = { workspace = true, features = ["dx12", "vulkan"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+wgpu = { workspace = true, features = ["vulkan", "gles"] }
+
+[dev-dependencies]
+pollster.workspace = true
+png.workspace = true
+naga = { version = "31", features = ["wgsl-in", "msl-out"] }

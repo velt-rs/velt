@@ -1,0 +1,636 @@
+//! Painter: Element-Baum → GPU-Szene (+ Hit-Regionen für Events).
+//! Wendet Hover/Press/Fokus-Varianten an, simuliert Federn, Layout-Animationen,
+//! Transforms, Clips, Scroll-Offsets und zeichnet Text über den Glyphen-Atlas.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use velt_core::{Color, Corners, FxHashMap, Point, Rect, Transform, hash_of};
+use velt_render::{Clip, Fill, GlyphAtlas, GlyphBitmap, Scene};
+use velt_text::{TextLayout, TextSystem};
+
+use crate::element::{Element, InputSpec, Kind};
+use crate::image::ImageFit;
+use crate::input::{HitRegion, InputInfo};
+use crate::state::{StateStore, TransitionState};
+use crate::style::{Background, Effect, HAIRLINE, Visual, sides};
+use crate::theme::Theme;
+
+/// Zeichenkontext für `canvas(|c| …)`. Koordinaten relativ zur Canvas-Fläche (pt).
+pub struct CanvasCx<'a> {
+    /// Fläche der Canvas auf dem Bildschirm (pt).
+    pub rect: Rect,
+    /// Sekunden seit App-Start (für zeitbasierte Animationen).
+    pub time: f32,
+    pub(crate) scene: &'a mut Scene,
+    pub(crate) scale: f32,
+    pub(crate) clip: Clip,
+    pub(crate) opacity: f32,
+    pub(crate) want_frame: bool,
+}
+
+impl CanvasCx<'_> {
+    fn px(&self, r: Rect) -> Rect {
+        Rect::new(self.rect.x + r.x, self.rect.y + r.y, r.w, r.h).scale(self.scale)
+    }
+    pub fn width(&self) -> f32 {
+        self.rect.w
+    }
+    pub fn height(&self) -> f32 {
+        self.rect.h
+    }
+    pub fn fill(&mut self, r: Rect, radius: f32, color: Color) {
+        let p = self.px(r);
+        self.scene.rect(p, radius * self.scale, color.fade(self.opacity), self.clip);
+    }
+    pub fn squircle(&mut self, r: Rect, radius: f32, color: Color) {
+        let p = self.px(r);
+        self.scene.quad(p, Corners::all(radius * self.scale), 1.0, Fill::Solid(color.fade(self.opacity)), 0.0, Color::TRANSPARENT, self.clip);
+    }
+    pub fn circle(&mut self, center: Point, radius: f32, color: Color) {
+        self.fill(Rect::new(center.x - radius, center.y - radius, radius * 2.0, radius * 2.0), radius, color);
+    }
+    pub fn gradient(&mut self, r: Rect, radius: f32, angle: f32, from: Color, to: Color) {
+        let p = self.px(r);
+        let (a, b) = gradient_line(p, angle);
+        let fill = Fill::Linear { from: a, to: b, start: from.fade(self.opacity), end: to.fade(self.opacity) };
+        self.scene.quad(p, Corners::all(radius * self.scale), 0.0, fill, 0.0, Color::TRANSPARENT, self.clip);
+    }
+    pub fn stroke(&mut self, r: Rect, radius: f32, width: f32, color: Color) {
+        let p = self.px(r);
+        self.scene.quad(
+            p,
+            Corners::all(radius * self.scale),
+            0.0,
+            Fill::Solid(Color::TRANSPARENT),
+            width * self.scale,
+            color.fade(self.opacity),
+            self.clip,
+        );
+    }
+    pub fn shadow(&mut self, r: Rect, radius: f32, blur: f32, color: Color) {
+        let p = self.px(r);
+        self.scene.shadow(p, Corners::all(radius * self.scale), blur * 0.5 * self.scale, color.fade(self.opacity), None, false, self.clip);
+    }
+    /// Anti-aliased Kapsel-Linie zwischen zwei Canvas-Punkten (pt).
+    pub fn line(&mut self, a: Point, b: Point, width: f32, color: Color) {
+        let pa = Point::new(self.rect.x + a.x, self.rect.y + a.y) * self.scale;
+        let pb = Point::new(self.rect.x + b.x, self.rect.y + b.y) * self.scale;
+        self.scene.line(pa, pb, width * self.scale, color.fade(self.opacity), self.clip);
+    }
+    /// Mehrteiliger Linienzug (pt).
+    pub fn polyline(&mut self, pts: &[Point], width: f32, color: Color) {
+        for w in pts.windows(2) {
+            self.line(w[0], w[1], width, color);
+        }
+    }
+    /// Weiche monotone Bézier-/Hermite-Kurve ohne Überschwinger.
+    pub fn smooth_curve(&mut self, pts: &[Point], width: f32, color: Color) {
+        let sampled = crate::charts::smooth_points(pts, 10);
+        self.polyline(&sampled, width, color);
+    }
+    /// Weiche monotone Kurvenfläche bis `bottom_y` mit vertikalem Farbverlauf.
+    pub fn smooth_area(&mut self, pts: &[Point], bottom_y: f32, top_color: Color, bottom_color: Color) {
+        let sampled = crate::charts::smooth_points(pts, 10);
+        if sampled.len() < 2 {
+            return;
+        }
+        let min_y = sampled.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
+        let top_px = (self.rect.y + min_y) * self.scale;
+        let bot_px = (self.rect.y + bottom_y) * self.scale;
+        let tc = top_color.fade(self.opacity);
+        let bc = bottom_color.fade(self.opacity);
+        for w in sampled.windows(2) {
+            let pa = Point::new(self.rect.x + w[0].x, self.rect.y + w[0].y) * self.scale;
+            let pb = Point::new(self.rect.x + w[1].x, self.rect.y + w[1].y) * self.scale;
+            self.scene.area_strip(pa, pb, top_px, bot_px, tc, bc, self.clip);
+        }
+    }
+    /// Anti-aliased Ringsegment / Donut-Stück / Gauge-Bogen (Winkel in Grad, -90° = 12 Uhr).
+    pub fn arc(&mut self, center: Point, outer_r: f32, inner_r: f32, start_deg: f32, sweep_deg: f32, round_cap: bool, color: Color) {
+        let c = Point::new(self.rect.x + center.x, self.rect.y + center.y) * self.scale;
+        self.scene.arc(
+            c,
+            outer_r * self.scale,
+            inner_r * self.scale,
+            start_deg.to_radians(),
+            sweep_deg.to_radians(),
+            round_cap,
+            color.fade(self.opacity),
+            self.clip,
+        );
+    }
+    /// Nächsten Frame anfordern (Dauer-Animation ohne Rebuild).
+    pub fn request_frame(&mut self) {
+        self.want_frame = true;
+    }
+}
+
+pub(crate) fn gradient_line(r: Rect, angle: f32) -> (Point, Point) {
+    let a = angle.to_radians();
+    let dir = Point::new(a.sin(), -a.cos());
+    let half = (r.w * dir.x.abs() + r.h * dir.y.abs()) * 0.5;
+    let c = r.center();
+    (c - dir * half, c + dir * half)
+}
+
+pub(crate) struct PaintCx<'a> {
+    pub scene: &'a mut Scene,
+    pub atlas: &'a mut GlyphAtlas,
+    pub text: &'a mut TextSystem,
+    pub store: &'a mut StateStore,
+    pub regions: &'a mut Vec<HitRegion>,
+    pub key_handlers: &'a mut Vec<crate::element::KeyFn>,
+    pub portal_anchors: &'a mut FxHashMap<u64, Rect>,
+    pub hovered: &'a [u64],
+    pub pressed: Option<u64>,
+    pub focused: Option<u64>,
+    pub scale: f32,
+    pub dt: f32,
+    pub snap_layout: bool,
+    pub animating: bool,
+    pub wakeup: Option<Instant>,
+    pub now: Instant,
+    pub time: f32,
+    pub debug_bounds: bool,
+    pub theme: Theme,
+}
+
+impl PaintCx<'_> {
+    fn wake_at(&mut self, t: Instant) {
+        self.wakeup = Some(self.wakeup.map_or(t, |w| w.min(t)));
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Ctx {
+    pub xf: Transform,
+    pub clip: Rect,
+    pub clip_radius: f32,
+    pub opacity: f32,
+    pub text_color: Color,
+    pub parent_region: Option<usize>,
+    pub parent_origin: Point,
+    pub group_hovered: bool,
+}
+
+impl Ctx {
+    pub fn root(text_color: Color) -> Self {
+        Ctx {
+            xf: Transform::IDENTITY,
+            clip: Rect::EVERYTHING,
+            clip_radius: 0.0,
+            opacity: 1.0,
+            text_color,
+            parent_region: None,
+            parent_origin: Point::ZERO,
+            group_hovered: false,
+        }
+    }
+}
+
+fn phys_clip(ctx: &Ctx, s: f32) -> Clip {
+    if ctx.clip == Rect::EVERYTHING {
+        Clip::NONE
+    } else {
+        Clip { rect: ctx.clip.scale(s), radius: ctx.clip_radius * s }
+    }
+}
+
+pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
+    if el.layout.hidden || el.is_portal() {
+        return;
+    }
+    let id = el.id;
+    let mut v: Visual = el.visual;
+    let ex = el.extra.as_deref();
+    if el.disabled {
+        if let Some(f) = ex.and_then(|e| e.disabled_style.as_ref()) {
+            v = f(v);
+        } else {
+            v.opacity *= 0.5;
+        }
+    } else if let Some(ex) = ex {
+        if let Some(f) = &ex.hover
+            && cx.hovered.contains(&id)
+        {
+            v = f(v);
+        }
+        if let Some(f) = &ex.group_hover
+            && ctx.group_hovered
+        {
+            v = f(v);
+        }
+        if let Some(f) = &ex.active
+            && cx.pressed == Some(id)
+        {
+            v = f(v);
+        }
+        if let Some(f) = &ex.focus
+            && cx.focused == Some(id)
+        {
+            v = f(v);
+        }
+    }
+    if matches!(el.effect, Some(Effect::Pulse)) {
+        let wave = 0.55 + 0.45 * (cx.time * 3.2).sin().abs();
+        v.opacity *= wave;
+        cx.animating = true;
+    } else if matches!(el.effect, Some(Effect::Spin)) {
+        cx.animating = true;
+    }
+
+    // --- Federn & Layout-Animation --------------------------------------------
+    let mut rect = el.rect;
+    if let Some(spring) = el.transition
+        && !crate::ui::window_metrics().reduce_motion
+    {
+        let rel = Rect::new(el.rect.x - ctx.parent_origin.x, el.rect.y - ctx.parent_origin.y, el.rect.w, el.rect.h);
+        let animate_layout = el.layout_anim && !cx.snap_layout;
+        let dt = cx.dt;
+        let st = cx.store.get(id);
+        let ts = st.transition.get_or_insert_with(|| TransitionState::new(&v, rel, spring, el.enter));
+        ts.set_spring(spring);
+        if ts.update(&v, rel, animate_layout, dt) {
+            cx.animating = true;
+        }
+        ts.apply(&mut v);
+        let r = ts.rel.value();
+        rect = Rect::new(ctx.parent_origin.x + r.x, ctx.parent_origin.y + r.y, r.w, r.h);
+    }
+
+    let opacity = ctx.opacity * v.opacity;
+    if opacity <= 0.002 {
+        return;
+    }
+
+    let d = Point::new(rect.x - el.rect.x + v.offset.x, rect.y - el.rect.y + v.offset.y);
+    let mut local = Transform::translate(d);
+    if (v.scale - 1.0).abs() > 1e-4 {
+        let c = Point::new(rect.x + rect.w * 0.5 + v.offset.x, rect.y + rect.h * 0.5 + v.offset.y);
+        local = local.then(&Transform::scale_about(c, v.scale));
+    }
+    let xf = local.then(&ctx.xf);
+    let box_rect = Rect::new(el.rect.x, el.rect.y, rect.w, rect.h);
+    let screen = xf.apply_rect(&box_rect);
+
+    if !screen.is_empty() && ctx.clip != Rect::EVERYTHING && screen.intersect(&ctx.clip).is_empty() {
+        return;
+    }
+
+    let s = cx.scale;
+    let k = xf.scale * s;
+    let pr = screen.scale(s).snap();
+    let radii = v.radius.scale(k);
+    let clip = phys_clip(&ctx, s);
+
+    if el.has_portal {
+        cx.portal_anchors.insert(id, screen);
+    }
+
+    // --- Hit-Region (vor den Kindern → Kinder liegen „oben“) ---------------------
+    let ex_interactive = ex.is_some_and(|e| {
+        e.handlers.any()
+            || e.hover.is_some()
+            || e.active.is_some()
+            || e.focus.is_some()
+            || e.tooltip.is_some()
+    });
+    let interactive = !el.disabled
+        && (ex_interactive
+            || el.group
+            || el.focusable
+            || el.cursor.is_some()
+            || el.opaque
+            || el.drag_window
+            || matches!(el.kind, Kind::Scroll | Kind::VirtualList { .. } | Kind::TextInput(_)));
+    let mut region = ctx.parent_region;
+    if interactive {
+        let handlers = ex.map(|e| e.handlers.clone()).unwrap_or_default();
+        let tooltip = ex.and_then(|e| e.tooltip.clone());
+        let has_key = handlers.key.clone();
+        cx.regions.push(HitRegion {
+            id,
+            rect: screen,
+            clip: ctx.clip,
+            parent: ctx.parent_region,
+            handlers,
+            cursor: el.cursor,
+            scroll: matches!(el.kind, Kind::Scroll | Kind::VirtualList { .. }),
+            scroll_virtual: matches!(el.kind, Kind::VirtualList { .. }),
+            drag_window: el.drag_window,
+            opaque: el.opaque,
+            focusable: el.focusable,
+            tooltip,
+            input: None,
+        });
+        region = Some(cx.regions.len() - 1);
+        if let Some(h) = has_key {
+            cx.key_handlers.push(h);
+        }
+    }
+
+    // --- Schatten, Glas, Ring, Fläche, Rahmen ------------------------------------
+    let translucent = v.glass.is_some() || matches!(v.bg, Some(Background::Solid(c)) if c.a < 0.995);
+    for sh in v.shadows.iter().flatten() {
+        let c = sh.color.fade(opacity);
+        if c.a <= 0.001 {
+            continue;
+        }
+        let shape = Rect::new(screen.x + sh.offset.x * xf.scale, screen.y + sh.offset.y * xf.scale, screen.w, screen.h)
+            .outset(sh.spread * xf.scale)
+            .scale(s);
+        let sp = sh.spread * k;
+        let sr = Corners::new((radii.tl + sp).max(0.0), (radii.tr + sp).max(0.0), (radii.br + sp).max(0.0), (radii.bl + sp).max(0.0));
+        cx.scene.shadow(shape, sr, sh.blur * 0.5 * k, c, Some(pr), translucent, clip);
+    }
+    if v.ring_width > 0.0 && v.ring_color.a > 0.001 {
+        let rw = (v.ring_width * k).max(1.0);
+        let ring_rect = pr.outset(rw);
+        let ring_radii = Corners::new(radii.tl + rw, radii.tr + rw, radii.br + rw, radii.bl + rw);
+        cx.scene.quad(ring_rect, ring_radii, v.smoothing, Fill::Solid(Color::TRANSPARENT), rw, v.ring_color.fade(opacity), clip);
+    }
+    if let Some(g) = v.glass {
+        cx.scene.backdrop(pr, radii, v.smoothing, g.tint, g.saturation, opacity, clip);
+    }
+    let border_w = if v.border_width == HAIRLINE { 1.0 } else { v.border_width * k };
+    let all_sides = v.border_sides == sides::ALL;
+    if v.bg.is_some() || (all_sides && border_w > 0.0 && v.border_color.a > 0.0) {
+        let fill = match v.bg {
+            Some(Background::Solid(c)) => Fill::Solid(c.fade(opacity)),
+            Some(Background::Linear { angle, from, to }) => {
+                let (a, b) = gradient_line(pr, angle);
+                Fill::Linear { from: a, to: b, start: from.fade(opacity), end: to.fade(opacity) }
+            }
+            None => Fill::Solid(Color::TRANSPARENT),
+        };
+        let bw = if all_sides { border_w.max(0.0) } else { 0.0 };
+        cx.scene.quad(pr, radii, v.smoothing, fill, bw, v.border_color.fade(opacity), clip);
+    }
+    if !all_sides && border_w > 0.0 && v.border_color.a > 0.001 {
+        let bc = v.border_color.fade(opacity);
+        let bw = border_w.max(1.0);
+        if v.border_sides & sides::TOP != 0 {
+            cx.scene.rect(Rect::new(pr.x, pr.y, pr.w, bw), 0.0, bc, clip);
+        }
+        if v.border_sides & sides::BOTTOM != 0 {
+            cx.scene.rect(Rect::new(pr.x, pr.bottom() - bw, pr.w, bw), 0.0, bc, clip);
+        }
+        if v.border_sides & sides::LEFT != 0 {
+            cx.scene.rect(Rect::new(pr.x, pr.y, bw, pr.h), 0.0, bc, clip);
+        }
+        if v.border_sides & sides::RIGHT != 0 {
+            cx.scene.rect(Rect::new(pr.right() - bw, pr.y, bw, pr.h), 0.0, bc, clip);
+        }
+    }
+
+    // --- Inhalt -------------------------------------------------------------------
+    let text_color = v.text_color.unwrap_or(ctx.text_color);
+    let inner = box_rect.inset(el.layout.padding);
+    match &el.kind {
+        Kind::Text(spec) => {
+            if let Some(layout) = &el.text_layout {
+                let color = spec.color.unwrap_or(text_color).fade(opacity);
+                draw_text(cx, layout, inner.origin(), &xf, color, clip);
+            }
+        }
+        Kind::TextInput(spec) => {
+            let focused = cx.focused == Some(id);
+            paint_input(cx, id, spec, &xf, inner, opacity, text_color, clip, region, focused);
+        }
+        Kind::Icon(spec) => {
+            let color = spec.color.unwrap_or(text_color).fade(opacity);
+            let spin = matches!(el.effect, Some(Effect::Spin)) || spec.icon == crate::icons::Icon::Loader;
+            if spin {
+                cx.animating = true;
+            }
+            crate::icons::paint_icon(cx.scene, spec, xf.apply_rect(&inner).scale(s), color, cx.time, spin, clip);
+        }
+        Kind::Image(spec) => {
+            if spec.width > 0 && spec.height > 0 && spec.rgba.len() >= (spec.width * spec.height * 4) as usize {
+                let key = hash_of(&(0x494d_4700u64, spec.id, spec.width, spec.height));
+                let entry = cx.atlas.get_or_insert(key, || {
+                    Some(GlyphBitmap {
+                        left: 0,
+                        top: 0,
+                        width: spec.width,
+                        height: spec.height,
+                        color: true,
+                        data: (*spec.rgba).clone(),
+                    })
+                });
+                if let Some(e) = entry {
+                    let dst = fit_rect(xf.apply_rect(&inner).scale(s), spec.width as f32, spec.height as f32, spec.fit);
+                    let img_clip = Clip { rect: pr.intersect(&clip.rect), radius: radii.max() };
+                    cx.scene.glyph(dst, e.uv, spec.tint.fade(opacity), true, img_clip);
+                }
+            }
+        }
+        Kind::Canvas(f) => {
+            let mut c = CanvasCx {
+                rect: xf.apply_rect(&inner),
+                time: cx.time,
+                scene: cx.scene,
+                scale: s,
+                clip,
+                opacity,
+                want_frame: false,
+            };
+            f(&mut c);
+            if c.want_frame {
+                cx.animating = true;
+            }
+        }
+        _ => {}
+    }
+
+    if cx.debug_bounds {
+        let c = if cx.hovered.first() == Some(&id) { Color::rgba(1.0, 0.35, 0.6, 0.9) } else { Color::rgba(0.2, 0.85, 1.0, 0.35) };
+        cx.scene.quad(pr, Corners::ZERO, 0.0, Fill::Solid(Color::TRANSPARENT), 1.0, c, Clip::NONE);
+    }
+
+    // --- Kinder ---------------------------------------------------------------------
+    let is_scroll = matches!(el.kind, Kind::Scroll);
+    let is_list = matches!(el.kind, Kind::VirtualList { .. });
+    let has_memo = matches!(el.kind, Kind::Memo(_));
+    if !el.children.is_empty() || has_memo {
+        let mut cctx = ctx;
+        cctx.opacity = opacity;
+        cctx.text_color = text_color;
+        cctx.parent_region = region;
+        cctx.parent_origin = el.rect.origin();
+        cctx.xf = xf;
+        if el.group {
+            cctx.group_hovered = cx.hovered.contains(&id);
+        }
+        if el.clip || is_scroll || is_list {
+            cctx.clip = if ctx.clip == Rect::EVERYTHING { screen } else { ctx.clip.intersect(&screen) };
+            cctx.clip_radius = v.radius.max().min(screen.w.min(screen.h) * 0.5) * xf.scale;
+        }
+        if is_scroll {
+            let off = cx.store.peek(id).and_then(|e| e.scroll.as_ref()).map(|s| s.offset).unwrap_or(0.0) as f32;
+            cctx.xf = Transform::translate(Point::new(0.0, -off)).then(&xf);
+        }
+        if let Kind::Memo(cell) = &el.kind {
+            let c = cell.borrow();
+            paint(&c.child, cx, cctx);
+        }
+        for c in &el.children {
+            paint(c, cx, cctx);
+        }
+    }
+
+    if is_scroll || is_list {
+        paint_scrollbar(cx, id, screen, opacity, clip);
+    }
+}
+
+fn paint_scrollbar(cx: &mut PaintCx, id: u64, screen: Rect, opacity: f32, clip: Clip) {
+    let Some(st) = cx.store.peek(id).and_then(|e| e.scroll.as_ref()) else { return };
+    let a = st.bar.value();
+    if a <= 0.01 || st.max <= 0.5 {
+        return;
+    }
+    let vh = st.viewport.max(1.0);
+    let ch = st.content.max(vh);
+    let mut thumb = (vh * vh / ch).max(32.0).min(vh - 4.0);
+    // Gummiband: Daumen staucht sich beim Überziehen.
+    let over = if st.offset < 0.0 { -st.offset } else if st.offset > st.max { st.offset - st.max } else { 0.0 } as f32;
+    thumb = (thumb - over * 0.5).max(12.0);
+    let travel = vh - 4.0 - thumb;
+    let t = (st.offset / st.max).clamp(0.0, 1.0) as f32;
+    let r = Rect::new(screen.right() - 7.5, screen.y + 2.0 + travel * t, 5.0, thumb).scale(cx.scale);
+    let color = cx.theme.foreground.fade(0.34 * a * opacity);
+    cx.scene.rect(r, 2.5 * cx.scale, color, clip);
+}
+
+/// Zeichnet gesetzten Text. Ohne Skalierung pixelgenau gerastert; während einer
+/// Skalier-Animation werden die vorhandenen Glyphen nur gestreckt (kein Re-Raster).
+pub(crate) fn draw_text(cx: &mut PaintCx, layout: &TextLayout, origin: Point, xf: &Transform, color: Color, clip: Clip) {
+    if color.a <= 0.001 {
+        return;
+    }
+    let s = cx.scale;
+    let o = xf.apply(origin);
+    let scaled = (xf.scale - 1.0).abs() > 1e-4;
+    let (ox, oy) = if scaled { (0.0, 0.0) } else { ((o.x * s).round(), (o.y * s).round()) };
+    for g in &layout.glyphs {
+        let (key, x, y) = g.physical((ox, oy), s);
+        let text = &mut *cx.text;
+        let entry = cx.atlas.get_or_insert(hash_of(&key), || {
+            text.rasterize(key).map(|r| GlyphBitmap {
+                left: r.left,
+                top: r.top,
+                width: r.width,
+                height: r.height,
+                color: r.color,
+                data: r.data,
+            })
+        });
+        let Some(e) = entry else { continue };
+        let mut r = Rect::new((x + e.left) as f32, (y - e.top) as f32, e.width as f32, e.height as f32);
+        if scaled {
+            let rel = r.scale(1.0 / s);
+            r = Rect::new(o.x + rel.x * xf.scale, o.y + rel.y * xf.scale, rel.w * xf.scale, rel.h * xf.scale).scale(s);
+        }
+        cx.scene.glyph(r, e.uv, color, e.color, clip);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_input(
+    cx: &mut PaintCx,
+    id: u64,
+    spec: &InputSpec,
+    xf: &Transform,
+    inner: Rect,
+    opacity: f32,
+    text_color: Color,
+    clip: Clip,
+    region: Option<usize>,
+    focused: bool,
+) {
+    let value = spec.value.get();
+    let empty = value.is_empty();
+    let masked;
+    let shown: &str = if empty {
+        &spec.placeholder
+    } else if spec.secure {
+        masked = "•".repeat(value.chars().count());
+        &masked
+    } else {
+        &value
+    };
+    let layout: Arc<TextLayout> = cx.text.layout(shown, &spec.style, None);
+    let (cursor, anchor, scroll_x, blink_start) = {
+        let st = cx.store.input(id);
+        let len = value.len();
+        if st.cursor == usize::MAX || st.cursor > len || !value.is_char_boundary(st.cursor) {
+            st.cursor = len;
+            st.anchor = len;
+        }
+        if st.anchor > len || !value.is_char_boundary(st.anchor) {
+            st.anchor = st.cursor;
+        }
+        let caret_x = if empty { 0.0 } else { layout.caret_x(st.cursor) };
+        let w = (inner.w - 2.0).max(1.0);
+        if caret_x - st.scroll_x > w {
+            st.scroll_x = caret_x - w;
+        }
+        if caret_x < st.scroll_x {
+            st.scroll_x = caret_x;
+        }
+        if layout.size.w <= w {
+            st.scroll_x = 0.0;
+        }
+        (st.cursor, st.anchor, st.scroll_x, st.blink_start)
+    };
+    let s = cx.scale;
+    let origin = Point::new(inner.x - scroll_x, inner.y + (inner.h - layout.size.h) * 0.5);
+    let text_clip = Clip { rect: xf.apply_rect(&inner.outset(1.0)).scale(s).intersect(&clip.rect), radius: 0.0 };
+
+    if focused && !empty && cursor != anchor {
+        let (a, b) = (cursor.min(anchor), cursor.max(anchor));
+        let (x0, x1) = (layout.caret_x(a), layout.caret_x(b));
+        let sel = xf.apply_rect(&Rect::new(origin.x + x0, origin.y, x1 - x0, layout.size.h)).scale(s);
+        cx.scene.rect(sel, 3.0 * s, cx.theme.primary.fade(0.32 * opacity), text_clip);
+    }
+    let color = if empty { cx.theme.muted_foreground } else { text_color };
+    draw_text(cx, &layout, origin, xf, color.fade(opacity), text_clip);
+
+    if focused {
+        let elapsed = cx.now.duration_since(blink_start).as_millis() as u64;
+        let phase = elapsed / 530;
+        if phase.is_multiple_of(2) {
+            let x = if empty { 0.0 } else { layout.caret_x(cursor) };
+            let caret = xf.apply_rect(&Rect::new(origin.x + x - 0.75, origin.y + 1.5, 1.5, layout.size.h - 3.0)).scale(s);
+            cx.scene.rect(caret, 0.75 * s, cx.theme.primary.fade(opacity), text_clip);
+        }
+        cx.wake_at(blink_start + Duration::from_millis((phase + 1) * 530));
+    }
+
+    if let Some(ri) = region
+        && cx.regions[ri].id == id {
+            cx.regions[ri].input = Some(InputInfo {
+                value: spec.value,
+                layout,
+                text_origin_x: xf.apply(origin).x,
+                empty,
+                on_submit: spec.on_submit.clone(),
+                on_change: spec.on_change.clone(),
+            });
+        }
+}
+
+fn fit_rect(dst: Rect, iw: f32, ih: f32, fit: ImageFit) -> Rect {
+    if iw <= 0.0 || ih <= 0.0 || dst.w <= 0.0 || dst.h <= 0.0 || fit == ImageFit::Fill {
+        return dst;
+    }
+    let scale = match fit {
+        ImageFit::Cover => (dst.w / iw).max(dst.h / ih),
+        ImageFit::Contain => (dst.w / iw).min(dst.h / ih),
+        ImageFit::Fill => 1.0,
+    };
+    let w = iw * scale;
+    let h = ih * scale;
+    Rect::new(dst.x + (dst.w - w) * 0.5, dst.y + (dst.h - h) * 0.5, w, h)
+}

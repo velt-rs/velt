@@ -1,0 +1,11 @@
+[package]
+name = "velt-ui"
+description = "Velt UI: element tree, flex layout, springs, events, widgets, theme, inspector"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+velt-core.workspace = true
+velt-render.workspace = true
+velt-text.workspace = true

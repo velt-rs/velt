@@ -1,0 +1,10 @@
+[package]
+name = "good-harness"
+description = "The Good Harness – native 120 FPS AI-Coding-Workbench gebaut mit Velt & shadcn/ui"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+velt = { workspace = true, features = ["full"] }
+velt-update = { path = "../../crates/velt-update" }

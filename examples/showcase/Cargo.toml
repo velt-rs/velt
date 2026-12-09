@@ -1,0 +1,10 @@
+[package]
+name = "showcase"
+description = "Velt Showcase – Komponenten, Motion, 1M-Liste, Typografie, Glas"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+velt.workspace = true

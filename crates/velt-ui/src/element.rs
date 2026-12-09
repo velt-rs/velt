@@ -1,0 +1,1233 @@
+//! Das Element: ein Knoten im deklarativen UI-Baum mit Builder-API.
+//!
+//! ```ignore
+//! row().gap(8.0).p(12.0).bg(t.card).squircle(12.0)
+//!     .child(text("Hallo").font_size(16.0).semibold())
+//!     .child(button("Los").on_click(move |_| count.update(|n| *n += 1)))
+//!
+//! // Gleiches Ergebnis mit Tailwind-Klassen (einmal übersetzt, dann gecacht):
+//! row().tw("flex items-center gap-2 p-3 bg-card rounded-xl").child(text("Hallo").tw("text-base font-semibold"))
+//! ```
+
+use std::cell::RefCell;
+use std::hash::Hash;
+use std::panic::Location;
+use std::rc::Rc;
+use std::sync::Arc;
+use velt_core::{Color, Corners, Edges, Point, Rect, Signal, Size, Spring, hash_of, hot};
+use velt_text::{FontFamily, TextAlign, TextLayout, TextStyle};
+
+use crate::input::{EventCx, KeyEvent};
+use crate::overlay::PortalSpec;
+use crate::paint::CanvasCx;
+use crate::style::*;
+
+pub type Refine = Rc<dyn Fn(Visual) -> Visual>;
+pub type ClickFn = Rc<dyn Fn(&EventCx)>;
+pub type HoverFn = Rc<dyn Fn(bool)>;
+pub type KeyFn = Rc<dyn Fn(&KeyEvent) -> bool>;
+pub type SubmitFn = Rc<dyn Fn(&str)>;
+pub type RowFn = Rc<dyn Fn(usize) -> Element>;
+pub type PaintFn = Rc<dyn Fn(&mut CanvasCx)>;
+
+#[derive(Clone, Default)]
+pub struct Handlers {
+    pub(crate) click: Option<ClickFn>,
+    pub(crate) press: Option<ClickFn>,
+    pub(crate) drag: Option<ClickFn>,
+    pub(crate) hover: Option<HoverFn>,
+    pub(crate) pointer_move: Option<ClickFn>,
+    pub(crate) key: Option<KeyFn>,
+    /// Rechtsklick / Kontextmenü.
+    pub(crate) context: Option<ClickFn>,
+}
+
+impl Handlers {
+    pub(crate) fn any(&self) -> bool {
+        self.click.is_some()
+            || self.press.is_some()
+            || self.drag.is_some()
+            || self.hover.is_some()
+            || self.pointer_move.is_some()
+            || self.key.is_some()
+            || self.context.is_some()
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ElementExtra {
+    pub hover: Option<Refine>,
+    pub active: Option<Refine>,
+    pub focus: Option<Refine>,
+    pub group_hover: Option<Refine>,
+    pub disabled_style: Option<Refine>,
+    pub handlers: Handlers,
+    pub tooltip: Option<Rc<str>>,
+    pub test_id: Option<Rc<str>>,
+}
+
+/// Erscheinungs-Animation: Startwerte, von denen aus das Element einfedert.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Enter {
+    pub opacity: f32,
+    pub scale: f32,
+    pub offset: Point,
+}
+
+impl Default for Enter {
+    fn default() -> Self {
+        Self { opacity: 0.0, scale: 0.96, offset: Point::new(0.0, 6.0) }
+    }
+}
+
+impl Enter {
+    /// Nur einblenden.
+    pub const FADE: Enter = Enter { opacity: 0.0, scale: 1.0, offset: Point::ZERO };
+    /// Einblenden + leicht wachsen (Menüs, Popover).
+    pub const POP: Enter = Enter { opacity: 0.0, scale: 0.95, offset: Point::ZERO };
+    /// Von unten hereingleiten.
+    pub fn slide(dx: f32, dy: f32) -> Enter {
+        Enter { opacity: 0.0, scale: 1.0, offset: Point::new(dx, dy) }
+    }
+}
+
+pub(crate) struct TextSpec {
+    pub text: String,
+    /// Aufgelöster Stil (eigene + geerbte Text-Eigenschaften).
+    pub style: TextStyle,
+    pub color: Option<Color>,
+    pub wrap: bool,
+    pub truncate: bool,
+}
+
+pub(crate) struct InputSpec {
+    pub value: Signal<String>,
+    pub placeholder: String,
+    pub style: TextStyle,
+    pub on_submit: Option<SubmitFn>,
+    pub on_change: Option<SubmitFn>,
+    pub secure: bool,
+}
+
+pub(crate) enum Kind {
+    Container,
+    Text(TextSpec),
+    Scroll,
+    VirtualList { count: usize, row_height: f32, builder: RowFn },
+    TextInput(InputSpec),
+    Canvas(PaintFn),
+    /// Inhalt schwebt über allem (Menü, Popover, Dialog) – Kind 0 ist der Inhalt.
+    Portal(Box<PortalSpec>),
+    Icon(crate::icons::IconSpec),
+    Image(crate::image::ImageSpec),
+    Memo(Rc<RefCell<crate::component::MemoCell>>),
+}
+
+pub struct Element {
+    pub(crate) kind: Kind,
+    pub(crate) layout: LayoutStyle,
+    pub(crate) visual: Visual,
+    pub(crate) text_props: TextProps,
+    pub(crate) extra: Option<Box<ElementExtra>>,
+    pub(crate) transition: Option<Spring>,
+    pub(crate) layout_anim: bool,
+    pub(crate) enter: Option<Enter>,
+    pub(crate) cursor: Option<Cursor>,
+    pub(crate) clip: bool,
+    pub(crate) opaque: bool,
+    pub(crate) drag_window: bool,
+    pub(crate) group: bool,
+    pub(crate) disabled: bool,
+    pub(crate) focusable: bool,
+    pub(crate) effect: Option<Effect>,
+    pub(crate) name: Option<&'static str>,
+    pub(crate) key: Option<u64>,
+    pub(crate) children: Vec<Element>,
+    // --- Ergebnis von Resolve/Layout ---
+    pub(crate) inherit: TextProps,
+    pub(crate) id: u64,
+    pub(crate) rect: Rect,
+    pub(crate) text_layout: Option<Arc<TextLayout>>,
+    pub(crate) content: Size,
+    pub(crate) measure_cache: MeasureCache,
+    pub(crate) has_portal: bool,
+}
+
+/// Kleiner Cache: (verfügbarer Platz → gemessene Größe), 4 Einträge, ringförmig.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct MeasureCache {
+    entries: [(Size, Size); 4],
+    len: u8,
+    next: u8,
+}
+
+impl MeasureCache {
+    #[inline]
+    pub fn get(&self, avail: Size) -> Option<Size> {
+        self.entries[..self.len as usize].iter().find(|(a, _)| *a == avail).map(|(_, r)| *r)
+    }
+    #[inline]
+    pub fn put(&mut self, avail: Size, result: Size) {
+        self.entries[self.next as usize] = (avail, result);
+        self.next = (self.next + 1) % 4;
+        self.len = (self.len + 1).min(4);
+    }
+    #[inline]
+    pub fn clear(&mut self) {
+        self.len = 0;
+        self.next = 0;
+    }
+}
+
+impl Element {
+    pub(crate) fn new(kind: Kind) -> Self {
+        Self {
+            kind,
+            layout: LayoutStyle::default(),
+            visual: Visual::default(),
+            text_props: TextProps::default(),
+            extra: None,
+            transition: None,
+            layout_anim: false,
+            enter: None,
+            cursor: None,
+            clip: false,
+            opaque: false,
+            drag_window: false,
+            group: false,
+            disabled: false,
+            focusable: false,
+            effect: None,
+            name: None,
+            key: None,
+            children: Vec::new(),
+            inherit: TextProps::default(),
+            id: 0,
+            rect: Rect::ZERO,
+            text_layout: None,
+            content: Size::ZERO,
+            measure_cache: MeasureCache::default(),
+            has_portal: false,
+        }
+    }
+
+    #[inline]
+    fn extra_mut(&mut self) -> &mut ElementExtra {
+        self.extra.get_or_insert_with(|| Box::new(ElementExtra::default()))
+    }
+
+    pub(crate) fn is_portal(&self) -> bool {
+        matches!(self.kind, Kind::Portal(_))
+    }
+
+    /// Nimmt nicht am normalen Fluss teil (absolut, Portal, versteckt).
+    pub(crate) fn out_of_flow(&self) -> bool {
+        self.layout.absolute.is_some() || self.layout.hidden || self.is_portal()
+    }
+}
+
+// ------------------------------------------------------------------ Konstruktoren
+
+/// Spalte (vertikaler Stack).
+pub fn col() -> Element {
+    Element::new(Kind::Container)
+}
+
+/// Zeile (horizontaler Stack, Kinder vertikal zentriert).
+pub fn row() -> Element {
+    let mut e = Element::new(Kind::Container);
+    e.layout.direction = Direction::Row;
+    e
+}
+
+/// Z-Stack: Kinder liegen übereinander.
+pub fn stack() -> Element {
+    let mut e = Element::new(Kind::Container);
+    e.layout.direction = Direction::Stack;
+    e
+}
+
+/// Raster mit `cols` gleich breiten Spalten (wie `grid grid-cols-N`).
+pub fn grid(cols: u16) -> Element {
+    let mut e = Element::new(Kind::Container);
+    e.layout.direction = Direction::Grid;
+    e.layout.grid_cols = cols.max(1);
+    e
+}
+
+/// Leerer Container (Spalte) – Alias für `col()`.
+pub fn div() -> Element {
+    col()
+}
+
+/// Dehnbarer Abstandhalter.
+pub fn spacer() -> Element {
+    col().grow(1.0)
+}
+
+/// Konvertiert Text-Literale, Strings, Referenzen oder direkte `Signal<T>`-Werte in anzuzeigenden Text.
+pub trait IntoText {
+    fn into_text(self) -> String;
+}
+
+impl IntoText for String {
+    fn into_text(self) -> String {
+        self
+    }
+}
+
+impl IntoText for &str {
+    fn into_text(self) -> String {
+        self.to_string()
+    }
+}
+
+impl IntoText for &String {
+    fn into_text(self) -> String {
+        self.clone()
+    }
+}
+
+impl IntoText for std::borrow::Cow<'_, str> {
+    fn into_text(self) -> String {
+        self.into_owned()
+    }
+}
+
+impl IntoText for Box<str> {
+    fn into_text(self) -> String {
+        self.into_string()
+    }
+}
+
+impl<T: std::fmt::Display + 'static> IntoText for Signal<T> {
+    fn into_text(self) -> String {
+        self.to_string()
+    }
+}
+
+/// Text. Farbe und Schrift werden von Eltern geerbt (wie CSS). Akzeptiert Literale, `String` und `Signal<T>`.
+#[track_caller]
+pub fn text(s: impl IntoText) -> Element {
+    let s = hot::str_at(Location::caller(), "text", 0).unwrap_or_else(|| s.into_text());
+    Element::new(Kind::Text(TextSpec { text: s, style: TextStyle::default(), color: None, wrap: true, truncate: false }))
+}
+
+/// Scrollbarer Bereich (vertikal) mit Trackpad-Momentum & Gummiband.
+pub fn scroll() -> Element {
+    let mut e = Element::new(Kind::Scroll);
+    e.clip = true;
+    e
+}
+
+/// Virtualisierte Liste: baut nur sichtbare Zeilen – 1.000.000 Einträge kein Problem.
+pub fn virtual_list(count: usize, row_height: f32, builder: impl Fn(usize) -> Element + 'static) -> Element {
+    let mut e = Element::new(Kind::VirtualList { count, row_height, builder: Rc::new(builder) });
+    e.clip = true;
+    e
+}
+
+/// Eigene Zeichenfläche.
+pub fn canvas(paint: impl Fn(&mut CanvasCx) + 'static) -> Element {
+    Element::new(Kind::Canvas(Rc::new(paint)))
+}
+
+pub(crate) fn raw_input(value: Signal<String>, placeholder: String) -> Element {
+    let mut e = Element::new(Kind::TextInput(InputSpec {
+        value,
+        placeholder,
+        style: TextStyle::default(),
+        on_submit: None,
+        on_change: None,
+        secure: false,
+    }));
+    e.cursor = Some(Cursor::Text);
+    e.focusable = true;
+    e
+}
+
+impl From<&str> for Element {
+    fn from(s: &str) -> Self {
+        text(s)
+    }
+}
+
+impl From<String> for Element {
+    fn from(s: String) -> Self {
+        text(s)
+    }
+}
+
+impl From<&String> for Element {
+    fn from(s: &String) -> Self {
+        text(s.clone())
+    }
+}
+
+impl<T: std::fmt::Display + 'static> From<Signal<T>> for Element {
+    fn from(s: Signal<T>) -> Self {
+        text(s.to_string())
+    }
+}
+
+// ------------------------------------------------------------------ Builder
+
+impl Element {
+    // --- Kinder ---
+    pub fn child(mut self, c: impl Into<Element>) -> Self {
+        self.children.push(c.into());
+        self
+    }
+
+    pub fn children<I, E>(mut self, iter: I) -> Self
+    where
+        I: IntoIterator<Item = E>,
+        E: Into<Element>,
+    {
+        self.children.extend(iter.into_iter().map(Into::into));
+        self
+    }
+
+    /// Kurzer Alias für [`Element::children`].
+    pub fn kids<I, E>(self, iter: I) -> Self
+    where
+        I: IntoIterator<Item = E>,
+        E: Into<Element>,
+    {
+        self.children(iter)
+    }
+
+    /// Kind nur, wenn `cond` wahr ist.
+    pub fn child_if(self, cond: bool, f: impl FnOnce() -> Element) -> Self {
+        if cond { self.child(f()) } else { self }
+    }
+
+    /// Optionales Kind.
+    pub fn child_opt(self, c: Option<impl Into<Element>>) -> Self {
+        match c {
+            Some(c) => self.child(c),
+            None => self,
+        }
+    }
+
+    /// Bedingt weiterbauen: `.when(aktiv, |e| e.bg(t.accent))`.
+    pub fn when(self, cond: bool, f: impl FnOnce(Self) -> Self) -> Self {
+        if cond { f(self) } else { self }
+    }
+
+    /// Beliebig weiterbauen (für eigene Helfer-Funktionen).
+    pub fn map(self, f: impl FnOnce(Self) -> Self) -> Self {
+        f(self)
+    }
+
+    /// Stabiler Schlüssel (für Listen, Umordnen, Layout-Animationen, Komponenten-Zustand).
+    pub fn key(mut self, k: impl Hash) -> Self {
+        self.key = Some(hash_of(&k));
+        self
+    }
+
+    /// Name für Inspector, `--dump-tree` und Design-Lint (z. B. „Button“).
+    pub fn name(mut self, n: &'static str) -> Self {
+        self.name = Some(n);
+        self
+    }
+
+    /// Stabile Test-/Agent-ID für Headless-Automation (`--dump-tree`, `click-id`, `assert-id`).
+    pub fn test_id(mut self, id: impl Into<String>) -> Self {
+        let s: String = id.into();
+        self.extra_mut().test_id = Some(Rc::from(s.as_str()));
+        self
+    }
+
+    // --- Tailwind ---
+    /// Tailwind-Klassen (Teilmenge von Tailwind v4 mit shadcn-Tokens), z. B.
+    /// `"flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm hover:bg-accent"`.
+    /// Wird pro Aufrufstelle **einmal** übersetzt und danach über die Adresse gecacht.
+    #[track_caller]
+    pub fn tw(self, classes: &'static str) -> Self {
+        if let Some(patched) = hot::str_at(Location::caller(), "tw", 0) {
+            crate::tw::apply_dyn(self, &patched)
+        } else {
+            crate::tw::apply_static(self, classes)
+        }
+    }
+
+    /// Wie `tw`, aber für zur Laufzeit gebaute Klassen (Cache über den Inhalt).
+    pub fn tw_dyn(self, classes: &str) -> Self {
+        crate::tw::apply_dyn(self, classes)
+    }
+
+    // --- Richtung ---
+    pub fn direction(mut self, d: Direction) -> Self {
+        self.layout.direction = d;
+        self
+    }
+    pub fn grid_cols(mut self, n: u16) -> Self {
+        self.layout.direction = Direction::Grid;
+        self.layout.grid_cols = n.max(1);
+        self
+    }
+    /// Breite im Grid in Spalten.
+    pub fn col_span(mut self, n: u16) -> Self {
+        self.layout.col_span = n.max(1);
+        self
+    }
+    /// Kinder umbrechen, wenn die Zeile voll ist.
+    pub fn wrap(mut self) -> Self {
+        self.layout.wrap = true;
+        self
+    }
+
+    // --- Größe ---
+    #[track_caller]
+    pub fn w(mut self, v: f32) -> Self {
+        self.layout.width = Length::Px(hot::f32_at(Location::caller(), "w", 0, v));
+        self
+    }
+    #[track_caller]
+    pub fn h(mut self, v: f32) -> Self {
+        self.layout.height = Length::Px(hot::f32_at(Location::caller(), "h", 0, v));
+        self
+    }
+    #[track_caller]
+    pub fn size(mut self, w: f32, h: f32) -> Self {
+        let loc = Location::caller();
+        self.layout.width = Length::Px(hot::f32_at(loc, "size", 0, w));
+        self.layout.height = Length::Px(hot::f32_at(loc, "size", 1, h));
+        self
+    }
+    /// Quadratisch (`size-N`).
+    #[track_caller]
+    pub fn square(mut self, v: f32) -> Self {
+        let v = hot::f32_at(Location::caller(), "square", 0, v);
+        self.layout.width = Length::Px(v);
+        self.layout.height = Length::Px(v);
+        self
+    }
+    pub fn w_full(mut self) -> Self {
+        self.layout.width = Length::Fill;
+        self
+    }
+    pub fn h_full(mut self) -> Self {
+        self.layout.height = Length::Fill;
+        self
+    }
+    pub fn full(self) -> Self {
+        self.w_full().h_full()
+    }
+    pub fn w_pct(mut self, p: f32) -> Self {
+        self.layout.width = Length::Percent(p);
+        self
+    }
+    pub fn h_pct(mut self, p: f32) -> Self {
+        self.layout.height = Length::Percent(p);
+        self
+    }
+    pub fn width(mut self, l: Length) -> Self {
+        self.layout.width = l;
+        self
+    }
+    pub fn height(mut self, l: Length) -> Self {
+        self.layout.height = l;
+        self
+    }
+    #[track_caller]
+    pub fn min_w(mut self, v: f32) -> Self {
+        self.layout.min_w = hot::f32_at(Location::caller(), "min_w", 0, v);
+        self
+    }
+    #[track_caller]
+    pub fn max_w(mut self, v: f32) -> Self {
+        self.layout.max_w = hot::f32_at(Location::caller(), "max_w", 0, v);
+        self
+    }
+    #[track_caller]
+    pub fn min_h(mut self, v: f32) -> Self {
+        self.layout.min_h = hot::f32_at(Location::caller(), "min_h", 0, v);
+        self
+    }
+    #[track_caller]
+    pub fn max_h(mut self, v: f32) -> Self {
+        self.layout.max_h = hot::f32_at(Location::caller(), "max_h", 0, v);
+        self
+    }
+    /// Seitenverhältnis Breite/Höhe (1.0 = quadratisch).
+    pub fn aspect(mut self, ratio: f32) -> Self {
+        self.layout.aspect = Some(ratio);
+        self
+    }
+    /// Anteil am freien Platz entlang der Eltern-Hauptachse.
+    pub fn grow(mut self, g: f32) -> Self {
+        self.layout.grow = g;
+        self
+    }
+    pub fn flex_1(self) -> Self {
+        self.grow(1.0)
+    }
+    /// Element ausblenden (`display: none`).
+    pub fn hidden(mut self, hide: bool) -> Self {
+        self.layout.hidden = hide;
+        self
+    }
+
+    // --- Innenabstände ---
+    #[track_caller]
+    pub fn p(mut self, v: f32) -> Self {
+        self.layout.padding = Edges::all(hot::f32_at(Location::caller(), "p", 0, v));
+        self
+    }
+    #[track_caller]
+    pub fn px(mut self, v: f32) -> Self {
+        let v = hot::f32_at(Location::caller(), "px", 0, v);
+        self.layout.padding.left = v;
+        self.layout.padding.right = v;
+        self
+    }
+    #[track_caller]
+    pub fn py(mut self, v: f32) -> Self {
+        let v = hot::f32_at(Location::caller(), "py", 0, v);
+        self.layout.padding.top = v;
+        self.layout.padding.bottom = v;
+        self
+    }
+    #[track_caller]
+    pub fn pt(mut self, v: f32) -> Self {
+        self.layout.padding.top = hot::f32_at(Location::caller(), "pt", 0, v);
+        self
+    }
+    #[track_caller]
+    pub fn pb(mut self, v: f32) -> Self {
+        self.layout.padding.bottom = hot::f32_at(Location::caller(), "pb", 0, v);
+        self
+    }
+    #[track_caller]
+    pub fn pl(mut self, v: f32) -> Self {
+        self.layout.padding.left = hot::f32_at(Location::caller(), "pl", 0, v);
+        self
+    }
+    #[track_caller]
+    pub fn pr(mut self, v: f32) -> Self {
+        self.layout.padding.right = hot::f32_at(Location::caller(), "pr", 0, v);
+        self
+    }
+    pub fn padding(mut self, e: Edges) -> Self {
+        self.layout.padding = e;
+        self
+    }
+    /// Addiert die aktuellen OS-Safe-Area-Ränder (Titelleiste/Ampeln, Notch) zum Innenabstand.
+    pub fn safe_area(mut self) -> Self {
+        let sa = crate::ui::window_metrics().safe_area;
+        self.layout.padding.top += sa.top;
+        self.layout.padding.right += sa.right;
+        self.layout.padding.bottom += sa.bottom;
+        self.layout.padding.left += sa.left;
+        self
+    }
+    /// Addiert nur den oberen Safe-Area-Rand (z. B. für Titelleiste/Notch).
+    pub fn safe_area_top(mut self) -> Self {
+        self.layout.padding.top += crate::ui::window_metrics().safe_area.top;
+        self
+    }
+    /// Konzentrische Squircle-Ecken passend zum echten Fenster-Eckenradius (`outer - inset`).
+    pub fn concentric_corners(self, inset: f32) -> Self {
+        let r = crate::ui::window_metrics().concentric_radius(inset);
+        self.squircle(r)
+    }
+    #[track_caller]
+    pub fn gap(mut self, v: f32) -> Self {
+        self.layout.gap = hot::f32_at(Location::caller(), "gap", 0, v);
+        self
+    }
+    /// Abstand zwischen umbrochenen Zeilen / Grid-Zeilen.
+    #[track_caller]
+    pub fn row_gap(mut self, v: f32) -> Self {
+        self.layout.row_gap = Some(hot::f32_at(Location::caller(), "row_gap", 0, v));
+        self
+    }
+
+    // --- Außenabstände ---
+    #[track_caller]
+    pub fn m(mut self, v: f32) -> Self {
+        self.layout.margin = Edges::all(hot::f32_at(Location::caller(), "m", 0, v));
+        self
+    }
+    #[track_caller]
+    pub fn mx(mut self, v: f32) -> Self {
+        let v = hot::f32_at(Location::caller(), "mx", 0, v);
+        self.layout.margin.left = v;
+        self.layout.margin.right = v;
+        self
+    }
+    #[track_caller]
+    pub fn my(mut self, v: f32) -> Self {
+        let v = hot::f32_at(Location::caller(), "my", 0, v);
+        self.layout.margin.top = v;
+        self.layout.margin.bottom = v;
+        self
+    }
+    #[track_caller]
+    pub fn mt(mut self, v: f32) -> Self {
+        self.layout.margin.top = hot::f32_at(Location::caller(), "mt", 0, v);
+        self
+    }
+    #[track_caller]
+    pub fn mr(mut self, v: f32) -> Self {
+        self.layout.margin.right = hot::f32_at(Location::caller(), "mr", 0, v);
+        self
+    }
+    #[track_caller]
+    pub fn mb(mut self, v: f32) -> Self {
+        self.layout.margin.bottom = hot::f32_at(Location::caller(), "mb", 0, v);
+        self
+    }
+    #[track_caller]
+    pub fn ml(mut self, v: f32) -> Self {
+        self.layout.margin.left = hot::f32_at(Location::caller(), "ml", 0, v);
+        self
+    }
+    /// Schiebt das Element ans rechte Ende der Zeile (`ml-auto`).
+    pub fn ml_auto(mut self) -> Self {
+        self.layout.margin_auto |= sides::LEFT;
+        self
+    }
+    pub fn mr_auto(mut self) -> Self {
+        self.layout.margin_auto |= sides::RIGHT;
+        self
+    }
+    pub fn mt_auto(mut self) -> Self {
+        self.layout.margin_auto |= sides::TOP;
+        self
+    }
+    pub fn mb_auto(mut self) -> Self {
+        self.layout.margin_auto |= sides::BOTTOM;
+        self
+    }
+    /// Horizontal zentrieren (`mx-auto`).
+    pub fn mx_auto(mut self) -> Self {
+        self.layout.margin_auto |= sides::LEFT | sides::RIGHT;
+        self
+    }
+
+    // --- Ausrichtung ---
+    pub fn align(mut self, a: Align) -> Self {
+        self.layout.align = a;
+        self
+    }
+    pub fn items_start(self) -> Self {
+        self.align(Align::Start)
+    }
+    pub fn items_center(self) -> Self {
+        self.align(Align::Center)
+    }
+    pub fn items_end(self) -> Self {
+        self.align(Align::End)
+    }
+    pub fn items_stretch(self) -> Self {
+        self.align(Align::Stretch)
+    }
+    pub fn justify(mut self, j: Justify) -> Self {
+        self.layout.justify = j;
+        self
+    }
+    pub fn justify_center(self) -> Self {
+        self.justify(Justify::Center)
+    }
+    pub fn justify_end(self) -> Self {
+        self.justify(Justify::End)
+    }
+    pub fn justify_between(self) -> Self {
+        self.justify(Justify::SpaceBetween)
+    }
+    pub fn justify_around(self) -> Self {
+        self.justify(Justify::SpaceAround)
+    }
+    pub fn justify_evenly(self) -> Self {
+        self.justify(Justify::SpaceEvenly)
+    }
+    /// Kinder in beiden Achsen zentrieren.
+    pub fn center(self) -> Self {
+        self.items_center().justify_center()
+    }
+    pub fn self_align(mut self, a: Align) -> Self {
+        self.layout.align_self = a;
+        self
+    }
+
+    // --- Absolute Position ---
+    fn inset_mut(&mut self) -> &mut Inset {
+        self.layout.absolute.get_or_insert_with(Inset::default)
+    }
+    pub fn absolute(mut self) -> Self {
+        self.inset_mut();
+        self
+    }
+    pub fn top(mut self, v: f32) -> Self {
+        self.inset_mut().top = Some(v);
+        self
+    }
+    pub fn right(mut self, v: f32) -> Self {
+        self.inset_mut().right = Some(v);
+        self
+    }
+    pub fn bottom(mut self, v: f32) -> Self {
+        self.inset_mut().bottom = Some(v);
+        self
+    }
+    pub fn left(mut self, v: f32) -> Self {
+        self.inset_mut().left = Some(v);
+        self
+    }
+    /// Füllt das Eltern-Element komplett (absolut).
+    pub fn inset(self, v: f32) -> Self {
+        self.top(v).right(v).bottom(v).left(v)
+    }
+
+    // --- Aussehen ---
+    pub fn bg(mut self, b: impl Into<Background>) -> Self {
+        self.visual.bg = Some(b.into());
+        self
+    }
+    /// Linearer Verlauf in OKLab (Winkel wie CSS: 90° = nach rechts, 180° = nach unten).
+    pub fn gradient(mut self, angle: f32, from: Color, to: Color) -> Self {
+        self.visual.bg = Some(Background::Linear { angle, from, to });
+        self
+    }
+    #[track_caller]
+    pub fn radius(mut self, r: f32) -> Self {
+        self.visual.radius = Corners::all(hot::f32_at(Location::caller(), "radius", 0, r));
+        self
+    }
+    pub fn radii(mut self, c: Corners) -> Self {
+        self.visual.radius = c;
+        self
+    }
+    /// Apple-artige „continuous corners“.
+    #[track_caller]
+    pub fn squircle(mut self, r: f32) -> Self {
+        self.visual.radius = Corners::all(hot::f32_at(Location::caller(), "squircle", 0, r));
+        self.visual.smoothing = 1.0;
+        self
+    }
+    /// Komplett runde Enden (Pille/Kreis).
+    pub fn rounded_full(mut self) -> Self {
+        self.visual.radius = Corners::all(9999.0);
+        self.visual.smoothing = 0.0;
+        self
+    }
+    pub fn border(mut self, width: f32, color: Color) -> Self {
+        self.visual.border_width = width;
+        self.visual.border_color = color;
+        self.visual.border_sides = sides::ALL;
+        self
+    }
+    /// Rahmen nur an bestimmten Seiten (`sides::BOTTOM | sides::TOP` …).
+    pub fn border_sides(mut self, width: f32, color: Color, which: u8) -> Self {
+        self.visual.border_width = width;
+        self.visual.border_color = color;
+        self.visual.border_sides = which;
+        self
+    }
+    pub fn border_b(self, width: f32, color: Color) -> Self {
+        self.border_sides(width, color, sides::BOTTOM)
+    }
+    pub fn border_t(self, width: f32, color: Color) -> Self {
+        self.border_sides(width, color, sides::TOP)
+    }
+    pub fn border_l(self, width: f32, color: Color) -> Self {
+        self.border_sides(width, color, sides::LEFT)
+    }
+    pub fn border_r(self, width: f32, color: Color) -> Self {
+        self.border_sides(width, color, sides::RIGHT)
+    }
+    /// Echte 1-Pixel-Linie (auch auf Retina).
+    pub fn hairline(self, color: Color) -> Self {
+        self.border(HAIRLINE, color)
+    }
+    /// Ring außen um das Element (z. B. Fokus, Auswahl).
+    pub fn ring(mut self, width: f32, color: Color) -> Self {
+        self.visual.ring_width = width;
+        self.visual.ring_color = color;
+        self
+    }
+    pub fn shadow(mut self, s: Shadow) -> Self {
+        self.visual.shadows = [Some(s), None];
+        self
+    }
+    pub fn shadows(mut self, s: [Shadow; 2]) -> Self {
+        self.visual.shadows = [Some(s[0]), Some(s[1])];
+        self
+    }
+    #[track_caller]
+    pub fn opacity(mut self, o: f32) -> Self {
+        self.visual.opacity = hot::f32_at(Location::caller(), "opacity", 0, o);
+        self
+    }
+    pub fn scale(mut self, s: f32) -> Self {
+        self.visual.scale = s;
+        self
+    }
+    pub fn offset(mut self, x: f32, y: f32) -> Self {
+        self.visual.offset = Point::new(x, y);
+        self
+    }
+    /// Textfarbe (Text-Elemente direkt, Container vererben sie).
+    pub fn color(mut self, c: Color) -> Self {
+        match &mut self.kind {
+            Kind::Text(t) => t.color = Some(c),
+            _ => self.visual.text_color = Some(c),
+        }
+        self
+    }
+    /// Milchglas: geblurter Hintergrund, eingefärbt mit `tint`.
+    pub fn glass(mut self, tint: Color) -> Self {
+        self.visual.glass = Some(Glass { tint, saturation: 1.5 });
+        self
+    }
+    pub fn clip(mut self) -> Self {
+        self.clip = true;
+        self
+    }
+    pub fn visual(mut self, f: impl FnOnce(Visual) -> Visual) -> Self {
+        self.visual = f(self.visual);
+        self
+    }
+    /// Pulsierende Deckkraft (Lade-Platzhalter).
+    pub fn pulse(mut self) -> Self {
+        self.effect = Some(Effect::Pulse);
+        self
+    }
+    /// Dreht sich (für Icons/Canvas, z. B. Lade-Symbol).
+    pub fn spin(mut self) -> Self {
+        self.effect = Some(Effect::Spin);
+        self
+    }
+
+    // --- Zustände & Bewegung ---
+    /// Aussehen beim Hovern (mehrfach aufrufbar – Varianten werden kombiniert).
+    pub fn hover(mut self, f: impl Fn(Visual) -> Visual + 'static) -> Self {
+        let e = self.extra_mut();
+        e.hover = Some(compose(e.hover.take(), f));
+        self
+    }
+    /// Aussehen beim Drücken.
+    pub fn active(mut self, f: impl Fn(Visual) -> Visual + 'static) -> Self {
+        let e = self.extra_mut();
+        e.active = Some(compose(e.active.take(), f));
+        self
+    }
+    /// Aussehen mit Tastaturfokus (Textfelder: bei jedem Fokus).
+    pub fn focused(mut self, f: impl Fn(Visual) -> Visual + 'static) -> Self {
+        let e = self.extra_mut();
+        e.focus = Some(compose(e.focus.take(), f));
+        self
+    }
+    /// Markiert eine Gruppe: Kinder mit `.group_hover()` reagieren auf Hover über ihr.
+    pub fn group(mut self) -> Self {
+        self.group = true;
+        self
+    }
+    /// Aussehen, wenn die nächste `.group()` darüber gehovert wird.
+    pub fn group_hover(mut self, f: impl Fn(Visual) -> Visual + 'static) -> Self {
+        let e = self.extra_mut();
+        e.group_hover = Some(compose(e.group_hover.take(), f));
+        self
+    }
+    /// Deaktiviert: keine Klicks, kein Hover, halbe Deckkraft (oder `disabled_style`).
+    pub fn disabled(mut self, d: bool) -> Self {
+        self.disabled = d;
+        self
+    }
+    pub fn disabled_style(mut self, f: impl Fn(Visual) -> Visual + 'static) -> Self {
+        let e = self.extra_mut();
+        e.disabled_style = Some(compose(e.disabled_style.take(), f));
+        self
+    }
+    /// Per Tab erreichbar; Enter/Leertaste lösen `on_click` aus.
+    pub fn focusable(mut self) -> Self {
+        self.focusable = true;
+        self
+    }
+    /// Tooltip nach kurzem Verweilen mit der Maus.
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        let s: String = text.into();
+        self.extra_mut().tooltip = Some(Rc::from(s.as_str()));
+        self
+    }
+    /// Alle Änderungen (Farbe, Deckkraft, Skalierung, Versatz) federn weich.
+    pub fn transition(mut self, spring: Spring) -> Self {
+        self.transition = Some(spring);
+        self
+    }
+    pub fn animate(self) -> Self {
+        self.transition(Spring::SNAPPY)
+    }
+    /// Positions-/Größenänderungen durch Layout federn (FLIP-Animation).
+    pub fn animate_layout(mut self, spring: Spring) -> Self {
+        self.layout_anim = true;
+        self.transition = Some(spring);
+        self
+    }
+    /// Beim ersten Erscheinen einfedern (aus `Enter`-Werten).
+    pub fn enter(mut self, e: Enter) -> Self {
+        self.enter = Some(e);
+        if self.transition.is_none() {
+            self.transition = Some(Spring::SMOOTH);
+        }
+        self
+    }
+    pub fn appear(self) -> Self {
+        self.enter(Enter::default())
+    }
+    pub fn cursor(mut self, c: Cursor) -> Self {
+        self.cursor = Some(c);
+        self
+    }
+    /// Schluckt Maus-Events (z. B. Modal-Fläche über einem klickbaren Hintergrund).
+    pub fn opaque(mut self) -> Self {
+        self.opaque = true;
+        self
+    }
+    /// Fenster lässt sich an dieser Fläche ziehen (eigene Titelleiste).
+    pub fn drag_window(mut self) -> Self {
+        self.drag_window = true;
+        self
+    }
+
+    // --- Events ---
+    pub fn on_click(mut self, f: impl Fn(&EventCx) + 'static) -> Self {
+        self.extra_mut().handlers.click = Some(Rc::new(f));
+        if self.cursor.is_none() {
+            self.cursor = Some(Cursor::Pointer);
+        }
+        self.focusable = true;
+        self
+    }
+    pub fn on_press(mut self, f: impl Fn(&EventCx) + 'static) -> Self {
+        self.extra_mut().handlers.press = Some(Rc::new(f));
+        self
+    }
+    /// Drag mit Phase Start/Move/End, `local` ist relativ zum Element.
+    pub fn on_drag(mut self, f: impl Fn(&EventCx) + 'static) -> Self {
+        self.extra_mut().handlers.drag = Some(Rc::new(f));
+        self
+    }
+    pub fn on_hover(mut self, f: impl Fn(bool) + 'static) -> Self {
+        self.extra_mut().handlers.hover = Some(Rc::new(f));
+        self
+    }
+    /// Mausbewegung innerhalb des Elements (ideal für interaktive Charts & Scrubbing).
+    pub fn on_pointer_move(mut self, f: impl Fn(&EventCx) + 'static) -> Self {
+        self.extra_mut().handlers.pointer_move = Some(Rc::new(f));
+        self
+    }
+    /// Rechtsklick (Kontextmenü). `pos` im Event ist die Mausposition im Fenster.
+    pub fn on_context_menu(mut self, f: impl Fn(&EventCx) + 'static) -> Self {
+        self.extra_mut().handlers.context = Some(Rc::new(f));
+        self
+    }
+    /// Tastatur-Handler (oberstes Element zuerst). `true` = verbraucht.
+    pub fn on_key(mut self, f: impl Fn(&KeyEvent) -> bool + 'static) -> Self {
+        self.extra_mut().handlers.key = Some(Rc::new(f));
+        self
+    }
+    /// Enter in einem Textfeld.
+    pub fn on_submit(mut self, f: impl Fn(&str) + 'static) -> Self {
+        if let Kind::TextInput(s) = &mut self.kind {
+            s.on_submit = Some(Rc::new(f));
+        }
+        self
+    }
+    /// Jede Änderung in einem Textfeld.
+    pub fn on_change(mut self, f: impl Fn(&str) + 'static) -> Self {
+        if let Kind::TextInput(s) = &mut self.kind {
+            s.on_change = Some(Rc::new(f));
+        }
+        self
+    }
+    /// Passwortfeld: Zeichen werden als Punkte gezeigt.
+    pub fn secure(mut self) -> Self {
+        if let Kind::TextInput(s) = &mut self.kind {
+            s.secure = true;
+        }
+        self
+    }
+
+    // --- Typografie (wird an Kinder vererbt) ---
+    fn with_text(mut self, f: impl FnOnce(&mut TextProps)) -> Self {
+        f(&mut self.text_props);
+        self
+    }
+    #[track_caller]
+    pub fn font_size(self, px: f32) -> Self {
+        let px = hot::f32_at(Location::caller(), "font_size", 0, px);
+        self.with_text(|s| s.size = Some(px))
+    }
+    pub fn weight(self, w: u16) -> Self {
+        self.with_text(|s| s.weight = Some(w))
+    }
+    pub fn light(self) -> Self {
+        self.weight(300)
+    }
+    pub fn normal(self) -> Self {
+        self.weight(400)
+    }
+    pub fn medium(self) -> Self {
+        self.weight(500)
+    }
+    pub fn semibold(self) -> Self {
+        self.weight(600)
+    }
+    pub fn bold(self) -> Self {
+        self.weight(700)
+    }
+    pub fn heavy(self) -> Self {
+        self.weight(800)
+    }
+    pub fn family(self, f: FontFamily) -> Self {
+        self.with_text(|s| s.family = Some(f))
+    }
+    pub fn mono(self) -> Self {
+        self.family(FontFamily::Mono)
+    }
+    pub fn rounded(self) -> Self {
+        self.family(FontFamily::Rounded)
+    }
+    pub fn serif(self) -> Self {
+        self.family(FontFamily::Serif)
+    }
+    /// Gleich breite Ziffern (Zähler, Tabellen).
+    pub fn tabular(self) -> Self {
+        self.with_text(|s| s.tabular = Some(true))
+    }
+    pub fn italic(self) -> Self {
+        self.with_text(|s| s.italic = Some(true))
+    }
+    /// Zeilenhöhe als Vielfaches der Schriftgröße.
+    pub fn line_height(self, m: f32) -> Self {
+        self.with_text(|s| {
+            s.line_height = Some(m);
+            s.line_height_px = None;
+        })
+    }
+    /// Laufweite in em (z. B. -0.02 für große Headlines).
+    pub fn tracking(self, em: f32) -> Self {
+        self.with_text(|s| s.tracking = Some(em))
+    }
+    pub fn text_align(self, a: TextAlign) -> Self {
+        self.with_text(|s| s.align = Some(a))
+    }
+    pub fn text_center(self) -> Self {
+        self.text_align(TextAlign::Center)
+    }
+    pub fn text_right(self) -> Self {
+        self.text_align(TextAlign::End)
+    }
+    /// Kein Zeilenumbruch.
+    pub fn nowrap(self) -> Self {
+        self.with_text(|s| s.wrap = Some(false))
+    }
+    /// Einzeilig, zu lange Texte enden mit „…“.
+    pub fn truncate(self) -> Self {
+        self.with_text(|s| {
+            s.wrap = Some(false);
+            s.truncate = Some(true);
+        })
+    }
+    pub fn uppercase(self) -> Self {
+        self.with_text(|s| s.transform = Some(TextTransform::Upper))
+    }
+    /// Schriftgröße + passende Zeilenhöhe wie Tailwind (`text-xs` … `text-4xl`).
+    fn tw_size(self, size: f32, lh: f32) -> Self {
+        self.with_text(|s| {
+            s.size = Some(size);
+            s.line_height_px = Some(lh);
+            s.line_height = None;
+        })
+    }
+    pub fn text_xs(self) -> Self {
+        self.tw_size(12.0, 16.0)
+    }
+    pub fn text_sm(self) -> Self {
+        self.tw_size(14.0, 20.0)
+    }
+    pub fn text_base(self) -> Self {
+        self.tw_size(16.0, 24.0)
+    }
+    pub fn text_lg(self) -> Self {
+        self.tw_size(18.0, 28.0)
+    }
+    pub fn text_xl(self) -> Self {
+        self.tw_size(20.0, 28.0)
+    }
+    pub fn text_2xl(self) -> Self {
+        self.tw_size(24.0, 32.0)
+    }
+    pub fn text_3xl(self) -> Self {
+        self.tw_size(30.0, 36.0)
+    }
+    pub fn text_4xl(self) -> Self {
+        self.tw_size(36.0, 40.0)
+    }
+}
+
+/// Zwei Varianten-Funktionen hintereinander schalten.
+pub(crate) fn compose(prev: Option<Refine>, f: impl Fn(Visual) -> Visual + 'static) -> Refine {
+    match prev {
+        Some(p) => Rc::new(move |v| f(p(v))),
+        None => Rc::new(f),
+    }
+}
+
+/// Text-Eigenschaften auflösen (nach dem Build, vor dem Layout): jedes Text-Element
+/// bekommt seinen endgültigen Stil aus eigenen + geerbten Eigenschaften.
+pub(crate) fn resolve_text(el: &mut Element, inherited: &TextProps) {
+    let merged = inherited.merge(&el.text_props);
+    el.inherit = *inherited;
+    match &mut el.kind {
+        Kind::Text(spec) => {
+            spec.style = merged.to_style();
+            spec.wrap = merged.wrap.unwrap_or(true);
+            spec.truncate = merged.truncate.unwrap_or(false);
+            if let Some(t) = merged.transform {
+                spec.text = match t {
+                    TextTransform::Upper => spec.text.to_uppercase(),
+                    TextTransform::Lower => spec.text.to_lowercase(),
+                    TextTransform::Capitalize => capitalize(&spec.text),
+                    TextTransform::None => std::mem::take(&mut spec.text),
+                };
+            }
+        }
+        Kind::TextInput(spec) => spec.style = merged.to_style(),
+        _ => {}
+    }
+    // Text-Eigenschaften des Elements selbst gelten für seine Kinder.
+    el.text_props = merged;
+    if let Kind::Memo(cell) = &el.kind {
+        let mut c = cell.borrow_mut();
+        if !c.resolved || c.last_inherit != merged {
+            resolve_text(&mut c.child, &merged);
+            c.last_inherit = merged;
+            c.resolved = true;
+        }
+    }
+    for c in &mut el.children {
+        resolve_text(c, &merged);
+    }
+}
+
+fn capitalize(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut start = true;
+    for ch in s.chars() {
+        if start && ch.is_alphabetic() {
+            out.extend(ch.to_uppercase());
+            start = false;
+        } else {
+            out.push(ch);
+        }
+        if ch.is_whitespace() {
+            start = true;
+        }
+    }
+    out
+}

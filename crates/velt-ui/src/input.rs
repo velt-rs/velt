@@ -1,0 +1,255 @@
+//! Eingabe-Typen (plattformneutral – die Shell übersetzt winit hierher).
+
+use std::rc::Rc;
+use std::sync::Arc;
+use velt_core::{Color, Point, Rect, Signal};
+use velt_text::TextLayout;
+
+use crate::element::Handlers;
+use crate::style::Cursor;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Modifiers {
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    /// ⌘ auf macOS, Windows-Taste sonst.
+    pub cmd: bool,
+}
+
+impl Modifiers {
+    /// Plattform-Kurzbefehl-Taste (⌘ auf macOS, Strg sonst).
+    pub fn primary(&self) -> bool {
+        if cfg!(target_os = "macos") { self.cmd } else { self.ctrl }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MouseButton {
+    Left,
+    Right,
+    Middle,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScrollPhase {
+    Started,
+    Moved,
+    Ended,
+    /// Mausrad ohne Gestenphase.
+    None,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Key {
+    Char(String),
+    Enter,
+    Escape,
+    Backspace,
+    Delete,
+    Tab,
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Space,
+    F(u8),
+    Other,
+}
+
+#[derive(Clone, Debug)]
+pub struct KeyEvent {
+    pub key: Key,
+    /// Erzeugter Text (bereits mit Shift/Option/Dead-Keys verarbeitet).
+    pub text: Option<String>,
+    pub modifiers: Modifiers,
+    pub repeat: bool,
+}
+
+impl KeyEvent {
+    /// `true`, wenn z. B. `is_char("k")` für ⌘K.
+    pub fn is_char(&self, c: &str) -> bool {
+        matches!(&self.key, Key::Char(k) if k.eq_ignore_ascii_case(c))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DragPhase {
+    Start,
+    Move,
+    End,
+}
+
+/// Kontext für Klick-/Drag-Handler.
+#[derive(Clone, Copy, Debug)]
+pub struct EventCx {
+    /// Position im Fenster (pt).
+    pub pos: Point,
+    /// Position relativ zum Element.
+    pub local: Point,
+    /// Element-Rechteck auf dem Bildschirm (pt).
+    pub rect: Rect,
+    /// Bewegung seit dem letzten Drag-Event.
+    pub delta: Point,
+    /// Bewegung seit Drag-Start.
+    pub total: Point,
+    pub phase: DragPhase,
+    pub modifiers: Modifiers,
+    pub click_count: u32,
+}
+
+/// Wünsche an das Fenster (von der Shell ausgeführt).
+#[derive(Clone, Debug, PartialEq)]
+pub enum WindowAction {
+    Drag,
+    ToggleMaximize,
+    ToggleFullscreen,
+    Minimize,
+    Close,
+}
+
+/// Auf welcher Seite die nativen Fenster-Buttons (Schließen/Minimieren/Zoom) liegen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ControlsSide {
+    /// macOS (Rot/Gelb/Grün links oben).
+    #[default]
+    Left,
+    /// Windows / Linux (rechts oben).
+    Right,
+    /// Vollbild oder keine Fenster-Buttons im Inhaltsbereich.
+    None,
+}
+
+/// Echtzeit-Geometrie & Status des nativen OS-Fensters (SafeArea, Traffic-Lights,
+/// Eckenradius, Vollbild, Fokus, System-Theme).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowMetrics {
+    /// Sichere Ränder in pt (oben: Titelleiste/Ampeln bzw. Notch; unten/seitlich: OS-Insets).
+    pub safe_area: velt_core::Edges,
+    /// Exakte Position & Größe der Fenster-Buttons (macOS: Rot/Gelb/Grün) in pt
+    /// relativ zur oberen linken Fensterecke. Im Vollbild `Rect::ZERO`.
+    pub window_controls: Rect,
+    /// Seite der Fenster-Buttons.
+    pub controls_side: ControlsSide,
+    /// Eckenradius des nativen Fensters in pt (0 im Vollbild; z. B. ~10 pt macOS 15, ~20 pt macOS 26+).
+    pub corner_radius: f32,
+    /// Empfohlene Titelleisten-Höhe in pt, in der die Ampeln vertikal zentriert sitzen.
+    pub titlebar_height: f32,
+    pub fullscreen: bool,
+    pub focused: bool,
+    pub system_dark: bool,
+    /// Bildschirm-Bildwiederholrate in Hz (z. B. 60 Hz oder 120 Hz ProMotion).
+    pub refresh_rate_hz: u32,
+    /// System-Akzentfarbe des Mac (`NSColor.controlAccentColor`).
+    pub system_accent: Color,
+    /// Betriebssystem-Einstellung „Bewegung reduzieren“.
+    pub reduce_motion: bool,
+}
+
+impl Default for WindowMetrics {
+    fn default() -> Self {
+        Self {
+            safe_area: velt_core::Edges::ZERO,
+            window_controls: Rect::ZERO,
+            controls_side: ControlsSide::None,
+            corner_radius: 0.0,
+            titlebar_height: 0.0,
+            fullscreen: false,
+            focused: true,
+            system_dark: true,
+            refresh_rate_hz: 60,
+            system_accent: Color::oklch(0.62, 0.20, 255.0),
+            reduce_motion: false,
+        }
+    }
+}
+
+impl WindowMetrics {
+    /// Apple-HIG konzentrischer Innenradius: passt sich dem echten Fenster-Eckenradius an.
+    pub fn concentric_radius(&self, inset: f32) -> f32 {
+        if self.corner_radius > 0.5 {
+            (self.corner_radius - inset).max(6.0)
+        } else {
+            8.0
+        }
+    }
+
+    /// Platz links oben (pt), damit Inhalt nie mit macOS-Ampeln kollidiert.
+    pub fn controls_clearance_left(&self) -> f32 {
+        if self.controls_side == ControlsSide::Left && self.window_controls.w > 0.5 {
+            self.window_controls.right() + 14.0
+        } else {
+            0.0
+        }
+    }
+
+    /// Platz rechts oben (pt) für Windows/Linux-Window-Controls.
+    pub fn controls_clearance_right(&self) -> f32 {
+        if self.controls_side == ControlsSide::Right && self.window_controls.w > 0.5 {
+            self.window_controls.w + 14.0
+        } else {
+            0.0
+        }
+    }
+
+    /// Sinnvolle macOS-Standardwerte (für Headless/Preview ohne echtes NSWindow).
+    pub fn macos_default(dark: bool) -> Self {
+        let controls = Rect::new(14.0, 14.0, 54.0, 14.0);
+        let tb = controls.y * 2.0 + controls.h;
+        Self {
+            safe_area: velt_core::Edges::new(tb, 0.0, 0.0, 0.0),
+            window_controls: controls,
+            controls_side: ControlsSide::Left,
+            corner_radius: 16.0,
+            titlebar_height: tb,
+            fullscreen: false,
+            focused: true,
+            system_dark: dark,
+            refresh_rate_hz: 120,
+            system_accent: Color::oklch(0.62, 0.20, 255.0),
+            reduce_motion: false,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct InputInfo {
+    pub value: Signal<String>,
+    pub layout: Arc<TextLayout>,
+    pub text_origin_x: f32,
+    pub empty: bool,
+    pub on_submit: Option<crate::element::SubmitFn>,
+    pub on_change: Option<crate::element::SubmitFn>,
+}
+
+/// Interaktive Fläche, beim Zeichnen aufgezeichnet (inkl. Transform/Scroll/Clip).
+#[derive(Clone)]
+pub(crate) struct HitRegion {
+    pub id: u64,
+    pub rect: Rect,
+    pub clip: Rect,
+    pub parent: Option<usize>,
+    pub handlers: Handlers,
+    pub cursor: Option<Cursor>,
+    pub scroll: bool,
+    pub scroll_virtual: bool,
+    pub drag_window: bool,
+    pub opaque: bool,
+    pub focusable: bool,
+    pub tooltip: Option<Rc<str>>,
+    pub input: Option<InputInfo>,
+}
+
+impl HitRegion {
+    pub fn clickable(&self) -> bool {
+        self.handlers.click.is_some()
+            || self.handlers.press.is_some()
+            || self.handlers.drag.is_some()
+            || self.input.is_some()
+            || self.drag_window
+    }
+}

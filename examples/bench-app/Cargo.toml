@@ -1,0 +1,9 @@
+[package]
+name = "velt-bench-app"
+description = "Velt Bench – interaktive 120-FPS GPU-Benchmark- & Telemetrie-App in reinem Rust"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+velt.workspace = true
