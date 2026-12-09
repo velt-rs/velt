@@ -47,11 +47,11 @@ Agents that fix an item mark it `[x]` and add the commit or a short note. Items 
 - [ ] 34. Scrolling is vertical only → add `scroll_x()`.
 
 **State, hooks and forms**
-- [ ] 35. `Signal::new` inside the view leaks silently → a debug warning when called during a build. **owner:** state agent
-- [ ] 36. Signals have no generation check, so after `dispose` a slot can be reused and an old handle (for example in a timer) changes the wrong signal → store a generation counter in the handle. **owner:** state agent
-- [ ] 37. `Signal::live_count()` needs a type parameter → a free function. **owner:** state agent
-- [ ] 38. `set_timeout` callbacks don't trigger a rebuild → document it, or rebuild after timers. **owner:** state agent
-- [ ] 39. `Element::key` docs mention component state, but hooks only follow `with_key` → fix the docs, or make `.key` scope hooks. **owner:** state agent
+- [x] 35. `Signal::new` inside the view leaks silently → a debug warning when called during a build. **owner:** state agent — done (`dfc6179`): debug builds warn once per call site when the same `Signal::new` runs in a second build (a lazily created global is fine), pointing to `use_state`; hook initializers and code outside builds stay silent; no cost in release builds.
+- [x] 36. Signals have no generation check, so after `dispose` a slot can be reused and an old handle (for example in a timer) changes the wrong signal → store a generation counter in the handle. **owner:** state agent — done (`dfc6179`): handles carry a generation (8 bytes, `Option<Signal>` too). Stale `set`/`update` are no-ops with a one-time debug note, stale `get`/`with` panic with cause and fix, new `try_get`/`try_with` return `None`.
+- [x] 37. `Signal::live_count()` needs a type parameter → a free function. **owner:** state agent — done (`dfc6179`): `velt::core::signal_count()`; `Signal::live_count()` stays as a deprecated alias.
+- [x] 38. `set_timeout` callbacks don't trigger a rebuild → document it, or rebuild after timers. **owner:** state agent — done (`4a631ca`, tests in `1e1aae0`): timers, `wake_ui()` and background results are processed outside rendering (`Ui::run_pending`) and rebuild on time, windowed and headless (scripts, devtools server); `wake_ui()` now also works headless.
+- [x] 39. `Element::key` docs mention component state, but hooks only follow `with_key` → fix the docs, or make `.key` scope hooks. **owner:** state agent — done (`a10ac5f`): docs now say what follows `.key` (element identity) and that hook state needs `with_key`; guide table lists `use_memo`/`use_resource` too.
 - [ ] 40. The form API makes you repeat the rules in `submit`, `Rule::Custom` only accepts fn pointers, and `form.field` returns a container, so `test_id`/`on_submit` don't reach the input → `form.field(..)` returns a handle; `Rule::custom(impl Fn)`.
 - [ ] 41. `Cx` duplicates globals (`cx.theme()` vs `theme()`, `cx.window()` vs `window_metrics()`) → pick one.
 - [ ] 42. The `t!` macro name clashes visually with the common `let t = theme();` → document it.
