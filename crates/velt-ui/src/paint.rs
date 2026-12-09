@@ -197,6 +197,8 @@ pub(crate) struct PaintCx<'a> {
     pub time: f32,
     pub debug_bounds: bool,
     pub theme: Theme,
+    /// `.autofocus()`-Elemente dieses Frames: (Element, erste fokussierbare Region darin).
+    pub autofocus: &'a mut Vec<(u64, Option<u64>)>,
 }
 
 impl PaintCx<'_> {
@@ -335,6 +337,7 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
         cx.painted.insert(id, vis);
     }
 
+    let regions_from = cx.regions.len();
     // --- Hit-Region (vor den Kindern → Kinder liegen „oben“) ---------------------
     let ex_interactive = ex.is_some_and(|e| {
         e.handlers.any() || e.hover.is_some() || e.active.is_some() || e.focus.is_some() || e.tooltip.is_some()
@@ -554,6 +557,10 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
 
     if is_scroll || is_list {
         paint_scrollbar(cx, id, screen, horizontal, opacity, clip);
+    }
+    if ex.is_some_and(|e| e.autofocus) {
+        let target = cx.regions[regions_from..].iter().find(|r| r.focusable || r.input.is_some()).map(|r| r.id);
+        cx.autofocus.push((id, target));
     }
 }
 

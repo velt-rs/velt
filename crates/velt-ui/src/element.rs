@@ -68,6 +68,8 @@ pub(crate) struct ElementExtra {
     pub a11y: Option<Box<crate::a11y::A11ySpec>>,
     /// Programmgesteuertes Scrollen (`.scroll_handle(..)` an `scroll()`/`virtual_list`).
     pub scroll_handle: Option<crate::scroll_handle::ScrollHandle>,
+    /// `.autofocus()`: Fokus, sobald das Element erscheint.
+    pub autofocus: bool,
 }
 
 /// Erscheinungs-Animation: Startwerte, von denen aus das Element einfedert.
@@ -1017,6 +1019,14 @@ impl Element {
         if let Kind::Portal(spec) = &mut self.kind {
             spec.modal = modal;
         }
+        self
+    }
+    /// Bekommt den Tastaturfokus, sobald es erscheint (Dialog öffnet sich, Seite wechselt) – das
+    /// Element selbst oder das erste fokussierbare darin, z. B. das Textfeld in `input(..)`.
+    /// Danach entscheidet der Nutzer; erst wenn das Element verschwindet und wiederkommt, greift
+    /// es erneut. Fokus aus einem Handler heraus: [`focus`](crate::focus).
+    pub fn autofocus(mut self) -> Self {
+        self.extra_mut().autofocus = true;
         self
     }
 

@@ -65,9 +65,32 @@ without border, height or focus ring.
 - Modal portals (dialogs, sheets, every `viewport_portal(..)` unless you add `.modal(false)`)
   trap focus: opening one focuses its first text field, Tab stays inside, screen readers see
   only the modal, and focus returns to the previous element when it closes.
-- There is no API to move focus from code; outside modals the user focuses a field by
-  clicking or with Tab.
+- `.autofocus()` focuses an element when it appears: the element itself or the first
+  focusable one inside it (the text field of `input(..)`). It fires once per appearance, then
+  the user decides. Inside a dialog it picks that field instead of the first one.
+- `focus("test_id")` moves focus from code, e.g. in a click handler: on the next frame the
+  element with that `.test_id(..)` (or the first focusable element inside it) gets focus. An
+  unknown or hidden id changes nothing and logs a warning.
 - Escape in a text field gives up focus and passes the key on, so one Escape closes a dialog.
+
+```rust
+use velt::prelude::*;
+
+let query = Signal::new(String::new());
+let folder = Signal::new(String::from("Inbox"));
+let renaming = Signal::new(false);
+let toolbar = row()
+    .gap(8.0)
+    .child(input(query, "Search …").grow(1.0).test_id("search"))
+    .child(button_ghost("Clear").on_click(move |_| {
+        query.set(String::new());
+        focus("search"); // back into the field
+    }))
+    // appears after the click and takes the focus right away
+    .child_if(renaming.get(), || input(folder, "Folder name").autofocus())
+    .child(button_outline("Rename").on_click(move |_| renaming.set(true)));
+# let _ = toolbar;
+```
 
 ## Keyboard shortcuts
 

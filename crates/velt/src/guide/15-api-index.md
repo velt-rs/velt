@@ -399,6 +399,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `KeyEvent` | key press: `key`, `text`, `modifiers`, `repeat`, `is_char(..)` |
 | `Key` | `Char(String)`, `Enter`, `Escape`, arrows, `Tab`, `F(n)` … |
 | `Modifiers` | `shift`, `ctrl`, `alt`, `cmd`; `primary()` = ⌘ on macOS, Ctrl elsewhere |
+| `focus(test_id)` | move keyboard focus to the element with that `.test_id(..)` (or the first focusable one inside it) on the next frame; `.autofocus()` focuses an element when it appears |
 
 ## Accessibility
 

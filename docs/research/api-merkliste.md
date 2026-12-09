@@ -35,7 +35,7 @@ Agents that fix an item mark it `[x]` and add the commit or a short note. Items 
 - [x] 22. `slider` is fixed to 0..1 → add `slider_range(min, max, step)`. — already done (`355a823`): `slider_with(value, min, max, step)` for one value, `slider_range(Signal<(f32, f32)>, min, max, step)` for two thumbs (velt-kit).
 - [ ] 23. Selection widgets (`switch`, `select`, `segmented`, `tabs`, `slider`, `radio_group`, `combobox`) have no change callback → add `.on_change`.
 - [ ] 24. `on_submit`, `on_change`, `secure` and `multiline` silently do nothing on non-input elements (`search_input`, `form.field`) → forward them to the inner input, or panic in debug.
-- [ ] 25. There is no way to move focus from code (only modals auto-focus) → `.autofocus()` / `focus(test_id)`.
+- [x] 25. There is no way to move focus from code (only modals auto-focus) → `.autofocus()` / `focus(test_id)`. — done (api-1): `Element::autofocus()` (once per appearance, also inside dialogs; targets the first focusable element inside, e.g. the field of `input(..)`) and `focus(test_id)` (next frame, warning in the log if nothing matches).
 - [x] 26. `popover` has no outside-click or Escape handling and no self-toggle → handle both like `dropdown_menu_with`. — done (api-1): trigger toggles (wrapping an existing `on_click`, so old call sites toggle once), dismiss layer + Escape close, trigger reports expanded/collapsed.
 - [x] 27. `Placement` lacks `RightEnd` and `LeftEnd` → add them. — done (api-1): plus horizontal flip for `Right*`/`Left*` when there is no room.
 - [ ] 28. `toaster()` must be mounted by hand, otherwise toasts are invisible → mount it automatically in `App`.

@@ -111,6 +111,7 @@ thread_local! {
     static ACTIONS: RefCell<Vec<WindowAction>> = const { RefCell::new(Vec::new()) };
     static TOGGLE_INSPECTOR: Cell<bool> = const { Cell::new(false) };
     static WINDOW_METRICS: Cell<WindowMetrics> = Cell::new(WindowMetrics::default());
+    static FOCUS_REQUEST: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 /// Aktuelle Fenster-Metriken (SafeArea, Traffic-Lights, Eckenradius, Fokus, Vollbild).
@@ -133,6 +134,15 @@ pub fn set_timeout(after: Duration, f: impl FnOnce() + 'static) {
 /// Nächsten Frame anfordern (ohne Rebuild).
 pub fn request_frame() {
     WANT_FRAME.with(|w| w.set(true));
+}
+
+/// Tastaturfokus auf das Element mit dieser `.test_id(..)` legen – im nächsten Frame, also auch
+/// aus einem Handler heraus: `button("Umbenennen").on_click(|_| focus("name"))`. Ist das Element
+/// selbst nicht fokussierbar, bekommt das erste fokussierbare darin den Fokus (das Textfeld in
+/// `input(..)`). Gibt es keins, steht eine Warnung im Log. Beim Erscheinen: `.autofocus()`.
+pub fn focus(test_id: &str) {
+    FOCUS_REQUEST.with(|f| *f.borrow_mut() = Some(test_id.to_string()));
+    request_frame();
 }
 
 /// View im nächsten Frame neu bauen (für Dauer-Animationen, die vom Build abhängen).
@@ -294,6 +304,9 @@ pub struct Ui {
     focused: Option<u64>,
     /// Scrollbereich der laufenden Trackpad-Geste.
     scroll_latch: Option<u64>,
+    /// `.autofocus()`-Elemente dieses und des letzten Frames (nur neu erschienene bekommen Fokus).
+    autofocus_now: Vec<(u64, Option<u64>)>,
+    autofocus_prev: Vec<u64>,
     modifiers: Modifiers,
     cursor: Cursor,
     viewport: Size,
@@ -347,6 +360,8 @@ impl Ui {
             pressed: None,
             focused: None,
             scroll_latch: None,
+            autofocus_now: Vec::new(),
+            autofocus_prev: Vec::new(),
             modifiers: Modifiers::default(),
             cursor: Cursor::Default,
             viewport: Size::new(800.0, 600.0),
@@ -554,6 +569,7 @@ impl Ui {
         self.key_handlers.clear();
         self.portal_anchors.clear();
         self.painted.clear();
+        self.autofocus_now.clear();
         let mut modal: Option<(usize, u64)> = None;
         let mut pcx = PaintCx {
             scene,
@@ -577,6 +593,7 @@ impl Ui {
             time,
             debug_bounds: self.debug_bounds,
             theme: th,
+            autofocus: &mut self.autofocus_now,
         };
         if let Some(root) = &self.root {
             paint(root, &mut pcx, Ctx::root(th.foreground));
@@ -649,6 +666,7 @@ impl Ui {
                             time,
                             debug_bounds: self.debug_bounds,
                             theme: th,
+                            autofocus: &mut self.autofocus_now,
                         };
                         paint(content, &mut ppcx, Ctx::root(th.foreground));
                         paint_anim |= ppcx.animating;
@@ -669,6 +687,7 @@ impl Ui {
         }
 
         self.update_modal_focus(modal);
+        self.apply_focus_requests();
 
         // 3c) Tooltip bei kurzem Hover-Stillstand.
         if let Some((_, ref tip_text, anchor, since)) = self.hover_tip {
@@ -713,6 +732,7 @@ impl Ui {
                     time,
                     debug_bounds: false,
                     theme: th,
+                    autofocus: &mut self.autofocus_now,
                 };
                 paint(&tip, &mut tpcx, Ctx::root(th.foreground));
             } else {
@@ -760,6 +780,7 @@ impl Ui {
                 time,
                 debug_bounds: false,
                 theme: th,
+                autofocus: &mut self.autofocus_now,
             };
             paint(&banner, &mut bpcx, Ctx::root(th.foreground));
         }
@@ -787,6 +808,7 @@ impl Ui {
                 time,
                 debug_bounds: self.debug_bounds,
                 theme: th,
+                autofocus: &mut self.autofocus_now,
             };
             paint(o, &mut opcx, Ctx::root(th.foreground));
             paint_anim |= opcx.animating;
@@ -891,6 +913,66 @@ impl Ui {
             }
         }
         self.needs_paint = true;
+    }
+
+    /// `.autofocus()` (neu erschienene Elemente) und `focus(test_id)` anwenden – nach dem Zeichnen,
+    /// wenn die Regionen feststehen.
+    fn apply_focus_requests(&mut self) {
+        let mut target = None;
+        for &(id, cand) in &self.autofocus_now {
+            if cand.is_some() && !self.autofocus_prev.contains(&id) {
+                target = cand;
+            }
+        }
+        self.autofocus_prev.clear();
+        self.autofocus_prev.extend(self.autofocus_now.iter().map(|&(id, _)| id));
+        if let Some(tid) = FOCUS_REQUEST.with(|f| f.borrow_mut().take()) {
+            target = self.focus_target(&tid);
+            if target.is_none() {
+                crate::devtools::log::log_with(
+                    crate::devtools::Level::Warn,
+                    "focus",
+                    &format!("focus(\"{tid}\"): kein sichtbares, fokussierbares Element mit dieser test_id"),
+                    vec![(
+                        "hint".to_string(),
+                        crate::devtools::Json::from(
+                            "Das Element braucht `.test_id(..)` und muss gerade zu sehen sein; fokussierbar sind \
+                             Eingabefelder und alles mit `on_click`.",
+                        ),
+                    )],
+                );
+            }
+        }
+        if let Some(t) = target
+            && self.in_focus_scope(t)
+            && self.focused != Some(t)
+        {
+            self.focused = Some(t);
+            if self.region_by_id(t).is_some_and(|r| r.input.is_some()) {
+                self.store.input(t).blink_start = velt_core::clock::now();
+            }
+            self.needs_paint = true;
+        }
+    }
+
+    /// Erstes fokussierbare Element (es selbst oder darin) mit dieser `test_id`.
+    fn focus_target(&self, tid: &str) -> Option<u64> {
+        let root = self.root.as_ref()?;
+        let mut found = None;
+        visit_visible(root, &mut |el| {
+            if el.extra.as_deref().and_then(|e| e.test_id.as_deref()) == Some(tid) {
+                let mut first = None;
+                visit_visible(el, &mut |e| {
+                    if first.is_none() && self.region_by_id(e.id).is_some_and(|r| r.focusable || r.input.is_some()) {
+                        first = Some(e.id);
+                    }
+                });
+                if first.is_some() {
+                    found = first;
+                }
+            }
+        });
+        found
     }
 
     /// Fokussierbare Regionen in Tab-Reihenfolge – bei offenem Modal nur die darin.
@@ -2223,6 +2305,68 @@ mod tests {
         for _ in 0..3 {
             ui.frame(view, &mut scene, &mut atlas);
         }
+    }
+
+    /// `.autofocus()` greift beim Erscheinen (auch im Wrapper `input(..)`), danach nicht mehr;
+    /// `focus(test_id)` setzt den Fokus aus Code.
+    #[test]
+    fn autofocus_und_focus_per_test_id() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 20.0);
+        ui.set_viewport(Size::new(600.0, 400.0), 1.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let show = Signal::new(false);
+        let name = Signal::new(String::new());
+        let mail = Signal::new(String::new());
+        let mut view = move |_cx: &mut Cx| {
+            col()
+                .full()
+                .p(20.0)
+                .gap(12.0)
+                .child(input(mail, "Mail").test_id("mail"))
+                .child_if(show.get(), || input(name, "Name").autofocus().test_id("name"))
+                .child(button_outline("Leer").test_id("blank"))
+        };
+        let mut frames = |ui: &mut Ui, n: usize| {
+            for _ in 0..n {
+                ui.frame(&mut view, &mut scene, &mut atlas);
+            }
+        };
+        frames(&mut ui, 2);
+        assert_eq!(ui.focused, None);
+        show.set(true);
+        frames(&mut ui, 2);
+        typ(&mut ui, "Ada");
+        assert_eq!(name.get(), "Ada", "neu erschienenes Feld hat den Fokus");
+
+        // Der Nutzer klickt woanders hin: das Feld holt sich den Fokus nicht zurück.
+        let blank = ui.find_by_test_id("blank").unwrap();
+        ui.pointer_move(blank.center());
+        ui.pointer_down(MouseButton::Left);
+        ui.pointer_up(MouseButton::Left);
+        frames(&mut ui, 3);
+        typ(&mut ui, "x");
+        assert_eq!(name.get(), "Ada");
+
+        focus("mail");
+        frames(&mut ui, 1);
+        typ(&mut ui, "a@b");
+        assert_eq!(mail.get(), "a@b", "focus(test_id) setzt den Fokus ins Textfeld des Wrappers");
+
+        let before = ui.focused;
+        focus("gibt-es-nicht");
+        frames(&mut ui, 1);
+        assert_eq!(ui.focused, before, "unbekannte test_id ändert nichts");
+
+        // Verschwinden und wiederkommen: wieder Fokus
+        show.set(false);
+        frames(&mut ui, 2);
+        show.set(true);
+        frames(&mut ui, 2);
+        typ(&mut ui, "!");
+        assert_eq!(name.get(), "Ada!");
     }
 
     /// `popover`: der Auslöser schaltet selbst um (auch wenn er es schon selbst tut – dann nur

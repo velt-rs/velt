@@ -83,8 +83,8 @@ pub use theme::{
     target_theme, theme, theme_file_error, theme_mode, watch_theme_file,
 };
 pub use ui::{
-    Cx, FrameStats, Ui, report_error, request_frame, request_rebuild, set_error_hook, set_timeout, toggle_inspector,
-    window_action, window_metrics,
+    Cx, FrameStats, Ui, focus, report_error, request_frame, request_rebuild, set_error_hook, set_timeout,
+    toggle_inspector, window_action, window_metrics,
 };
 #[cfg(feature = "vector")]
 pub use vector::{Stroke, StrokeCap, StrokeJoin, VectorPath};
