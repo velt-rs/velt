@@ -12,9 +12,9 @@
 //! | 1 | [Quickstart](crate::guide::quickstart) | Install the CLI, create a project, run it, take a headless screenshot |
 //! | 2 | [Mental model](crate::guide::mental_model) | View function → element tree → layout → GPU scene; what triggers a rebuild |
 //! | 3 | [Layout and styling](crate::guide::layout_and_styling) | Stacks, sizing, spacing, colors, typography and the full `.tw()` class table |
-//! | 4 | [Components](crate::guide::components) | Own components, composition, `use_state`, keys, `memo` |
+//! | 4 | [Components](crate::guide::components) | Own components, composition, hooks (`use_state` …), keys, `memo` |
 //! | 5 | [Widgets catalog](crate::guide::widgets_catalog) | Every built-in widget and kit component with a short example |
-//! | 6 | [State and data](crate::guide::state_and_data) | Signals, derived values, effects, background tasks, timers, persistence |
+//! | 6 | [State and data](crate::guide::state_and_data) | Signals, derived values (`use_memo`), loading data (`use_resource`), timers, persistence |
 //! | 7 | [Routing, forms and i18n](crate::guide::routing_forms_i18n) | Pages with history, validated forms, translations and number formats |
 //! | 8 | [Theming and motion](crate::guide::theming_and_motion) | Themes, dark mode, design tokens, springs, enter and layout animations |
 //! | 9 | [Text input and accessibility](crate::guide::text_input_and_accessibility) | Text fields, focus, keyboard shortcuts, screen readers |

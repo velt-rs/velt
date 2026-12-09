@@ -88,14 +88,16 @@ There are three places for state:
 | Element state (scroll offset, focus, springs, text cursor) | automatic | as long as the element exists at the same position or key |
 
 Never call `Signal::new` inside the view function: it would create a new signal on every
-rebuild (resetting the value and leaking the old slot). Use `use_state` there.
+rebuild (resetting the value and leaking the old slot). Use `use_state` there — debug builds
+log a warning with the call site when a view creates signals.
 
 ## What triggers a rebuild
 
 | Trigger | Rebuild (view runs) | Repaint only |
 |---|---|---|
-| `Signal::set` / `update` / `toggle` / `set_if_changed` (if different) | yes | |
+| `Signal::set` / `update` / `toggle` / `set_if_changed` (if different) — in a handler, a `set_timeout` callback or the view | yes | |
 | `request_rebuild()` | yes | |
+| A `use_resource` result arrives | yes | |
 | Theme change or theme fade (`set_theme*`, `set_dark`, `set_theme_mode`, OS appearance) | yes, every frame of the fade | |
 | `set_locale(..)`, loading translations | yes | |
 | Window resize, scale change, window metrics (fullscreen, focus) | yes | |
@@ -133,9 +135,10 @@ cause happens in the next frame. A panic inside a handler or the view is caught 
 ## Threads
 
 Everything UI-related — signals, hooks, theme, elements — lives on the UI thread
-(thread-local, `!Send`). Do blocking work on another thread and send results back through a
-channel; `cloud::spawn_bg` runs a closure in the background and wakes the UI afterwards.
-See [State and data](crate::guide::state_and_data).
+(thread-local, `!Send`). Load data with `use_resource`, which runs a closure on a background
+thread and rebuilds when the result is there. For other blocking work, send results back
+through a channel; `cloud::spawn_bg` runs a closure in the background and wakes the UI
+afterwards. See [State and data](crate::guide::state_and_data).
 
 ## Coordinates and units
 

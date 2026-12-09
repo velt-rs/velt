@@ -3462,6 +3462,7 @@ dependencies = [
 name = "velt"
 version = "0.1.0"
 dependencies = [
+ "pollster",
  "velt-core",
  "velt-kit",
  "velt-render",
