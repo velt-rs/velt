@@ -254,6 +254,8 @@ make_fresh() { # <no_rust>
 as_user() { # <ordner> <befehl …>
     dir=$1
     shift
+    # Absicht: $HOME und $1 wertet erst die innere Shell aus.
+    # shellcheck disable=SC2016
     env -i HOME="$FRESH/home" CARGO_HOME="$FRESH/home/.cargo" RUSTUP_HOME="$RUSTUP_HOME_USED" \
         PATH="$FRESH_PATH" SHELL="${SHELL:-/bin/sh}" TERM="${TERM:-xterm-256color}" LANG="${LANG:-en_US.UTF-8}" \
         USER="${USER:-probe}" LOGNAME="${LOGNAME:-probe}" TMPDIR="$TMPBASE" \
@@ -279,10 +281,12 @@ one_liner() {
     base="http://127.0.0.1:$(port)"
     if [ "$NO_RUST" = 1 ]; then
         say "\$ curl -fsSL $base/install.sh | VELT_INSTALL_BASE=$base sh -s -- -y"
+        # shellcheck disable=SC2016
         as_user "$FRESH/work" env VELT_RUSTUP_URL="$base/rustup-init.sh" VELT_INSTALL_BASE="$base" \
             sh -c 'curl -fsSL "$VELT_INSTALL_BASE/install.sh" | sh -s -- -y'
     else
         say "\$ curl -fsSL $base/install.sh | VELT_INSTALL_BASE=$base sh"
+        # shellcheck disable=SC2016
         as_user "$FRESH/work" env VELT_INSTALL_BASE="$base" sh -c 'curl -fsSL "$VELT_INSTALL_BASE/install.sh" | sh'
     fi
 }
@@ -376,7 +380,7 @@ dev_session() {
         warn "Nach Strg+C nicht aufgeräumt: $left – Log: $log"
         return 1
     fi
-    say "    Strg+C: App beendet, Patch-Datei gelöscht"
+    # Ausgabe in zeitlicher Reihenfolge: erst der Hot-Patch, dann das Aufräumen.
     case "$result" in
         patched) grep -m1 "Hot-Patch in [0-9]" "$log" | sed 's/^/    /' ;;
         rebuilt)
@@ -388,6 +392,7 @@ dev_session() {
             return 1
             ;;
     esac
+    say "    Strg+C: App beendet, Patch-Datei gelöscht"
 }
 
 run() {
