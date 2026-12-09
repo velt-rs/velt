@@ -13,9 +13,7 @@ use velt_shell::test_support::{
 };
 use velt_text::TextSystem;
 use velt_ui::devtools::{self, DevTree, Json, NotFound, Selector};
-use velt_ui::{
-    Cx, Element, MouseButton, Theme, ThemeMode, Ui, WindowAction, WindowHandle, WindowMetrics, WindowRequest,
-};
+use velt_ui::{Cx, Element, MouseButton, ThemeMode, Ui, WindowAction, WindowHandle, WindowMetrics, WindowRequest};
 
 use crate::gpu::{self, Gpu};
 use crate::image::Image;
