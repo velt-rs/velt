@@ -1,0 +1,15 @@
+{
+  "name": "velt-brand",
+  "private": true,
+  "type": "module",
+  "description": "Builds every file in brand/ and the website's copies from the construction in mark.mjs and brand.mjs.",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@resvg/resvg-js": "2.6.2",
+    "opentype.js": "2.0.0",
+    "paper": "0.17.0",
+    "simple-icons": "16.36.0"
+  }
+}
