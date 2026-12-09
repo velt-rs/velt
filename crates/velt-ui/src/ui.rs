@@ -16,7 +16,7 @@ use crate::component;
 use crate::element::{Element, Kind, resolve_text};
 use crate::input::*;
 use crate::inspector;
-use crate::layout::{LayoutCx, PortalRef, arrange, layout_root, measure_free};
+use crate::layout::{LayoutCx, PortalRef, arrange, layout_root, measure_free, reuse_layout};
 use crate::overlay::{Anchor, place_portal};
 use crate::paint::{Ctx, PaintCx, paint};
 use crate::state::StateStore;
@@ -469,6 +469,10 @@ impl Ui {
             // Eine panische View lässt den letzten guten Baum stehen – die App läuft weiter.
             if let Some(mut el) = guard("View", || view(&mut cx)) {
                 resolve_text(&mut el, &TextProps::default());
+                // Unveränderte Teilbäume behalten ihre Messungen – das Layout misst nur Geändertes.
+                if let Some(old) = &self.root {
+                    reuse_layout(&mut el, old);
+                }
                 self.root = Some(el);
             } else if self.root.is_none() {
                 self.root = Some(crate::element::col());
@@ -1822,6 +1826,7 @@ fn tooltip_element(msg: &str, t: Theme) -> Element {
 fn clear_text(el: &mut Element) {
     el.text_layout = None;
     el.measure_cache.clear();
+    el.reused = false;
     if let Kind::Memo(cell) = &el.kind {
         let mut c = cell.borrow_mut();
         c.resolved = false;
@@ -1842,7 +1847,7 @@ fn atlas_count(atlas: &GlyphAtlas) -> u32 {
 mod tests {
     use super::*;
     use crate::component::{memo, use_state};
-    use crate::element::{col, div, grid, row, text};
+    use crate::element::{col, div, grid, row, scroll, text};
     use crate::overlay::anchored_portal;
     use crate::widgets::{button_ghost, button_outline, button_primary, dialog, input, progress};
     use std::cell::Cell;
@@ -2487,5 +2492,56 @@ mod tests {
         reload_cards.update(|v| *v += 1);
         ui.frame(&mut view, &mut scene, &mut atlas);
         assert_eq!(memo_builds.get(), 2);
+    }
+
+    /// Ein Rebuild übernimmt Messungen unveränderter Teilbäume. Das Bild muss trotzdem exakt dem eines
+    /// frisch aufgebauten Ui gleichen – auch wenn darüber etwas umbricht, dazukommt und alles verschiebt.
+    #[test]
+    fn layout_reuse_paints_like_a_fresh_ui() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (long, hint) = (Signal::new(false), Signal::new(false));
+        let mut view = move |_: &mut Cx| {
+            let dot = theme::theme().primary;
+            let title =
+                if long.get() { "Ein deutlich längerer Titel, der in der Zeile umbrechen muss" } else { "Titel" };
+            col()
+                .full()
+                .p(12.0)
+                .gap(8.0)
+                .child(row().gap(8.0).child(text(title).grow(1.0)).child(text("rechts").text_center().w(90.0)))
+                .children(hint.get().then(|| text("Neu eingeblendeter Hinweis").semibold()))
+                .child(scroll().w_full().h(260.0).child(col().w_full().gap(2.0).children((0..60).map(|i| {
+                    row().gap(6.0).child(text(format!("Zeile {i}")).w(70.0)).child(
+                        text("Fließtext, der in der schmalen Spalte umbricht und mehrere Zeilen belegt.").grow(1.0),
+                    )
+                }))))
+                .child(row().gap(4.0).children((0..40).map(move |_| div().size(8.0, 8.0).bg(dot))))
+                .child(text("Fußzeile mit etwas Text, die sich mit allem darüber nach unten verschiebt."))
+        };
+        // Gemeinsamer Atlas: gleiche Glyphen landen an derselben Stelle, die Szenen sind vergleichbar.
+        let mut atlas = GlyphAtlas::new();
+        fn shot(ui: &mut Ui, atlas: &mut GlyphAtlas, view: &mut dyn FnMut(&mut Cx) -> Element) -> String {
+            let mut scene = Scene::new();
+            for _ in 0..3 {
+                ui.frame(view, &mut scene, atlas);
+            }
+            format!("{:?}", scene.instances)
+        }
+        fn fresh_ui() -> Ui {
+            let mut ui = Ui::new(TextSystem::new_fast());
+            ui.set_viewport(Size::new(420.0, 600.0), 2.0);
+            ui
+        }
+        let mut reused = fresh_ui();
+        shot(&mut reused, &mut atlas, &mut view);
+        // Titel bricht um: alles darunter rutscht nach unten, die Liste wird übernommen.
+        // Dann ein eingeschobener Hinweis (Kinder verschieben sich), dann alles zurück.
+        for (l, h) in [(true, false), (true, true), (false, false)] {
+            long.set(l);
+            hint.set(h);
+            let after_rebuild = shot(&mut reused, &mut atlas, &mut view);
+            let fresh = shot(&mut fresh_ui(), &mut atlas, &mut view);
+            assert_eq!(after_rebuild, fresh, "Rebuild mit Übernahme zeichnet anders (Titel lang: {l}, Hinweis: {h})");
+        }
     }
 }

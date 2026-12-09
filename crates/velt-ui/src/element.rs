@@ -161,6 +161,11 @@ pub struct Element {
     pub(crate) content: Size,
     pub(crate) measure_cache: MeasureCache,
     pub(crate) has_portal: bool,
+    /// Teilbaum unverändert aus dem letzten Layout übernommen (`layout::reuse_layout`): Rechtecke,
+    /// Ids und Text-Layouts stimmen, solange Id und Rechteck gleich bleiben.
+    pub(crate) reused: bool,
+    /// Elemente im Teilbaum, die das letzte Layout gezählt hat (für die Statistik beim Überspringen).
+    pub(crate) subtree: u32,
 }
 
 /// Kleiner Cache: (verfügbarer Platz → gemessene Größe), 4 Einträge, ringförmig.
@@ -218,6 +223,8 @@ impl Element {
             content: Size::ZERO,
             measure_cache: MeasureCache::default(),
             has_portal: false,
+            reused: false,
+            subtree: 0,
         }
     }
 
