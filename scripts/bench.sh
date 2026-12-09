@@ -4,7 +4,8 @@
 # Misst jedes Szenario N-mal, verschränkt (bei A/B abwechselnd A-B, B-A, …), und gibt
 # Median und p95 aus. Frame-Zeiten sind Thread-CPU-Zeit des UI-Threads je Frame (Build,
 # Layout, Paint, GPU-Submit) – robust gegen parallele Last, anders als die Wanduhr. Unter macOS
-# kommen Instruktionen je Frame dazu: unabhängig von P-/E-Kern und Takt, die ruhigste Größe.
+# kommen Instruktionen je Frame dazu (unabhängig von P-/E-Kern und Takt, die ruhigste Größe) und
+# Takte je Frame (enthalten auch Speicher-Wartezeit, streuen aber mit dem Kerntyp).
 #
 #   startup-hello       Start bis zum ersten sichtbaren Frame (Fenster, seit Prozessstart)
 #   startup-showcase    dito, Showcase-Übersicht
@@ -109,27 +110,38 @@ frames() {
     unset VELT_BENCH_REBUILD
 }
 
-# Instruktionen des ganzen Prozesses (macOS: `/usr/bin/time -l` meldet "instructions retired").
+# Instruktionen und Takte des ganzen Prozesses (macOS: `/usr/bin/time -l` meldet "instructions retired"
+# und "cycles elapsed"), Ausgabe "<Instruktionen> <Takte>".
 instr_total() {
     local bin="$1" rebuild="$2"
     shift 2
     {
         if [ "$rebuild" = 1 ]; then export VELT_BENCH_REBUILD=1; else unset VELT_BENCH_REBUILD; fi
         VELT_BENCH=1 VELT_QUIET=1 /usr/bin/time -l "$bin" "$@" --frames 0 2>&1 >/dev/null |
-            awk '$2 == "instructions" && $3 == "retired" { print $1 }'
+            awk '$2 == "instructions" && $3 == "retired" { i = $1 } $2 == "cycles" && $3 == "elapsed" { c = $1 }
+                END { if (i != "") print i, c }'
     } || true
     unset VELT_BENCH_REBUILD
 }
 
-# Instruktionen je Schritt: zwei Läufe – nur Aufwärmen ($4) und Aufwärmen + $3 Schritte ($5) –
-# voneinander abgezogen; Start, Schriften und Aufwärmen fallen heraus. $2 = 1: Rebuild jeden Frame.
+# Instruktionen und Takte je Schritt: zwei Läufe – nur Aufwärmen ($4) und Aufwärmen + $3 Schritte
+# ($5) – voneinander abgezogen; Start, Schriften und Aufwärmen fallen heraus. $2 = 1: Rebuild jeden
+# Frame. Takte enthalten anders als Instruktionen auch das Warten auf den Speicher, hängen aber
+# davon ab, ob der Lauf auf P- oder E-Kernen lief.
 instr() {
     local bin="$1" rebuild="$2" steps="$3" base="$4" full="$5" a b
     shift 5
     [ -x /usr/bin/time ] || return 0
     a="$(instr_total "$bin" "$rebuild" "$@" --script "$base")"
     b="$(instr_total "$bin" "$rebuild" "$@" --script "$full")"
-    if [ -n "$a" ] && [ -n "$b" ]; then echo "instr_k=$(((b - a) / steps / 1000))"; fi
+    [ -n "$a" ] && [ -n "$b" ] || return 0
+    set -- $a $b
+    if [ $# = 4 ]; then
+        echo "instr_k=$((($3 - $1) / steps / 1000))"
+        echo "cycles_k=$((($4 - $2) / steps / 1000))"
+    elif [ $# = 2 ]; then
+        echo "instr_k=$((($2 - $1) / steps / 1000))"
+    fi
 }
 
 # Längster Frame: Wanduhr aus der Klartext-Zeile (gibt es auch in älteren Binaries) + `velt-bench:`-Zeile.
@@ -305,6 +317,7 @@ for sc in startup-hello startup-showcase startup-stress; do
 done
 for sc in overview-repaint overview-rebuild stress-repaint stress-rebuild stress-typing stress-scroll; do
     row "$sc" "Instruktionen/Frame Mio." instr_k med 1000 2
+    row "$sc" "Takte/Frame Mio." cycles_k med 1000 2
     row "$sc" "Frame-CPU p50 ms" cpu_p50_us med 1000 3
     row "$sc" "Frame-CPU p95 ms" cpu_p95_us med 1000 3
     row "$sc" "  Layout p50 ms" layout_p50_us med 1000 3
