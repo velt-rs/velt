@@ -590,8 +590,10 @@ impl TestApp {
                 return false;
             }
             let h = self.host();
-            while !h.woke() && started.elapsed() < real_budget {
-                std::thread::sleep(Duration::from_millis(1));
+            // Auf Hintergrund-Threads warten: `wake_ui()` (Zähler) oder eine Zustellung an diesen
+            // Thread (`velt_core::wake`, z. B. `use_resource`) – `park_until` kehrt dann sofort zurück.
+            while !h.woke() && !h.ui.needs_frame() && started.elapsed() < real_budget {
+                velt_core::wake::park_until(Instant::now() + Duration::from_millis(2));
             }
         }
     }

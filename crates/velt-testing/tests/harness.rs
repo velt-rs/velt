@@ -344,3 +344,24 @@ fn from_main_sammelt_die_app_ein() {
     });
     assert!(msg.contains("keine App gestartet"), "{msg}");
 }
+
+/// Zusammenspiel mit `use_resource`: Das Ergebnis kommt aus einem Hintergrund-Thread über
+/// `velt_core::wake` – `wait_for` muss es abholen, ohne dass der Test echte Zeit schätzt.
+#[test]
+fn use_resource_ergebnis_kommt_im_test_an() {
+    let mut app = TestApp::new(move |_cx| {
+        let r = velt_ui::use_resource((), || {
+            std::thread::sleep(Duration::from_millis(30));
+            Ok::<u32, String>(42)
+        });
+        let label = match r.get() {
+            velt_ui::ResourceState::Ready(v) => format!("Wert: {v}"),
+            velt_ui::ResourceState::Error(e) => format!("Fehler: {e}"),
+            velt_ui::ResourceState::Loading(_) => "Lädt …".to_string(),
+        };
+        col().p(16.0).child(text(label))
+    });
+    app.assert_visible("Lädt …");
+    app.wait_for("Wert: 42");
+    app.assert_gone("Lädt …");
+}
