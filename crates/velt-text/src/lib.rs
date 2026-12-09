@@ -255,7 +255,7 @@ fn family_for_file(db: &fontdb::Database, file: &str) -> Option<String> {
         .and_then(|f| f.families.first().map(|(n, _)| n.clone()))
 }
 
-fn first_family(db: &fontdb::Database, files: &[&str], names: &[&str], fallback: &str) -> String {
+fn first_family(db: &fontdb::Database, files: &[&str], names: &[&str], generic: fontdb::Family) -> String {
     for f in files {
         if let Some(n) = family_for_file(db, f) {
             return n;
@@ -266,7 +266,17 @@ fn first_family(db: &fontdb::Database, files: &[&str], names: &[&str], fallback:
             return n.to_string();
         }
     }
-    fallback.to_string()
+    // Sonst die generische Familie der Datenbank, falls vorhanden (eigene Schriften, z. B. in Tests).
+    let g = db.family_name(&generic);
+    if db.faces().any(|f| f.families.iter().any(|(fam, _)| fam == g)) {
+        return g.to_string();
+    }
+    match generic {
+        fontdb::Family::Serif => "serif",
+        fontdb::Family::Monospace => "monospace",
+        _ => "sans-serif",
+    }
+    .to_string()
 }
 
 impl Default for TextSystem {
@@ -312,6 +322,13 @@ impl TextSystem {
         db
     }
 
+    /// Mit fertiger Schriftdatenbank und fester Sprache für den Schrift-Fallback (statt `LANG`) –
+    /// reproduzierbar, z. B. für UI-Tests: Datenbank einmal laden, je Test klonen.
+    pub fn with_db(db: fontdb::Database, locale: &str) -> Self {
+        let t = Instant::now();
+        Self::from_font_system(FontSystem::new_with_locale_and_db(locale.to_string(), db), t)
+    }
+
     /// Fallback-Schriften einmischen. Bestehende Font-IDs bleiben gültig → der
     /// Glyphen-Atlas bleibt warm; nur Text-Layouts werden mit vollem Fallback neu gesetzt.
     pub fn merge_fonts(&mut self, extra: fontdb::Database) -> usize {
@@ -342,14 +359,19 @@ impl TextSystem {
         let db = fonts.db();
         let full = db.len() > 32;
         let names = [
-            first_family(db, &["SFNS.ttf"], &["Segoe UI", "Inter", "Noto Sans", "DejaVu Sans"], "sans-serif"),
-            first_family(db, &["SFNSRounded.ttf"], &["Segoe UI", "Nunito", "Noto Sans"], "sans-serif"),
-            first_family(db, &["NewYork.ttf"], &["Georgia", "Noto Serif", "DejaVu Serif"], "serif"),
+            first_family(
+                db,
+                &["SFNS.ttf"],
+                &["Segoe UI", "Inter", "Noto Sans", "DejaVu Sans"],
+                fontdb::Family::SansSerif,
+            ),
+            first_family(db, &["SFNSRounded.ttf"], &["Segoe UI", "Nunito", "Noto Sans"], fontdb::Family::SansSerif),
+            first_family(db, &["NewYork.ttf"], &["Georgia", "Noto Serif", "DejaVu Serif"], fontdb::Family::Serif),
             first_family(
                 db,
                 &["SFNSMono.ttf"],
                 &["Menlo", "Cascadia Mono", "Consolas", "DejaVu Sans Mono"],
-                "monospace",
+                fontdb::Family::Monospace,
             ),
         ];
         Self {
