@@ -16,10 +16,11 @@ signal handles are `!Send` and slots retire before generation wrap.
 - [ ] 2. **Bug – fallback fonts can wait forever** (`lib.rs:864`): the worker sends the font database on a
   channel, but `about_to_wait` may already have polled and gone to sleep. Wake the event loop after the
   send; drop the receiver on disconnect.
-- [ ] 3. **Race – `refetch()` can accept a superseded result** (`crates/velt-ui/src/resource.rs:212`):
+- [x] 3. **Race – `refetch()` can accept a superseded result** (`crates/velt-ui/src/resource.rs:212`):
   `refetch` bumps `wanted`, but delivery before the next build compares against `started`; an old success
   in that gap becomes the new request's `Loading(Some(old))` and can persist after the new request fails.
   Compare the ticket with the current `wanted` at delivery.
+  **Done** in `afb3487`: delivery compares with the current `wanted` (test `crates/velt-ui/tests/resource.rs`).
 - [ ] 4. **Bug – a failed rebuild can invalidate the retained tree** (`crates/velt-ui/src/component.rs:344`,
   `crates/velt-ui/src/ui.rs:504`): two builds that panic before a mounted hook can dispose its signal
   while the last good tree still holds handlers reading it. Sweep hooks against the last committed build
