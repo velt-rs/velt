@@ -12,6 +12,9 @@
 //! umgebende Schlüssel (`with_key`). Wie bei React gilt: Hooks nicht in wechselnden
 //! Bedingungen aufrufen; in Schleifen über veränderliche Listen `with_key(id, || …)`
 //! benutzen. Zustand, der in einem Build nicht mehr abgefragt wird, wird freigegeben.
+//!
+//! Hooks: `use_state` (Signal), `use_memo` (abgeleiteter Wert), `use_resource` (Laden im
+//! Hintergrund, `resource.rs`), `use_id`; dazu `memo` für ganze Teilbäume.
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -72,6 +75,40 @@ fn next_key(site: u64) -> (u64, u64) {
     })
 }
 
+/// Gemeinsamer Unterbau der Hooks: den Slot unter `key` holen oder mit `init` anlegen (`init`
+/// läuft im Hook-Bereich: `Signal::new` darin ist richtig). `V` ist billig klonbar (Signal, Rc).
+/// Liefert den Wert und ob er gerade angelegt wurde.
+pub(crate) fn hook_slot<V: Clone + 'static>(
+    key: u64,
+    epoch: u64,
+    init: impl FnOnce() -> V,
+    dispose: fn(&dyn Any),
+) -> (V, bool) {
+    let existing = HOOKS.with(|h| {
+        let mut h = h.borrow_mut();
+        h.slots.get_mut(&key).and_then(|slot| {
+            slot.epoch = epoch;
+            slot.value.downcast_ref::<V>().cloned()
+        })
+    });
+    if let Some(v) = existing {
+        return (v, false);
+    }
+    let v = velt_core::signal::hook_scope(init);
+    let old = HOOKS.with(|h| h.borrow_mut().slots.insert(key, Slot { value: Box::new(v.clone()), dispose, epoch }));
+    if let Some(old) = old {
+        (old.dispose)(old.value.as_ref());
+    }
+    (v, true)
+}
+
+/// Schlüssel für einen Hook an der Aufrufstelle `loc` (inkl. `memo`-Buchführung).
+pub(crate) fn hook_key(loc: &'static Location<'static>) -> (u64, u64) {
+    let (key, epoch) = next_key(site_hash(loc));
+    record_hook_key(key);
+    (key, epoch)
+}
+
 fn record_hook_key(key: u64) {
     HOOKS.with(|h| {
         let mut h = h.borrow_mut();
@@ -106,30 +143,47 @@ fn touch_keys(keys: &[u64]) {
 /// Zustand einer Komponente. Liefert bei jedem Rebuild dasselbe Signal.
 #[track_caller]
 pub fn use_state<T: 'static>(init: impl FnOnce() -> T) -> Signal<T> {
-    let site = site_hash(Location::caller());
-    let (key, epoch) = next_key(site);
-    record_hook_key(key);
-    let existing = HOOKS.with(|h| {
-        let mut h = h.borrow_mut();
-        h.slots.get_mut(&key).and_then(|slot| {
-            slot.epoch = epoch;
-            slot.value.downcast_ref::<Signal<T>>().copied()
-        })
-    });
-    if let Some(s) = existing {
-        return s;
-    }
-    let s = Signal::new(init());
-    HOOKS.with(|h| {
-        let old = h.borrow_mut().slots.insert(key, Slot { value: Box::new(s), dispose: dispose_signal::<T>, epoch });
-        if let Some(old) = old {
-            (old.dispose)(old.value.as_ref());
-        }
-    });
-    if crate::devtools::enabled() {
+    let (key, epoch) = hook_key(Location::caller());
+    let (s, created) = hook_slot(key, epoch, || Signal::new(init()), dispose_signal::<T>);
+    if created && crate::devtools::enabled() {
         crate::devtools::state::note_hook::<T>(key, Location::caller(), state_count());
     }
     s
+}
+
+/// Gemerkter abgeleiteter Wert (wie `memo`, aber für Werte statt Teilbäume).
+struct Derived<T> {
+    deps: u64,
+    reads: Vec<(u32, u64)>,
+    value: T,
+}
+
+fn drop_slot(_: &dyn Any) {}
+
+/// Abgeleiteter Wert, der nur neu berechnet wird, wenn sich `deps` (Hash) oder ein in `compute`
+/// gelesenes Signal ändert – sonst kommt der gemerkte Wert (geklont) zurück. Für teure Ableitungen
+/// im View (filtern, sortieren, aggregieren); bei großen Werten `Rc<…>` zurückgeben.
+///
+/// Wie bei `memo` gilt: Werte von außerhalb, die kein Signal sind, gehören in `deps`; in
+/// `compute` keine Hooks aufrufen. Identität wie `use_state` (Aufrufstelle + Reihenfolge + `with_key`).
+#[track_caller]
+pub fn use_memo<D: Hash, T: Clone + 'static>(deps: D, compute: impl FnOnce() -> T) -> T {
+    let (key, epoch) = hook_key(Location::caller());
+    let deps = hash_of(&deps);
+    let (cell, _) = hook_slot(key, epoch, || Rc::new(RefCell::new(None::<Derived<T>>)), drop_slot);
+    if let Some(d) = cell.borrow().as_ref()
+        && d.deps == deps
+        && !velt_core::deps_changed(&d.reads)
+    {
+        // Umgebende `memo`s hängen an denselben Signals wie dieser Wert.
+        velt_core::record_deps(&d.reads);
+        return d.value.clone();
+    }
+    velt_core::begin_track();
+    let value = velt_core::signal::hook_scope(compute);
+    let reads = velt_core::end_track();
+    *cell.borrow_mut() = Some(Derived { deps, reads, value: value.clone() });
+    value
 }
 
 /// Gecachter Teilbaum innerhalb eines `memo(...)`-Blocks.
@@ -202,6 +256,8 @@ pub fn memo<K: Hash>(key: K, build: impl FnOnce() -> Element) -> Element {
         if hit {
             let hook_keys = rc.borrow().hook_keys.clone();
             touch_keys(&hook_keys);
+            // Ein umgebendes `memo` muss neu bauen, sobald dieses es müsste.
+            velt_core::record_deps(&rc.borrow().deps);
             return Element::new(Kind::Memo(rc));
         }
 
@@ -286,6 +342,7 @@ pub fn with_key<K: Hash, R>(key: K, f: impl FnOnce() -> R) -> R {
 
 /// Vor jedem Build: Zähler zurücksetzen, Zustand aus dem vorletzten Build einsammeln.
 pub(crate) fn begin_build() {
+    velt_core::signal::clear_tracking();
     let mut dead: Vec<Slot> = Vec::new();
     HOOKS.with(|h| {
         let mut h = h.borrow_mut();

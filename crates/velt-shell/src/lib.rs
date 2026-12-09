@@ -44,6 +44,8 @@ mod perf;
 pub mod secrets;
 #[cfg(feature = "updater")]
 pub mod updater;
+#[cfg(test)]
+mod wake_tests;
 
 #[cfg(feature = "updater")]
 pub use updater::{
@@ -60,13 +62,20 @@ enum UserEvent {
 
 static PROXY: OnceLock<Mutex<Option<EventLoopProxy<UserEvent>>>> = OnceLock::new();
 
-/// Weckt den UI-Event-Loop aus beliebigen Hintergrund-Threads (z. B. nach Async-Download/Stream).
+/// Weckt den UI-Thread aus beliebigen Threads und lässt die View neu bauen (z. B. nach einem
+/// Download in `cloud::spawn_bg`). Wirkt im Fenster (Event-Loop-Proxy) wie headless: Scripts und
+/// der Headless-Server holen den Weckruf im nächsten Frame ab. Vor `App::run` ohne Wirkung.
 pub fn wake_ui() {
+    velt_core::wake::wake_main();
+}
+
+/// Fenster: Weckrufe für den UI-Thread kommen als `UserEvent::Wake` in der Event-Loop an.
+fn send_user_event(event: UserEvent) {
     if let Some(m) = PROXY.get()
         && let Ok(g) = m.lock()
         && let Some(p) = g.as_ref()
     {
-        let _ = p.send_event(UserEvent::Wake);
+        let _ = p.send_event(event);
     }
 }
 
@@ -197,6 +206,8 @@ impl App {
                 t_mark = now;
             }
         };
+        // Dieser Thread ist der UI-Thread: Ziel von `wake_ui()` (Fenster und headless).
+        velt_core::wake::set_main_thread();
         let explicit_theme = self.theme.is_some();
         if let Some(t) = self.theme {
             velt_ui::set_theme_instant(t);
@@ -258,6 +269,7 @@ impl App {
         if let Ok(mut g) = slot.lock() {
             *g = Some(proxy);
         }
+        velt_core::wake::set_notify(Some(Arc::new(|| send_user_event(UserEvent::Wake))));
         devtools::start_windowed(&self.title);
         // Hot-Patching (`velt dev`) nur in Debug-Builds – ausgelieferte Apps lassen sich so nicht umbiegen.
         if cfg!(debug_assertions)
@@ -962,9 +974,12 @@ impl ApplicationHandler<UserEvent> for Runner {
         if matches!(event, UserEvent::Devtools) {
             return; // about_to_wait führt den Auftrag aus
         }
-        velt_core::mark_dirty();
-        if let Some(w) = &self.window {
-            w.request_redraw();
+        // Weckruf (`wake_ui`, Hintergrund-Ergebnis): übernehmen; gezeichnet wird, wenn sich etwas tat.
+        if let (Some(ui), Some(w)) = (&mut self.ui, &self.window) {
+            ui.run_pending();
+            if ui.needs_frame() {
+                w.request_redraw();
+            }
         }
     }
 
@@ -1157,6 +1172,9 @@ impl ApplicationHandler<UserEvent> for Runner {
         }
         let devtools_wake = devtools::pump_windowed(self, el);
         let (Some(ui), Some(window)) = (&mut self.ui, &self.window) else { return };
+        // Timer, Weckrufe und Hintergrund-Ergebnisse unabhängig vom Zeichnen: ein verdecktes Fenster
+        // bekommt evtl. kein RedrawRequested, der Zustand läuft trotzdem weiter.
+        ui.run_pending();
         for a in ui.take_actions() {
             match a {
                 WindowAction::Drag => {

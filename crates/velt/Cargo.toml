@@ -36,3 +36,7 @@ velt-ui.workspace = true
 velt-kit = { workspace = true, optional = true }
 velt-shell.workspace = true
 velt-update = { path = "../velt-update", version = "0.1.0", optional = true }
+
+[dev-dependencies]
+# Guide-Beispiel: async-Bibliothek in use_resource blockierend ausführen.
+pollster.workspace = true

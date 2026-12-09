@@ -11,10 +11,10 @@ item pages of the API reference; the chapters linked per group explain how the p
 |---|---|
 | `App` | the application: `App::new(view).title(..).size(w, h).min_size(w, h).locale(..).run()` |
 | `Cx` | context passed to the view: `viewport()`, `window()`, `time()`, `theme()`, `stats()` |
-| `wake_ui()` | wake the UI thread and rebuild; callable from any thread |
+| `wake_ui()` | wake the UI thread and rebuild; callable from any thread, windowed and headless |
 | `request_rebuild()` | rebuild the view on the next frame |
 | `request_frame()` | repaint the next frame without rebuilding |
-| `set_timeout(after, f)` | run `f` once on the UI thread after a delay (does not rebuild by itself) |
+| `set_timeout(after, f)` | run `f` once on the UI thread after a delay; a signal changed in `f` rebuilds on time, also when idle |
 | `window_metrics()` | current `WindowMetrics` |
 | `WindowMetrics` | safe area, title bar height, traffic-light rect, fullscreen, focus, system dark/accent, refresh rate, reduce motion |
 | `window_action(a)` | ask the window to drag, maximize, enter fullscreen, minimize or close |
@@ -31,8 +31,12 @@ item pages of the API reference; the chapters linked per group explain how the p
 
 | Item | Description |
 |---|---|
-| `Signal<T>` | `Copy` handle to reactive state: `get`, `with`, `set`, `update`, `set_if_changed`, `toggle`, `dispose` |
+| `Signal<T>` | `Copy` handle to reactive state: `get`, `with`, `try_get`, `try_with`, `set`, `update`, `set_if_changed`, `toggle`, `dispose` |
 | `use_state(init)` | component-local signal, identified by call site |
+| `use_memo(deps, compute)` | cached derived value; recomputed only when `deps` or a signal read inside changes |
+| `use_resource(key, work)` | run blocking `work` on a background thread; reruns when `key` changes |
+| `Resource<T, E>` | result of `use_resource`: `get`, `with`, `value`, `is_loading`, `refetch` |
+| `ResourceState<T, E>` | `Loading(previous value)`, `Ready(value)`, `Error(error)` |
 | `with_key(key, f)` | run hooks in `f` under a stable key (lists, conditionals) |
 | `memo(key, build)` | cache a subtree until the key or a signal read inside changes |
 | `use_id()` | stable `u64` id per call site (for your own state maps) |

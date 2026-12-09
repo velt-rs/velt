@@ -449,7 +449,10 @@ impl Element {
         f(self)
     }
 
-    /// Stabiler Schlüssel (für Listen, Umordnen, Layout-Animationen, Komponenten-Zustand).
+    /// Stabiler Schlüssel für die Identität des *Elements*: Federn, Erscheinen, Layout-Animation,
+    /// Fokus, Textcursor und Scroll-Position folgen ihm beim Umordnen. Hook-Zustand (`use_state`,
+    /// `use_memo`, `use_resource`, `memo`) folgt ihm nicht – die Hooks laufen, bevor `.key` gesetzt
+    /// wird. Dafür die Zeile in `with_key(id, || …)` bauen; für zustandsbehaftete Listen beides.
     pub fn key(mut self, k: impl Hash) -> Self {
         self.key = Some(hash_of(&k));
         self

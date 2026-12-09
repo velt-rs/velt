@@ -7,8 +7,10 @@
 //! - **One builder API.** `col()`, `row()`, `text()`, `button_primary()` … all return an
 //!   [`Element`](prelude::Element). Chain methods (`.p(16.0).gap(8.0)`) or Tailwind classes
 //!   (`.tw("p-4 gap-2 rounded-lg bg-card")`) to style it.
-//! - **Signals instead of callbacks soup.** [`Signal<T>`](prelude::Signal) is a 4-byte `Copy`
+//! - **Signals instead of callbacks soup.** [`Signal<T>`](prelude::Signal) is an 8-byte `Copy`
 //!   handle: move it into any click handler, change it, and the view is rebuilt in the next frame.
+//!   Hooks keep the rest next to the UI that uses it: `use_state` for local state, `use_memo`
+//!   for expensive derived values, `use_resource` to load data on a background thread.
 //! - **shadcn/ui look out of the box.** 60+ widgets, the component kit (toasts, menus, combobox,
 //!   date picker, sheets …), design tokens in OKLCH and an animated light/dark mode.
 //! - **Made to be driven by AI agents.** Every Velt app can render itself headless, click through
@@ -54,9 +56,9 @@
 //! | [Quickstart](guide::quickstart) | Install, create a project, run, screenshot |
 //! | [Mental model](guide::mental_model) | View function → element tree → layout → GPU scene; what triggers rebuilds |
 //! | [Layout and styling](guide::layout_and_styling) | Stacks, sizing, spacing, the full `.tw()` table |
-//! | [Components](guide::components) | Own components, `use_state`, keys, `memo` |
+//! | [Components](guide::components) | Own components, hooks, keys, `memo` |
 //! | [Widgets catalog](guide::widgets_catalog) | Every built-in widget and kit component |
-//! | [State and data](guide::state_and_data) | Signals, derived values, background work, timers |
+//! | [State and data](guide::state_and_data) | Signals, `use_memo`, `use_resource`, background work, timers |
 //! | [Routing, forms, i18n](guide::routing_forms_i18n) | `Router`, `use_form`, translations |
 //! | [Theming and motion](guide::theming_and_motion) | Themes, dark mode, springs, enter animations |
 //! | [Text input and accessibility](guide::text_input_and_accessibility) | Inputs, focus, keys, screen readers |
@@ -135,12 +137,12 @@ pub mod prelude {
     pub use velt_ui::{
         Align, Anchor, Background, BaseColor, CanvasCx, ControlsSide, Cursor, Cx, Direction, DragPhase, Effect,
         Element, Enter, EventCx, FrameStats, HAIRLINE, Icon, ImageFit, IntoText, Justify, Key, KeyEvent, Length,
-        Modifiers, Placement, Shadow, Theme, ThemeMode, Visual, WindowAction, WindowMetrics, anchored_portal,
-        base_color, canvas, col, div, grid, icon, image_rgba, is_dark, memo, palette, point_portal, portal,
-        request_frame, request_rebuild, row, scroll, set_base_color, set_dark, set_system_dark, set_theme,
+        Modifiers, Placement, Resource, ResourceState, Shadow, Theme, ThemeMode, Visual, WindowAction, WindowMetrics,
+        anchored_portal, base_color, canvas, col, div, grid, icon, image_rgba, is_dark, memo, palette, point_portal,
+        portal, request_frame, request_rebuild, row, scroll, set_base_color, set_dark, set_system_dark, set_theme,
         set_theme_instant, set_theme_mode, set_theme_recipe, set_timeout, sides, spacer, stack, target_theme, text,
-        theme, theme_mode, toggle_inspector, use_id, use_state, viewport_portal, virtual_list, watch_theme_file,
-        window_action, window_metrics, with_key,
+        theme, theme_mode, toggle_inspector, use_id, use_memo, use_resource, use_state, viewport_portal, virtual_list,
+        watch_theme_file, window_action, window_metrics, with_key,
     };
     pub use velt_ui::{
         Form, Router, Rule, form_valid, format_number, locale, set_locale, tr, tr_n, use_form, validate,

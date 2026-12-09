@@ -124,7 +124,8 @@ pub fn toggle_inspector() {
     request_frame();
 }
 
-/// Funktion nach `after` auf dem UI-Thread ausführen.
+/// Funktion nach `after` auf dem UI-Thread ausführen. Ändert sie ein Signal, baut der nächste Frame
+/// neu; die Shell wacht zur Fälligkeit auf (Fenster und headless), auch ohne Eingabe.
 pub fn set_timeout(after: Duration, f: impl FnOnce() + 'static) {
     TIMERS.with(|t| t.borrow_mut().push((Instant::now() + after, Box::new(f))));
 }
@@ -155,6 +156,15 @@ thread_local! {
 
 static PANIC_HOOK: std::sync::Once = std::sync::Once::new();
 static LAST_PANIC_AT: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Diagnosen aus `velt-core` (Signal nach `dispose` gesetzt, `Signal::new` im View) ins Log.
+fn signal_diagnostic(level: velt_core::signal::Diag, msg: &str) {
+    let level = match level {
+        velt_core::signal::Diag::Debug => crate::devtools::Level::Debug,
+        velt_core::signal::Diag::Warn => crate::devtools::Level::Warn,
+    };
+    crate::devtools::log::log(level, "state", msg);
+}
 
 fn install_panic_hook() {
     PANIC_HOOK.call_once(|| {
@@ -311,6 +321,7 @@ pub struct Ui {
 impl Ui {
     pub fn new(text: TextSystem) -> Self {
         install_panic_hook();
+        velt_core::signal::set_diagnostics(Some(signal_diagnostic));
         let mut stats = FrameStats { fonts: text.font_count() as u32, font_ms: text.load_ms, ..Default::default() };
         stats.idle = true;
         Self {
@@ -399,6 +410,7 @@ impl Ui {
             || self.animating
             || self.root.is_none()
             || velt_core::is_dirty()
+            || velt_core::wake::rebuild_pending()
             || velt_core::hot::generation() != self.hot_gen
             || WANT_FRAME.with(|w| w.get())
             || ACTIONS.with(|a| !a.borrow().is_empty())
@@ -411,6 +423,15 @@ impl Ui {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
         }
+    }
+
+    /// Was außerhalb von Ereignissen ansteht, jetzt erledigen: Weckrufe aus anderen Threads
+    /// (`wake_ui`), angekommene Hintergrund-Ergebnisse (`use_resource`) und fällige Timer. Die
+    /// Shell ruft das vor dem Schlafengehen – so ändert sich Zustand auch, wenn gerade nicht
+    /// gezeichnet wird (verdecktes Fenster). Was sich ändert, macht [`Self::needs_frame`] wahr;
+    /// [`Self::frame`] erledigt dasselbe noch einmal zu Beginn.
+    pub fn run_pending(&mut self) {
+        self.pump(Instant::now());
     }
 
     pub fn cursor(&self) -> Cursor {
@@ -459,7 +480,7 @@ impl Ui {
         if TOGGLE_INSPECTOR.with(|t| t.replace(false)) {
             self.inspector = !self.inspector;
         }
-        self.run_timers(now);
+        self.pump(now);
 
         let theme_wake = theme::poll_theme_file(now);
         let theme_anim = theme::step_theme(dt);
@@ -478,7 +499,7 @@ impl Ui {
             WINDOW_METRICS.with(|w| w.set(self.window));
             let mut cx = Cx { stats: &self.stats, viewport: self.viewport, window: self.window, time };
             // Eine panische View lässt den letzten guten Baum stehen – die App läuft weiter.
-            if let Some(mut el) = guard("View", || view(&mut cx)) {
+            if let Some(mut el) = guard("View", || velt_core::signal::build_scope(|| view(&mut cx))) {
                 resolve_text(&mut el, &TextProps::default());
                 // Unveränderte Teilbäume behalten ihre Messungen – das Layout misst nur Geändertes.
                 if let Some(mut old) = self.root.take() {
@@ -813,13 +834,21 @@ impl Ui {
         self.history.push_back(cpu);
     }
 
-    fn run_timers(&mut self, now: Instant) {
-        let due: Vec<Timer> = TIMERS.with(|t| {
-            let mut t = t.borrow_mut();
-            let (due, rest): (Vec<_>, Vec<_>) = t.drain(..).partition(|(at, _)| *at <= now);
-            *t = rest;
-            due
+    /// Weckrufe übernehmen, Hintergrund-Ergebnisse ausliefern, fällige Timer ausführen.
+    fn pump(&mut self, now: Instant) {
+        if velt_core::wake::take_rebuild() {
+            velt_core::mark_dirty();
+        }
+        velt_core::wake::deliver_pending(|then| {
+            guard("Hintergrund-Ergebnis", then);
         });
+        self.run_timers(now);
+    }
+
+    fn run_timers(&mut self, now: Instant) {
+        // Nur fällige Timer herausnehmen: ohne fälligen Timer wird nichts umkopiert oder alloziert.
+        let mut due: Vec<Timer> = TIMERS.with(|t| t.borrow_mut().extract_if(.., |(at, _)| *at <= now).collect());
+        due.sort_by_key(|(at, _)| *at);
         for (_, f) in due {
             guard("Timer", f);
         }

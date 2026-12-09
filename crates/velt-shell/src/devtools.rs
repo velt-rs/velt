@@ -130,15 +130,10 @@ impl Live {
         }
     }
 
-    /// Headless: auf den nächsten Auftrag warten, höchstens bis `until`.
+    /// Headless: warten bis `until` – oder bis ein Auftrag kommt (der Annahme-Thread weckt den
+    /// UI-Thread) bzw. `wake_ui()`/ein Hintergrund-Ergebnis neu bauen lässt. `pump` holt die Aufträge.
     pub fn wait(&mut self, until: Instant) {
-        let now = Instant::now();
-        if until <= now {
-            return;
-        }
-        if let Ok(job) = self.jobs.recv_timeout(until - now) {
-            self.queue.push_back((job, None));
-        }
+        velt_core::wake::park_until(until);
     }
 }
 
@@ -408,9 +403,11 @@ pub(crate) fn start_windowed(title: &str) {
     }
 }
 
-/// Headless-Server: Endpunkt ohne Fenster (die Schleife in `headless.rs` wartet selbst).
+/// Headless-Server: Endpunkt ohne Fenster (die Schleife in `headless.rs` wartet in [`Live::wait`];
+/// ein neuer Auftrag weckt sie über den Waker des UI-Threads).
 pub(crate) fn start_headless(title: &str) -> Result<Live, String> {
-    let live = Live::start(title, true, Arc::new(|| {}))?;
+    let waker = velt_core::wake::current();
+    let live = Live::start(title, true, Arc::new(move || waker.notify()))?;
     announce(&live, true);
     Ok(live)
 }

@@ -1,6 +1,6 @@
 # Components
 
-> A component is a plain function that returns an `Element`. Give it parameters for data, signals for two-way binding, closures for events, `use_state` for local state — and keys when it appears in a list.
+> A component is a plain function that returns an `Element`. Give it parameters for data, signals for two-way binding, closures for events, hooks (`use_state`, `use_memo`, `use_resource`) for local state — and keys when it appears in a list.
 
 ## A function is a component
 
@@ -126,7 +126,11 @@ Rules that follow from this (the same as React hooks):
   (`child_if(false, ..)`, another page) loses its state. Keep state that must survive in a
   signal owned by a parent or in `main()`, or keep the component built and use
   `.hidden(true)`.
-- `use_form()` and `use_id()` follow the same rules.
+- `use_memo()`, `use_resource()`, `use_form()` and `use_id()` follow the same rules.
+
+Other hooks: `use_memo(deps, || ..)` caches an expensive derived value, `use_resource(key, ..)`
+loads data on a background thread with loading and error states — both in
+[State and data](crate::guide::state_and_data).
 
 ## Lists: `with_key` and `.key`
 
@@ -167,7 +171,7 @@ Two different keys, two jobs:
 
 | | Keys | Use for |
 |---|---|---|
-| `with_key(k, \|\| ..)` | hook state (`use_state`, `use_form`, `memo`) inside the closure | per-item component state |
+| `with_key(k, \|\| ..)` | hook state (`use_state`, `use_memo`, `use_resource`, `use_form`, `memo`) inside the closure | per-item component state |
 | `.key(k)` on an element | element identity: springs, enter animations, layout animation, focus, text cursor, scroll offset | list rows that move, appear or disappear |
 
 Use both for dynamic lists of stateful rows.

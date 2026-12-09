@@ -1,0 +1,287 @@
+//! Den UI-Thread aus anderen Threads wecken – und Ergebnisse dorthin zustellen.
+//!
+//! Signals sind thread-lokal; ein Hintergrund-Thread darf sie nicht anfassen. Stattdessen:
+//!
+//! - [`UiWaker::wake`] (in der App: `wake_ui()`) meldet „neu bauen“ und weckt den UI-Thread –
+//!   im Fenster über den Event-Loop-Proxy der Shell ([`set_notify`]), headless über
+//!   [`park_until`], in Tests holt der nächste Frame den Wunsch ab ([`take_rebuild`]).
+//! - [`deferred`] legt auf dem UI-Thread eine Fortsetzung an; ein anderer Thread stellt ihr mit
+//!   [`Deliver::send`] einen Wert zu. Die UI führt sie vor dem nächsten Build aus
+//!   ([`deliver_pending`]) – das Ergebnis ist also schon im ersten neuen Build sichtbar.
+//!
+//! Jeder UI-Thread hat seinen eigenen Waker (parallele Tests stören sich nicht); `wake_ui()` ohne
+//! Kontext trifft den Thread, den die Shell mit [`set_main_thread`] angemeldet hat.
+
+use std::any::Any;
+use std::cell::{Cell, RefCell};
+use std::marker::PhantomData;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
+
+use crate::hash::FxHashMap;
+
+type Payload = Box<dyn Any + Send>;
+type Notify = Arc<dyn Fn() + Send + Sync>;
+type Then = Box<dyn FnOnce(Payload)>;
+
+struct Shared {
+    /// „Neu bauen“ wurde gewünscht (`wake_ui`, ein Ergebnis kam an).
+    rebuild: AtomicBool,
+    /// Zugestellte Werte: (Ticket, Wert – `None` = Ticket verfällt ungenutzt).
+    mail: Mutex<Vec<(u64, Option<Payload>)>>,
+    has_mail: AtomicBool,
+    /// Weck-Marke für [`park_until`].
+    token: Mutex<bool>,
+    cv: Condvar,
+    /// Zusätzlicher Weckweg (Fenster: Event-Loop-Proxy).
+    notify: Mutex<Option<Notify>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Weckt einen UI-Thread. Klonbar und aus jedem Thread nutzbar.
+#[derive(Clone)]
+pub struct UiWaker(Arc<Shared>);
+
+impl UiWaker {
+    /// Neu bauen lassen und den UI-Thread wecken.
+    pub fn wake(&self) {
+        self.0.rebuild.store(true, Ordering::Release);
+        self.notify();
+    }
+
+    /// Nur wecken, ohne Neuaufbau (z. B. weil ein Devtools-Auftrag wartet).
+    pub fn notify(&self) {
+        *lock(&self.0.token) = true;
+        self.0.cv.notify_all();
+        let hook = lock(&self.0.notify).clone();
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
+
+    fn post(&self, ticket: u64, value: Option<Payload>) {
+        let wake = value.is_some();
+        lock(&self.0.mail).push((ticket, value));
+        self.0.has_mail.store(true, Ordering::Release);
+        if wake {
+            self.wake();
+        }
+    }
+}
+
+struct Local {
+    waker: UiWaker,
+    pending: RefCell<FxHashMap<u64, Then>>,
+    next: Cell<u64>,
+}
+
+thread_local! {
+    static LOCAL: Local = Local {
+        waker: UiWaker(Arc::new(Shared {
+            rebuild: AtomicBool::new(false),
+            mail: Mutex::new(Vec::new()),
+            has_mail: AtomicBool::new(false),
+            token: Mutex::new(false),
+            cv: Condvar::new(),
+            notify: Mutex::new(None),
+        })),
+        pending: RefCell::new(FxHashMap::default()),
+        next: Cell::new(0),
+    };
+}
+
+static MAIN: Mutex<Option<UiWaker>> = Mutex::new(None);
+
+/// Waker des aktuellen Threads – auf dem UI-Thread holen, in andere Threads mitnehmen.
+pub fn current() -> UiWaker {
+    LOCAL.with(|l| l.waker.clone())
+}
+
+/// Shell: Der aktuelle Thread ist der UI-Thread der App – Ziel von [`wake_main`] (`wake_ui()`).
+pub fn set_main_thread() {
+    *lock(&MAIN) = Some(current());
+}
+
+/// Aus jedem Thread: den UI-Thread der App neu bauen lassen (ohne angemeldete App: nichts).
+pub fn wake_main() {
+    let main = lock(&MAIN).clone();
+    if let Some(w) = main {
+        w.wake();
+    }
+}
+
+/// Shell: zusätzlicher Weckweg für den UI-Thread dieses Threads (Fenster: Event-Loop-Proxy).
+pub fn set_notify(hook: Option<Notify>) {
+    LOCAL.with(|l| *lock(&l.waker.0.notify) = hook);
+}
+
+/// UI-Thread: Wunsch „neu bauen“ abholen (und zurücksetzen).
+pub fn take_rebuild() -> bool {
+    LOCAL.with(|l| l.waker.0.rebuild.swap(false, Ordering::AcqRel))
+}
+
+/// UI-Thread: Liegt ein Wunsch „neu bauen“ vor? (Ohne ihn abzuholen.)
+pub fn rebuild_pending() -> bool {
+    LOCAL.with(|l| l.waker.0.rebuild.load(Ordering::Acquire))
+}
+
+/// UI-Thread: schlafen bis `until` – oder bis jemand diesen Thread weckt ([`UiWaker::wake`],
+/// [`UiWaker::notify`]). Ein Weckruf, der vor dem Aufruf kam, geht nicht verloren.
+pub fn park_until(until: Instant) {
+    let shared = LOCAL.with(|l| l.waker.0.clone());
+    let mut token = lock(&shared.token);
+    while !*token {
+        let now = Instant::now();
+        if now >= until {
+            break;
+        }
+        token = shared.cv.wait_timeout(token, until - now).unwrap_or_else(PoisonError::into_inner).0;
+    }
+    *token = false;
+}
+
+/// Ticket für einen Wert, den ein anderer Thread dem UI-Thread zustellt ([`deferred`]).
+/// Verfällt es ungenutzt (Thread endet ohne `send`), wird die Fortsetzung verworfen.
+pub struct Deliver<T> {
+    ticket: u64,
+    waker: UiWaker,
+    sent: bool,
+    _value: PhantomData<fn(T)>,
+}
+
+impl<T: Send + 'static> Deliver<T> {
+    /// Wert zustellen (aus jedem Thread) und den UI-Thread neu bauen lassen.
+    pub fn send(mut self, value: T) {
+        self.sent = true;
+        self.waker.post(self.ticket, Some(Box::new(value)));
+    }
+}
+
+impl<T> Drop for Deliver<T> {
+    fn drop(&mut self) {
+        if !self.sent {
+            self.waker.post(self.ticket, None);
+        }
+    }
+}
+
+/// UI-Thread: Fortsetzung `then` anlegen. Ein anderer Thread stellt ihr mit [`Deliver::send`] den
+/// Wert zu; `then` läuft danach auf diesem Thread, vor dem nächsten Build.
+pub fn deferred<T: Send + 'static>(then: impl FnOnce(T) + 'static) -> Deliver<T> {
+    LOCAL.with(|l| {
+        let ticket = l.next.get() + 1;
+        l.next.set(ticket);
+        let then: Then = Box::new(move |value: Payload| {
+            if let Ok(v) = value.downcast::<T>() {
+                then(*v);
+            }
+        });
+        l.pending.borrow_mut().insert(ticket, then);
+        Deliver { ticket, waker: l.waker.clone(), sent: false, _value: PhantomData }
+    })
+}
+
+/// UI-Thread: angekommene Werte an ihre Fortsetzungen geben. `run` führt jede aus (velt-ui fängt
+/// darin Panics ab). Liefert, wie viele ausgeführt wurden. Ohne Post: keine Allokation.
+pub fn deliver_pending(mut run: impl FnMut(Box<dyn FnOnce()>)) -> usize {
+    let mail = LOCAL.with(|l| {
+        if l.waker.0.has_mail.swap(false, Ordering::AcqRel) {
+            std::mem::take(&mut *lock(&l.waker.0.mail))
+        } else {
+            Vec::new()
+        }
+    });
+    let mut done = 0;
+    for (ticket, value) in mail {
+        let then = LOCAL.with(|l| l.pending.borrow_mut().remove(&ticket));
+        if let (Some(then), Some(value)) = (then, value) {
+            run(Box::new(move || then(value)));
+            done += 1;
+        }
+    }
+    done
+}
+
+/// UI-Thread: Anzahl angelegter, noch nicht zugestellter Fortsetzungen (Tests, Inspector).
+pub fn pending_count() -> usize {
+    LOCAL.with(|l| l.pending.borrow().len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn run_all() -> usize {
+        deliver_pending(|f| f())
+    }
+
+    #[test]
+    fn value_from_another_thread_reaches_the_ui_thread() {
+        let got = std::rc::Rc::new(Cell::new(0));
+        let g = got.clone();
+        let ticket = deferred(move |v: u32| g.set(v));
+        assert!(!rebuild_pending());
+        std::thread::spawn(move || ticket.send(42)).join().expect("Thread");
+        assert!(rebuild_pending(), "Zustellen weckt den UI-Thread");
+        assert!(take_rebuild());
+        assert!(!take_rebuild(), "Wunsch wird einmal abgeholt");
+        assert_eq!(run_all(), 1);
+        assert_eq!(got.get(), 42);
+        assert_eq!(run_all(), 0);
+        assert_eq!(pending_count(), 0);
+    }
+
+    #[test]
+    fn dropped_ticket_discards_the_continuation() {
+        let ticket = deferred(|_: String| panic!("darf nie laufen"));
+        assert_eq!(pending_count(), 1);
+        std::thread::spawn(move || drop(ticket)).join().expect("Thread");
+        assert!(!rebuild_pending(), "verfallenes Ticket baut nichts neu");
+        assert_eq!(run_all(), 0);
+        assert_eq!(pending_count(), 0);
+    }
+
+    #[test]
+    fn park_returns_early_on_wake_and_keeps_early_wakes() {
+        let waker = current();
+        let t0 = Instant::now();
+        let w = waker.clone();
+        let th = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            w.wake();
+        });
+        park_until(t0 + Duration::from_secs(30));
+        assert!(t0.elapsed() < Duration::from_secs(20), "Weckruf beendet das Warten");
+        th.join().expect("Thread");
+        assert!(take_rebuild());
+        // Ein Weckruf vor dem Warten geht nicht verloren.
+        waker.notify();
+        let t1 = Instant::now();
+        park_until(t1 + Duration::from_secs(30));
+        assert!(t1.elapsed() < Duration::from_secs(20));
+        assert!(!take_rebuild(), "notify allein baut nicht neu");
+        // Ohne Weckruf: höchstens bis zur Frist.
+        let t2 = Instant::now();
+        park_until(t2 + Duration::from_millis(15));
+        assert!(t2.elapsed() >= Duration::from_millis(15));
+    }
+
+    #[test]
+    fn notify_hook_runs_on_wake() {
+        let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let h = hits.clone();
+        set_notify(Some(Arc::new(move || {
+            h.fetch_add(1, Ordering::SeqCst);
+        })));
+        let w = current();
+        std::thread::spawn(move || w.wake()).join().expect("Thread");
+        set_notify(None);
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        assert!(take_rebuild());
+    }
+}
