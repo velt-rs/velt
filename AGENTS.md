@@ -82,8 +82,9 @@ checks the workspace with exactly that version). Without GPU or display (contain
 agents): `bash scripts/cloud-setup.sh` or the dev image, see `docs/ai/cloud-agents.md`.
 
 The CLI also ships for Windows and Linux: `scripts/release-cross-clippy.sh` runs clippy for
-`velt-cli` on `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu` from any host (stand-ins
-replace the target C compiler that `qbsdiff`'s C code would need; details in `docs/release.md`).
+`velt-cli`, `velt-update` and `velt-build` (with their tests) on `x86_64-pc-windows-msvc` and
+`x86_64-unknown-linux-gnu` from any host (stand-ins replace the target C compiler that `qbsdiff`'s
+C code would need; details in `docs/release.md`).
 
 Workflows (`.github/workflows/*.yml`) are linted with actionlint:
 `docker run --rm -v "$PWD:/repo:ro" --workdir /repo rhysd/actionlint:latest`.

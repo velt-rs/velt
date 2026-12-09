@@ -93,7 +93,7 @@ weglassen, `--install-only` hört nach `velt new` auf (gut für `--no-rust`).
 ### Lokal: die CLI für Windows und Linux prüfen
 
 ```sh
-scripts/release-cross-clippy.sh     # cargo clippy -p velt-cli für x86_64-pc-windows-msvc und x86_64-unknown-linux-gnu
+scripts/release-cross-clippy.sh     # cargo clippy -p velt-cli -p velt-update -p velt-build für x86_64-pc-windows-msvc und x86_64-unknown-linux-gnu
 ```
 
 `velt-update` bringt über `qbsdiff` C-Code mit (`cdivsufsort`), dessen Build-Skript einen
@@ -186,7 +186,7 @@ $env:VELT_INSTALL_BASE = 'http://<rechner>:8000'; irm http://<rechner>:8000/inst
 | `scripts/release.sh` | `check`, Version setzen + Tag, `notes`, `crates`, `publish` |
 | `scripts/release-package.sh` | Archive `velt-<ziel>.tar.gz`/`.zip` und `SHA256SUMS` (CI und Probe) |
 | `scripts/release-rehearsal.sh` | lokale Generalprobe |
-| `scripts/release-cross-clippy.sh` | Clippy der CLI für Windows und Linux von einem Mac aus |
+| `scripts/release-cross-clippy.sh` | Clippy der CLI, von velt-update und velt-build für Windows und Linux von einem Mac aus |
 | `.github/workflows/release.yml` | der Release-Ablauf |
 | `crates/velt-cli/Cargo.toml` | `[package.metadata.binstall]` – `cargo binstall velt-cli` nimmt dieselben Archive |
 | `CHANGELOG.md` | Keep a Changelog; der Abschnitt der Version wird zum Release-Text |
