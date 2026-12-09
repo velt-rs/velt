@@ -1,4 +1,7 @@
-# Velt
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/readme-header-dark.svg">
+  <img alt="Velt: GPU-native desktop UI in pure Rust" src="brand/readme-header-light.svg" width="880">
+</picture>
 
 **GPU-native Desktop-UI in reinem Rust.** Kein WebView, kein JavaScript, kein Electron –
 eigener Renderer, eigenes Layout, eigene Animations-Engine. Gebaut als schnellere, schlankere
