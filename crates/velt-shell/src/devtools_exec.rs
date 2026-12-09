@@ -40,7 +40,7 @@ pub(crate) trait Host {
 /// Fehler eines Befehls – mit maschinenlesbarem Code und einem Hinweis für den nächsten Versuch.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct CmdError {
-    /// `bad_request`, `not_found`, `occluded`, `timeout`, `failed`, `unsupported`, `unauthorized`
+    /// `bad_request`, `not_found`, `occluded`, `timeout`, `failed`, `unauthorized`
     pub code: &'static str,
     pub message: String,
     pub hint: Option<String>,
@@ -1819,5 +1819,106 @@ mod tests {
         assert_eq!(c, vec![255, 255, 255, 255, 255, 255, 255, 255]);
         let png = encode_png(&px, 2, 2).unwrap();
         assert_eq!(&png[1..4], b"PNG");
+    }
+
+    /// Ohne GPU: Baum, Layout und Ereignisse laufen echt, nur Bildschirmfotos fehlen.
+    struct TestHost {
+        ui: Ui,
+        view: crate::View,
+        scene: velt_render::Scene,
+        atlas: velt_render::GlyphAtlas,
+    }
+
+    impl Host for TestHost {
+        fn ui(&mut self) -> &mut Ui {
+            &mut self.ui
+        }
+
+        fn frame(&mut self) {
+            self.ui.frame(&mut *self.view, &mut self.scene, &mut self.atlas);
+        }
+
+        fn tick(&mut self) {
+            self.frame();
+        }
+
+        fn capture(&mut self) -> Result<(u32, u32, Vec<u8>), String> {
+            Err("keine GPU im Test".into())
+        }
+
+        fn resize(&mut self, w: f32, h: f32) {
+            self.ui.set_viewport(Size::new(w, h), 1.0);
+        }
+
+        fn title(&self) -> String {
+            "Test".into()
+        }
+
+        fn quit(&mut self) {}
+
+        fn headless(&self) -> bool {
+            true
+        }
+    }
+
+    /// Live-Befehl bis zum Ergebnis treiben (offscreen: Frames ohne echte Wartezeit).
+    fn drive(host: &mut TestHost, cmd: Command) -> Result<Json, CmdError> {
+        let mut exec = Exec::new(cmd, true);
+        loop {
+            if let Poll::Ready(r) = exec.poll(host) {
+                return r;
+            }
+        }
+    }
+
+    #[test]
+    fn live_click_reports_handler_panic_with_element_path() {
+        use velt_core::Signal;
+        use velt_ui::widgets::button_primary;
+        use velt_ui::{Cx, col};
+
+        devtools::set_capture(true);
+        let mut ui = Ui::new(velt_text::TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 60.0);
+        ui.set_viewport(Size::new(640.0, 480.0), 1.0);
+        let n = Signal::new(0i32);
+        let view = move |_cx: &mut Cx| {
+            col().child(button_primary("Zählen").test_id("inc").on_click(n.inc())).child(
+                button_primary("Kaputt").test_id("boom").on_click(|_| {
+                    let v: Vec<i32> = Vec::new();
+                    let _ = v[3];
+                }),
+            )
+        };
+        let (scene, atlas) = (velt_render::Scene::new(), velt_render::GlyphAtlas::new());
+        let mut host = TestHost { ui, view: Box::new(view), scene, atlas };
+        host.frame();
+        // Andere Tests loggen parallel in denselben Ringpuffer – nur eigene Einträge zählen.
+        let names = |r: &Json, id: &str| {
+            r.get("errors")
+                .and_then(Json::as_array)
+                .and_then(|es| {
+                    es.iter().find(|e| e.get("element").and_then(Json::as_str).is_some_and(|p| p.contains(id)))
+                })
+                .cloned()
+        };
+
+        let r = drive(&mut host, click(Selector::id("inc"), MouseButton::Left)).unwrap();
+        assert_eq!(n.get(), 1, "{r}");
+        assert!(names(&r, "#inc").is_none(), "{r}");
+
+        let r = drive(&mut host, click(Selector::id("boom"), MouseButton::Left)).unwrap();
+        let e = names(&r, "#boom").unwrap_or_else(|| panic!("Fehler mit Element-Pfad erwartet: {r}"));
+        assert!(e.get("msg").and_then(Json::as_str).is_some_and(|m| m.contains("index out of bounds")), "{e}");
+        assert!(e.get("hint").and_then(Json::as_str).is_some_and(|h| h.contains(".get(i)")), "{e}");
+
+        // Die App läuft weiter; Scripts laufen über denselben Ausführer.
+        let r = drive(&mut host, Command::Script { src: "click-id inc; assert-text Gibt es nicht".into() }).unwrap();
+        assert_eq!(n.get(), 2, "{r}");
+        assert_eq!(r.get("ok").and_then(Json::as_bool), Some(false), "{r}");
+        assert_eq!(r.get("done").and_then(Json::as_u64), Some(1), "{r}");
+        let f = r.get("failure").unwrap_or_else(|| panic!("failure erwartet: {r}"));
+        assert_eq!(f.get("code").and_then(Json::as_str), Some("not_found"), "{r}");
+        assert_eq!(f.get("step").and_then(Json::as_u64), Some(2), "{r}");
     }
 }
