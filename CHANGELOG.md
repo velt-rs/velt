@@ -56,8 +56,9 @@ First public release.
 - `velt bundle --sign/--notarize/--entitlements` for Developer ID signing and notarization on macOS.
 - Feature flags `a11y` (default), `kit` (default), `cloud`, `updater`, `secrets` and `full`.
 - Headless runner: scripts are validated before they run, exit codes 0/1/2, right-click, `wait 400ms`.
-- CI on macOS, Windows and Linux; release workflow that builds, checksums and publishes everything from
-  a `v*` tag (`.github/workflows/release.yml`, `scripts/release.sh`, `scripts/release-rehearsal.sh`).
+- CI on macOS, Windows and Linux; release workflow that builds, checksums, runs both install one-liners
+  against the fresh archives on all three systems and publishes everything from a `v*` tag
+  (`.github/workflows/release.yml`, `scripts/release.sh`, `scripts/release-rehearsal.sh`).
 
 ### Changed
 
