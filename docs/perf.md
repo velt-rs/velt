@@ -1,0 +1,204 @@
+# Performance – Messmethode und Stand (v0.2)
+
+Velt bleibt bei winit + wgpu + cosmic-text; alles hier ist interne Arbeit ohne Änderung der
+öffentlichen API. Ziel für v0.2: messbar schneller beim Tippen, Scrollen und Neuaufbauen großer
+Bäume, keine Ruckler nach langen Animationsphasen – und kein Pixel anders als vorher.
+
+## Messmethode
+
+Alle Zahlen stammen aus `scripts/bench.sh` (Release-Build, macOS, Apple Silicon). Die Maschine
+war während der Messungen stark ausgelastet (Load 20–130 durch parallele Builds) – deshalb:
+
+- **Verschränkt:** jedes Szenario läuft N-mal abwechselnd A-B, B-A, … – Lastschwankungen treffen
+  beide Varianten gleich. Ausgewertet wird der Median über die Läufe.
+- **Instruktionen je Frame (Hauptgröße):** zwei Läufe je Messung – nur Aufwärmen und Aufwärmen
+  plus N gemessene Schritte –, die `instructions retired` aus `/usr/bin/time -l` voneinander
+  abgezogen und durch N geteilt. Start, Schriften und Aufwärmen fallen heraus. Die Zahl hängt
+  nicht davon ab, ob der Thread auf einem P- oder E-Kern lief und wie hoch der gerade taktete;
+  sie streut zwischen Läufen um ±2–5 %. Gezählt wird der ganze Prozess (UI-Thread und
+  Metal-Treiber) – das, was ein Frame wirklich kostet.
+- **Takte je Frame:** dieselbe Differenz für `cycles elapsed`. Takte enthalten anders als
+  Instruktionen die Wartezeit auf den Speicher – sie zeigen, wenn eine Änderung Instruktionen
+  gegen Cache-Fehlgriffe tauscht (oder umgekehrt). Sie streuen mit dem Kerntyp (±10–20 %).
+- **Thread-CPU-Zeit:** die CPU-Zeit des UI-Threads je Frame
+  (`clock_gettime(CLOCK_THREAD_CPUTIME_ID)`, Build + Layout + Paint + GPU-Submit). Wartezeit auf
+  einen belegten Kern fällt heraus, der Wechsel zwischen P- und E-Kernen nicht: unter Last
+  streut sie um bis zu ±50 %. Die Phasen (Layout, Paint, Submit) sind Wanduhr-Werte.
+- **Headless für Frames:** Frame-Szenarien laufen ohne Fenster über `--script`, mit Aufwärm-Frames
+  (`VELT_BENCH_WARMUP`) und GPU-Sync nach jedem Frame außerhalb der Messung.
+- **Fenster für Start und Speicher:** Start bis zum ersten sichtbaren Frame (seit Prozessstart)
+  mit `VELT_BENCH_STARTUP=1`, Speicher (RSS und `phys_footprint`) nach 3 s und nach 60 s.
+
+```sh
+scripts/bench.sh                                 # baut --release, misst target/release
+scripts/bench.sh --ab <ordnerA> <ordnerB> -n 7   # zwei Stände vergleichen
+scripts/bench-shots.sh <ordnerA> <ordnerB>       # Pixelvergleich aller Showcase-Seiten
+cargo build --profile profiling -p showcase      # Release mit Symbolen für sample/xctrace
+```
+
+### Szenarien
+
+| Szenario | Was |
+|---|---|
+| `startup-*` | Prozessstart bis zum ersten sichtbaren Frame (Hello, Showcase-Übersicht, Stresstest) |
+| `overview-repaint` | Showcase-Übersicht, Frames ohne Änderung (nur Paint + Submit) |
+| `overview-rebuild` | dito, jeder Frame baut den ganzen View neu |
+| `stress-*` | `velt-bench-app --scene stress`: 2.000 Zeilen + 300 Karten + Textseite (≈16.000 Elemente) |
+| `stress-typing` | Tippen ins Suchfeld oben im großen Baum, ein Frame je Taste |
+| `stress-scroll` | Dauer-Scrollen der 2.000-Zeilen-Liste |
+| `stress-hitch` | längster Frame beim Tippen nach 700 reinen Paint-Frames |
+| `rss` | Speicher nach Start und nach 60 s Leerlauf im Fenster |
+| `size` | Größe der Release-Binaries |
+
+## Vorher / nachher
+
+v0.1 (Stand vor dem Sprint, nur um die Messpunkte ergänzt) gegen den Stand dieses Sprints:
+`scripts/bench.sh --ab <v0.1> <v0.2> -n 5`, Median aus fünf verschränkten Läufen, Release-Build,
+Apple Silicon unter starker Last (Load 40–70). Instruktionen streuen um ±2–5 %, Takte und
+Frame-CPU deutlich mehr – maßgeblich sind die Instruktionen, die Zeiten zeigen die Richtung.
+
+| Szenario | Messwert | v0.1 | v0.2 | Δ |
+|---|---|---:|---:|---:|
+| Übersicht, nur Paint | Instruktionen/Frame | 1,52 Mio. | 1,14 Mio. | −25 % |
+| | Frame-CPU p50 / p95 | 0,75 / 0,83 ms | 0,39 / 0,61 ms | −48 % / −27 % |
+| Übersicht, Rebuild in jedem Frame | Instruktionen/Frame | 2,94 Mio. | 2,32 Mio. | −21 % |
+| | Frame-CPU p50 / p95 | 1,14 / 1,54 ms | 0,72 / 1,19 ms | −37 % / −23 % |
+| Stressszene, nur Paint | Instruktionen/Frame | 2,91 Mio. | 1,77 Mio. | −39 % |
+| | Frame-CPU p50 / p95 | 0,93 / 1,35 ms | 0,73 / 0,79 ms | −21 % / −42 % |
+| Stressszene, Rebuild in jedem Frame | Instruktionen/Frame | 59,6 Mio. | 38,2 Mio. | −36 % |
+| | Takte/Frame | 22,1 Mio. | 14,6 Mio. | −34 % |
+| | Frame-CPU p50 / p95 | 12,4 / 17,6 ms | 7,4 / 8,0 ms | −41 % / −54 % |
+| | davon Layout p50 | 4,21 ms | 0,007 ms | −99,8 % |
+| Stressszene, Tippen | Instruktionen/Frame | 59,2 Mio. | 39,0 Mio. | −34 % |
+| | Takte/Frame | 25,4 Mio. | 15,2 Mio. | −40 % |
+| | Frame-CPU p50 / p95 | 13,2 / 15,9 ms | 6,2 / 7,2 ms | −53 % / −55 % |
+| | davon Layout p50 | 3,63 ms | 0,05 ms | −98,6 % |
+| Stressszene, Scrollen | Instruktionen/Frame | 2,97 Mio. | 1,70 Mio. | −43 % |
+| | Frame-CPU p50 / p95 | 0,70 / 1,30 ms | 0,34 / 0,71 ms | −52 % / −45 % |
+| Erster Tastendruck nach 700 Paint-Frames | längster Frame (Wanduhr) | 78 ms | 15 ms | −81 % |
+| Start bis zum ersten Frame (Fenster) | Median Hello / Showcase / Stress | 177 / 249 / 250 ms | 181 / 203 / 289 ms | im Rauschen¹ |
+| Speicher | Footprint beim ersten Frame (Hello / Showcase / Stress) | 35,4 / 54,5 / 79,0 MB | 35,9 / 55,1 / 79,9 MB | +0,5…0,9 MB² |
+| | RSS nach 60 s im Fenster (Showcase / Stress)³ | 69,9 / 68,6 MB | 69,1 / 68,5 MB | ±1 % |
+| Binary (stripped) | Hello / Showcase / Bench-App | 7,84 / 8,84 / 8,14 MB | 7,86 / 8,86 / 8,16 MB | +0,2 % |
+
+¹ Einzelwerte desselben Binaries liegen zwischen 109 und 384 ms; den Start bestimmen
+`EventLoop::build` und `create_window`, nicht Velt (siehe „Was noch offen ist“, Punkt 6).
+² Der wiederverwendete Upload-Ring des Renderers bleibt gemappt (bewusst, spart den Staging-Puffer
+je Frame).
+³ Ein Lauf: alle vier Fenster (v0.1 und v0.2, je Showcase und Stresstest) gleichzeitig.
+
+Ein Tastendruck in einem Baum mit 16.000 Elementen kostet damit 6 statt 13 ms CPU (auf der
+ausgelasteten Messmaschine) und passt auch bei 120 Hz (8,3 ms Budget) in einen Frame.
+
+## Was gemacht wurde
+
+Ein Commit je Maßnahme, jeweils mit eigener A/B-Messung gegen den Stand davor (Details in den
+Commit-Nachrichten). Erst gemessen, dann profiliert (`sample` auf dem `profiling`-Build), dann
+geändert.
+
+| Maßnahme | Wirkung (Median, A/B gegen den Stand davor) |
+|---|---|
+| **Renderer: Upload-Ring statt neuem Staging-Puffer je Frame.** `queue.write_buffer` legte für Globals und Instanzen jeden Frame einen neuen Metal-Puffer an und schickte einen zweiten Command-Buffer mit. Jetzt eine wiederverwendete `StagingBelt` im Command-Buffer des Frames; Globals nur bei Änderung. | GPU-Submit −18…−44 %, Frame-CPU Stress-Scrollen −17 %, Übersicht p95 −27 %; Footprint +0,6…1,2 MB (gemappter Ring) |
+| **Leerlauf-Frames ohne Allokation.** Pfad-Puffer des Layout-Kontexts nur noch bei Bedarf, Eingabefeld-Wert beim Zeichnen ohne Kopie. | 2 → 0 Allokationen je Leerlauf-Frame (CI-Test) |
+| **Text-Cache verwirft keine Layouts mehr, die der Baum noch hält.** Nach 600 reinen Paint-Frames musste der nächste Rebuild jeden Text neu setzen; großer Cache wird nur noch nach Verdopplung durchkämmt statt in jedem Frame. | Ruckler beim ersten Tastendruck nach langer Animation: 318 → 27 ms (−91 %) |
+| **Scroll-Position überlebt lange Paint-Phasen** (Fehler gefunden beim Messen): der Store warf Scroll-Zustände nach 240 Frames ohne Layout weg, die Liste sprang an den Anfang. | Showcase „Listen“ nach 400 Frames pixelgleich mit dem Bild nach 60 Frames (vorher 10,9 % der Pixel anders) |
+| **Layout übernimmt unveränderte Teilbäume nach einem Rebuild** (`reuse_layout`): gleiche Art, Layout-Stil, Text und Kinder → Messungen, Rechtecke und Text-Layouts werden übernommen, `arrange` überspringt sie bei gleichem Rechteck. | Tippen in der Stressszene −31 % Instruktionen, Layout 4,2 → 0,06 ms |
+| **Paint: Binärsuche über lange, geordnete Kinderlisten** statt jedes von 2.000 Kindern einzeln zu transformieren und zu verwerfen. | Paint −29…32 %, Stress-Scrollen −15 %, Stress-Repaint −22 % Instruktionen |
+| **`Element` kleiner:** nie gelesenes 44-Byte-Feld entfernt – Builder-Ketten kopieren das Element bei jedem Aufruf. | Voll-Rebuild −3 % Instruktionen; 760 → 720 Byte trotz drei neuer Felder |
+| **Alten Baum im selben Durchgang abräumen.** `reuse_layout` gibt jedes alte Kind frei, sobald sein Teilbaum verglichen ist und es noch im Cache liegt; Text-Layouts wandern herüber statt per `Arc` geklont und gleich wieder freigegeben zu werden. Vorher folgte ein zweiter Durchgang über ≈11 MB kalten Speicher. | Tippen: Takte −11,7 %, Frame-CPU p95 −14 %; Voll-Rebuild: Frame-CPU p95 −15 %; Instruktionen gleich |
+| **Messwerkzeuge:** Thread-CPU je Frame, Instruktionen je Frame, RSS/Footprint, Stressszene, längster Frame, `scripts/bench.sh`, Pixelvergleich `scripts/bench-shots.sh`, Profil `profiling`. | – |
+
+Profil der Stressszene beim Voll-Rebuild nach diesen Änderungen (`sample`, Anteile an der
+Frame-Arbeit ohne GPU-Wartezeit): View bauen 48 % (davon 42 % `memmove`), Layout-Übernahme
+vergleichen und alten Baum abräumen 30 % (davon gut ein Viertel Freigeben), Text-Stile auflösen 15 %,
+Zeichnen 4 %, GPU-Submit 2,5 %, Layout 0,1 %.
+
+## Bildgleichheit
+
+`scripts/bench-shots.sh <A> <B>` rendert headless (2560 × 1640 px) jede Showcase-Seite
+(Übersicht, Komponenten, Bewegung, Listen, Typografie, Glas, Kit) dunkel und hell, sechs davon
+zusätzlich mit Rebuild in jedem Frame (prüft die Layout-Übernahme), dazu Befehlspalette, Modal,
+die gescrollte Liste, Hello mit und ohne Dialog und den Stresstest – frisch und nach Tippen und
+Scrollen: 27 Bilder. Ein Pixel gilt als abweichend, wenn ein Kanal um mehr als 2/255 abweicht.
+
+Manche Inhalte hängen an der Uhr statt am Frame – Live-Messwerte der Übersicht, der Shimmer der
+Skeleton-Platzhalter, die animierte Glas-Seite: schon zwei Läufe desselben Binaries weichen dort
+um bis zu 12,6 % der Pixel ab. Das Skript rendert A deshalb zweimal und zählt Bereiche, die schon
+zwischen den beiden A-Läufen schwanken, nicht als Abweichung.
+
+Ergebnis v0.1 gegen den Stand dieses Sprints:
+
+- **19 von 27 Bildern pixelgleich** (0 abweichende Pixel), darunter Listen, Typografie, Kit und
+  Bewegung jeweils auch mit Rebuild in jedem Frame, die gescrollte Liste und der Stresstest nach
+  Tippen und Scrollen.
+- **8 Bilder weichen nur in den schwankenden Bereichen ab** (Übersicht ×3: Messwerte;
+  Komponenten ×2: Shimmer; Glas ×3: Animation) – **außerhalb davon 0 Pixel**.
+- Die Korrektur der Scroll-Position ist bewusst sichtbar: Showcase „Listen“ nach 400 Frames wich
+  in v0.1 um 10,9 % der Pixel vom Bild nach 60 Frames ab (Liste sprang an den Anfang), jetzt 0.
+
+## Regressionsschutz in CI
+
+`crates/velt-ui/tests/idle_frames.rs` zählt Ereignisse statt Zeit (deterministisch, auf allen
+CI-Plattformen):
+
+- Ein Frame ohne Änderung baut nicht neu, layoutet nicht neu, zeichnet dasselbe und alloziert
+  **nichts** (zählender globaler Allokator, nur auf dem Test-Thread).
+- Hover und Scrollen sind reine Paint-Frames.
+- Eine echte Änderung baut genau einmal neu.
+- `Element` wird nicht größer als in v0.1 (760 Byte, heute 720): Builder-Ketten kopieren das
+  Element bei jedem Aufruf.
+
+Dazu Unit-Tests in `velt-ui` für die neuen Abkürzungen – jeweils gegen das Ergebnis ohne sie:
+
+- `layout::tests::rebuild_reuses_layout_of_unchanged_subtrees`: ein unveränderter Rebuild fragt
+  kein einziges Text-Layout ab, ein geänderter Titel genau eins; nach anderer Breite und nach
+  neuen Schriften wird korrekt neu umbrochen.
+- `ui::tests::layout_reuse_paints_like_a_fresh_ui`: nach Umbruch, Verschieben und eingeschobenen
+  Kindern zeichnet der Rebuild exakt dieselbe Szene wie ein frisch aufgebautes `Ui`.
+- `ui::tests::culling_long_lists_paints_the_same_scene`: lange Listen mit Binärsuche zeichnen
+  exakt dieselbe Szene wie ohne.
+- `state::tests::scroll_state_of_current_tree_survives_paint_only_frames`,
+  `velt-text`: `held_layouts_survive_long_paint_only_phases`.
+
+## Was noch offen ist
+
+Nach erwartetem Gewinn und Aufwand sortiert; die Schätzungen beruhen auf den Profilen der
+Stressszene (`sample` auf `cargo build --profile profiling`) und sind nicht gemessen.
+
+1. **Build: Elemente nicht mehr durch jede Builder-Methode kopieren.** Ein Rebuild der
+   Stressszene verbringt 42 % der Build-Phase (21 % des Frames) in `memmove`: jede
+   Builder-Methode nimmt das 720-Byte-Element per Wert und gibt es zurück. Die Methoden werden
+   schon inline eingesetzt (im Profil liegen die Kopien direkt in der View-Funktion), LLVM spart
+   die Kopien zwischen den Zwischenwerten aber nicht ein – helfen kann nur ein kleineres
+   `Element`: selten genutzte Teile von `Visual` (Schatten, Verlauf, Rahmen, Übergänge) hinter
+   eine Box, auf Dauer `Element` als Box um seinen Inhalt. Berührt jede Stelle, die Felder liest
+   (auch Inspector/Devtools).
+   Erwartet: Build −25…35 %, Rebuild-Frame der Stressszene −10…15 %.
+2. **Glyphen beim Zeichnen.** In Scroll- und Animations-Frames ist Paint die Hälfte bis zwei
+   Drittel der CPU-Zeit (Stress-Scrollen: 0,22 von 0,34 ms). Je Glyphe und Frame entstehen ein
+   `CacheKey` und ein Atlas-Lookup (zusammen rund 45 % der Paint-Phase in textlastigen Szenen).
+   Ein Cache der Atlas-Einträge je Text-Layout und Subpixel-Lage spart das meiste davon – er muss
+   aber exakt dieselben Subpixel-Bins treffen wie cosmic-text, sonst ändern sich Pixel
+   (`scripts/bench-shots.sh` prüft das). Erwartet: Paint −30 %, Scroll-Frames −15…20 %.
+3. **Text-Stile nur für Geändertes auflösen.** `resolve_text` läuft vor der Layout-Übernahme
+   über den ganzen neuen Baum (15 % des Rebuild-Frames), weil `reuse_layout` die aufgelösten
+   Stile vergleicht. Vergleicht die Übernahme stattdessen die eigenen Text-Eigenschaften plus
+   die geerbten des Elternelements, muss nur noch Geändertes aufgelöst werden – in einem
+   gemeinsamen Durchgang. Erwartet: −10…13 % im Rebuild-Frame.
+4. **Allokationen des Baums wiederverwenden.** Nach dem Abräumen im selben Durchgang (siehe
+   oben) kosten `malloc` beim Bauen und `free` beim Abräumen zusammen noch rund 19 % des
+   Rebuild-Frames (16.000 Elemente mit eigenen Kinder-Vektoren und Strings). Die Kinder-Vektoren
+   des alten Baums an den Builder zurückgeben oder eine Arena je Build: −5…10 %.
+5. **Layout-Übernahme auch bei verschobenen Kindern.** `reuse_layout` vergleicht Kinder nach
+   Index: wird oben eine Zeile eingefügt oder eine Liste gefiltert, wird alles dahinter neu
+   vermessen. Abgleich über `key` (und Präfix/Suffix bei Kindern ohne Schlüssel) wie in React:
+   beim Filtern großer Listen fällt das Layout auf das Niveau eines unveränderten Rebuilds
+   (Stressszene: 4 ms → < 0,1 ms je Frame).
+6. **Start.** Den größten Teil bis zum ersten Frame verbringt das System in
+   `EventLoop::build` und `create_window` (unter Last je bis zu 1 s); Velts eigener erster Frame
+   dauert rund 30 ms. Den View schon bauen und layouten, während das Fenster entsteht:
+   −10…20 ms.
+7. **Release-Profil für Apps.** `lto = "fat"`, `codegen-units = 1` bringt typischerweise
+   −5…10 % CPU und kleinere Binaries, verlängert aber jeden Release-Build deutlich. Im
+   Workspace-Profil wirkt es nur auf die Beispiele – sinnvoller als Empfehlung in der
+   App-Dokumentation.
