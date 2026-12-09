@@ -4007,6 +4007,8 @@ version = "0.1.0"
 name = "velt-cli"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
+ "flate2",
  "png",
  "serde_json",
  "velt-core",

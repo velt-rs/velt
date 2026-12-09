@@ -1,6 +1,6 @@
 [package]
 name = "velt-cli"
-description = "Velt CLI – new, add, dev, docs, devtools, MCP server for AI agents, bundle (.app/.dmg), install, keygen, release (Ed25519 + bsdiff), doctor & self-update"
+description = "Velt CLI – new, add, dev, docs, devtools, MCP server for AI agents, bundle (macOS .app/.dmg, Windows .zip/installer, Linux .tar.gz/.deb/AppImage), install, keygen, release (Ed25519 + bsdiff), doctor & self-update"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -39,3 +39,6 @@ velt-core.workspace = true
 velt-update = { path = "../velt-update", version = "0.1.0", default-features = false }
 serde_json = "1"
 png.workspace = true
+# Archive für `velt bundle` (ZIP, tar.gz, .deb) – beide hängen über png ohnehin schon im Baum.
+flate2 = "1"
+crc32fast = "1"
