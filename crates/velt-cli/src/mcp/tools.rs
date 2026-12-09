@@ -1,0 +1,1238 @@
+//! Die Werkzeuge von `velt mcp`: Beschreibungen (lehren das Modell, wie man sie nutzt) und
+//! ihre Ausführung über Cargo, den `velt`-Befehl und den Devtools-Endpunkt der App.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Instant;
+
+use serde_json::{Map, Value, json};
+
+use super::cargo;
+use super::session::{self, Session};
+use crate::devtools_cli::{describe_error, log_line};
+
+type Args = Map<String, Value>;
+
+/// Ergebnis eines Werkzeugs (`content` + `isError` im MCP-Ergebnis).
+pub(crate) struct Output {
+    pub content: Vec<Value>,
+    pub is_error: bool,
+}
+
+impl Output {
+    fn text(s: impl Into<String>) -> Output {
+        Output { content: vec![json!({"type": "text", "text": s.into()})], is_error: false }
+    }
+
+    fn error(s: impl Into<String>) -> Output {
+        Output { content: vec![json!({"type": "text", "text": s.into()})], is_error: true }
+    }
+
+    fn push_text(&mut self, s: impl Into<String>) {
+        self.content.push(json!({"type": "text", "text": s.into()}));
+    }
+
+    fn push_image(&mut self, png_base64: &str) {
+        self.content.push(json!({"type": "image", "data": png_base64, "mimeType": "image/png"}));
+    }
+}
+
+// ====================================================================== Beschreibungen
+
+const SELECTOR_HELP: &str = "Select the element by `id` (test_id – most robust), `text` (visible text or accessible \
+                             name), `role` (+ optional text), `node` (id from velt_tree) or `x`+`y` (logical points, \
+                             as printed by velt_tree).";
+
+fn selector_props() -> Map<String, Value> {
+    let v = json!({
+        "id": {"type": "string", "description": "test_id of the element (set in code with .test_id(\"save\"))"},
+        "text": {"type": "string", "description": "Visible text or accessible name; exact match wins, then case-insensitive, then substring"},
+        "role": {"type": "string", "description": "Role filter: button, textbox, checkbox, switch, tab, menuitem, link, … (see velt_tree)"},
+        "node": {"type": "integer", "description": "Node id from velt_tree (valid until the UI is rebuilt)"},
+        "x": {"type": "number", "description": "X in logical points (pt) – use together with y"},
+        "y": {"type": "number", "description": "Y in logical points (pt) – use together with x"},
+        "exact": {"type": "boolean", "description": "Only exact text matches"}
+    });
+    match v {
+        Value::Object(m) => m,
+        _ => Map::new(),
+    }
+}
+
+fn schema(props: Value, required: &[&str], with_selector: bool) -> Value {
+    let mut p = if with_selector { selector_props() } else { Map::new() };
+    if let Value::Object(extra) = props {
+        p.extend(extra);
+    }
+    let mut s = json!({"type": "object", "properties": p, "additionalProperties": false});
+    if !required.is_empty() {
+        s["required"] = json!(required);
+    }
+    s
+}
+
+fn tool(name: &str, title: &str, description: String, input: Value, read_only: bool) -> Value {
+    json!({
+        "name": name,
+        "title": title,
+        "description": description,
+        "inputSchema": input,
+        "annotations": {
+            "title": title,
+            "readOnlyHint": read_only,
+            "destructiveHint": false,
+            "openWorldHint": false
+        }
+    })
+}
+
+/// Alle Werkzeuge mit Beschreibung und Eingabe-Schema (für `tools/list`).
+pub(crate) fn definitions() -> Vec<Value> {
+    let screenshot_flag = json!({"screenshot": {"type": "boolean", "description": "Also return a screenshot after the action (saves a round trip)"}});
+    let project =
+        json!({"type": "string", "description": "Project directory (default: the directory velt mcp was started in)"});
+    let settle = json!({"type": "boolean", "description": "Wait until animations and scrolling settled before returning (default true)"});
+    let action_props = |extra: Value| -> Value {
+        let mut m = match screenshot_flag.clone() {
+            Value::Object(m) => m,
+            _ => Map::new(),
+        };
+        m.insert("settle".into(), settle.clone());
+        if let Value::Object(e) = extra {
+            m.extend(e);
+        }
+        Value::Object(m)
+    };
+    vec![
+        tool(
+            "velt_build",
+            "Build the app",
+            "Build the Velt app with cargo and get compiler errors/warnings in a compact form (file:line:col with the \
+             code snippet) plus the executable path. Run it after editing Rust code, before velt_run or velt_test. \
+             Without `bin` it builds the project's own package (or the whole workspace).\n\
+             Examples: {} · {\"bin\": \"showcase\"} · {\"release\": true}"
+                .into(),
+            schema(
+                json!({
+                    "bin": {"type": "string", "description": "Binary or package to build"},
+                    "release": {"type": "boolean", "description": "Optimized build (only for performance checks)"},
+                    "project": project
+                }),
+                &[],
+                false,
+            ),
+            false,
+        ),
+        tool(
+            "velt_run",
+            "Start or attach to the app",
+            "Make the app available to the other velt_* tools: attaches to an app of this project that is already \
+             running with devtools (e.g. a `velt dev` window), otherwise builds and starts one. Without a display it \
+             runs headless (offscreen, identical rendering). Returns the app info and the current UI tree.\n\
+             After code changes: `velt dev` windows hot-patch or restart by themselves; an app started here needs \
+             {\"restart\": true}. Every other tool auto-starts the app if nothing runs, so velt_run is only needed to \
+             choose options.\n\
+             Examples: {} · {\"bin\": \"hello\"} · {\"headless\": true, \"size\": \"1280x800\"} · {\"restart\": true} · \
+             {\"args\": [\"--page\", \"kit\"]}"
+                .into(),
+            schema(
+                json!({
+                    "bin": {"type": "string", "description": "Binary or package to run (needed in workspaces with several apps)"},
+                    "headless": {"type": "boolean", "description": "true = offscreen without a window, false = window; default: window if a display is available"},
+                    "size": {"type": "string", "description": "Headless window size in pt, e.g. \"1280x800\""},
+                    "args": {"type": "array", "items": {"type": "string"}, "description": "Extra command line arguments for the app"},
+                    "restart": {"type": "boolean", "description": "Rebuild and restart an app started by velt_run (an attached velt dev window is reloaded instead)"},
+                    "release": {"type": "boolean", "description": "Run an optimized build"},
+                    "project": project
+                }),
+                &[],
+                false,
+            ),
+            false,
+        ),
+        tool(
+            "velt_stop",
+            "Stop the app",
+            "Stop the app started by velt_run. An attached `velt dev` window is only detached (it keeps running) \
+             unless quit=true.\nExamples: {} · {\"quit\": true}"
+                .into(),
+            schema(json!({"quit": {"type": "boolean", "description": "Also quit an attached app"}}), &[], false),
+            false,
+        ),
+        tool(
+            "velt_screenshot",
+            "Screenshot",
+            format!(
+                "Screenshot of the running app as an image (PNG, downscaled to max_width, default 1280 px). Click \
+                 coordinates are logical points (pt) like in velt_tree, not image pixels: \
+                 x_pt = origin_x + x_px / px_per_pt (values in the text part). Optionally crop to one element to see \
+                 details – {SELECTOR_HELP}\nExamples: {{}} · {{\"id\": \"settings-dialog\", \"pad\": 16}} · \
+                 {{\"max_width\": 800}} · {{\"path\": \"shots/home.png\"}}"
+            ),
+            schema(
+                json!({
+                    "max_width": {"type": "integer", "description": "Maximum image width in px (default 1280)"},
+                    "max_height": {"type": "integer", "description": "Maximum image height in px"},
+                    "pad": {"type": "number", "description": "Margin around a cropped element in pt (default 8)"},
+                    "path": {"type": "string", "description": "Also save the PNG here (relative to the project)"}
+                }),
+                &[],
+                true,
+            ),
+            true,
+        ),
+        tool(
+            "velt_tree",
+            "UI tree",
+            "The visible UI as a compact semantic tree: one line per element with role, name, #test_id, value, \
+             state flags and bounds in pt (\"@x,y wxh\"). Cheapest way to understand the screen and find selectors \
+             – prefer it over screenshots for navigation, use screenshots to judge visuals. While a modal dialog is \
+             open only the dialog is listed (nothing else is clickable). Password fields are masked.\n\
+             Examples: {} · {\"format\": \"json\"} · {\"max_nodes\": 1000}"
+                .into(),
+            schema(
+                json!({
+                    "format": {"type": "string", "enum": ["text", "json"], "description": "text (default, compact) or json"},
+                    "max_nodes": {"type": "integer", "description": "Limit (default 400)"}
+                }),
+                &[],
+                false,
+            ),
+            true,
+        ),
+        tool(
+            "velt_click",
+            "Click",
+            format!(
+                "Click an element and wait until the UI settled (animations, transitions). {SELECTOR_HELP} Fails with \
+                 suggestions when nothing matches, and names the covering element when something (toast, overlay) \
+                 is on top. Errors raised by the click handler are reported in the result.\n\
+                 Examples: {{\"id\": \"save\"}} · {{\"text\": \"New chat\"}} · {{\"role\": \"checkbox\", \"text\": \
+                 \"Remember me\"}} · {{\"x\": 120, \"y\": 340, \"button\": \"right\"}} · {{\"text\": \"notes.md\", \
+                 \"count\": 2}}"
+            ),
+            schema(
+                action_props(json!({
+                    "button": {"type": "string", "enum": ["left", "right", "middle"], "description": "Mouse button (default left)"},
+                    "count": {"type": "integer", "minimum": 1, "maximum": 3, "description": "2 = double click"}
+                })),
+                &[],
+                true,
+            ),
+            false,
+        ),
+        tool(
+            "velt_type",
+            "Type text",
+            "Type text into a text field: the focused one, or the field given by `id`, `node` or `into` (a selector \
+             object; the field is focused first). `clear` replaces the current content, `submit` presses Enter \
+             afterwards. Typed text from password fields is never echoed back.\n\
+             Examples: {\"text\": \"Ada Lovelace\", \"id\": \"name\"} · {\"text\": \"velt\", \"into\": {\"text\": \
+             \"Search\"}, \"submit\": true} · {\"text\": \"42\", \"clear\": true}"
+                .into(),
+            schema(
+                action_props(json!({
+                    "text": {"type": "string", "description": "Text to type"},
+                    "id": {"type": "string", "description": "test_id of the field"},
+                    "node": {"type": "integer", "description": "Node id of the field (velt_tree)"},
+                    "into": {"type": "object", "description": "Selector of the field, e.g. {\"text\": \"Email\"} or {\"role\": \"textbox\"}"},
+                    "clear": {"type": "boolean", "description": "Select all and replace"},
+                    "submit": {"type": "boolean", "description": "Press Enter afterwards"}
+                })),
+                &["text"],
+                false,
+            ),
+            false,
+        ),
+        tool(
+            "velt_press",
+            "Press a key",
+            "Press a key or shortcut (goes to the focused element, else to the window). Keys: enter, escape, tab, \
+             backspace, delete, up, down, left, right, home, end, pageup, pagedown, space, f1–f12 or one character. \
+             Modifiers: shift, ctrl, alt, cmd, primary (= cmd on macOS, ctrl elsewhere – use it for app shortcuts).\n\
+             Examples: {\"key\": \"escape\"} · {\"key\": \"primary+s\"} · {\"key\": \"tab\", \"repeat\": 3} · \
+             {\"key\": \"z\", \"mods\": \"primary+shift\"}"
+                .into(),
+            schema(
+                action_props(json!({
+                    "key": {"type": "string", "description": "Key, optionally with modifiers: \"enter\", \"cmd+k\""},
+                    "mods": {"type": "string", "description": "Modifiers joined with +, e.g. \"shift\" or \"primary+shift\""},
+                    "repeat": {"type": "integer", "minimum": 1, "maximum": 200}
+                })),
+                &["key"],
+                false,
+            ),
+            false,
+        ),
+        tool(
+            "velt_scroll",
+            "Scroll",
+            format!(
+                "Scroll over an element or point (positive dy scrolls down), then wait until momentum settled. Use \
+                 it to bring elements into view before clicking them – velt_tree only lists what is visible. \
+                 {SELECTOR_HELP} Without a selector it scrolls at the window center.\n\
+                 Examples: {{\"id\": \"message-list\", \"dy\": 600}} · {{\"x\": 400, \"y\": 300, \"dy\": -200}} · \
+                 {{\"text\": \"Gallery\", \"dx\": 300}}"
+            ),
+            schema(
+                action_props(json!({
+                    "dy": {"type": "number", "description": "Vertical distance in pt (positive = down)"},
+                    "dx": {"type": "number", "description": "Horizontal distance in pt (positive = right)"}
+                })),
+                &[],
+                true,
+            ),
+            false,
+        ),
+        tool(
+            "velt_wait",
+            "Wait",
+            format!(
+                "Wait until an element appears (or disappears with gone=true), up to timeout_ms (default 5000), or \
+                 wait a fixed time with ms. Prefer waiting for an element over fixed delays. {SELECTOR_HELP}\n\
+                 Examples: {{\"text\": \"Saved\"}} · {{\"id\": \"spinner\", \"gone\": true, \"timeout_ms\": 15000}} · \
+                 {{\"ms\": 300}}"
+            ),
+            schema(
+                json!({
+                    "gone": {"type": "boolean", "description": "Wait until the element is gone"},
+                    "timeout_ms": {"type": "integer", "description": "Give up after this many ms (default 5000)"},
+                    "ms": {"type": "integer", "description": "Just wait this long"}
+                }),
+                &[],
+                true,
+            ),
+            true,
+        ),
+        tool(
+            "velt_inspect",
+            "Inspect an element",
+            format!(
+                "Details of one element: layout rect, padding/gap/alignment, colors, radius, event handlers, \
+                 accessibility role, states (hovered, focused, disabled, …) and its path in the tree. Use it to debug \
+                 layout and \"my click does nothing\" (no handler? disabled? covered?). {SELECTOR_HELP}\n\
+                 Examples: {{\"id\": \"save\"}} · {{\"text\": \"Settings\", \"role\": \"button\"}}"
+            ),
+            schema(json!({}), &[], true),
+            true,
+        ),
+        tool(
+            "velt_logs",
+            "Logs and errors",
+            "The app's log: errors with element path and a fix hint (e.g. a panic inside an on_click handler – the \
+             app keeps running and shows a banner), warnings and app messages, plus new stdout/stderr output of an \
+             app started by velt_run. Incremental: pass since = `last` from the previous call.\n\
+             Examples: {} · {\"level\": \"error\"} · {\"since\": 42}"
+                .into(),
+            schema(
+                json!({
+                    "since": {"type": "integer", "description": "Only entries after this sequence number"},
+                    "level": {"type": "string", "enum": ["debug", "info", "warn", "error"], "description": "Minimum level"},
+                    "limit": {"type": "integer", "description": "Max entries (default 100)"}
+                }),
+                &[],
+                false,
+            ),
+            true,
+        ),
+        tool(
+            "velt_perf",
+            "Performance",
+            "Frame timing (CPU ms p50/p95/max), fps, rebuilds vs. relayouts, element and GPU instance counts, plus \
+             hints (e.g. \"every frame rebuilds the view\"). To measure an interaction: {\"reset\": true}, act, then \
+             call again. Numbers from debug builds are much slower than release (see debug_build).\n\
+             Examples: {} · {\"reset\": true} · {\"ms\": 2000}"
+                .into(),
+            schema(
+                json!({
+                    "reset": {"type": "boolean", "description": "Reset the counters"},
+                    "ms": {"type": "integer", "description": "Sample for this long before answering"}
+                }),
+                &[],
+                false,
+            ),
+            true,
+        ),
+        tool(
+            "velt_run_script",
+            "Run a UI script",
+            "Run several UI steps in one call – fast for flows and regression checks. Steps separated by `;` or \
+             newlines: click <x> <y>, click-id, click-text, double-click-*, right-click-*, hover-*, focus-id, type \
+             <text>, key <key> [mods], scroll <x> <y> <dy>, drag <x1> <y1> <x2> <y2>, wait <frames|300ms|2s>, \
+             wait-id, wait-text, wait-gone-id, wait-gone-text, assert-id, assert-text, resize <w> <h>, theme \
+             light|dark, locale <tag>, screenshot <file>. Stops at the first failing step and says which.\n\
+             mode \"live\" (default) runs in the running app; \"fresh\" starts a clean headless instance (like CI) and \
+             returns its final screenshot.\n\
+             Examples: {\"script\": \"click-text +1; click-text +1; assert-text 2\"} · {\"script\": \"click-id \
+             open-settings; wait-text Settings; key escape; wait-gone-text Settings\", \"mode\": \"fresh\"}"
+                .into(),
+            schema(
+                json!({
+                    "script": {"type": "string", "description": "Steps separated by ; or newlines (# starts a comment line)"},
+                    "mode": {"type": "string", "enum": ["live", "fresh"], "description": "live (default) or fresh headless instance"},
+                    "screenshot": {"type": "boolean", "description": "Return a screenshot at the end (always on in fresh mode)"},
+                    "bin": {"type": "string", "description": "fresh mode: binary to run"},
+                    "size": {"type": "string", "description": "fresh mode: window size in pt, e.g. \"1280x820\""},
+                    "args": {"type": "array", "items": {"type": "string"}, "description": "fresh mode: extra app arguments"}
+                }),
+                &["script"],
+                false,
+            ),
+            false,
+        ),
+        tool(
+            "velt_test",
+            "Run tests",
+            "Run cargo test and get a compact summary: passed/failed/ignored counts, the failing tests with their \
+             panic messages, or the compile errors.\nExamples: {} · {\"filter\": \"login\"} · {\"package\": \"my-app\"}"
+                .into(),
+            schema(
+                json!({
+                    "package": {"type": "string", "description": "Only this package (-p)"},
+                    "filter": {"type": "string", "description": "Only tests whose name contains this"},
+                    "release": {"type": "boolean"},
+                    "project": project
+                }),
+                &[],
+                false,
+            ),
+            false,
+        ),
+        tool(
+            "velt_new",
+            "New project",
+            "Create a new Velt app (Cargo.toml, src/main.rs, AGENTS.md with the API cheat sheet). Templates: \
+             minimal, dashboard, ai-chat, plugin (a reusable UI package). Then build and run it with \
+             {\"project\": \"<name>\"}.\nExamples: {\"name\": \"notes\"} · {\"name\": \"crm\", \"template\": \"dashboard\"}"
+                .into(),
+            schema(
+                json!({
+                    "name": {"type": "string", "description": "Folder and package name: lowercase, digits, - and _"},
+                    "template": {"type": "string", "enum": ["minimal", "dashboard", "ai-chat", "plugin"]},
+                    "dir": {"type": "string", "description": "Parent directory (default: project directory)"}
+                }),
+                &["name"],
+                false,
+            ),
+            false,
+        ),
+        tool(
+            "velt_add",
+            "Add packages",
+            "Add UI packages to the project (runs `velt add`): component packages, `kit` (the component kit) or \
+             Velt plugins from crates.io. Own changes to installed files are kept unless force=true.\n\
+             Examples: {\"packages\": [\"kit\"]} · {\"packages\": [\"data-table\", \"charts\"]}"
+                .into(),
+            schema(
+                json!({
+                    "packages": {"type": "array", "items": {"type": "string"}, "description": "Package names (see `velt list`)"},
+                    "force": {"type": "boolean", "description": "Overwrite changed files (backups as .bak)"},
+                    "project": project
+                }),
+                &["packages"],
+                false,
+            ),
+            false,
+        ),
+        tool(
+            "velt_doctor",
+            "Check the environment",
+            "Check toolchain and environment (Rust, cargo, platform tools). Use it when builds or app startup fail \
+             for reasons outside the code.\nExample: {}"
+                .into(),
+            schema(json!({}), &[], false),
+            true,
+        ),
+        tool(
+            "velt_command",
+            "Other devtools commands",
+            "Send any other devtools command to the running app. Commands: hover, focus, double_click, right_click, \
+             drag {from, to}, assert {selector, gone}, resize {w, h} (pt), theme {mode: light|dark|system}, locale \
+             {locale}, state (signal and hook values – name your own with velt::ui::devtools::expose), reload \
+             (rebuild the view), info.\n\
+             Examples: {\"cmd\": \"theme\", \"args\": {\"mode\": \"dark\"}} · {\"cmd\": \"hover\", \"args\": {\"id\": \
+             \"help\"}} · {\"cmd\": \"drag\", \"args\": {\"from\": {\"id\": \"card-1\"}, \"to\": {\"x\": 600, \"y\": \
+             200}}} · {\"cmd\": \"state\"}"
+                .into(),
+            schema(
+                json!({
+                    "cmd": {"type": "string", "description": "Command name"},
+                    "args": {"type": "object", "description": "Command arguments (selectors are top-level fields like id/text/x/y)"},
+                    "screenshot": {"type": "boolean", "description": "Also return a screenshot afterwards"}
+                }),
+                &["cmd"],
+                false,
+            ),
+            false,
+        ),
+    ]
+}
+
+// ====================================================================== Ausführung
+
+fn s<'a>(a: &'a Args, k: &str) -> Option<&'a str> {
+    a.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty())
+}
+
+fn flag(a: &Args, k: &str) -> bool {
+    a.get(k).and_then(Value::as_bool).unwrap_or(false)
+}
+
+fn uint(a: &Args, k: &str) -> Option<u64> {
+    a.get(k).and_then(|v| v.as_u64().or_else(|| v.as_f64().filter(|f| *f >= 0.0).map(|f| f as u64)))
+}
+
+const SELECTOR_KEYS: [&str; 7] = ["id", "text", "role", "node", "x", "y", "exact"];
+
+fn selector(a: &Args) -> Map<String, Value> {
+    SELECTOR_KEYS.iter().filter_map(|k| a.get(*k).map(|v| (k.to_string(), v.clone()))).collect()
+}
+
+fn copy(req: &mut Map<String, Value>, a: &Args, keys: &[&str]) {
+    for k in keys {
+        if let Some(v) = a.get(*k) {
+            req.insert(k.to_string(), v.clone());
+        }
+    }
+}
+
+fn compact(v: &Value) -> String {
+    serde_json::to_string(v).unwrap_or_default()
+}
+
+pub(crate) struct Tools {
+    project: PathBuf,
+    /// `velt mcp --headless`: immer ohne Fenster.
+    force_headless: bool,
+    session: Option<Session>,
+}
+
+impl Tools {
+    pub fn new(project: PathBuf, force_headless: bool) -> Tools {
+        Tools { project, force_headless, session: None }
+    }
+
+    /// Beim Beenden des Servers: selbst gestartete Apps schließen.
+    pub fn shutdown(&mut self) {
+        if let Some(s) = self.session.take() {
+            let _ = s.stop(false);
+        }
+    }
+
+    /// `None` = unbekanntes Werkzeug.
+    pub fn call(&mut self, name: &str, a: &Args) -> Option<Output> {
+        Some(match name {
+            "velt_build" => self.build(a),
+            "velt_run" => self.run(a),
+            "velt_stop" => self.stop(a),
+            "velt_screenshot" => self.screenshot(a),
+            "velt_tree" => self.tree(a),
+            "velt_click" => {
+                let mut req = selector(a);
+                copy(&mut req, a, &["button", "count", "settle"]);
+                self.act("click", req, a)
+            }
+            "velt_type" => self.type_text(a),
+            "velt_press" => {
+                let mut req = Map::new();
+                copy(&mut req, a, &["key", "mods", "repeat", "settle"]);
+                self.act("press", req, a)
+            }
+            "velt_scroll" => {
+                let mut req = selector(a);
+                copy(&mut req, a, &["dx", "dy", "settle"]);
+                self.act("scroll", req, a)
+            }
+            "velt_wait" => {
+                let mut req = selector(a);
+                copy(&mut req, a, &["gone", "timeout_ms", "ms", "frames"]);
+                self.act("wait", req, a)
+            }
+            "velt_inspect" => self.act("inspect", selector(a), a),
+            "velt_perf" => {
+                let mut req = Map::new();
+                copy(&mut req, a, &["reset", "ms"]);
+                self.act("perf", req, a)
+            }
+            "velt_logs" => self.logs(a),
+            "velt_run_script" => self.run_script(a),
+            "velt_test" => self.test(a),
+            "velt_new" => self.new_project(a),
+            "velt_add" => self.add(a),
+            "velt_doctor" => velt_subcommand(&self.project, &["doctor".to_string()]),
+            "velt_command" => self.command(a),
+            _ => return None,
+        })
+    }
+
+    // ------------------------------------------------------------ Projekt & App
+
+    fn switch_project(&mut self, a: &Args) -> Result<(), String> {
+        let Some(p) = s(a, "project") else { return Ok(()) };
+        let dir = self.project.join(p);
+        let dir = dir.canonicalize().map_err(|e| format!("project '{}': {e}", dir.display()))?;
+        if !dir.join("Cargo.toml").is_file() {
+            return Err(format!("{} has no Cargo.toml", dir.display()));
+        }
+        if dir != self.project {
+            if let Some(sess) = self.session.take() {
+                let _ = sess.stop(false);
+            }
+            self.project = dir;
+        }
+        Ok(())
+    }
+
+    fn default_headless(&self) -> bool {
+        self.force_headless || !session::display_available()
+    }
+
+    /// Bauen und die ausführbare Datei liefern.
+    fn build_exe(&self, bin: Option<&str>, release: bool) -> Result<(String, PathBuf, cargo::Report), String> {
+        let (pkg, bin) = cargo::pick_binary(&self.project, bin)?;
+        let mut args: Vec<String> = vec![
+            "build".into(),
+            "--message-format=json-render-diagnostics".into(),
+            "-p".into(),
+            pkg,
+            "--bin".into(),
+            bin.clone(),
+        ];
+        if release {
+            args.push("--release".into());
+        }
+        let r = cargo::run(&self.project, &args)?;
+        if !r.ok {
+            return Err(build_failure(&r));
+        }
+        let exe = r
+            .executables
+            .iter()
+            .find(|(n, _)| *n == bin)
+            .map(|(_, p)| p.clone())
+            .ok_or_else(|| format!("build succeeded, but cargo reported no executable for '{bin}'"))?;
+        Ok((bin, exe, r))
+    }
+
+    /// Laufende App holen: vorhandene Sitzung, sonst andocken, sonst mit Vorgaben starten.
+    fn app(&mut self) -> Result<&mut Session, Output> {
+        if let Some(sess) = &mut self.session
+            && let Err(e) = sess.check_alive()
+        {
+            self.session = None;
+            return Err(Output::error(format!("{e}\nUse velt_logs for details; any velt_* call starts it again.")));
+        }
+        if self.session.is_none() {
+            match Session::attach(&self.project, None) {
+                Ok(Some(sess)) => self.session = Some(sess),
+                Ok(None) => {
+                    let headless = self.default_headless();
+                    let (_, exe, _) = self.build_exe(None, false).map_err(|e| {
+                        Output::error(format!("No app running and starting one failed: {e}\nStart it with velt_run."))
+                    })?;
+                    let sess = Session::start(&self.project, &exe, &[], headless).map_err(Output::error)?;
+                    self.session = Some(sess);
+                }
+                Err(e) => return Err(Output::error(e)),
+            }
+        }
+        self.session.as_mut().ok_or_else(|| Output::error("no app"))
+    }
+
+    /// Befehl an die App; `Ok(result)` oder fertige Fehlerausgabe.
+    fn send(&mut self, req: Value) -> Result<Value, Output> {
+        let sess = self.app()?;
+        match sess.call(req, None) {
+            Ok(resp) if resp.get("ok").and_then(Value::as_bool) == Some(true) => {
+                Ok(resp.get("result").cloned().unwrap_or(Value::Null))
+            }
+            Ok(resp) => Err(Output::error(describe_error(&resp))),
+            Err(e) => {
+                self.session = None;
+                Err(Output::error(e))
+            }
+        }
+    }
+
+    /// Aktion ausführen, Ergebnis als kompaktes JSON (+ Screenshot auf Wunsch).
+    fn act(&mut self, cmd: &str, mut req: Map<String, Value>, a: &Args) -> Output {
+        req.insert("cmd".into(), cmd.into());
+        match self.send(Value::Object(req)) {
+            Ok(r) => {
+                let mut out = Output::text(compact(&r));
+                if flag(a, "screenshot") {
+                    self.append_screenshot(&mut out, 1280);
+                }
+                out
+            }
+            Err(o) => o,
+        }
+    }
+
+    fn append_screenshot(&mut self, out: &mut Output, max_width: u64) {
+        match self.send(json!({"cmd": "screenshot", "max_width": max_width})) {
+            Ok(r) => {
+                if let Some(b64) = r.get("png_base64").and_then(Value::as_str) {
+                    out.push_image(b64);
+                    out.push_text(shot_caption(&r));
+                }
+            }
+            Err(e) => out.content.extend(e.content),
+        }
+    }
+
+    // ------------------------------------------------------------ Werkzeuge
+
+    fn build(&mut self, a: &Args) -> Output {
+        if let Err(e) = self.switch_project(a) {
+            return Output::error(e);
+        }
+        let mut args: Vec<String> = vec!["build".into(), "--message-format=json-render-diagnostics".into()];
+        match s(a, "bin") {
+            Some(b) => match cargo::pick_binary(&self.project, Some(b)) {
+                Ok((pkg, bin)) => args.extend(["-p".into(), pkg, "--bin".into(), bin]),
+                Err(e) => return Output::error(e),
+            },
+            None => {
+                if let Ok((pkg, _)) = cargo::pick_binary(&self.project, None) {
+                    args.extend(["-p".into(), pkg]);
+                }
+            }
+        }
+        if flag(a, "release") {
+            args.push("--release".into());
+        }
+        let r = match cargo::run(&self.project, &args) {
+            Ok(r) => r,
+            Err(e) => return Output::error(e),
+        };
+        if !r.ok {
+            return Output::error(build_failure(&r));
+        }
+        let mut text = format!("Build OK in {:.1} s.", r.secs);
+        for (name, exe) in &r.executables {
+            text.push_str(&format!("\nexecutable {name}: {}", exe.display()));
+        }
+        let details = cargo::summarize(&r, 0, 10);
+        if !details.is_empty() {
+            text.push('\n');
+            text.push_str(&details);
+        }
+        if self.session.as_ref().is_some_and(Session::started_by_us) {
+            text.push_str(
+                "\nThe running app still uses the old build – velt_run {\"restart\": true} picks up the new one.",
+            );
+        }
+        Output::text(text)
+    }
+
+    fn run(&mut self, a: &Args) -> Output {
+        if let Err(e) = self.switch_project(a) {
+            return Output::error(e);
+        }
+        let want_headless = a.get("headless").and_then(Value::as_bool);
+        if flag(a, "restart")
+            && let Some(sess) = self.session.take()
+        {
+            if sess.started_by_us() {
+                let _ = sess.stop(false);
+            } else {
+                // `velt dev`-Fenster: neu aufbauen statt einen zweiten Prozess danebenzustellen.
+                self.session = Some(sess);
+                let r = self.send(json!({"cmd": "reload"}));
+                let tree = self.tree_text();
+                return match r {
+                    Ok(v) => Output::text(format!("Attached app reloaded: {}\n\n{tree}", compact(&v))),
+                    Err(o) => o,
+                };
+            }
+        }
+        if let Some(sess) = &mut self.session {
+            match sess.check_alive() {
+                Ok(()) => {
+                    let info = compact(&sess.client.app.to_json());
+                    let tree = self.tree_text();
+                    return Output::text(format!("Already running: {info}\n\n{tree}"));
+                }
+                Err(_) => self.session = None,
+            }
+        }
+        // Andocken, wenn der Modus passt (z. B. das `velt dev`-Fenster des Projekts).
+        if !flag(a, "restart") && a.get("args").is_none() {
+            match Session::attach(&self.project, s(a, "bin")) {
+                Ok(Some(sess)) if want_headless.is_none_or(|h| h == sess.client.app.headless) => {
+                    let info = compact(&sess.client.app.to_json());
+                    self.session = Some(sess);
+                    let tree = self.tree_text();
+                    return Output::text(format!("Attached to the running app: {info}\n\n{tree}"));
+                }
+                Ok(_) => {}
+                Err(e) => return Output::error(e),
+            }
+        }
+        let headless = want_headless.unwrap_or_else(|| self.default_headless());
+        let mut args: Vec<String> = a
+            .get("args")
+            .and_then(Value::as_array)
+            .map(|v| v.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+            .unwrap_or_default();
+        if let Some(size) = s(a, "size") {
+            if !headless {
+                return Output::error("size only applies to headless runs (windows keep the size set in code)");
+            }
+            args.extend(["--size".into(), size.to_string()]);
+        }
+        let t0 = Instant::now();
+        let (bin, exe, report) = match self.build_exe(s(a, "bin"), flag(a, "release")) {
+            Ok(x) => x,
+            Err(e) => return Output::error(e),
+        };
+        let sess = match Session::start(&self.project, &exe, &args, headless) {
+            Ok(sess) => sess,
+            Err(e) => return Output::error(e),
+        };
+        let info = compact(&sess.client.app.to_json());
+        self.session = Some(sess);
+        let tree = self.tree_text();
+        let warnings = if report.warnings.is_empty() {
+            String::new()
+        } else {
+            format!(" ({} compiler warnings – see velt_build)", report.warnings.len())
+        };
+        Output::text(format!(
+            "Started {bin} {} in {:.1} s{warnings}: {info}\n\n{tree}",
+            if headless { "headless" } else { "in a window" },
+            t0.elapsed().as_secs_f32()
+        ))
+    }
+
+    fn tree_text(&mut self) -> String {
+        match self.send(json!({"cmd": "tree"})) {
+            Ok(r) => r.get("text").and_then(Value::as_str).unwrap_or_default().to_string(),
+            Err(o) => {
+                o.content.iter().filter_map(|c| c.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("\n")
+            }
+        }
+    }
+
+    fn stop(&mut self, a: &Args) -> Output {
+        match self.session.take() {
+            Some(sess) => Output::text(sess.stop(flag(a, "quit"))),
+            None => Output::text("no app session"),
+        }
+    }
+
+    fn screenshot(&mut self, a: &Args) -> Output {
+        let mut req = selector(a);
+        req.insert("cmd".into(), "screenshot".into());
+        req.insert("max_width".into(), uint(a, "max_width").unwrap_or(1280).into());
+        copy(&mut req, a, &["max_height", "pad"]);
+        let r = match self.send(Value::Object(req)) {
+            Ok(r) => r,
+            Err(o) => return o,
+        };
+        let Some(b64) = r.get("png_base64").and_then(Value::as_str) else {
+            return Output::error("the app returned no image");
+        };
+        let mut out = Output { content: Vec::new(), is_error: false };
+        out.push_image(b64);
+        let mut caption = shot_caption(&r);
+        if let Some(p) = s(a, "path") {
+            let path = self.project.join(p);
+            let written = base64_decode(b64).ok_or_else(|| "invalid image data".to_string()).and_then(|bytes| {
+                if let Some(dir) = path.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                }
+                std::fs::write(&path, bytes).map_err(|e| e.to_string())
+            });
+            match written {
+                Ok(()) => caption.push_str(&format!(" · saved to {}", path.display())),
+                Err(e) => caption.push_str(&format!(" · saving to {} failed: {e}", path.display())),
+            }
+        }
+        out.push_text(caption);
+        out
+    }
+
+    fn tree(&mut self, a: &Args) -> Output {
+        let mut req = Map::new();
+        req.insert("cmd".into(), "tree".into());
+        copy(&mut req, a, &["format", "max_nodes"]);
+        match self.send(Value::Object(req)) {
+            Ok(r) => match r.get("text").and_then(Value::as_str) {
+                Some(t) => Output::text(t),
+                None => Output::text(compact(&r)),
+            },
+            Err(o) => o,
+        }
+    }
+
+    fn type_text(&mut self, a: &Args) -> Output {
+        let Some(text) = a.get("text").and_then(Value::as_str) else {
+            return Output::error("`text` is required: {\"text\": \"hello\"}");
+        };
+        let mut req = Map::new();
+        req.insert("text".into(), text.into());
+        copy(&mut req, a, &["id", "node", "clear", "submit", "settle"]);
+        if let Some(into) = a.get("into") {
+            req.insert("target".into(), into.clone());
+        }
+        self.act("type", req, a)
+    }
+
+    fn logs(&mut self, a: &Args) -> Output {
+        let mut req = Map::new();
+        req.insert("cmd".into(), "logs".into());
+        copy(&mut req, a, &["since", "level", "limit"]);
+        let r = match self.send(Value::Object(req)) {
+            Ok(r) => r,
+            Err(o) => return o,
+        };
+        let mut text = String::new();
+        let entries = r.get("entries").and_then(Value::as_array).cloned().unwrap_or_default();
+        for e in &entries {
+            text.push_str(&log_line(e));
+            text.push('\n');
+        }
+        if entries.is_empty() {
+            text.push_str("(no log entries)\n");
+        }
+        text.push_str(&format!("last: {}", r.get("last").and_then(Value::as_u64).unwrap_or(0)));
+        if let Some(d) = r.get("dropped").and_then(Value::as_u64).filter(|d| *d > 0) {
+            text.push_str(&format!(" (dropped {d} old entries)"));
+        }
+        if let Some(sess) = &mut self.session
+            && sess.started_by_us()
+        {
+            let (lines, skipped) = sess.new_output(200);
+            if !lines.is_empty() {
+                text.push_str("\n\nProcess output (new):\n");
+                if skipped > 0 {
+                    text.push_str(&format!("… {skipped} earlier lines\n"));
+                }
+                text.push_str(&lines.join("\n"));
+            }
+        }
+        Output::text(text)
+    }
+
+    fn command(&mut self, a: &Args) -> Output {
+        let Some(cmd) = s(a, "cmd") else {
+            return Output::error("`cmd` is required, e.g. {\"cmd\": \"state\"}");
+        };
+        let mut req = match a.get("args") {
+            Some(Value::Object(m)) => m.clone(),
+            None | Some(Value::Null) => Map::new(),
+            Some(_) => return Output::error("`args` must be an object"),
+        };
+        if cmd == "quit" {
+            return self.stop(&Map::from_iter([("quit".to_string(), Value::Bool(true))]));
+        }
+        req.remove("token");
+        self.act(cmd, req, a)
+    }
+
+    fn run_script(&mut self, a: &Args) -> Output {
+        let Some(src) = a.get("script").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) else {
+            return Output::error("`script` is required, e.g. {\"script\": \"click-id save; wait-text Saved\"}");
+        };
+        if s(a, "mode") == Some("fresh") {
+            return self.script_fresh(a, src);
+        }
+        let r = match self.send(json!({"cmd": "script", "script": src})) {
+            Ok(r) => r,
+            Err(o) => return o,
+        };
+        let ok = r.get("ok").and_then(Value::as_bool).unwrap_or(false);
+        let mut out = Output::text(compact(&r));
+        out.is_error = !ok;
+        if flag(a, "screenshot") || !ok {
+            self.append_screenshot(&mut out, 1280);
+        }
+        out
+    }
+
+    fn script_fresh(&mut self, a: &Args, src: &str) -> Output {
+        let (_, exe, _) = match self.build_exe(s(a, "bin"), false) {
+            Ok(x) => x,
+            Err(e) => return Output::error(e),
+        };
+        let shot = std::env::temp_dir().join(format!("velt-mcp-{}-{}.png", std::process::id(), now_ms()));
+        let mut args: Vec<String> = a
+            .get("args")
+            .and_then(Value::as_array)
+            .map(|v| v.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+            .unwrap_or_default();
+        args.extend([
+            "--script".into(),
+            src.to_string(),
+            "--screenshot".into(),
+            shot.display().to_string(),
+            "--size".into(),
+            s(a, "size").unwrap_or("1280x820").to_string(),
+            "--scale".into(),
+            "1".into(),
+        ]);
+        let out = Command::new(&exe)
+            .args(&args)
+            .current_dir(&self.project)
+            .env_remove("VELT_HEADLESS")
+            .env_remove("VELT_DEVTOOLS")
+            .stdin(Stdio::null())
+            .output();
+        let out = match out {
+            Ok(o) => o,
+            Err(e) => return Output::error(format!("{}: {e}", exe.display())),
+        };
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let lines: Vec<&str> =
+            stderr.lines().filter(|l| l.starts_with("velt headless") || l.contains("panicked")).collect();
+        let mut res = Output::text(if lines.is_empty() { stderr.trim().to_string() } else { lines.join("\n") });
+        res.is_error = !out.status.success();
+        if let Ok(png) = std::fs::read(&shot) {
+            res.push_image(&base64_encode(&png));
+            res.push_text("Final screenshot of the fresh headless run (1 px = 1 pt).");
+            let _ = std::fs::remove_file(&shot);
+        }
+        res
+    }
+
+    fn test(&mut self, a: &Args) -> Output {
+        if let Err(e) = self.switch_project(a) {
+            return Output::error(e);
+        }
+        let mut args: Vec<String> = vec!["test".into(), "--message-format=json-render-diagnostics".into()];
+        if let Some(p) = s(a, "package") {
+            args.extend(["-p".into(), p.to_string()]);
+        }
+        if flag(a, "release") {
+            args.push("--release".into());
+        }
+        if let Some(f) = s(a, "filter") {
+            args.extend(["--".into(), f.to_string()]);
+        }
+        let r = match cargo::run(&self.project, &args) {
+            Ok(r) => r,
+            Err(e) => return Output::error(e),
+        };
+        if !r.ok {
+            return Output::error(format!("Tests did not compile.\n{}", build_failure(&r)));
+        }
+        let t = cargo::parse_tests(&r.text);
+        let mut text = format!("{} passed, {} failed, {} ignored ({:.1} s)", t.passed, t.failed, t.ignored, r.secs);
+        if !t.failing.is_empty() {
+            text.push_str(&format!("\nFailing: {}", t.failing.join(", ")));
+        }
+        for d in t.details.iter().take(10) {
+            text.push_str("\n\n");
+            text.push_str(&cargo::clip(d.trim_end(), 3000));
+        }
+        if !r.exit_ok && t.failed == 0 {
+            // Fehler ohne fehlgeschlagenen Test (z. B. Doc-Test-Build): Rest der Ausgabe zeigen.
+            let tail: Vec<&str> =
+                r.text.iter().rev().take(40).map(String::as_str).collect::<Vec<_>>().into_iter().rev().collect();
+            text.push_str(&format!("\n\ncargo test failed:\n{}", tail.join("\n")));
+        }
+        let mut out = Output::text(text);
+        out.is_error = !r.exit_ok;
+        out
+    }
+
+    fn new_project(&mut self, a: &Args) -> Output {
+        let Some(name) = s(a, "name") else {
+            return Output::error("`name` is required, e.g. {\"name\": \"notes\"}");
+        };
+        let dir = s(a, "dir").map(|d| self.project.join(d)).unwrap_or_else(|| self.project.clone());
+        let mut args = vec!["new".to_string(), name.to_string()];
+        if let Some(t) = s(a, "template") {
+            args.extend(["--template".into(), t.to_string()]);
+        }
+        let mut out = velt_subcommand(&dir, &args);
+        if !out.is_error {
+            let path = dir.join(name);
+            out.push_text(format!(
+                "Project directory: {}\nNext: velt_build {{\"project\": \"{}\"}} then velt_run.",
+                path.display(),
+                path.display()
+            ));
+        }
+        out
+    }
+
+    fn add(&mut self, a: &Args) -> Output {
+        if let Err(e) = self.switch_project(a) {
+            return Output::error(e);
+        }
+        let packages: Vec<String> = a
+            .get("packages")
+            .and_then(Value::as_array)
+            .map(|v| v.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+            .unwrap_or_default();
+        if packages.is_empty() {
+            return Output::error("`packages` is required, e.g. {\"packages\": [\"kit\"]}");
+        }
+        let mut args = vec!["add".to_string()];
+        args.extend(packages);
+        if flag(a, "force") {
+            args.push("--force".into());
+        }
+        velt_subcommand(&self.project, &args)
+    }
+}
+
+fn build_failure(r: &cargo::Report) -> String {
+    let mut s = format!("Build FAILED ({} errors, {:.1} s).\n", r.errors.len(), r.secs);
+    s.push_str(&cargo::summarize(r, 8, 5));
+    if r.errors.is_empty() {
+        // Kein Compilerfehler: Cargo selbst (Manifest, Abhängigkeiten …) – dessen Meldung zeigen.
+        let tail: Vec<&str> =
+            r.text.iter().rev().take(30).map(String::as_str).collect::<Vec<_>>().into_iter().rev().collect();
+        s.push_str(&tail.join("\n"));
+    }
+    s
+}
+
+fn shot_caption(r: &Value) -> String {
+    let w = r.get("width").and_then(Value::as_u64).unwrap_or(0);
+    let h = r.get("height").and_then(Value::as_u64).unwrap_or(0);
+    let k = r.get("px_per_pt").and_then(Value::as_f64).unwrap_or(1.0);
+    let mut s = format!("{w}×{h} px, px_per_pt {k}");
+    match r.get("origin").and_then(Value::as_array) {
+        Some(o) if o.len() == 2 => {
+            let (ox, oy) = (o[0].as_f64().unwrap_or(0.0), o[1].as_f64().unwrap_or(0.0));
+            s.push_str(&format!(", origin ({ox}, {oy}) pt – point = origin + pixel / {k}"));
+        }
+        _ => s.push_str(&format!(" – point = pixel / {k}")),
+    }
+    s
+}
+
+fn now_ms() -> u128 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
+}
+
+/// `velt <args>` (dieselbe Binary) im Ordner `dir` ausführen und die Ausgabe zurückgeben.
+fn velt_subcommand(dir: &Path, args: &[String]) -> Output {
+    let exe = match std::env::current_exe() {
+        Ok(e) => e,
+        Err(e) => return Output::error(format!("velt binary not found: {e}")),
+    };
+    let out = Command::new(exe).args(args).current_dir(dir).stdin(Stdio::null()).output();
+    match out {
+        Ok(o) => {
+            let mut text = String::from_utf8_lossy(&o.stdout).trim_end().to_string();
+            let err = String::from_utf8_lossy(&o.stderr);
+            if !err.trim().is_empty() {
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(err.trim_end());
+            }
+            let mut res = Output::text(if text.is_empty() { format!("velt {} done", args.join(" ")) } else { text });
+            res.is_error = !o.status.success();
+            res
+        }
+        Err(e) => Output::error(format!("velt {}: {e}", args.join(" "))),
+    }
+}
+
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn base64_encode(data: &[u8]) -> String {
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(B64[((n >> (18 - 6 * i)) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(s.len() / 4 * 3);
+    let mut acc = 0u32;
+    let mut bits = 0;
+    for c in s.bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\n' | b'\r' => continue,
+            _ => return None,
+        };
+        acc = (acc << 6) | u32::from(v);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_roundtrip() {
+        for data in [&b""[..], b"f", b"fo", b"foo", b"foob", b"fooba", b"foobar", &[0, 255, 128, 7]] {
+            let enc = base64_encode(data);
+            assert_eq!(base64_decode(&enc).as_deref(), Some(data), "{enc}");
+        }
+        assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
+        assert_eq!(base64_encode(b"fo"), "Zm8=");
+        assert!(base64_decode("@@").is_none());
+    }
+
+    #[test]
+    fn every_tool_teaches_with_an_example() {
+        let defs = definitions();
+        let names: Vec<&str> = defs.iter().filter_map(|d| d["name"].as_str()).collect();
+        for want in [
+            "velt_build",
+            "velt_run",
+            "velt_stop",
+            "velt_screenshot",
+            "velt_tree",
+            "velt_click",
+            "velt_type",
+            "velt_press",
+            "velt_scroll",
+            "velt_wait",
+            "velt_inspect",
+            "velt_logs",
+            "velt_perf",
+            "velt_run_script",
+            "velt_test",
+            "velt_new",
+            "velt_add",
+            "velt_doctor",
+            "velt_command",
+        ] {
+            assert!(names.contains(&want), "{want} fehlt");
+        }
+        for d in &defs {
+            let desc = d["description"].as_str().unwrap_or("");
+            assert!(desc.contains("Example"), "{}: Beschreibung ohne Beispiel", d["name"]);
+            assert_eq!(d["inputSchema"]["type"], "object");
+        }
+    }
+
+    #[test]
+    fn selectors_and_captions() {
+        let a: Args = serde_json::from_value(json!({"id": "save", "button": "right", "screenshot": true})).unwrap();
+        assert_eq!(Value::Object(selector(&a)), json!({"id": "save"}));
+        let cap = shot_caption(&json!({"width": 640, "height": 400, "px_per_pt": 0.5, "origin": [10.0, 20.0]}));
+        assert!(cap.contains("origin (10, 20)") && cap.contains("/ 0.5"), "{cap}");
+    }
+}

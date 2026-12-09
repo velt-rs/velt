@@ -8,6 +8,8 @@
 //! - `velt keygen [--out <pfad>]` Ed25519-Signierschlüssel für Delta-Updates erzeugen
 //! - `velt release [Optionen]`    Signiertes Update-Verzeichnis (`manifest.json`, `.sig`, `bsdiff`-Patches) bauen
 //! - `velt doctor`                Prüft Rust, macOS-Signing-Tools & Umgebung
+//! - `velt devtools <befehl>`     Laufende App sehen & steuern (tree, screenshot, click, logs …)
+//! - `velt mcp`                   MCP-Server für KI-Agents (stdio)
 
 use std::collections::HashMap;
 use std::env;
@@ -24,6 +26,8 @@ use velt_update::{
     rfc3339, scan_bundle, sha256_hex,
 };
 
+mod devtools_cli;
+mod mcp;
 mod plugin;
 mod registry;
 
@@ -54,6 +58,8 @@ fn main() -> ExitCode {
         "keygen" => cmd_keygen(&args[1..]),
         "release" => cmd_release(&args[1..]),
         "doctor" => cmd_doctor(),
+        "devtools" => return devtools_cli::run(&args[1..]),
+        "mcp" => return mcp::run(&args[1..]),
         other => Err(format!("Unbekannter Befehl '{other}'. Hilfe mit `velt --help`.")),
     };
     match res {
@@ -92,7 +98,10 @@ BEFEHLE:
                                         (überschreibt einen vorhandenen nur mit --force)
   velt release --app <Neu.app> --version <v> --key <key> --out <dir> [--prev <Alt.app>]
                                         Signiertes Delta-Release (bsdiff + Ed25519) bauen
-  velt doctor                           Prüft Rust, codesign, iconutil, hdiutil & Umgebung"#
+  velt doctor                           Prüft Rust, codesign, iconutil, hdiutil & Umgebung
+  velt devtools <befehl>                Laufende App sehen & steuern: tree, screenshot, click, type,
+                                        logs … (Details: `velt devtools --help`)
+  velt mcp                              MCP-Server für KI-Agents (bauen, starten, sehen, klicken)"#
     );
 }
 
@@ -123,6 +132,8 @@ Gatekeeper die App. Notar-Profil einmalig anlegen:
 Prüfen: spctl -a -vv "dist/<Titel>.app""#,
             install = if cmd == "install" { " und nach /Applications (bzw. ~/Applications) installieren" } else { "" },
         ),
+        "devtools" => devtools_cli::print_help(),
+        "mcp" => mcp::print_help(),
         _ => print_help(),
     }
 }
