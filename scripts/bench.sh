@@ -14,6 +14,7 @@
 #   stress-rebuild      dito, Rebuild jeden Frame
 #   stress-typing       Tippen ins Suchfeld mitten im großen Baum (ein Frame je Taste)
 #   stress-scroll       Dauer-Scrollen der 2.000-Zeilen-Liste (ein Frame je Schritt)
+#   stress-hitch        längster Frame beim Tippen nach 700 reinen Paint-Frames (Text-Cache-Verfall)
 #   rss                 Speicher nach dem Start und nach 60 s (Fenster, Showcase + Stresstest)
 #   size                Größe der Release-Binaries
 #
@@ -52,7 +53,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-FRAME_SCENARIOS="startup-hello startup-showcase startup-stress overview-repaint overview-rebuild stress-repaint stress-rebuild stress-typing stress-scroll"
+FRAME_SCENARIOS="startup-hello startup-showcase startup-stress overview-repaint overview-rebuild stress-repaint stress-rebuild stress-typing stress-scroll stress-hitch"
 wanted() { [ -z "$ONLY" ] || [[ ",$ONLY," == *",$1,"* ]]; }
 
 if [ "$BUILD" = 1 ]; then
@@ -103,6 +104,18 @@ frames() {
     unset VELT_BENCH_REBUILD
 }
 
+# Längster Frame: Wanduhr aus der Klartext-Zeile (gibt es auch in älteren Binaries) + `velt-bench:`-Zeile.
+hitch() {
+    local bin="$1"
+    shift
+    {
+        VELT_BENCH=1 VELT_BENCH_WARMUP=10 VELT_QUIET=1 "$bin" "$@" --frames 0 2>&1 >/dev/null |
+            awk '$1 == "CPU" && $3 == "Frame:" { for (i = 1; i < NF; i++) if ($i == "max") m = $(i + 1) }
+                 /^velt-bench:/ { line = $0; sub(/^velt-bench: /, "", line) }
+                 END { if (m != "") printf "frame_max_ms=%s %s\n", m, line }'
+    } || true
+}
+
 run_one() {
     local sc="$1" dir="$2"
     case "$sc" in
@@ -115,6 +128,8 @@ run_one() {
         stress-rebuild) frames "$dir/velt-bench-app" 10 1 --scene stress --script "wait 40" ;;
         stress-typing) frames "$dir/velt-bench-app" "$TYPE_WARMUP" 0 --scene stress --script "$TYPE_SCRIPT" ;;
         stress-scroll) frames "$dir/velt-bench-app" "$SCROLL_WARMUP" 0 --scene stress --script "$SCROLL_SCRIPT" ;;
+        stress-hitch) hitch "$dir/velt-bench-app" --scene stress \
+            --script "wait 10; wait 700; click-id stress-search; type x; wait 2" ;;
     esac
 }
 
@@ -247,6 +262,8 @@ for sc in overview-repaint overview-rebuild stress-repaint stress-rebuild stress
     row "$sc" "  Layout p50 ms" layout_p50_us med 1000 3
     row "$sc" "  Paint p50 ms" paint_p50_us med 1000 3
 done
+row stress-hitch "Längster Frame (Wand) ms" frame_max_ms med 1 1
+row stress-hitch "Längster Frame (CPU) ms" cpu_max_us med 1000 1
 for app in showcase stress; do
     row "rss-$app" "RSS nach Start MB" rss_start_kb med 1024 1
     row "rss-$app" "RSS nach ${RSS_SECS} s MB" rss_60s_kb med 1024 1
