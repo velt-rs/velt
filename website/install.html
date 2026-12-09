@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Install Velt on macOS, Windows and Linux</title>
+<meta name="description" content="Install the velt CLI with one command on macOS, Windows or Linux: prerequisites, what the installer does, other ways to install, and troubleshooting.">
+<!-- TODO(v0.2-final): https://velt.example is a placeholder origin. Replace it on every page (canonical, og:url, og:image, twitter:image) and in sitemap.xml and robots.txt. -->
+<link rel="canonical" href="https://velt.example/install.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Velt">
+<meta property="og:title" content="Install Velt on macOS, Windows and Linux">
+<meta property="og:description" content="Install the velt CLI with one command on macOS, Windows or Linux: prerequisites, what the installer does, other ways to install, and troubleshooting.">
+<meta property="og:url" content="https://velt.example/install.html">
+<meta property="og:image" content="https://velt.example/assets/brand/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Velt logo and wordmark">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Install Velt on macOS, Windows and Linux">
+<meta name="twitter:description" content="Install the velt CLI with one command on macOS, Windows or Linux: prerequisites, what the installer does, other ways to install, and troubleshooting.">
+<meta name="twitter:image" content="https://velt.example/assets/brand/og-image.png">
+<meta name="theme-color" content="#09090b">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="/assets/brand/favicon.ico" sizes="32x32">
+<link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/assets/site.css">
+<script>try{var q=/[?&]theme=(light|dark)/.exec(location.search),t=q?q[1]:localStorage.getItem('velt-theme');document.documentElement.dataset.theme=t==='light'?'light':'dark'}catch(e){}</script>
+<script type="speculationrules">{"prerender":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
+<script src="/assets/site.js" defer></script>
+<style>
+/* install.html: page-only styles (i-) */
+.i-head .install { max-width: 820px; }
+.i-note { margin-top: 18px; color: var(--ink-4); font-size: var(--fs-sm); }
+.i-note a { color: var(--accent-text); text-decoration: underline; text-decoration-color: var(--accent-line); text-underline-offset: 0.2em; }
+.i-layout { padding-bottom: var(--section); }
+.prose .steps { padding-left: 0; margin-top: 1.4em; }
+.prose .steps > li + li { margin-top: 0; }
+.prose .steps > li > * { margin-top: 12px; margin-bottom: 0; }
+.prose .steps > li > h3 { margin-top: 0; font-size: 1.0625rem; }
+.prose .checks { padding-left: 0; }
+.prose .checks li + li { margin-top: 0; }
+.i-os { display: flex; align-items: center; gap: 12px; }
+.i-os .badge { font-family: var(--font); letter-spacing: 0; }
+.i-lead { color: var(--ink-3); font-size: 1.0625rem; }
+.i-tabs .tabs__list { padding: 0; margin-bottom: 10px; }
+.prose .i-trouble { margin: 1.4em 0 0; }
+.i-trouble > div { padding: 18px 0; border-top: 1px solid var(--line); }
+.i-trouble > div:last-child { border-bottom: 1px solid var(--line); }
+.i-trouble dt { color: var(--ink); font-weight: 600; }
+.i-trouble dd { margin: 6px 0 0; color: var(--ink-3); font-size: var(--fs-sm); line-height: 1.65; }
+.i-next { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.prose a.card { position: relative; color: inherit; text-decoration: none; }
+.prose .card h3, .prose .card p { margin: 0; }
+.i-next .card h3 { padding-right: 24px; }
+.d-ext { position: absolute; top: 25px; right: 20px; width: 15px; height: 15px; color: var(--ink-4); transition: transform var(--snappy) var(--spring-snappy), color 150ms var(--ease-out); }
+a.card:hover .d-ext { color: var(--ink); transform: translate(2px, -2px); }
+.prose .table td code { white-space: nowrap; }
+.prose .table td:first-child { color: var(--ink-2); }
+.prose .table td:nth-child(2) { white-space: nowrap; }
+.prose .steps .cmd code { font-size: 0.8125rem; }
+.i-dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; vertical-align: 1px; }
+.i-dot--ok { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ok) 22%, transparent); }
+.i-dot--ci { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in oklab, var(--warn) 22%, transparent); }
+@media (max-width: 720px) { .i-next { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap nav__in">
+    <a class="brand" href="/" aria-label="Velt, home">
+      <img class="brand__logo only-dark" src="/assets/brand/lockup-dark.svg" alt="Velt" width="84" height="24" onerror="this.parentNode.setAttribute('data-fallback','')">
+      <img class="brand__logo only-light" src="/assets/brand/lockup-light.svg" alt="Velt" width="84" height="24" onerror="this.parentNode.setAttribute('data-fallback','')">
+      <span class="brand__word">Velt</span>
+    </a>
+    <nav class="nav__links" aria-label="Main">
+      <a href="/docs.html">Docs</a>
+      <a href="/components.html">Components</a>
+      <a href="/packages.html">Packages</a>
+      <a href="/ai.html">AI agents</a>
+      <a class="nav__optional" href="/benchmarks.html">Benchmarks</a>
+      <a class="nav__optional" href="/blog/velt-0-2.html">Blog</a>
+    </nav>
+    <div class="nav__end">
+      <a class="icon-btn nav__gh" href="https://github.com/velt-rs/velt" aria-label="Velt on GitHub"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.7 1.7.3 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg></a>
+      <button class="icon-btn theme-toggle" type="button" aria-label="Switch to light theme"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg></button>
+      <a class="btn btn--primary btn--sm nav__install" href="/install.html">Install</a>
+      <details class="menu">
+        <summary class="icon-btn" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
+        <nav class="menu__panel" aria-label="Main, mobile">
+          <a href="/docs.html">Docs</a>
+          <a href="/components.html">Components</a>
+          <a href="/packages.html">Packages</a>
+          <a href="/ai.html">AI agents</a>
+          <a href="/benchmarks.html">Benchmarks</a>
+          <a href="/blog/velt-0-2.html">Blog</a>
+          <a href="https://github.com/velt-rs/velt">GitHub</a>
+          <a class="btn btn--primary" href="/install.html">Install Velt</a>
+        </nav>
+      </details>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+<section class="page-head i-head" aria-labelledby="install-title">
+  <div class="wrap">
+    <p class="eyebrow">Install</p>
+    <h1 id="install-title">Install Velt in one line.</h1>
+    <p class="lead">The installer downloads the <code>velt</code> CLI, puts it next to <code>cargo</code>, offers to install Rust if it is missing, and checks your setup at the end. Then <code>velt new</code> gives you a project.</p>
+    <!-- TODO(v0.2-final): the installer behaviour described on this page comes from the unmerged docs/install.md (release branch); verify against the merged installer. -->
+    <!-- TODO(v0.2-final): install.sh / install.ps1 URLs and the repo name velt-rs/velt are placeholders until the installer and the public repo exist (the installer docs in the release branch use https://github.com/velt-rs/velt/releases/latest/download/install.sh and …/install.ps1). -->
+<div class="install ">
+  <div class="tabs__list" role="tablist" aria-label="Install Velt on" data-sync="os" data-detect="os">
+    <button class="tabs__tab" type="button" role="tab" id="inst-tab-unix" aria-controls="inst-panel-unix" aria-selected="true" data-key="unix" data-os="macos linux other">macOS · Linux</button>
+    <button class="tabs__tab" type="button" role="tab" id="inst-tab-win" aria-controls="inst-panel-win" aria-selected="false" tabindex="-1" data-key="windows" data-os="windows">Windows</button>
+    <button class="tabs__tab" type="button" role="tab" id="inst-tab-cargo" aria-controls="inst-panel-cargo" aria-selected="false" tabindex="-1" data-key="cargo">Cargo</button>
+  </div>
+  <div class="tabs__panel" role="tabpanel" id="inst-panel-unix" aria-labelledby="inst-tab-unix">
+    <div class="cmd"><code><span class="prompt">$</span>curl -fsSL https://raw.githubusercontent.com/velt-rs/velt/main/install.sh | sh</code><button class="copy" type="button" aria-label="Copy the install command for macOS and Linux"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+  </div>
+  <div class="tabs__panel" role="tabpanel" id="inst-panel-win" aria-labelledby="inst-tab-win" hidden>
+    <div class="cmd"><code><span class="prompt">&gt;</span>irm https://raw.githubusercontent.com/velt-rs/velt/main/install.ps1 | iex</code><button class="copy" type="button" aria-label="Copy the install command for Windows"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+  </div>
+  <div class="tabs__panel" role="tabpanel" id="inst-panel-cargo" aria-labelledby="inst-tab-cargo" hidden>
+    <div class="cmd"><code><span class="prompt">$</span>cargo binstall velt-cli</code><button class="copy" type="button" aria-label="Copy the cargo binstall command"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+  </div>
+</div>
+    <p class="i-note">macOS first: Windows and Linux build and pass tests in CI but are not used every day yet. <a href="#status">Platform status</a></p>
+  </div>
+</section>
+
+<div class="wrap i-layout">
+  <div class="docs">
+    <nav class="toc" aria-label="On this page">
+      <h2>Install</h2>
+      <a href="#what-it-does">What the installer does</a>
+      <a href="#macos">macOS</a>
+      <a href="#windows">Windows</a>
+      <a href="#linux">Linux</a>
+      <a href="#other-ways">Other ways to install</a>
+      <h2>After installing</h2>
+      <a href="#verify">Check your setup</a>
+      <a href="#update">Update and uninstall</a>
+      <a href="#troubleshooting">Troubleshooting</a>
+      <a href="#status">Platform status</a>
+    </nav>
+
+    <article class="prose">
+      <h2 id="what-it-does">What the installer does</h2>
+      <!-- TODO(v0.2-final): verify these five steps, the install folder and the PATH handling against the merged install.sh / install.ps1. -->
+      <ol>
+        <li>Downloads the <code>velt</code> archive for your platform from the latest GitHub release, together with <code>SHA256SUMS</code>, and refuses to install if the checksum does not match.</li>
+        <li>If there is no prebuilt binary for your platform, builds <code>velt</code> with <code>cargo install velt-cli --locked</code> instead.</li>
+        <li>If Rust is missing, asks whether to install it with <a href="https://rustup.rs">rustup</a>. You need Rust to build Velt apps.</li>
+        <li>Puts <code>velt</code> into <code>~/.cargo/bin</code> (Windows: <code>%USERPROFILE%\.cargo\bin</code>) and makes sure that folder is on your <code>PATH</code>.</li>
+        <li>Runs <code>velt doctor</code>, which tells you if anything else is missing.</li>
+      </ol>
+      <p>Running it again is safe: it replaces <code>velt</code> and never adds a <code>PATH</code> line twice.</p>
+
+      <h2 id="macos" class="i-os">macOS <span class="badge badge--brand">Used daily</span></h2>
+      <!-- TODO(v0.2-final): minimum macOS version from the unmerged docs/install.md. -->
+      <p class="i-lead">macOS 11 or newer, on Apple Silicon or Intel.</p>
+      <ol class="steps">
+        <li>
+          <h3>Install the Command Line Tools</h3>
+          <div class="cmd cmd--plain"><code><span class="prompt">$</span>xcode-select --install</code><button class="copy" type="button" aria-label="Copy the Command Line Tools command"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+          <p>Rust needs them to link. Skip this step if Xcode is installed.</p>
+        </li>
+        <li>
+          <h3>Run the installer</h3>
+          <div class="cmd cmd--plain"><code><span class="prompt">$</span>curl -fsSL https://raw.githubusercontent.com/velt-rs/velt/main/install.sh | sh</code><button class="copy" type="button" aria-label="Copy the install command for macOS"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+        </li>
+        <li>
+          <h3>Open a new terminal and check</h3>
+          <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt doctor</code><button class="copy" type="button" aria-label="Copy velt doctor"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+          <p>It lists anything that is still missing. <a href="#verify">Then create your first app.</a></p>
+        </li>
+      </ol>
+      <p>To ship, <code>velt bundle --dmg</code> builds the <code>.app</code> and a disk image. Add <code>--sign</code> and <code>--notarize</code>, and it signs both with your Developer ID and has Apple notarize them. See <a href="https://docs.rs/velt/latest/velt/guide/packaging_and_updates/index.html">Packaging and updates</a>.</p>
+
+      <h2 id="windows" class="i-os">Windows <span class="badge badge--soon">Builds in CI</span></h2>
+      <!-- TODO(v0.2-final): supported Windows versions and the ARM note come from the unmerged docs/install.md. -->
+      <p class="i-lead">Windows 10 or 11 on x86_64, with a GPU driver for Direct3D&nbsp;12 or Vulkan. On Windows&nbsp;11 on ARM, <code>velt</code> runs through x64 emulation.</p>
+      <ol class="steps">
+        <li>
+          <h3>Install Rust and the C++ Build Tools</h3>
+          <div class="code">
+  <div class="code__bar"><span>PowerShell</span><button class="copy" type="button" aria-label="Copy the Rust and Build Tools commands"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+<pre><code data-lang="powershell">winget install Rustlang.Rustup
+winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"</code></pre>
+</div>
+          <p>Rust links with the Microsoft C++ tools. The installer can also set up Rust for you, but not the Build Tools.</p>
+        </li>
+        <li>
+          <h3>Run the installer in PowerShell</h3>
+          <div class="cmd cmd--plain"><code><span class="prompt">&gt;</span>irm https://raw.githubusercontent.com/velt-rs/velt/main/install.ps1 | iex</code><button class="copy" type="button" aria-label="Copy the install command for Windows"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+        </li>
+        <li>
+          <h3>Open a new terminal and check</h3>
+          <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt doctor</code><button class="copy" type="button" aria-label="Copy velt doctor"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+          <p>It lists anything that is still missing. <a href="#verify">Then create your first app.</a></p>
+        </li>
+      </ol>
+      <div class="callout callout--warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.01"/></svg><p><b>Windows is not used daily yet.</b> It builds and passes tests in CI. There is no installer or in-app update tooling for Windows yet: <code>velt bundle</code> makes macOS bundles only, so ship with <code>cargo build --release</code> for now.</p></div>
+      <!-- TODO(v0.2-final): update this callout if Windows bundling or native dialogs land in 0.2. -->
+
+      <h2 id="linux" class="i-os">Linux <span class="badge badge--soon">Builds in CI</span></h2>
+      <!-- TODO(v0.2-final): architectures and the statically linked binary come from the unmerged docs/install.md. -->
+      <p class="i-lead">x86_64 or aarch64, any distribution: the <code>velt</code> binary is statically linked. Your apps need a C toolchain, the windowing libraries and a Vulkan driver.</p>
+      <ol class="steps">
+        <li>
+          <h3>Install the build tools and windowing packages</h3>
+          <!-- TODO(v0.2-final): the Debian/Ubuntu list is guide chapter 1 plus build-essential and mesa-vulkan-drivers; the Fedora and Arch lists are derived from it and from the unmerged docs/install.md. Verify on each distribution. -->
+<div class="i-tabs tabs">
+  <div class="tabs__list" role="tablist" aria-label="Linux distribution" data-sync="distro">
+    <button class="tabs__tab" type="button" role="tab" id="lx-tab-deb" aria-controls="lx-panel-deb" aria-selected="true" data-key="debian">Debian · Ubuntu</button>
+    <button class="tabs__tab" type="button" role="tab" id="lx-tab-fed" aria-controls="lx-panel-fed" aria-selected="false" tabindex="-1" data-key="fedora">Fedora</button>
+    <button class="tabs__tab" type="button" role="tab" id="lx-tab-arch" aria-controls="lx-panel-arch" aria-selected="false" tabindex="-1" data-key="arch">Arch</button>
+  </div>
+  <div class="tabs__panel" role="tabpanel" id="lx-panel-deb" aria-labelledby="lx-tab-deb">
+<div class="code">
+  <div class="code__bar"><span>Debian, Ubuntu</span><button class="copy" type="button" aria-label="Copy the Debian and Ubuntu command"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+<pre><code data-lang="bash">sudo apt-get install build-essential pkg-config libxkbcommon-dev \
+  libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+  libdbus-1-dev mesa-vulkan-drivers</code></pre>
+</div>
+  </div>
+  <div class="tabs__panel" role="tabpanel" id="lx-panel-fed" aria-labelledby="lx-tab-fed" hidden>
+<div class="code">
+  <div class="code__bar"><span>Fedora</span><button class="copy" type="button" aria-label="Copy the Fedora command"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+<pre><code data-lang="bash">sudo dnf install gcc pkgconf-pkg-config libxkbcommon-devel wayland-devel \
+  libX11-devel libXcursor-devel libXrandr-devel libXi-devel dbus-devel \
+  mesa-vulkan-drivers</code></pre>
+</div>
+  </div>
+  <div class="tabs__panel" role="tabpanel" id="lx-panel-arch" aria-labelledby="lx-tab-arch" hidden>
+<div class="code">
+  <div class="code__bar"><span>Arch</span><button class="copy" type="button" aria-label="Copy the Arch command"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+<pre><code data-lang="bash">sudo pacman -S --needed base-devel pkgconf libxkbcommon wayland libx11 \
+  libxcursor libxrandr libxi dbus vulkan-icd-loader
+# plus the Vulkan driver for your GPU:
+# vulkan-radeon, vulkan-intel or nvidia-utils</code></pre>
+</div>
+  </div>
+</div>
+        </li>
+        <li>
+          <h3>Run the installer</h3>
+          <div class="cmd cmd--plain"><code><span class="prompt">$</span>curl -fsSL https://raw.githubusercontent.com/velt-rs/velt/main/install.sh | sh</code><button class="copy" type="button" aria-label="Copy the install command for Linux"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+        </li>
+        <li>
+          <h3>Open a new terminal and check</h3>
+          <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt doctor</code><button class="copy" type="button" aria-label="Copy velt doctor"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+          <p>It lists anything that is still missing. <a href="#verify">Then create your first app.</a></p>
+        </li>
+      </ol>
+      <div class="callout"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.01"/></svg><p><b>No GPU?</b> Headless runs in CI or containers need a GPU adapter, and Mesa's software Vulkan driver, lavapipe (in <code>mesa-vulkan-drivers</code>), can stand in. The prebuilt Velt dev image has it set up. <a href="/ai.html">Velt for AI agents</a></p></div>
+      <!-- TODO(v0.2-final): link the dev image by name once it is published. -->
+
+      <h2 id="other-ways">Other ways to install</h2>
+      <h3>cargo-binstall</h3>
+      <p>Downloads the same prebuilt archives as the installer, without touching your shell profile.</p>
+      <!-- TODO(v0.2-final): verify that velt-cli ships binstall metadata. -->
+      <div class="cmd cmd--plain"><code><span class="prompt">$</span>cargo binstall velt-cli</code><button class="copy" type="button" aria-label="Copy the cargo binstall command"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+      <h3>cargo install</h3>
+      <p>Compiles <code>velt</code> from crates.io. Takes a few minutes.</p>
+      <!-- TODO(v0.2-final): works once velt-cli 0.2 is published on crates.io. -->
+      <div class="cmd cmd--plain"><code><span class="prompt">$</span>cargo install velt-cli --locked</code><button class="copy" type="button" aria-label="Copy the cargo install command"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+      <h3>From a checkout</h3>
+      <p>For contributors, or to try the latest commit.</p>
+      <div class="code">
+  <div class="code__bar"><span>Terminal</span><button class="copy" type="button" aria-label="Copy the checkout commands"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+<pre><code data-lang="bash">git clone https://github.com/velt-rs/velt
+cd velt
+cargo install --path crates/velt-cli</code></pre>
+</div>
+
+      <h2 id="verify">Check your setup</h2>
+      <div class="code">
+  <div class="code__bar"><span>Terminal</span><button class="copy" type="button" aria-label="Copy the check commands"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+<pre><code data-lang="bash">velt --version
+velt doctor</code></pre>
+</div>
+      <p><code>velt doctor</code> checks <code>rustc</code> and <code>cargo</code>, which are required, and on macOS the tools that bundling and notarization use: <code>codesign</code>, <code>iconutil</code>, <code>hdiutil</code> and <code>xcrun notarytool</code>. It also says which <code>velt</code> commands work on this machine.</p>
+      <h3 id="first-app">Your first app</h3>
+      <div class="code">
+  <div class="code__bar"><span>Terminal</span><button class="copy" type="button" aria-label="Copy the first-app commands"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+<pre><code data-lang="bash">velt new my-app
+cd my-app
+velt dev</code></pre>
+</div>
+      <p>The window opens after the first build. Change a number or a label in <code>src/main.rs</code> and save: the running app updates. The <a href="/docs.html#quickstart">quickstart</a> walks through the code.</p>
+
+      <h2 id="update">Update and uninstall</h2>
+      <!-- TODO(v0.2-final): `velt self-update` and the uninstall steps come from the unmerged docs/install.md; verify both. -->
+      <div class="code">
+  <div class="code__bar"><span>Terminal</span><button class="copy" type="button" aria-label="Copy the update commands"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+<pre><code data-lang="bash">velt self-update           # the same way it was installed
+velt self-update --check   # only check for a newer version</code></pre>
+</div>
+      <p>Running the installer again also updates Velt. To uninstall, delete <code>~/.cargo/bin/velt</code> (Windows: <code>%USERPROFILE%\.cargo\bin\velt.exe</code>) and, if the installer added it, the line below <code># velt (Installer)</code> in your shell profile.</p>
+
+      <h2 id="troubleshooting">Troubleshooting</h2>
+      <!-- TODO(v0.2-final): several entries come from the unmerged docs/install.md; verify wording against the merged installer. -->
+      <dl class="i-trouble">
+        <div><dt><code>velt: command not found</code> right after installing</dt><dd>Open a new terminal. Or, in the current one: <code>export PATH="$HOME/.cargo/bin:$PATH"</code>.</dd></div>
+        <div><dt>An old version of <code>velt</code> runs</dt><dd>Another <code>velt</code> comes earlier in your <code>PATH</code>. <code>which -a velt</code> (Windows: <code>where.exe velt</code>) lists them; delete the old one.</dd></div>
+        <div><dt>The checksum does not match</dt><dd>The download was damaged or changed on the way, for example by a proxy. Try again on another network, and don't work around the check.</dd></div>
+        <div><dt>The first build takes a long time</dt><dd>The first <code>cargo run</code> compiles the framework and its dependencies once. Later builds only recompile your code, and <code>velt dev</code> patches many edits without a build at all.</dd></div>
+        <div><dt>Linux: <code>linker 'cc' not found</code></dt><dd>Install the build tools: <code>build-essential</code> on Debian and Ubuntu, <code>gcc</code> on Fedora, <code>base-devel</code> on Arch.</dd></div>
+        <div><dt>Linux: the window stays blank or does not open</dt><dd>Usually a missing Vulkan driver or library; <code>velt doctor</code> names it. Install the Vulkan driver for your GPU, for example <code>mesa-vulkan-drivers</code>.</dd></div>
+        <div><dt>Windows: <code>link.exe</code> not found</dt><dd>The C++ Build Tools are missing. See step 1 under <a href="#windows">Windows</a>.</dd></div>
+        <div><dt>Windows: running a downloaded <code>install.ps1</code> is blocked</dt><dd>The execution policy applies to script files, not to <code>irm … | iex</code>. For the file: <code>powershell -ExecutionPolicy Bypass -File .\install.ps1</code>.</dd></div>
+        <div><dt>macOS: <code>xcrun: error: invalid active developer path</code></dt><dd>The Command Line Tools are missing: <code>xcode-select --install</code>.</dd></div>
+      </dl>
+      <p>Not listed? <a href="https://github.com/velt-rs/velt/issues">Open an issue</a> with the output of <code>velt doctor</code>.</p>
+
+      <h2 id="status">Platform status</h2>
+      <!-- TODO(v0.2-final): update the table if Windows/Linux bundling, updates or native integrations ship in 0.2. -->
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th scope="col">Platform</th><th scope="col">Status</th><th scope="col">What works</th></tr></thead>
+          <tbody>
+            <tr><td>macOS</td><td><span class="i-dot i-dot--ok" aria-hidden="true"></span>Used daily</td><td>Apps, live patching, headless tests, <code>.app</code> and <code>.dmg</code> bundles, signing, notarization and in-app updates.</td></tr>
+            <tr><td>Windows</td><td><span class="i-dot i-dot--ci" aria-hidden="true"></span>Builds in CI</td><td>Apps, live patching and headless tests. No installer or in-app update tooling yet.</td></tr>
+            <tr><td>Linux</td><td><span class="i-dot i-dot--ci" aria-hidden="true"></span>Builds in CI</td><td>Apps, live patching and headless tests. No installer or in-app update tooling yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Using Velt on Windows or Linux? Reports help a lot: <a href="https://github.com/velt-rs/velt/issues">open an issue</a> with what worked and what didn't.</p>
+
+      <h2 id="next">Next</h2>
+      <div class="i-next">
+        <a class="card" href="/docs.html#quickstart"><h3>Quickstart</h3><p>Your first window in five minutes.</p><svg class="d-ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
+        <a class="card" href="/components.html"><h3>Components</h3><p>See what you can build with.</p><svg class="d-ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
+        <a class="card" href="/ai.html"><h3>AI agents</h3><p>Connect Claude Code, Codex or Cursor.</p><svg class="d-ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
+      </div>
+    </article>
+  </div>
+</div>
+</main>
+
+<footer class="footer">
+  <div class="wrap">
+    <div class="footer__grid">
+      <div class="footer__about">
+        <a class="brand" href="/" aria-label="Velt, home">
+          <img class="brand__logo only-dark" src="/assets/brand/lockup-dark.svg" alt="Velt" width="84" height="24" loading="lazy" onerror="this.parentNode.setAttribute('data-fallback','')">
+          <img class="brand__logo only-light" src="/assets/brand/lockup-light.svg" alt="Velt" width="84" height="24" loading="lazy" onerror="this.parentNode.setAttribute('data-fallback','')">
+          <span class="brand__word">Velt</span>
+        </a>
+        <p>Desktop UI in pure Rust, drawn on the GPU. A project by Edgar Kessler and contributors.</p>
+      </div>
+      <div>
+        <h2>Learn</h2>
+        <ul>
+          <li><a href="/docs.html">Docs</a></li>
+          <li><a href="/install.html">Install</a></li>
+          <li><a href="/benchmarks.html">Benchmarks</a></li>
+          <li><a href="/blog/velt-0-2.html">Blog</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Build</h2>
+        <ul>
+          <li><a href="/components.html">Components</a></li>
+          <li><a href="/packages.html">Packages</a></li>
+          <li><a href="/ai.html">AI agents</a></li>
+          <li><a href="/llms.txt">llms.txt</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Project</h2>
+        <ul>
+          <li><a href="https://github.com/velt-rs/velt">GitHub</a></li>
+          <li><a href="https://github.com/velt-rs/velt/releases">Releases</a></li>
+          <li><a href="https://docs.rs/velt">API on docs.rs</a></li>
+          <li><a href="https://crates.io/crates/velt">crates.io</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Legal</h2>
+        <ul>
+          <li><a href="https://edgarkessler.de/impressum">Legal notice</a></li>
+          <li><a href="https://edgarkessler.de/datenschutz">Privacy</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer__base"><span>© 2026 Velt contributors · MIT or Apache-2.0</span><span>No cookies. No tracking. No third-party requests unless you ask.</span></div>
+  </div>
+</footer>
+</body>
+</html>

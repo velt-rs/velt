@@ -1,246 +1,920 @@
 <!doctype html>
 <html lang="en" data-theme="dark">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Components – Velt</title>
-  <meta name="description" content="All Velt components with screenshots: buttons, forms, overlays, typography, charts and the optional component kit.">
-  <meta name="theme-color" content="#09090b">
-  <link rel="canonical" href="https://velt.edgarkessler.de/components">
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <script>try { if (localStorage.getItem('velt-theme') === 'light') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}</script>
-  <link rel="stylesheet" href="/assets/site.css">
-  <script src="/assets/site.js" defer></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Components: about 50 widgets for Rust desktop apps · Velt</title>
+<meta name="description" content="Velt&#x27;s components: inputs, pickers, menus, sheets, toasts, trees, lists and charts in shadcn/ui style. Each one with a real screenshot and the function that draws it.">
+<!-- TODO(v0.2-final): https://velt.example is a placeholder origin. Replace it on every page (canonical, og:url, og:image, twitter:image) and in sitemap.xml and robots.txt. -->
+<link rel="canonical" href="https://velt.example/components.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Velt">
+<meta property="og:title" content="Velt components: about 50 widgets for Rust desktop apps">
+<meta property="og:description" content="Inputs, pickers, menus, sheets, toasts, trees, lists and charts in shadcn/ui style, drawn on the GPU. Each with a real screenshot and its API call.">
+<meta property="og:url" content="https://velt.example/components.html">
+<meta property="og:image" content="https://velt.example/assets/brand/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Velt logo and wordmark">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Velt components: about 50 widgets for Rust desktop apps">
+<meta name="twitter:description" content="Inputs, pickers, menus, sheets, toasts, trees, lists and charts in shadcn/ui style, drawn on the GPU. Each with a real screenshot and its API call.">
+<meta name="twitter:image" content="https://velt.example/assets/brand/og-image.png">
+<meta name="theme-color" content="#09090b">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="/assets/brand/favicon.ico" sizes="32x32">
+<link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/assets/site.css">
+<style>
+/* components.html only (prefix c-). Everything else comes from site.css. */
+.c-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 30px;
+}
+.c-jump a {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--surface-2) 55%, transparent);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--ink-3);
+  font-size: 0.875rem;
+  font-weight: 500;
+  transition: color 150ms var(--ease-out), background-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
+}
+.c-jump a:hover {
+  color: var(--ink);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line-3);
+}
+.c-showcase {
+  padding-bottom: calc(var(--section) * 0.55);
+}
+.c-masonry {
+  columns: 3 300px;
+  column-gap: 20px;
+}
+.c-card {
+  position: relative;
+  display: block;
+  margin: 0 0 20px;
+  break-inside: avoid;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow: hidden;
+  transition: box-shadow 200ms var(--ease-out);
+}
+@supports (corner-shape: squircle) {
+  .c-card {
+    corner-shape: squircle;
+  }
+}
+.c-card:target {
+  box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 4px var(--accent-soft);
+}
+.c-shot {
+  background: #09090b; /* the screenshots' own window colour, so the crops sit flush in both themes */
+  border-bottom: 1px solid var(--line);
+}
+.c-shot img {
+  width: 100%;
+}
+.c-card__body {
+  display: grid;
+  gap: 10px;
+  padding: 18px 20px 20px;
+}
+.c-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.c-card h3 {
+  min-width: 0;
+  font: 600 0.9375rem/1.4 var(--mono);
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.c-card p {
+  color: var(--ink-3);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+}
+.c-card .badge {
+  flex: none;
+}
+.c-api {
+  margin: 2px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--code-bg);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-2);
+  font-size: 0.78125rem;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.c-api code {
+  font: inherit;
+}
+.c-feature {
+  margin-bottom: clamp(40px, 5vw, 64px);
+}
+.c-feature--after {
+  margin: clamp(28px, 3vw, 44px) 0 0;
+}
+.c-feature__text {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+}
+.c-feature__text h3 {
+  font-size: 1.375rem;
+  letter-spacing: -0.02em;
+}
+.c-feature__text p {
+  color: var(--ink-3);
+}
+.c-feature__text .cmd {
+  width: 100%;
+  max-width: 440px;
+}
+.c-feature__text .more {
+  margin-top: 2px;
+}
+.c-new .card__top,
+.c-make .card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.c-make .card {
+  gap: 12px;
+}
+.c-make .cmd {
+  margin-top: auto;
+}
+.c-make .more {
+  margin-top: 4px;
+}
+@media (max-width: 640px) {
+  .c-masonry {
+    columns: 1;
+  }
+  .c-card__body {
+    padding: 16px 16px 18px;
+  }
+}
+</style>
+<script>try{var q=/[?&]theme=(light|dark)/.exec(location.search),t=q?q[1]:localStorage.getItem('velt-theme');document.documentElement.dataset.theme=t==='light'?'light':'dark'}catch(e){}</script>
+<script type="speculationrules">{"prerender":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
+<script src="/assets/site.js" defer></script>
 </head>
 <body>
-  <a class="skip" href="#inhalt">Skip to content</a>
+<a class="skip" href="#main">Skip to content</a>
 
-  <header class="nav nav--float">
-    <div class="wrap">
-      <a class="brand" href="/" aria-label="Velt – Home">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#fafafb"/><path d="M6.5 6.5h3.1L12 14.1l2.4-7.6h3.1L13.2 18h-2.4z" fill="#09090b"/></svg>
-        Velt <small>v0.1</small>
-      </a>
-      <nav class="nav__links" aria-label="Main navigation">
-        <a href="/packages">Packages</a>
-        <a href="/docs">Docs</a>
-        <a href="/components" aria-current="page">Components</a>
-        <a href="/docs#roadmap">Roadmap</a>
-      </nav>
-      <div class="nav__actions">
-        <button class="icon-btn theme-toggle" type="button" data-theme-toggle aria-label="Switch to light theme">
-          <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-          <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-        </button>
-        <a class="btn btn--ghost" href="/docs#schnellstart">Quickstart</a>
-        <a class="btn btn--primary" href="/packages">Packages</a>
-        <details class="menu">
-          <summary class="icon-btn menu__icon" aria-label="Menu">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-          </summary>
-          <nav class="menu__panel" aria-label="Mobile navigation">
-            <a href="/packages">Packages</a>
-            <a href="/docs">Docs</a>
-            <a href="/components">Components</a>
-            <a href="/docs#roadmap">Roadmap</a>
-            <a href="/docs#schnellstart">Quickstart</a>
-          </nav>
-        </details>
-      </div>
+<header class="nav">
+  <div class="wrap nav__in">
+    <a class="brand" href="/" aria-label="Velt, home">
+      <img class="brand__logo only-dark" src="/assets/brand/lockup-dark.svg" alt="Velt" width="84" height="24" onerror="this.parentNode.setAttribute('data-fallback','')">
+      <img class="brand__logo only-light" src="/assets/brand/lockup-light.svg" alt="Velt" width="84" height="24" onerror="this.parentNode.setAttribute('data-fallback','')">
+      <span class="brand__word">Velt</span>
+    </a>
+    <nav class="nav__links" aria-label="Main">
+      <a href="/docs.html">Docs</a>
+      <a href="/components.html" aria-current="page">Components</a>
+      <a href="/packages.html">Packages</a>
+      <a href="/ai.html">AI agents</a>
+      <a class="nav__optional" href="/benchmarks.html">Benchmarks</a>
+      <a class="nav__optional" href="/blog/velt-0-2.html">Blog</a>
+    </nav>
+    <div class="nav__end">
+      <a class="icon-btn nav__gh" href="https://github.com/velt-rs/velt" aria-label="Velt on GitHub"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.7 1.7.3 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg></a>
+      <button class="icon-btn theme-toggle" type="button" aria-label="Switch to light theme"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg></button>
+      <a class="btn btn--primary btn--sm nav__install" href="/install.html">Install</a>
+      <details class="menu">
+        <summary class="icon-btn" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
+        <nav class="menu__panel" aria-label="Main, mobile">
+          <a href="/docs.html">Docs</a>
+          <a href="/components.html" aria-current="page">Components</a>
+          <a href="/packages.html">Packages</a>
+          <a href="/ai.html">AI agents</a>
+          <a href="/benchmarks.html">Benchmarks</a>
+          <a href="/blog/velt-0-2.html">Blog</a>
+          <a href="https://github.com/velt-rs/velt">GitHub</a>
+          <a class="btn btn--primary" href="/install.html">Install Velt</a>
+        </nav>
+      </details>
     </div>
-  </header>
+  </div>
+</header>
 
-  <main id="inhalt">
-    <div class="wrap">
-      <div class="page-head">
-        <h1>Components.</h1>
-        <p class="lead">Everything Velt ships — rendered headless by Velt itself. The primitives live in <code>velt</code>, the kit in <code>velt-kit</code>.</p>
+<main id="main">
+<section class="page-head">
+  <div class="wrap">
+    <p class="eyebrow">Components</p>
+    <h1>About 50 components, drawn by Velt.</h1>
+    <p class="lead">Inputs, pickers, menus, sheets, toasts, trees, lists and charts in the shadcn/ui look, in light and dark. The basics come with <code>velt</code>; cards marked <span class="badge">kit</span> come from <code>velt-kit</code>, which is on by default. Every picture here is a screenshot of the showcase app, not a mockup.</p>
+    <div class="hero__buttons">
+      <a class="btn btn--primary btn--lg" href="/docs.html">Read the widget guide <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+      <a class="btn btn--ghost btn--lg" href="/packages.html">Add whole screens</a>
+    </div>
+    <nav class="c-jump" aria-label="Component groups">
+      <a href="#inputs">Inputs</a>
+      <a href="#pickers">Pickers</a>
+      <a href="#overlays">Menus and overlays</a>
+      <a href="#navigation">Navigation</a>
+      <a href="#feedback">Feedback</a>
+      <a href="#data">Data display</a>
+      <a href="#layout">Layout and text</a>
+      <a href="#new">New in 0.2</a>
+      <a href="#make-it-yours">Make it yours</a>
+    </nav>
+  </div>
+</section>
+
+<!-- TODO(v0.2-final): every image on this page (kit-*.webp, k-*.webp, components-*, cmd-dark, lists-dark, typography-dark) is a 0.1 capture with German labels; scripts regenerate website/assets/img. Re-check the alt texts and the width/height attributes against the new files. -->
+<section class="section section--flush c-showcase" aria-label="The kit in light and dark">
+  <div class="wrap">
+    <figure class="win drift">
+      <div class="win__frame compare">
+        <img src="/assets/img/kit-light.webp" width="2560" height="1640" decoding="async" alt="The Velt kit page in light mode: toasts, context and dropdown menus, combobox and date picker, calendar, tree view and radio group.">
+        <div class="compare__top"><img src="/assets/img/kit-dark.webp" width="2560" height="1640" decoding="async" alt="The same kit page in dark mode."></div>
+        <span class="compare__handle" aria-hidden="true"></span>
+        <input type="range" min="0" max="100" value="50" aria-label="Divider between the light and the dark theme">
+        <svg class="win__lights" viewBox="0 0 1280 820" aria-hidden="true"><circle cx="20" cy="21" r="6"/><circle cx="40" cy="21" r="6"/><circle cx="60" cy="21" r="6"/></svg>
       </div>
+      <figcaption class="compare__labels"><span>Light</span><span>Drag to compare. Same build, one theme switch.</span><span>Dark</span></figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ============================================================ Inputs -->
+<section class="section section--tight band" id="inputs" aria-labelledby="inputs-title">
+  <div class="wrap">
+    <div class="head head--split">
+      <div class="stack">
+        <p class="eyebrow">Inputs</p>
+        <h2 id="inputs-title">Fields, forms and buttons.</h2>
+      </div>
+      <p>Every field binds to a <code>Signal</code>, so its value lives in one place. Forms check as people type and announce errors to screen readers.</p>
     </div>
 
-    <!-- Primitives -->
-    <section class="section section--flush-top" id="grundbausteine">
-      <div class="wrap">
-        <div class="head head--split">
-          <h2>What <code>velt</code> contains.</h2>
-          <p class="lead">Buttons in six variants, forms, overlays, charts, typography. All built from semantic tokens, so they feel at home in every theme.</p>
-        </div>
-        <div class="gallery">
-          <figure class="wide">
-            <div class="frame">
-              <img class="only-dark" src="/assets/img/components-dark.webp" width="2560" height="1640" alt="Components page with buttons, checkbox, tabs, input fields, badges, progress bars, skeleton and alert">
-              <img class="only-light" src="/assets/img/components-light.webp" width="2560" height="1640" loading="lazy" alt="Components page in the light theme">
-            </div>
-            <figcaption><b>Buttons, forms, badges</b><span>Six shadcn variants with focus ring and spring feedback, plus switch, checkbox, tabs, input, progress, skeleton, spinner and alert.</span></figcaption>
-          </figure>
-          <figure class="wide">
-            <div class="frame">
-              <img class="only-dark" src="/assets/img/typography-dark.webp" width="2560" height="1640" loading="lazy" alt="Typography page with font sizes, weights from light to heavy, tabular figures, font families and emoji">
-            </div>
-            <figcaption><b>Typography</b><span>Variable weights from 100 to 900, tabular figures, SF Pro, Rounded, New York and SF Mono, color emoji.</span></figcaption>
-          </figure>
-          <figure class="wide">
-            <div class="frame">
-              <img class="only-dark" src="/assets/img/cmd-dark.webp" width="2560" height="1640" loading="lazy" alt="Command palette over the dashboard with search field, commands and keyboard shortcuts">
-            </div>
-            <figcaption><b>Command palette</b><span>⌘K opens a portal with live filter, keyboard shortcuts and frosted-glass backdrop. Available as a template with <code>velt add command-palette</code>.</span></figcaption>
-          </figure>
-          <figure class="wide">
-            <div class="frame">
-              <img class="only-dark" src="/assets/img/lists-dark.webp" width="2560" height="1640" loading="lazy" alt="Table with one million virtual rows, columns for number, customer, status and amount">
-            </div>
-            <figcaption><b>Lists</b><span>Virtual table with 1,000,000 rows, f64-exact scroll position and 0.48 ms CPU per frame.</span></figcaption>
-          </figure>
-          <figure class="wide">
-            <div class="frame">
-              <img class="only-dark" src="/assets/img/motion-mid.webp" width="2560" height="1640" loading="lazy" alt="Motion page with four springs compared, FLIP layout animation and stress test">
-            </div>
-            <figcaption><b>Motion</b><span>Analytic springs, FLIP layout animations via <code>.key()</code> and a stress test with 2,000 elements per frame.</span></figcaption>
-          </figure>
-          <figure class="wide">
-            <div class="frame">
-              <img class="only-dark" src="/assets/img/glass-dark.webp" width="2560" height="1640" loading="lazy" alt="Two frosted-glass cards over colored shapes">
-            </div>
-            <figcaption><b>Frosted glass</b><span>Scissor-bounded Dual-Kawase blur straight on the GPU. Non-overlapping glass surfaces share a single pass.</span></figcaption>
-          </figure>
-        </div>
+    <div class="split split--wide c-feature">
+      <div class="c-feature__text">
+        <h3>The basics are built in</h3>
+        <p>Buttons in six variants, checkbox, switch, tabs, text fields, badges, progress bars and skeletons come with <code>velt</code> itself, no kit needed. Switch the site theme to see the other mode.</p>
       </div>
-    </section>
-
-    <!-- Kit -->
-    <section class="section" id="kit">
-      <div class="wrap">
-        <div class="head head--action">
-          <div class="stack">
-            <h2>What <code>velt-kit</code> adds.</h2>
-            <p class="lead">16 components, all with keyboard support and screen reader roles. Installed with <code>velt add kit</code>, dropped with <code>default-features = false</code>.</p>
+      <div>
+        <figure class="win drift only-dark">
+          <div class="win__frame">
+            <img src="/assets/img/components-dark.webp" width="2560" height="1640" loading="lazy" decoding="async" alt="The showcase's components page in dark mode: six button variants, a checkbox and a switch, tabs, text fields, badges, a progress bar, skeletons and a red alert.">
+            <svg class="win__lights" viewBox="0 0 1280 820" aria-hidden="true"><circle cx="20" cy="21" r="6"/><circle cx="40" cy="21" r="6"/><circle cx="60" cy="21" r="6"/></svg>
           </div>
-          <a class="btn btn--ghost" href="/packages#offiziell">View package</a>
-        </div>
-        <div class="gallery">
-          <figure>
-            <div class="frame"><img src="/assets/img/k-toasts.webp" width="784" height="352" loading="lazy" alt="Toast with delete action"></div>
-            <figcaption><b>Toasts</b><span>Stacks like Sonner, pauses on hover.</span><code>toast_success("Saved")</code></figcaption>
-          </figure>
-          <figure>
-            <div class="frame"><img src="/assets/img/k-context.webp" width="768" height="800" loading="lazy" alt="Context menu at the mouse position"></div>
-            <figcaption><b>Context menu</b><span>Icons, shortcuts, checkmarks, disabled and destructive entries.</span><code>context_menu(trigger, items)</code></figcaption>
-          </figure>
-          <figure>
-            <div class="frame"><img src="/assets/img/k-dropdown.webp" width="668" height="680" loading="lazy" alt="Dropdown menu with entries and keyboard shortcuts"></div>
-            <figcaption><b>Dropdown menu</b><span>Opens at the trigger, closes with Esc or a click outside.</span><code>dropdown_menu(trigger, items)</code></figcaption>
-          </figure>
-          <figure>
-            <div class="frame"><img src="/assets/img/k-combo.webp" width="668" height="660" loading="lazy" alt="Combobox with filter and suggestion list"></div>
-            <figcaption><b>Combobox</b><span>Typing filters instantly, ↑↓ and Enter select.</span><code>combobox(options, selected, "Framework")</code></figcaption>
-          </figure>
-          <figure>
-            <div class="frame"><img src="/assets/img/k-date.webp" width="668" height="1010" loading="lazy" alt="Date picker with open calendar"></div>
-            <figcaption><b>Date picker</b><span>Calendar in a popover, month navigation by click.</span><code>date_picker(selected, "Pick a date …")</code></figcaption>
-          </figure>
-          <figure>
-            <div class="frame"><img src="/assets/img/k-calendar.webp" width="668" height="958" loading="lazy" alt="Calendar for December 2026 with a marked day"></div>
-            <figcaption><b>Calendar</b><span>Month grid without chrono, arrow keys and Page↑/↓ for the month.</span><code>calendar(selected)</code></figcaption>
-          </figure>
-          <figure>
-            <div class="frame"><img src="/assets/img/k-sheet.webp" width="1000" height="1414" loading="lazy" alt="Side panel with a form sliding in from the right"></div>
-            <figcaption><b>Sheet</b><span>Modal side panel from the left, right, top or bottom.</span><code>sheet(open, SheetSide::Right, …)</code></figcaption>
-          </figure>
-          <figure>
-            <div class="frame"><img src="/assets/img/k-overlays.webp" width="668" height="620" loading="lazy" alt="Buttons for sheet right, sheet left and drawer"></div>
-            <figcaption><b>Drawer &amp; hover card</b><span>Bottom drawer in the vaul style and cards that hang off the trigger.</span><code>drawer(open, …) · hover_card(trigger, content)</code></figcaption>
-          </figure>
-          <figure>
-            <div class="frame"><img src="/assets/img/k-tree.webp" width="668" height="958" loading="lazy" alt="Tree view with folders and files"></div>
-            <figcaption><b>Tree view</b><span>Expand and collapse, indent lines, selection by mouse and keyboard.</span><code>tree_view(nodes, selected)</code></figcaption>
-          </figure>
-          <figure>
-            <div class="frame"><img src="/assets/img/k-nav.webp" width="1000" height="463" loading="lazy" alt="Breadcrumb, step indicator and pagination"></div>
-            <figcaption><b>Breadcrumb, steps, pagination</b><span>Navigation with truncated paths and a step indicator.</span><code>breadcrumb(items, on_select)</code></figcaption>
-          </figure>
-          <figure>
-            <div class="frame"><img src="/assets/img/k-radio.webp" width="668" height="958" loading="lazy" alt="Radio group as a list and as cards"></div>
-            <figcaption><b>Radio group</b><span>Single selection as a list or as cards.</span><code>radio_group(options, selected)</code></figcaption>
-          </figure>
-          <figure>
-            <div class="frame"><img src="/assets/img/k-toggle.webp" width="668" height="628" loading="lazy" alt="Toggle group with alignment, view and format"></div>
-            <figcaption><b>Toggle group</b><span>Single and multiple selection, as text or icons.</span><code>toggle_group(options, selected)</code></figcaption>
-          </figure>
-          <figure>
-            <div class="frame"><img src="/assets/img/k-tags.webp" width="668" height="628" loading="lazy" alt="Tag input with chips"></div>
-            <figcaption><b>Tags &amp; chips</b><span>Enter adds, × removes, Backspace moves back.</span><code>tag_input(tags, "Add tag …")</code></figcaption>
-          </figure>
-          <figure>
-            <div class="frame"><img src="/assets/img/k-stepper.webp" width="668" height="628" loading="lazy" alt="Number field, stepper and star rating"></div>
-            <figcaption><b>Number input, stepper, rating</b><span>With limits and step size, stars with preview.</span><code>number_input(value, 0.0, 100.0, 1.0)</code></figcaption>
-          </figure>
-          <figure>
-            <div class="frame"><img src="/assets/img/k-form.webp" width="668" height="820" loading="lazy" alt="Form with language switcher and fields for name, email and age"></div>
-            <figcaption><b>Form</b><span>Validation while typing, errors only after editing or submitting.</span><code>form.field("Email", mail, "…", RULES)</code></figcaption>
-          </figure>
-          <figure>
-            <div class="frame"><img src="/assets/img/k-empty.webp" width="920" height="440" loading="lazy" alt="Empty state with icon, title, text and two buttons"></div>
-            <figcaption><b>Empty state</b><span>Icon, title, description and actions.</span><code>empty_state(Icon::Layers, "No projects yet", "…")</code></figcaption>
-          </figure>
-        </div>
-      </div>
-    </section>
-
-    <section class="section">
-      <div class="wrap">
-        <div class="cta">
-          <p class="display">Take the kit — or leave it out.</p>
-          <p class="lead">Either way it's one line in <code>Cargo.toml</code>.</p>
-          <div class="actions">
-            <div class="cmd cmd--fit"><code>velt add kit</code><button type="button" data-copy="velt add kit" aria-label="Copy command">Copy</button></div>
-            <a class="btn btn--primary btn--lg" href="/docs#plugins">Packages &amp; plugins <span class="arrow" aria-hidden="true">→</span></a>
+        </figure>
+        <figure class="win win--light drift only-light">
+          <div class="win__frame">
+            <img src="/assets/img/components-light.webp" width="2560" height="1640" loading="lazy" decoding="async" alt="The showcase's components page in light mode: six button variants, a checkbox and a switch, tabs, text fields, badges, a progress bar, skeletons and a red alert.">
+            <svg class="win__lights" viewBox="0 0 1280 820" aria-hidden="true"><circle cx="20" cy="21" r="6"/><circle cx="40" cy="21" r="6"/><circle cx="60" cy="21" r="6"/></svg>
           </div>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer class="footer">
-    <div class="wrap">
-      <div class="footer__grid" style="--cols: 3">
-        <div class="footer__about">
-          <a class="brand" href="/">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#fafafb"/><path d="M6.5 6.5h3.1L12 14.1l2.4-7.6h3.1L13.2 18h-2.4z" fill="#09090b"/></svg>
-            Velt
-          </a>
-          <p>GPU-native desktop UI in pure Rust. A project by Edgar Kessler.</p>
-        </div>
-        <div>
-          <h4>Product</h4>
-          <ul>
-            <li><a href="/docs">Documentation</a></li>
-            <li><a href="/packages">Packages</a></li>
-            <li><a href="/components">Components</a></li>
-            <li><a href="/docs#roadmap">Roadmap</a></li>
-          </ul>
-        </div>
-        <div>
-          <h4>Build</h4>
-          <ul>
-            <li><a href="/docs#schnellstart">Quickstart</a></li>
-            <li><a href="/docs#headless">Headless tests</a></li>
-            <li><a href="/docs#plugins">Publish plugins</a></li>
-            <li><a href="/docs#features">Feature flags</a></li>
-          </ul>
-        </div>
-        <div>
-          <h4>Legal</h4>
-          <ul>
-            <li><a href="https://edgarkessler.de/impressum" title="Imprint (German)">Impressum</a></li>
-            <li><a href="https://edgarkessler.de/datenschutz" title="Privacy policy (German)">Datenschutz</a></li>
-          </ul>
-        </div>
-      </div>
-      <div class="footer__base">
-        <span>© 2026 Velt · MIT or Apache-2.0</span>
-        <span>No cookies, no tracking</span>
+        </figure>
       </div>
     </div>
-  </footer>
+
+    <div class="c-masonry">
+      <article class="c-card" id="forms">
+        <div class="c-shot"><img src="/assets/img/k-form.webp" width="668" height="820" loading="lazy" decoding="async" alt="A form with name, email and age fields and a submit button."></div>
+        <div class="c-card__body">
+          <h3>use_form</h3>
+          <p>A label, an input and its error message per field. Errors show once a field was edited, or all at once on submit. Required fields get a&nbsp;*.</p>
+          <pre class="c-api"><code data-lang="rust">let rules = [Rule::Required, Rule::Email];
+form.field("Email", email, "ada@example.com", &amp;rules)</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="number-input">
+        <div class="c-shot"><img src="/assets/img/k-stepper.webp" width="668" height="628" loading="lazy" decoding="async" alt="Number steppers and a star rating."></div>
+        <div class="c-card__body">
+          <div class="c-card__top"><h3>number_input · rating</h3><span class="badge">kit</span></div>
+          <p>−/+ buttons with limits and a step size, and the arrow keys. <code>rating</code> picks stars with a preview; <code>rating_display(4.5, 5)</code> only shows them.</p>
+          <pre class="c-api"><code data-lang="rust">number_input(qty, 1.0, 99.0, 1.0)
+rating(stars, 5)</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="tag-input">
+        <div class="c-shot"><img src="/assets/img/k-tags.webp" width="668" height="628" loading="lazy" decoding="async" alt="A tag input with removable chips."></div>
+        <div class="c-card__body">
+          <div class="c-card__top"><h3>tag_input · chip</h3><span class="badge">kit</span></div>
+          <p>Enter adds a tag, trimmed and without duplicates; × removes it and the other chips slide into place on a spring.</p>
+          <pre class="c-api"><code data-lang="rust">tag_input(tags, "Add a tag")
+chip_removable("removable", || println!("removed"))</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="text-input">
+        <div class="c-card__body">
+          <h3>input · textarea · search_input</h3>
+          <p>Single line, multi-line with undo and redo, and search. <code>.secure()</code> hides a password, <code>.on_submit()</code> reacts to Enter, and ⌘Enter submits a textarea.</p>
+          <pre class="c-api"><code data-lang="rust">input(name, "Your name").on_submit(|v| println!("submitted {v}"))
+textarea(notes, "Notes")</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="switch">
+        <div class="c-card__body">
+          <h3>switch · checkbox · slider</h3>
+          <p>On and off with an animated knob, a checkbox whose label is clickable, and a slider from 0 to 1 that you map to your range.</p>
+          <pre class="c-api"><code data-lang="rust">switch(on)
+checkbox(agree, "I agree to the terms")
+slider(volume)</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="buttons">
+        <div class="c-card__body">
+          <h3>button_primary · button · …</h3>
+          <p>Primary, outline, secondary, ghost, destructive and link, plus buttons with icons. Icon-only buttons take an <code>.aria_label()</code> for screen readers.</p>
+          <pre class="c-api"><code data-lang="rust">button_primary("Save")
+button_icon(Icon::Plus, "New")
+icon_button_vec(Icon::Settings)
+    .aria_label("Settings")</code></pre>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ Pickers -->
+<section class="section section--tight" id="pickers" aria-labelledby="pickers-title">
+  <div class="wrap">
+    <div class="head head--split">
+      <div class="stack">
+        <p class="eyebrow">Pickers</p>
+        <h2 id="pickers-title">Pick from a list, a month or a set.</h2>
+      </div>
+      <p>Searchable selects, a calendar, a date field and grouped choices. All of them work from the keyboard.</p>
+    </div>
+    <div class="c-masonry">
+      <article class="c-card" id="combobox">
+        <div class="c-shot"><img src="/assets/img/k-combo.webp" width="668" height="660" loading="lazy" decoding="async" alt="An open combobox filtering a list as you type."></div>
+        <div class="c-card__body">
+          <div class="c-card__top"><h3>combobox</h3><span class="badge">kit</span></div>
+          <p>A select you can search. Typing filters at once, ↑ ↓ and Enter pick, Escape closes.</p>
+          <pre class="c-api"><code data-lang="rust">combobox(&amp;["Germany", "France", "Italy"], country, "Select a country")</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="calendar">
+        <div class="c-shot"><img src="/assets/img/k-calendar.webp" width="668" height="958" loading="lazy" decoding="async" alt="A month calendar with today's date selected."></div>
+        <div class="c-card__body">
+          <div class="c-card__top"><h3>calendar</h3><span class="badge">kit</span></div>
+          <p>A month grid with today marked. After a click the arrow keys move by day and week, Page&nbsp;Up and Page&nbsp;Down by month, and Enter picks.</p>
+          <pre class="c-api"><code data-lang="rust">let day = Signal::new(Some(Date::today()));
+calendar(day)</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="date-picker">
+        <div class="c-shot"><img src="/assets/img/k-date.webp" width="668" height="1010" loading="lazy" decoding="async" alt="A date picker field with its calendar open below it."></div>
+        <div class="c-card__body">
+          <div class="c-card__top"><h3>date_picker</h3><span class="badge">kit</span></div>
+          <p>A field that opens the calendar in a popover and closes once you pick. <code>Date</code> is a small date type without time zones.</p>
+          <pre class="c-api"><code data-lang="rust">date_picker(due, "Pick a due date")</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="radio-group">
+        <div class="c-shot"><img src="/assets/img/k-radio.webp" width="668" height="958" loading="lazy" decoding="async" alt="A radio group as a list and as selectable cards."></div>
+        <div class="c-card__body">
+          <div class="c-card__top"><h3>radio_group · radio_cards</h3><span class="badge">kit</span></div>
+          <p>One choice from a list, or from cards with a title and a description.</p>
+          <pre class="c-api"><code data-lang="rust">radio_group(&amp;["Monthly", "Yearly"], plan)
+radio_cards(&amp;[("Hobby", "For side projects"), ("Pro", "For teams")], plan)</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="toggle-group">
+        <div class="c-shot"><img src="/assets/img/k-toggle.webp" width="668" height="628" loading="lazy" decoding="async" alt="Toggle groups for alignment, view mode and text format."></div>
+        <div class="c-card__body">
+          <div class="c-card__top"><h3>toggle_group</h3><span class="badge">kit</span></div>
+          <p>Joined toggle buttons with text or icons, for one choice or several.</p>
+          <pre class="c-api"><code data-lang="rust">toggle_group(&amp;["Left", "Center", "Right"], align)
+toggle_group_icons(&amp;[Icon::List, Icon::LayoutDashboard], align)
+toggle_group_multi(&amp;["B", "I", "U"], styles)</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="select">
+        <div class="c-card__body">
+          <h3>select · segmented</h3>
+          <p>A dropdown select that opens in a portal, and a segmented control whose pill slides to the chosen item.</p>
+          <pre class="c-api"><code data-lang="rust">select(&amp;["Small", "Medium", "Large"], size)
+segmented(&amp;["List", "Board", "Calendar"], view)</code></pre>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ Menus and overlays -->
+<section class="section section--tight band" id="overlays" aria-labelledby="overlays-title">
+  <div class="wrap">
+    <div class="head head--split">
+      <div class="stack">
+        <p class="eyebrow">Menus and overlays</p>
+        <h2 id="overlays-title">Menus and panels above the app.</h2>
+      </div>
+      <p>Overlays render in a portal above everything else, so no parent clips them. Menus, sheets and dialogs close on Escape and on a click outside, and dialogs keep Tab inside.</p>
+    </div>
+    <div class="c-masonry">
+      <article class="c-card" id="dropdown-menu">
+        <div class="c-shot"><img src="/assets/img/k-dropdown.webp" width="668" height="680" loading="lazy" decoding="async" alt="A dropdown menu with icons, shortcuts, a checked item and a destructive item."></div>
+        <div class="c-card__body">
+          <div class="c-card__top"><h3>dropdown_menu</h3><span class="badge">kit</span></div>
+          <p>Labels, icons, shortcuts, check marks, disabled and destructive items. Arrow keys, Enter and Escape work.</p>
+          <pre class="c-api"><code data-lang="rust">dropdown_menu(button("Edit"), vec![
+    MenuEntry::item("Copy")
+        .icon(Icon::Copy)
+        .shortcut("⌘C"),
+    MenuEntry::separator(),
+    MenuEntry::item("Delete")
+        .glyph(Glyph::Trash)
+        .destructive(),
+])</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="context-menu">
+        <div class="c-shot"><img src="/assets/img/k-context.webp" width="768" height="800" loading="lazy" decoding="async" alt="A context menu opened by right-clicking an area."></div>
+        <div class="c-card__body">
+          <div class="c-card__top"><h3>context_menu</h3><span class="badge">kit</span></div>
+          <p>The same entries on right-click, opened at the pointer.</p>
+          <pre class="c-api"><code data-lang="rust">context_menu(area, entries)</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="sheet">
+        <div class="c-shot"><img src="/assets/img/k-sheet.webp" width="1000" height="1414" loading="lazy" decoding="async" alt="A sheet slid in from the side with a form to edit a project, over the dimmed app."></div>
+        <div class="c-card__body">
+          <div class="c-card__top"><h3>sheet</h3><span class="badge">kit</span></div>
+          <p>A panel that slides in from the right, left, top or bottom, with a title, a description, content and a footer.</p>
+          <pre class="c-api"><code data-lang="rust">sheet(open, SheetSide::Right, "Edit profile", "Changes are saved automatically.", content, footer)</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="drawer">
+        <div class="c-shot"><img src="/assets/img/k-overlays.webp" width="668" height="620" loading="lazy" decoding="async" alt="Buttons that open a sheet from the right or the left and a drawer, and a link that shows a hover card."></div>
+        <div class="c-card__body">
+          <div class="c-card__top"><h3>drawer · hover_card</h3><span class="badge">kit</span></div>
+          <p>A drawer is a bottom sheet with a handle. A hover card opens after a short hover. Sheets and drawers slide in and out on a spring.</p>
+          <pre class="c-api"><code data-lang="rust">drawer(open, "Move goal", "Set your daily activity goal.", content, footer)
+hover_card(button_link("@velt"), content)</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="dialog">
+        <div class="c-card__body">
+          <h3>dialog</h3>
+          <p>Modal and centred. Escape or a click outside closes it, and Tab stays inside. <code>dialog_with_width</code> sets the width.</p>
+          <pre class="c-api"><code data-lang="rust">dialog(open, "Delete project?", "This cannot be undone.", content, footer)</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="popover">
+        <div class="c-card__body">
+          <h3>popover · tooltip</h3>
+          <p>A popover shows any content next to its trigger, and you decide when it opens and closes. <code>.tooltip()</code> works on any element.</p>
+          <pre class="c-api"><code data-lang="rust">popover(open, trigger, Placement::BottomStart, content)
+button("Copy").tooltip("Copy to clipboard")</code></pre>
+        </div>
+      </article>
+    </div>
+
+    <div class="split split--wide c-feature--after" id="command-palette">
+      <div class="c-feature__text">
+        <h3>A ⌘K command palette, one command away</h3>
+        <p>Not part of the kit, but a package: <code>velt add command-palette</code> copies a palette with a live filter over a frosted backdrop into <code>src/components/</code>. From then on it is your code.</p>
+        <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt add command-palette</code><button class="copy" type="button" aria-label="Copy velt add command-palette"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+        <a class="more" href="/packages.html#add">All nine packages <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+      </div>
+      <figure class="win drift">
+        <div class="win__frame">
+          <img src="/assets/img/cmd-dark.webp" width="2560" height="1640" loading="lazy" decoding="async" alt="A command palette open over the dashboard, listing pages and actions with their shortcuts.">
+          <svg class="win__lights" viewBox="0 0 1280 820" aria-hidden="true"><circle cx="20" cy="21" r="6"/><circle cx="40" cy="21" r="6"/><circle cx="60" cy="21" r="6"/></svg>
+        </div>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ Navigation -->
+<section class="section section--tight" id="navigation" aria-labelledby="navigation-title">
+  <div class="wrap">
+    <div class="head head--split">
+      <div class="stack">
+        <p class="eyebrow">Navigation</p>
+        <h2 id="navigation-title">Ways around a bigger app.</h2>
+      </div>
+      <p>Trees, breadcrumbs, steps and pagination from the kit, and a router with history in <code>velt</code> itself.</p>
+    </div>
+    <div class="c-masonry">
+      <article class="c-card" id="tree-view">
+        <div class="c-shot"><img src="/assets/img/k-tree.webp" width="668" height="958" loading="lazy" decoding="async" alt="A tree view of a project's folders with indent guides and a selected file."></div>
+        <div class="c-card__body">
+          <div class="c-card__top"><h3>tree_view</h3><span class="badge">kit</span></div>
+          <p>Expand and collapse, indent guides, badges and a selection. The arrow keys work after a click.</p>
+          <pre class="c-api"><code data-lang="rust">let src = TreeNode::new("src", "src")
+    .expanded(true)
+    .children([TreeNode::new("lib", "lib.rs")]);
+tree_view(&amp;[src], selected)</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="breadcrumb">
+        <div class="c-shot"><img src="/assets/img/k-nav.webp" width="1000" height="463" loading="lazy" decoding="async" alt="A breadcrumb, a three-step wizard and pagination with gaps."></div>
+        <div class="c-card__body">
+          <div class="c-card__top"><h3>breadcrumb · steps · pagination</h3><span class="badge">kit</span></div>
+          <p>Breadcrumbs that shorten long paths, wizard steps, and pagination that leaves gaps in long ranges.</p>
+          <pre class="c-api"><code data-lang="rust">breadcrumb(&amp;["Home", "Projects", "Velt"], |i| println!("go to level {i}"))
+steps(&amp;["Account", "Profile", "Done"], 1)
+pagination(page, 12)</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="router">
+        <div class="c-card__body">
+          <h3>Router</h3>
+          <p>Typed pages with back and forward history: ⌘[ and ⌘] on macOS, Alt+← and Alt+→ elsewhere.</p>
+          <pre class="c-api"><code data-lang="rust">let router = Router::new(Page::Home);
+button_ghost("Settings")
+    .on_click(router.go(Page::Settings))</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="tabs">
+        <div class="c-card__body">
+          <h3>tabs</h3>
+          <p>The same sliding pill as <code>segmented</code>. Match on the index to show the page that belongs to it.</p>
+          <pre class="c-api"><code data-lang="rust">tabs(&amp;["List", "Board", "Calendar"], view)</code></pre>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ Feedback -->
+<section class="section section--tight band" id="feedback" aria-labelledby="feedback-title">
+  <div class="wrap">
+    <div class="head head--split">
+      <div class="stack">
+        <p class="eyebrow">Feedback</p>
+        <h2 id="feedback-title">Tell people what just happened.</h2>
+      </div>
+      <p>Toasts, alerts, badges, progress, spinners, skeletons and empty states, all in the theme's colours.</p>
+    </div>
+    <div class="c-masonry">
+      <article class="c-card" id="toasts">
+        <div class="c-shot"><img src="/assets/img/k-toasts.webp" width="784" height="352" loading="lazy" decoding="async" alt="A toast saying a file was deleted, with an undo button."></div>
+        <div class="c-card__body">
+          <div class="c-card__top"><h3>toast</h3><span class="badge">kit</span></div>
+          <p>Toasts stack in the bottom-right corner and stay four seconds; hovering pauses them and fans the stack out. One can carry an action like Undo, and a loading toast can turn into a success.</p>
+          <pre class="c-api"><code data-lang="rust">toast_success("Saved");
+Toast::new("File deleted")
+    .action("Undo", || println!("restore"))
+    .show();</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="empty-state">
+        <div class="c-shot"><img src="/assets/img/k-empty.webp" width="920" height="440" loading="lazy" decoding="async" alt="An empty state with an icon, a short explanation and two buttons."></div>
+        <div class="c-card__body">
+          <div class="c-card__top"><h3>empty_state</h3><span class="badge">kit</span></div>
+          <p>An icon, a title, a line of help and room for actions, for empty lists and searches without results.</p>
+          <pre class="c-api"><code data-lang="rust">empty_state(Icon::Search, "No results", "Try a different search term.")
+    .child(button("Clear filters"))</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="badges">
+        <div class="c-card__body">
+          <h3>badge_primary · badge · …</h3>
+          <p>Primary, secondary, outline and destructive badges, or a status badge tinted in any colour.</p>
+          <pre class="c-api"><code data-lang="rust">badge_primary("New")
+badge("Online", t.success)</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="alerts">
+        <div class="c-card__body">
+          <h3>alert · alert_destructive</h3>
+          <p>A callout card with an icon, a title and a description; the destructive one in red.</p>
+          <pre class="c-api"><code data-lang="rust">alert(Icon::Info, "Heads up", "You can add components with velt add.")
+alert_destructive("Upload failed", "The file is larger than 10 MB.")</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="progress">
+        <div class="c-card__body">
+          <h3>progress · spinner · skeleton</h3>
+          <p>A progress bar from 0 to 1, a spinner that animates on the GPU without rebuilding the view, and pulsing placeholders.</p>
+          <pre class="c-api"><code data-lang="rust">progress(0.6)
+spinner(16.0)
+skeleton(120.0, 12.0)</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="avatar">
+        <div class="c-card__body">
+          <h3>avatar · kbd</h3>
+          <p>Round avatars with initials, tinted by an OKLCH hue, and caps for keyboard shortcuts.</p>
+          <pre class="c-api"><code data-lang="rust">avatar("AL", 250.0, 32.0)
+kbd("⌘K")</code></pre>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ Data display -->
+<section class="section section--tight" id="data" aria-labelledby="data-title">
+  <div class="wrap">
+    <div class="head head--split">
+      <div class="stack">
+        <p class="eyebrow">Data display</p>
+        <h2 id="data-title">Lists, tables and charts.</h2>
+      </div>
+      <p>A virtual list builds only the rows on screen. Charts take their colours from the theme and show values as you move over them.</p>
+    </div>
+
+    <div class="split split--wide c-feature" id="virtual-list">
+      <div class="c-feature__text">
+        <h3>1,000,000 rows, one screen of elements</h3>
+        <p>The showcase's list page is a table of a million orders with avatars and status badges. <code>virtual_list</code> builds only the visible rows, 253 elements for the whole screen, and keeps the scroll position as an <code>f64</code> so it stays precise that far down.</p>
+        <pre class="c-api"><code data-lang="rust">virtual_list(1_000_000, 36.0, |i| text(format!("Order #{i}")))</code></pre>
+        <a class="more" href="/benchmarks.html">What this screen costs per frame <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+      </div>
+      <figure class="win drift">
+        <div class="win__frame">
+          <img src="/assets/img/lists-dark.webp" width="2560" height="1640" loading="lazy" decoding="async" alt="A table of 1,000,000 orders with avatars, status badges and amounts; only the visible rows exist.">
+          <svg class="win__lights" viewBox="0 0 1280 820" aria-hidden="true"><circle cx="20" cy="21" r="6"/><circle cx="40" cy="21" r="6"/><circle cx="60" cy="21" r="6"/></svg>
+        </div>
+      </figure>
+    </div>
+
+    <div class="c-masonry">
+      <article class="c-card" id="charts">
+        <div class="c-card__body">
+          <h3>line_chart · bar_chart · …</h3>
+          <p>Line, area, bar and donut charts, a ring gauge and sparklines, in the theme's chart colours. On hover they scrub through the values.</p>
+          <pre class="c-api"><code data-lang="rust">bar_chart(&amp;[("A", 10.0), ("B", 24.0), ("C", 17.0)], 140.0)
+donut_chart(&amp;[("Rust", 62.0), ("Other", 38.0)], 120.0, "Share", "62 %")</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="stat-card">
+        <div class="c-card__body">
+          <h3>stat_card</h3>
+          <p>A dashboard number with a label, a delta and an icon.</p>
+          <pre class="c-api"><code data-lang="rust">stat_card("Revenue", "12,480 €", "+8.2 % vs. last month", Icon::ArrowUpRight)</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="data-table">
+        <div class="c-card__body">
+          <div class="c-card__top"><h3>data_table</h3><span class="badge">package</span></div>
+          <p>A sortable, filterable table with a search field and status badges. It is a package: <code>velt add data-table</code> copies it into your project.</p>
+          <pre class="c-api"><code data-lang="rust">use components::data_table::*;
+data_table(&amp;rows, search)</code></pre>
+          <a class="link" href="/packages.html#add">About packages</a>
+        </div>
+      </article>
+      <article class="c-card" id="canvas">
+        <div class="c-card__body">
+          <h3>canvas</h3>
+          <p>For everything else: arcs, lines, curves, gradients and shadows in local coordinates, animated if you ask for frames.</p>
+          <pre class="c-api"><code data-lang="rust">canvas(move |c| {
+    let center = Point::new(c.width() / 2.0, c.height() / 2.0);
+    c.circle(center, 4.0, t.foreground);
+})
+.size(120.0, 120.0)</code></pre>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ Layout and text -->
+<section class="section section--tight band" id="layout" aria-labelledby="layout-title">
+  <div class="wrap">
+    <div class="head head--split">
+      <div class="stack">
+        <p class="eyebrow">Layout and text</p>
+        <h2 id="layout-title">Type, cards and the space between.</h2>
+      </div>
+      <p>Text styles from display to caption, Markdown, cards, accordions, split panes, icons and images.</p>
+    </div>
+
+    <div class="split split--wide c-feature" id="typography">
+      <div class="c-feature__text">
+        <h3>Type that holds up close</h3>
+        <p>Velt shapes and draws text with its own engine: variable weights from 100 to 900, tabular figures, the macOS families SF&nbsp;Pro, SF&nbsp;Pro Rounded, New&nbsp;York and SF&nbsp;Mono, colour emoji, and fallback fonts for scripts like Arabic and Japanese.</p>
+      </div>
+      <figure class="win drift">
+        <div class="win__frame">
+          <img src="/assets/img/typography-dark.webp" width="2560" height="1640" loading="lazy" decoding="async" alt="The typography page: a type scale from display to caption, font weights, tabular figures, the system font families and colour emoji.">
+          <svg class="win__lights" viewBox="0 0 1280 820" aria-hidden="true"><circle cx="20" cy="21" r="6"/><circle cx="40" cy="21" r="6"/><circle cx="60" cy="21" r="6"/></svg>
+        </div>
+      </figure>
+    </div>
+
+    <div class="c-masonry">
+      <article class="c-card" id="text">
+        <div class="c-card__body">
+          <h3>title · body · markdown</h3>
+          <p><code>display</code>, <code>title</code>, <code>heading</code>, <code>body</code>, <code>muted</code>, <code>caption</code> and more, plus <code>markdown()</code> for headings, lists, quotes and code.</p>
+          <pre class="c-api"><code data-lang="rust">title("Release notes")
+markdown("## Highlights\n- **Doc-tested** samples")</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="card">
+        <div class="c-card__body">
+          <h3>card · card_header · card_footer</h3>
+          <p>A surface with border, radius, padding and shadow, a header block, and a row of actions aligned to the right.</p>
+          <pre class="c-api"><code data-lang="rust">let actions = card_footer()
+    .child(button_primary("Invite"));
+card()
+    .child(card_header("Team", "Invite people to collaborate."))
+    .child(actions)</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="split">
+        <div class="c-card__body">
+          <h3>accordion · split_h</h3>
+          <p>A collapsible section that keeps its own open state, and panes you resize by dragging, side by side or stacked.</p>
+          <pre class="c-api"><code data-lang="rust">accordion("What is Velt?", body("A GPU-native UI framework in pure Rust."))
+split_h(inspector_w, 240.0, 520.0, left, right)</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="icons">
+        <div class="c-card__body">
+          <h3>icon · glyph</h3>
+          <p>Vector icons with an adjustable stroke, and more glyphs in the kit. <code>.spin()</code> turns the loader into a spinner.</p>
+          <pre class="c-api"><code data-lang="rust">icon(Icon::Check).color(t.success)
+icon(Icon::Loader)
+    .icon_size(16.0)
+    .spin()</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="images">
+        <div class="c-card__body">
+          <h3>image_file · image_bytes</h3>
+          <p>PNG and JPEG from a file or embedded bytes, decoded once and cached. A file reloads when it changes.</p>
+          <pre class="c-api"><code data-lang="rust">image_file("assets/logo.png")
+    .size(64.0, 64.0)</code></pre>
+        </div>
+      </article>
+      <article class="c-card" id="theme-controls">
+        <div class="c-card__body">
+          <h3>theme_switcher · theme_toggle</h3>
+          <p>A System, Light and Dark control and a compact toggle. The whole interface follows with an animated switch.</p>
+          <pre class="c-api"><code data-lang="rust">theme_switcher()
+theme_toggle()</code></pre>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ New in 0.2 -->
+<!-- TODO(v0.2-final): this list is taken from the draft CHANGELOG.md section [0.2.0] (still UNRELEASED, being completed by the orchestrator). Re-check it against the final changelog and add screenshots once the 0.2 captures exist. -->
+<section class="section c-new" id="new" aria-labelledby="new-title">
+  <div class="wrap">
+    <div class="head head--split">
+      <div class="stack">
+        <p class="eyebrow">New in 0.2</p>
+        <h2 id="new-title">What 0.2 adds to the set.</h2>
+      </div>
+      <p>Highlights from the 0.2 changelog that change how components behave.</p>
+    </div>
+    <div class="grid grid--3">
+      <div class="card">
+        <div class="card__top"><h3>velt-kit, its own crate</h3><span class="badge badge--brand">0.2</span></div>
+        <p>The kit moved out of <code>velt-ui</code> into <code>velt-kit</code>. It stays on by default; <code>default-features = false</code> drops it and <code>velt add kit</code> brings it back.</p>
+      </div>
+      <div class="card">
+        <div class="card__top"><h3>Router</h3><span class="badge badge--brand">0.2</span></div>
+        <p>Typed pages with history and the usual back and forward shortcuts.</p>
+      </div>
+      <div class="card">
+        <div class="card__top"><h3>Forms with validation</h3><span class="badge badge--brand">0.2</span></div>
+        <p>Rules per field, and errors that screen readers announce.</p>
+      </div>
+      <div class="card">
+        <div class="card__top"><h3>Text area</h3><span class="badge badge--brand">0.2</span></div>
+        <p>Multi-line editing with undo and redo, and IME composition for input methods such as Chinese, Japanese and Korean.</p>
+      </div>
+      <div class="card">
+        <div class="card__top"><h3>Screen readers</h3><span class="badge badge--brand">0.2</span></div>
+        <p>Roles, names and states come from the widgets through AccessKit, for VoiceOver, Narrator and Orca. Dialogs are modal with a focus trap.</p>
+      </div>
+      <div class="card">
+        <div class="card__top"><h3>An error notice, not a crash</h3><span class="badge badge--brand">0.2</span></div>
+        <p>A panic in a handler, timer or view shows an error notice, and the app keeps running with the last good state.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ Make it yours -->
+<section class="section band c-make" id="make-it-yours" aria-labelledby="make-title">
+  <div class="wrap">
+    <div class="head head--split">
+      <div class="stack">
+        <p class="eyebrow">Make it yours</p>
+        <h2 id="make-title">Start from the defaults, then change anything.</h2>
+      </div>
+      <p>A component is a plain function that returns an <code>Element</code>. Restyle it with classes, change the theme, wrap it in your own function, or copy in whole screens.</p>
+    </div>
+    <div class="grid grid--2">
+      <div class="card">
+        <h3>Tailwind classes on any element</h3>
+        <p><code>.tw()</code> takes a subset of Tailwind v4 with shadcn tokens. Classes it doesn't know are ignored, so check the class table in the guide when one has no effect.</p>
+        <div class="code">
+          <div class="code__bar"><span>Classes</span><button class="copy" type="button" aria-label="Copy the Tailwind example"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+<pre><code data-lang="rust">row()
+    .tw("items-center gap-3 px-4 py-3 rounded-lg border")
+    .child(text("Settings").tw("text-sm font-medium"))
+    .child(badge_outline("New"))</code></pre>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Your theme, in light and dark</h3>
+        <p>A recipe builds the theme for both modes. Themes from ui.shadcn.com/themes load as they are with <code>Theme::from_css</code>.</p>
+        <div class="code">
+          <div class="code__bar"><span>Theme</span><button class="copy" type="button" aria-label="Copy the theme example"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+<pre><code data-lang="rust">set_theme_recipe(|dark| {
+    Theme::zinc(dark).with_primary("blue").with_radius(8.0)
+});</code></pre>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Your own components</h3>
+        <p>No trait, no macro, no registration: a function with parameters for data, signals and callbacks.</p>
+        <div class="code">
+          <div class="code__bar"><span>A component</span><button class="copy" type="button" aria-label="Copy the component example"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+<pre><code data-lang="rust">fn stat(label_text: &amp;str, value: impl IntoText) -&gt; Element {
+    col()
+        .gap(2.0)
+        .child(caption(label_text))
+        .child(text(value).text_2xl().semibold().tabular())
+}</code></pre>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Whole screens with one command</h3>
+        <p><code>velt add</code> copies ready-made screens into <code>src/components/</code> as code you own: analytics, kanban, a data table, settings, chat and more.</p>
+        <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt add analytics kanban</code><button class="copy" type="button" aria-label="Copy velt add analytics kanban"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+        <a class="more" href="/packages.html">Browse packages <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="footer">
+  <div class="wrap">
+    <div class="footer__grid">
+      <div class="footer__about">
+        <a class="brand" href="/" aria-label="Velt, home">
+          <img class="brand__logo only-dark" src="/assets/brand/lockup-dark.svg" alt="Velt" width="84" height="24" loading="lazy" onerror="this.parentNode.setAttribute('data-fallback','')">
+          <img class="brand__logo only-light" src="/assets/brand/lockup-light.svg" alt="Velt" width="84" height="24" loading="lazy" onerror="this.parentNode.setAttribute('data-fallback','')">
+          <span class="brand__word">Velt</span>
+        </a>
+        <p>Desktop UI in pure Rust, drawn on the GPU. A project by Edgar Kessler and contributors.</p>
+      </div>
+      <div>
+        <h2>Learn</h2>
+        <ul>
+          <li><a href="/docs.html">Docs</a></li>
+          <li><a href="/install.html">Install</a></li>
+          <li><a href="/benchmarks.html">Benchmarks</a></li>
+          <li><a href="/blog/velt-0-2.html">Blog</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Build</h2>
+        <ul>
+          <li><a href="/components.html">Components</a></li>
+          <li><a href="/packages.html">Packages</a></li>
+          <li><a href="/ai.html">AI agents</a></li>
+          <li><a href="/llms.txt">llms.txt</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Project</h2>
+        <ul>
+          <li><a href="https://github.com/velt-rs/velt">GitHub</a></li>
+          <li><a href="https://github.com/velt-rs/velt/releases">Releases</a></li>
+          <li><a href="https://docs.rs/velt">API on docs.rs</a></li>
+          <li><a href="https://crates.io/crates/velt">crates.io</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>Legal</h2>
+        <ul>
+          <li><a href="https://edgarkessler.de/impressum">Legal notice</a></li>
+          <li><a href="https://edgarkessler.de/datenschutz">Privacy</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer__base"><span>© 2026 Velt contributors · MIT or Apache-2.0</span><span>No cookies. No tracking. No third-party requests unless you ask.</span></div>
+  </div>
+</footer>
 </body>
 </html>

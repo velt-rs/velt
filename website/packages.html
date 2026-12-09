@@ -1,278 +1,626 @@
 <!doctype html>
 <html lang="en" data-theme="dark">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Packages – Velt</title>
-  <meta name="description" content="Velt packages like npm: the component kit, templates for your project, crates from crates.io and your own UI packages.">
-  <meta name="theme-color" content="#09090b">
-  <link rel="canonical" href="https://velt.edgarkessler.de/packages">
-  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <script>try { if (localStorage.getItem('velt-theme') === 'light') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}</script>
-  <link rel="stylesheet" href="/assets/site.css">
-  <script src="/assets/site.js" defer></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Packages: velt add, templates and plugins · Velt</title>
+<meta name="description" content="Official Velt crates, project templates, nine ready-made screens you add with one command, community plugins from crates.io, and how to publish your own.">
+<!-- TODO(v0.2-final): https://velt.example is a placeholder origin. Replace it on every page (canonical, og:url, og:image, twitter:image) and in sitemap.xml and robots.txt. -->
+<link rel="canonical" href="https://velt.example/packages.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Velt">
+<meta property="og:title" content="Velt packages: add a feature with one command">
+<meta property="og:description" content="velt add copies ready-made screens into your project as code you own, or installs a velt-&lt;name&gt; plugin from crates.io.">
+<meta property="og:url" content="https://velt.example/packages.html">
+<meta property="og:image" content="https://velt.example/assets/brand/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Velt logo and wordmark">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Velt packages: add a feature with one command">
+<meta name="twitter:description" content="velt add copies ready-made screens into your project as code you own, or installs a velt-&lt;name&gt; plugin from crates.io.">
+<meta name="twitter:image" content="https://velt.example/assets/brand/og-image.png">
+<meta name="theme-color" content="#09090b">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="/assets/brand/favicon.ico" sizes="32x32">
+<link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/assets/site.css">
+<style>
+/* packages.html only (prefix p-). Everything else comes from site.css. */
+.p-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 30px;
+}
+.p-jump a {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--surface-2) 55%, transparent);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--ink-3);
+  font-size: 0.875rem;
+  font-weight: 500;
+  transition: color 150ms var(--ease-out), background-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
+}
+.p-jump a:hover {
+  color: var(--ink);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line-3);
+}
+.p-hero-cmd {
+  max-width: 520px;
+  margin-top: 32px;
+}
+.p-hero-note {
+  margin-top: 14px;
+  color: var(--ink-4);
+  font-size: var(--fs-sm);
+}
+.p-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+}
+.p-name {
+  font: 600 1rem/1.4 var(--mono);
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+a.p-name:hover {
+  color: var(--accent-text);
+}
+.card .cmd {
+  margin-top: auto;
+}
+.card .cmd + .card__meta {
+  margin-top: 0;
+  padding-top: 0;
+}
+.p-api {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--code-bg);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-2);
+  font-size: 0.78125rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.p-api code {
+  font: inherit;
+}
+.p-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 24px;
+  margin: 0 0 20px;
+  padding-top: 8px;
+}
+.p-sub + .grid {
+  margin-bottom: clamp(48px, 6vw, 80px);
+}
+.p-sub h3 {
+  font-size: 1.375rem;
+  letter-spacing: -0.02em;
+}
+.p-sub p {
+  color: var(--ink-4);
+  font-size: var(--fs-sm);
+}
+.p-block {
+  margin-top: clamp(48px, 6vw, 80px);
+}
+.p-block__text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-content: start;
+}
+.p-block__text h3 {
+  font-size: 1.375rem;
+  letter-spacing: -0.02em;
+}
+.p-block__text p {
+  color: var(--ink-3);
+}
+.p-table td:first-child,
+.p-table th:first-child {
+  white-space: nowrap;
+}
+.p-table td:first-child code,
+.p-table td:last-child code {
+  white-space: nowrap;
+}
+.p-alias {
+  display: block;
+  margin-top: 4px;
+}
+.p-alias code {
+  font-size: 0.78em;
+}
+.p-on {
+  color: var(--ok);
+  font-weight: 500;
+}
+.p-community [hidden] {
+  display: none !important;
+}
+.p-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.p-privacy {
+  margin: 14px 0 28px;
+  color: var(--ink-4);
+  font-size: var(--fs-sm);
+  max-width: 52em;
+}
+.p-state {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 26px 28px;
+  border: 1px dashed var(--line-3);
+  border-radius: var(--r-lg);
+}
+.p-state h3 {
+  font-size: 1.0625rem;
+}
+.p-state p {
+  color: var(--ink-3);
+  font-size: var(--fs-sm);
+  max-width: 48em;
+}
+.p-state .btn {
+  margin-top: 8px;
+}
+.p-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.p-list .card h3 {
+  font: 600 1rem/1.4 var(--mono);
+}
+.p-how .steps,
+.p-publish .steps {
+  max-width: 640px;
+}
+.p-how .steps p,
+.p-publish .steps p {
+  color: var(--ink-3);
+  font-size: var(--fs-sm);
+}
+.p-publish .steps .cmd {
+  max-width: 460px;
+}
+.p-publish .callout {
+  margin-top: 8px;
+}
+@media (max-width: 640px) {
+  .p-state {
+    padding: 22px 20px;
+  }
+}
+</style>
+<script>try{var q=/[?&]theme=(light|dark)/.exec(location.search),t=q?q[1]:localStorage.getItem('velt-theme');document.documentElement.dataset.theme=t==='light'?'light':'dark'}catch(e){}</script>
+<script type="speculationrules">{"prerender":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
+<script src="/assets/site.js" defer></script>
 </head>
 <body>
-  <a class="skip" href="#inhalt">Skip to content</a>
+<a class="skip" href="#main">Skip to content</a>
 
-  <header class="nav nav--float">
-    <div class="wrap">
-      <a class="brand" href="/" aria-label="Velt – Home">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#fafafb"/><path d="M6.5 6.5h3.1L12 14.1l2.4-7.6h3.1L13.2 18h-2.4z" fill="#09090b"/></svg>
-        Velt <small>v0.1</small>
-      </a>
-      <nav class="nav__links" aria-label="Main navigation">
-        <a href="/packages" aria-current="page">Packages</a>
-        <a href="/docs">Docs</a>
-        <a href="/components">Components</a>
-        <a href="/docs#roadmap">Roadmap</a>
-      </nav>
-      <div class="nav__actions">
-        <button class="icon-btn theme-toggle" type="button" data-theme-toggle aria-label="Switch to light theme">
-          <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-          <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-        </button>
-        <a class="btn btn--ghost" href="/docs#schnellstart">Quickstart</a>
-        <a class="btn btn--primary" href="#veroeffentlichen">Build a package</a>
-        <details class="menu">
-          <summary class="icon-btn menu__icon" aria-label="Menu">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-          </summary>
-          <nav class="menu__panel" aria-label="Mobile navigation">
-            <a href="/packages">Packages</a>
-            <a href="/docs">Docs</a>
-            <a href="/components">Components</a>
-            <a href="/docs#roadmap">Roadmap</a>
-            <a href="/docs#schnellstart">Quickstart</a>
-          </nav>
-        </details>
-      </div>
+<header class="nav">
+  <div class="wrap nav__in">
+    <a class="brand" href="/" aria-label="Velt, home">
+      <img class="brand__logo only-dark" src="/assets/brand/lockup-dark.svg" alt="Velt" width="84" height="24" onerror="this.parentNode.setAttribute('data-fallback','')">
+      <img class="brand__logo only-light" src="/assets/brand/lockup-light.svg" alt="Velt" width="84" height="24" onerror="this.parentNode.setAttribute('data-fallback','')">
+      <span class="brand__word">Velt</span>
+    </a>
+    <nav class="nav__links" aria-label="Main">
+      <a href="/docs.html">Docs</a>
+      <a href="/components.html">Components</a>
+      <a href="/packages.html" aria-current="page">Packages</a>
+      <a href="/ai.html">AI agents</a>
+      <a class="nav__optional" href="/benchmarks.html">Benchmarks</a>
+      <a class="nav__optional" href="/blog/velt-0-2.html">Blog</a>
+    </nav>
+    <div class="nav__end">
+      <a class="icon-btn nav__gh" href="https://github.com/velt-rs/velt" aria-label="Velt on GitHub"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.7 1.7.3 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg></a>
+      <button class="icon-btn theme-toggle" type="button" aria-label="Switch to light theme"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg></button>
+      <a class="btn btn--primary btn--sm nav__install" href="/install.html">Install</a>
+      <details class="menu">
+        <summary class="icon-btn" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
+        <nav class="menu__panel" aria-label="Main, mobile">
+          <a href="/docs.html">Docs</a>
+          <a href="/components.html">Components</a>
+          <a href="/packages.html" aria-current="page">Packages</a>
+          <a href="/ai.html">AI agents</a>
+          <a href="/benchmarks.html">Benchmarks</a>
+          <a href="/blog/velt-0-2.html">Blog</a>
+          <a href="https://github.com/velt-rs/velt">GitHub</a>
+          <a class="btn btn--primary" href="/install.html">Install Velt</a>
+        </nav>
+      </details>
     </div>
-  </header>
+  </div>
+</header>
 
-  <main id="inhalt">
-    <div class="wrap">
-      <div class="page-head">
-        <h1>Packages like npm.</h1>
-        <p class="lead">Velt is lean; everything else is a package. Official crates, templates that land as source code in your project, and community packages from crates.io.</p>
+<main id="main">
+<section class="page-head">
+  <div class="wrap">
+    <p class="eyebrow">Packages</p>
+    <h1>Add a feature with one command.</h1>
+    <p class="lead"><code>velt add</code> copies ready-made screens into your project as code you own and turns on the features they need. Any other name installs a <code>velt-&lt;name&gt;</code> plugin from crates.io.</p>
+    <div class="cmd cmd--plain p-hero-cmd"><code><span class="prompt">$</span>velt add analytics kanban</code><button class="copy" type="button" aria-label="Copy velt add analytics kanban"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+    <p class="p-hero-note"><code>velt list</code> shows every package and template, right in your terminal.</p>
+    <nav class="p-jump" aria-label="On this page">
+      <a href="#official">Official crates</a>
+      <a href="#templates">Templates</a>
+      <a href="#add">Packages</a>
+      <a href="#how">How velt add works</a>
+      <a href="#community">Community</a>
+      <a href="#publish">Publish your own</a>
+    </nav>
+  </div>
+</section>
+
+<!-- ============================================================ Official crates -->
+<!-- TODO(v0.2-final): check that every crates.io and docs.rs link below resolves once the 0.2 crates are published. -->
+<section class="section section--tight band" id="official" aria-labelledby="official-title">
+  <div class="wrap">
+    <div class="head head--split">
+      <div class="stack">
+        <p class="eyebrow">Official crates</p>
+        <h2 id="official-title">The crates Velt is made of.</h2>
       </div>
+      <p>They all share one version number. Most apps only ever add <code>velt</code>; the others are there if you want one layer on its own.</p>
+    </div>
+    <div class="grid grid--2">
+      <article class="card">
+        <div class="p-top"><h3><a class="p-name" href="https://crates.io/crates/velt">velt</a></h3><span class="badge badge--brand">Start here</span></div>
+        <p>The framework: the prelude with every widget, the guide you also get offline with <code>velt docs</code>, and the feature flags below. Most apps depend on this crate only, and <code>velt new</code> adds it for you.</p>
+        <div class="cmd cmd--plain"><code><span class="prompt">$</span>cargo add velt</code><button class="copy" type="button" aria-label="Copy cargo add velt"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+        <p class="card__meta"><a class="link" href="https://crates.io/crates/velt">crates.io</a> · <a class="link" href="https://docs.rs/velt">docs.rs</a></p>
+      </article>
+      <article class="card">
+        <div class="p-top"><h3><a class="p-name" href="https://crates.io/crates/velt-kit">velt-kit</a></h3><span class="badge">on by default</span></div>
+        <p>The component kit: toasts, menus, combobox, calendar and date picker, sheets, tree view, pagination and more. <code>velt</code> includes it through the <code>kit</code> feature, which new projects already have.</p>
+        <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt add kit</code><button class="copy" type="button" aria-label="Copy velt add kit"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+        <p class="card__meta"><a class="link" href="https://crates.io/crates/velt-kit">crates.io</a> · <a class="link" href="https://docs.rs/velt-kit">docs.rs</a> · <a class="link" href="/components.html">See the components</a></p>
+      </article>
+      <article class="card">
+        <div class="p-top"><h3><a class="p-name" href="https://crates.io/crates/velt-cli">velt-cli</a></h3><span class="badge">the velt command</span></div>
+        <p>Everything around your code: <code>new</code>, <code>dev</code>, <code>add</code>, <code>list</code>, <code>search</code>, <code>docs</code>, <code>bundle</code>, <code>install</code>, <code>keygen</code>, <code>release</code> and <code>doctor</code>. The one-line installer is the quickest way to get it.</p>
+        <div class="cmd cmd--plain"><code><span class="prompt">$</span>cargo install velt-cli --locked</code><button class="copy" type="button" aria-label="Copy cargo install velt-cli --locked"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+        <p class="card__meta"><a class="link" href="https://crates.io/crates/velt-cli">crates.io</a> · <a class="link" href="/install.html">Installer</a></p>
+      </article>
+      <article class="card">
+        <div class="p-top"><h3><a class="p-name" href="https://crates.io/crates/velt-update">velt-update</a></h3><span class="badge">feature updater</span></div>
+        <p>Signed delta updates for your app: Ed25519 signatures, bsdiff patches and automatic rollback, for macOS app bundles for now. You use it through the <code>updater</code> feature of <code>velt</code>.</p>
+        <div class="cmd cmd--plain"><code>velt = { version = "0.2", features = ["updater"] }</code><button class="copy" type="button" aria-label="Copy the Cargo.toml line for the updater"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+        <p class="card__meta"><a class="link" href="https://crates.io/crates/velt-update">crates.io</a> · <a class="link" href="https://docs.rs/velt-update">docs.rs</a></p>
+      </article>
     </div>
 
-    <!-- Official packages -->
-    <section class="section section--flush-top" id="offiziell">
-      <div class="wrap">
-        <div class="head head--action">
-          <div class="stack">
-            <h2>Official packages</h2>
-            <p class="lead">Nine crates, MIT or Apache-2.0. Most projects depend on <code>velt</code> alone — the rest is inside it.</p>
-          </div>
-          <a class="btn btn--ghost" href="/docs#features">Feature flags</a>
+    <div class="split split--wide split--top p-block" id="features">
+      <div class="p-block__text">
+        <h3>Feature flags</h3>
+        <p>Two are on by default. Switch on the rest in <code>Cargo.toml</code>, or let <code>velt add</code> do it for the packages that need them.</p>
+        <div class="code">
+          <div class="code__bar"><span>Cargo.toml</span><button class="copy" type="button" aria-label="Copy the Cargo.toml example"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+<pre><code data-lang="toml">[dependencies]
+velt = { version = "0.2", features = ["full"] }</code></pre>
         </div>
-        <ul class="pkgs">
-          <li class="pkg pkg--wide">
-            <div class="stack">
-              <div class="pkg__head"><span class="pkg__name">velt</span><span class="badge badge--solid">Facade</span></div>
-              <p>Everything a Velt app needs in one crate: <code>use velt::prelude::*;</code> — primitives, layout, theme, widgets, icons, router, forms, i18n and images.</p>
-              <ul class="checks">
-                <li>Screen reader support and component kit by default</li>
-                <li>Reducible to the primitives with <code>default-features = false</code></li>
-              </ul>
-            </div>
-            <div class="pkg__side">
-              <p class="pkg__meta"><span>9 crates</span><span>MIT or Apache-2.0</span></p>
-              <div class="cmd"><code>cargo add velt</code><button type="button" data-copy="cargo add velt" aria-label="Copy cargo add velt">Copy</button></div>
-            </div>
-          </li>
-          <li class="pkg">
-            <div class="pkg__head"><span class="pkg__name">velt-kit</span><span class="badge">Kit</span></div>
-            <div class="stack">
-              <p>The component kit: toasts, context and dropdown menus, combobox, date picker, calendar, sheets, tree view, stepper, radio cards, tag input and more.</p>
-              <p class="pkg__meta"><span>optional</span><span>on in new projects</span></p>
-            </div>
-            <div class="cmd"><code>velt add kit</code><button type="button" data-copy="velt add kit" aria-label="Copy velt add kit">Copy</button></div>
-          </li>
-          <li class="pkg">
-            <div class="pkg__head"><span class="pkg__name">velt-cli</span><span class="badge">Tool</span></div>
-            <div class="stack">
-              <p>The command line: <code>new</code>, <code>dev</code>, <code>add</code>, <code>search</code>, <code>list</code>, <code>docs</code>, <code>bundle</code>, <code>install</code>, <code>keygen</code>, <code>release</code> and <code>doctor</code>.</p>
-              <p class="pkg__meta"><span>macOS, Windows, Linux</span></p>
-            </div>
-            <div class="cmd"><code>cargo install velt-cli</code><button type="button" data-copy="cargo install velt-cli" aria-label="Copy cargo install velt-cli">Copy</button></div>
-          </li>
-          <li class="pkg">
-            <div class="pkg__head"><span class="pkg__name">velt-update</span><span class="badge">Updates</span></div>
-            <div class="stack">
-              <p>Signed delta updates (Ed25519 + bsdiff) with automatic rollback. The signature is verified before every write.</p>
-              <p class="pkg__meta"><span>Feature <code>updater</code></span></p>
-            </div>
-            <div class="cmd"><code>cargo add velt-update</code><button type="button" data-copy="cargo add velt-update" aria-label="Copy cargo add velt-update">Copy</button></div>
-          </li>
-          <li class="pkg pkg--wide">
-            <div class="stack">
-              <div class="pkg__head"><span class="pkg__name">velt-core · velt-render · velt-text · velt-shell</span><span class="badge">Building blocks</span></div>
-              <p>The crates <code>velt</code> is made of: geometry, OKLCH colors, signals and spring physics without dependencies; the wgpu renderer with shaders, glyph atlas and headless capture; fonts and shaping; window, event loop and frame pacing.</p>
-            </div>
-            <div class="pkg__side">
-              <p class="pkg__meta"><span>for your own projects on Velt</span></p>
-              <div class="cmd"><code>cargo add velt-core</code><button type="button" data-copy="cargo add velt-core" aria-label="Copy cargo add velt-core">Copy</button></div>
-            </div>
-          </li>
+        <p>To leave the kit out of a small tool, set <code>default-features = false</code> and list only <code>features = ["a11y"]</code>.</p>
+      </div>
+      <div class="table-wrap">
+        <table class="table p-table">
+          <thead><tr><th scope="col">Feature</th><th scope="col">What it adds</th><th scope="col">Default</th></tr></thead>
+          <tbody>
+            <tr><td><code>a11y</code></td><td>Screen reader support through AccessKit</td><td><span class="p-on">on</span></td></tr>
+            <tr><td><code>kit</code></td><td>The component kit, <code>velt-kit</code></td><td><span class="p-on">on</span></td></tr>
+            <tr><td><code>cloud</code></td><td>HTTP client and JSON preferences: <code>velt::cloud::http_*</code>, <code>prefs_*</code></td><td>off</td></tr>
+            <tr><td><code>updater</code></td><td>Signed delta updates: <code>App::updater</code>, <code>velt::update</code></td><td>off</td></tr>
+            <tr><td><code>secrets</code></td><td>API keys and tokens in the system keychain: <code>velt::secrets</code></td><td>off</td></tr>
+            <tr><td><code>full</code></td><td><code>cloud</code>, <code>updater</code> and <code>secrets</code> together</td><td>off</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="split split--wide split--top p-block" id="building-blocks">
+      <div class="p-block__text">
+        <h3>Building blocks</h3>
+        <p>The layers under <code>velt</code>. It re-exports each of them (the name under each crate), so you rarely add one yourself, but each is a crate of its own if you only need that layer.</p>
+      </div>
+      <div class="table-wrap">
+        <table class="table p-table">
+          <thead><tr><th scope="col">Crate</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td><a class="link" href="https://crates.io/crates/velt-ui">velt-ui</a><span class="p-alias"><code>velt::ui</code></span></td><td>Element tree, flex layout, springs, events, widgets, theme and the inspector</td></tr>
+            <tr><td><a class="link" href="https://crates.io/crates/velt-core">velt-core</a><span class="p-alias"><code>velt::core</code></span></td><td>Geometry, OKLCH colour, signals and spring physics</td></tr>
+            <tr><td><a class="link" href="https://crates.io/crates/velt-render">velt-render</a><span class="p-alias"><code>velt::render</code></span></td><td>The GPU renderer: SDF squircles, analytic shadows, glass blur and the glyph atlas</td></tr>
+            <tr><td><a class="link" href="https://crates.io/crates/velt-text">velt-text</a><span class="p-alias"><code>velt::text_engine</code></span></td><td>Text shaping, layout cache and glyph rasterisation</td></tr>
+            <tr><td><a class="link" href="https://crates.io/crates/velt-shell">velt-shell</a><span class="p-alias"><code>velt::App</code></span></td><td>Native window, event loop, frame pacing and headless snapshots</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ Templates and packages -->
+<section class="section section--tight" id="templates" aria-labelledby="templates-title">
+  <div class="wrap">
+    <div class="head head--split">
+      <div class="stack">
+        <p class="eyebrow">Templates and packages</p>
+        <h2 id="templates-title">Start from a template, add screens as you go.</h2>
+      </div>
+      <p><code>velt new</code> sets up a project from one of four templates. <code>velt add</code> copies one of nine ready-made screens into it.</p>
+    </div>
+
+    <div class="p-sub">
+      <h3>Project templates</h3>
+      <p>Each project gets <code>Cargo.toml</code>, <code>src/main.rs</code>, a README, <code>AGENTS.md</code> and <code>CLAUDE.md</code> for coding agents, and a git repository.</p>
+    </div>
+    <div class="grid grid--2">
+      <article class="card">
+        <div class="p-top"><h3 class="p-name">minimal</h3><span class="badge">default</span></div>
+        <p>A counter with a theme switcher: the smallest app that shows signals, buttons and themes.</p>
+        <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt new my-app</code><button class="copy" type="button" aria-label="Copy velt new my-app"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+      </article>
+      <article class="card">
+        <div class="p-top"><h3 class="p-name">dashboard</h3></div>
+        <p>Charts and KPI cards, ready to wire to your data.</p>
+        <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt new my-dash --template dashboard</code><button class="copy" type="button" aria-label="Copy velt new my-dash --template dashboard"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+      </article>
+      <article class="card">
+        <div class="p-top"><h3 class="p-name">ai-chat</h3></div>
+        <p>A chat workspace with Markdown messages and a composer.</p>
+        <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt new chat --template ai-chat</code><button class="copy" type="button" aria-label="Copy velt new chat --template ai-chat"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+      </article>
+      <article class="card">
+        <div class="p-top"><h3 class="p-name">plugin</h3></div>
+        <p>A publishable component crate <code>velt-&lt;name&gt;</code> with an example. See <a class="link" href="#publish">Publish your own</a>.</p>
+        <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt new charts-pro --template plugin</code><button class="copy" type="button" aria-label="Copy velt new charts-pro --template plugin"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+      </article>
+    </div>
+
+    <div class="p-sub" id="add">
+      <h3>Packages for velt add</h3>
+      <p>Each one lands in <code>src/components/</code>; call it as <code>components::&lt;name&gt;::…</code></p>
+    </div>
+    <div class="grid grid--3">
+      <article class="card" id="pkg-analytics">
+        <div class="p-top"><h3 class="p-name">analytics</h3></div>
+        <p>A KPI grid, an area chart, a donut and a gauge.</p>
+        <pre class="p-api"><code data-lang="rust">analytics_overview()</code></pre>
+        <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt add analytics</code><button class="copy" type="button" aria-label="Copy velt add analytics"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+      </article>
+      <article class="card" id="pkg-command-palette">
+        <div class="p-top"><h3 class="p-name">command-palette</h3></div>
+        <p>A ⌘K palette with a live filter over a frosted backdrop.</p>
+        <pre class="p-api"><code data-lang="rust">command_palette_modal(open, query, &amp;items)</code></pre>
+        <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt add command-palette</code><button class="copy" type="button" aria-label="Copy velt add command-palette"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+      </article>
+      <article class="card" id="pkg-data-table">
+        <div class="p-top"><h3 class="p-name">data-table</h3></div>
+        <p>A sortable, filterable table with a search field and status badges.</p>
+        <pre class="p-api"><code data-lang="rust">data_table(&amp;rows, search)</code></pre>
+        <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt add data-table</code><button class="copy" type="button" aria-label="Copy velt add data-table"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+      </article>
+      <article class="card" id="pkg-kanban">
+        <div class="p-top"><h3 class="p-name">kanban</h3></div>
+        <p>A three-column board with status columns and interactive cards.</p>
+        <pre class="p-api"><code data-lang="rust">kanban_board(tasks)</code></pre>
+        <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt add kanban</code><button class="copy" type="button" aria-label="Copy velt add kanban"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+      </article>
+      <article class="card" id="pkg-settings-panel">
+        <div class="p-top"><h3 class="p-name">settings-panel</h3></div>
+        <p>A settings panel with the theme switcher and the base colours.</p>
+        <pre class="p-api"><code data-lang="rust">settings_panel()</code></pre>
+        <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt add settings-panel</code><button class="copy" type="button" aria-label="Copy velt add settings-panel"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+      </article>
+      <article class="card" id="pkg-ai-chat">
+        <div class="p-top"><h3 class="p-name">ai-chat</h3><span class="badge badge--brand">turns on cloud</span></div>
+        <p>Chat bubbles with Markdown and a streaming HTTP worker.</p>
+        <pre class="p-api"><code data-lang="rust">chat_bubble(from_user, &amp;markdown_body)</code></pre>
+        <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt add ai-chat</code><button class="copy" type="button" aria-label="Copy velt add ai-chat"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+      </article>
+      <article class="card" id="pkg-cloud-sync">
+        <div class="p-top"><h3 class="p-name">cloud-sync</h3><span class="badge badge--brand">turns on cloud</span></div>
+        <p>Background HTTP, and preferences kept in <code>prefs.json</code> in the app's folder.</p>
+        <pre class="p-api"><code data-lang="rust">sync_card(app_id, status)</code></pre>
+        <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt add cloud-sync</code><button class="copy" type="button" aria-label="Copy velt add cloud-sync"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+      </article>
+      <article class="card" id="pkg-updater-ui">
+        <div class="p-top"><h3 class="p-name">updater-ui</h3><span class="badge badge--brand">turns on updater</span></div>
+        <p>An update dialog and a status banner for <code>update_status()</code>.</p>
+        <pre class="p-api"><code data-lang="rust">updater_modal(open)</code></pre>
+        <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt add updater-ui</code><button class="copy" type="button" aria-label="Copy velt add updater-ui"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+      </article>
+      <article class="card" id="pkg-auth-modal">
+        <div class="p-top"><h3 class="p-name">auth-modal</h3><span class="badge badge--brand">turns on secrets</span></div>
+        <p>A sign-in and API key dialog; the key is stored in the system keychain.</p>
+        <pre class="p-api"><code data-lang="rust">auth_modal("com.example.app", open, api_key)</code></pre>
+        <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt add auth-modal</code><button class="copy" type="button" aria-label="Copy velt add auth-modal"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ How velt add works -->
+<section class="section section--tight band p-how" id="how" aria-labelledby="how-title">
+  <div class="wrap">
+    <div class="head">
+      <p class="eyebrow">How velt add works</p>
+      <h2 id="how-title">Copied in, then it's yours.</h2>
+    </div>
+    <div class="split split--top">
+      <ol class="steps">
+        <li>
+          <h3>It copies the source</h3>
+          <p><code>velt add analytics</code> writes <code>src/components/analytics.rs</code> and adds <code>mod components;</code> to <code>src/main.rs</code>. Edit the file like any other code.</p>
+        </li>
+        <li>
+          <h3>It turns on what the package needs</h3>
+          <p><code>ai-chat</code> and <code>cloud-sync</code> turn on the <code>cloud</code> feature, <code>updater-ui</code> turns on <code>updater</code>, and <code>auth-modal</code> turns on <code>secrets</code>.</p>
+        </li>
+        <li>
+          <h3>It remembers what it wrote</h3>
+          <p><code>velt-components.lock</code> records every file. Running <code>velt add</code> again updates the files you haven't changed and never overwrites your edits, unless you pass <code>--force</code>, which keeps a <code>.bak</code> copy.</p>
+        </li>
+        <li>
+          <h3>Other names go to crates.io</h3>
+          <p>Any other name installs the plugin <code>velt-&lt;name&gt;</code>. A name that looks like a typo of a built-in package is rejected instead of installing an unrelated crate.</p>
+        </li>
+      </ol>
+      <div class="code">
+        <div class="code__bar"><span>Terminal</span><button class="copy" type="button" aria-label="Copy the velt add examples"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+<pre><code data-lang="bash">velt add analytics kanban      # copy into src/components/
+velt add data-table --force    # overwrite edits, keep a .bak
+velt add charts-pro            # = cargo add velt-charts-pro
+velt add --crate serde chrono  # any crate, through cargo add
+velt add kit                   # the kit (on in new projects)
+velt list                      # packages, templates, plugins
+velt search chart              # velt-* plugins on crates.io</code></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ Community -->
+<!-- TODO(v0.2-final): test "Load from crates.io" from the production origin (crates.io API and CORS) and add at least one real community package to check the cards. -->
+<section class="section section--tight p-community" id="community" aria-labelledby="community-title">
+  <div class="wrap">
+    <div class="head head--split">
+      <div class="stack">
+        <p class="eyebrow">Community</p>
+        <h2 id="community-title">Packages from other people.</h2>
+      </div>
+      <p>Crates named <code>velt-&lt;name&gt;</code> with the keyword <code>velt-plugin</code>, straight from crates.io. Install one with <code>velt add &lt;name&gt;</code>.</p>
+    </div>
+    <div class="p-toolbar">
+      <button class="btn btn--primary" id="community-load" type="button">Load from crates.io</button>
+      <button class="btn btn--ghost" id="community-forget" type="button" hidden>Don't load automatically</button>
+    </div>
+    <p class="p-privacy">Nothing is requested from crates.io until you click. Then your browser asks crates.io directly, and this browser remembers the choice (in local storage, not a cookie) so the list loads by itself next time, until you turn that off.</p>
+    <div id="community-state" class="p-state" role="status">
+      <h3>Not loaded yet.</h3>
+      <p>The list comes live from crates.io, so it is always current. In the terminal, <code>velt search &lt;term&gt;</code> finds the same packages.</p>
+    </div>
+    <ul id="community-list" class="grid grid--3 p-list"></ul>
+  </div>
+</section>
+
+<!-- ============================================================ Publish -->
+<section class="section section--tight band p-publish" id="publish" aria-labelledby="publish-title">
+  <div class="wrap">
+    <div class="split split--top">
+      <div class="head">
+        <p class="eyebrow">Publish your own</p>
+        <h2 id="publish-title">Share a component in four steps.</h2>
+        <p>A Velt package is an ordinary crate called <code>velt-&lt;name&gt;</code> with the keyword <code>velt-plugin</code>. The template sets up both.</p>
+      </div>
+      <ol class="steps">
+        <li>
+          <h3>Start from the template</h3>
+          <div class="cmd cmd--plain"><code><span class="prompt">$</span>velt new kpi --template plugin</code><button class="copy" type="button" aria-label="Copy velt new kpi --template plugin"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+          <p>You get the crate <code>velt-kpi</code>: a component in <code>src/lib.rs</code>, a demo in <code>examples/demo.rs</code>, a README, and the keyword <code>velt-plugin</code> already in <code>Cargo.toml</code>. It depends on <code>velt</code> with <code>default-features = false</code>, so apps decide about the kit and other features.</p>
+        </li>
+        <li>
+          <h3>Build it against the demo</h3>
+          <div class="code">
+            <div class="code__bar"><span>Terminal</span><button class="copy" type="button" aria-label="Copy the demo commands"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+<pre><code data-lang="bash">cargo run --example demo
+cargo run --example demo -- \
+  --screenshot screenshot.png --size 720x320
+cargo test</code></pre>
+          </div>
+          <p>The second line renders the demo into <code>screenshot.png</code> for your README.</p>
+        </li>
+        <li>
+          <h3>Publish it</h3>
+          <p>Fill in <code>description</code>, <code>repository</code> and the version in <code>Cargo.toml</code>, keep the keyword <code>velt-plugin</code>, then run <code>cargo publish --dry-run</code> and <code>cargo publish</code>.</p>
+        </li>
+        <li>
+          <h3>People find it</h3>
+          <p><code>velt search kpi</code> finds it, <code>velt add kpi</code> installs it, and it shows up in the community list above.</p>
+          <div class="callout">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+            <p><b>What makes a good Velt package:</b> theme tokens instead of fixed colours, so it works in light and dark; keyboard and screen reader support with <code>.role()</code> and <code>.aria_label()</code>; <code>velt</code> with <code>default-features = false</code> and only the features it needs; and a screenshot in the README.</p>
+          </div>
+        </li>
+      </ol>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="footer">
+  <div class="wrap">
+    <div class="footer__grid">
+      <div class="footer__about">
+        <a class="brand" href="/" aria-label="Velt, home">
+          <img class="brand__logo only-dark" src="/assets/brand/lockup-dark.svg" alt="Velt" width="84" height="24" loading="lazy" onerror="this.parentNode.setAttribute('data-fallback','')">
+          <img class="brand__logo only-light" src="/assets/brand/lockup-light.svg" alt="Velt" width="84" height="24" loading="lazy" onerror="this.parentNode.setAttribute('data-fallback','')">
+          <span class="brand__word">Velt</span>
+        </a>
+        <p>Desktop UI in pure Rust, drawn on the GPU. A project by Edgar Kessler and contributors.</p>
+      </div>
+      <div>
+        <h2>Learn</h2>
+        <ul>
+          <li><a href="/docs.html">Docs</a></li>
+          <li><a href="/install.html">Install</a></li>
+          <li><a href="/benchmarks.html">Benchmarks</a></li>
+          <li><a href="/blog/velt-0-2.html">Blog</a></li>
         </ul>
       </div>
-    </section>
-
-    <!-- Templates -->
-    <section class="section" id="vorlagen">
-      <div class="wrap">
-        <div class="head head--split">
-          <h2>Templates for your project.</h2>
-          <p class="lead"><code>velt add &lt;name&gt;</code> writes the component as source code to <code>src/components/</code> — like shadcn. You change it; Velt never overwrites what you've touched.</p>
-        </div>
-        <ul class="pkgs">
-          <li class="pkg">
-            <div class="pkg__head"><span class="pkg__name">command-palette</span><span class="badge">Template</span></div>
-            <div class="stack"><p>⌘K palette with live filter and frosted-glass backdrop.</p><p class="pkg__meta"><code>command_palette_modal(open, query, &amp;items)</code></p></div>
-            <div class="cmd"><code>velt add command-palette</code><button type="button" data-copy="velt add command-palette" aria-label="Copy velt add command-palette">Copy</button></div>
-          </li>
-          <li class="pkg">
-            <div class="pkg__head"><span class="pkg__name">analytics</span><span class="badge">Template</span></div>
-            <div class="stack"><p>KPI grid, area spline, donut breakdown and ring gauge.</p><p class="pkg__meta"><code>analytics_overview()</code></p></div>
-            <div class="cmd"><code>velt add analytics</code><button type="button" data-copy="velt add analytics" aria-label="Copy velt add analytics">Copy</button></div>
-          </li>
-          <li class="pkg">
-            <div class="pkg__head"><span class="pkg__name">data-table</span><span class="badge">Template</span></div>
-            <div class="stack"><p>Sortable and filterable data table with search field and status badges.</p><p class="pkg__meta"><code>data_table(&amp;rows, search)</code></p></div>
-            <div class="cmd"><code>velt add data-table</code><button type="button" data-copy="velt add data-table" aria-label="Copy velt add data-table">Copy</button></div>
-          </li>
-          <li class="pkg">
-            <div class="pkg__head"><span class="pkg__name">kanban</span><span class="badge">Template</span></div>
-            <div class="stack"><p>Kanban board with three columns and interactive cards.</p><p class="pkg__meta"><code>kanban_board(tasks)</code></p></div>
-            <div class="cmd"><code>velt add kanban</code><button type="button" data-copy="velt add kanban" aria-label="Copy velt add kanban">Copy</button></div>
-          </li>
-          <li class="pkg">
-            <div class="pkg__head"><span class="pkg__name">ai-chat</span><span class="badge">Template</span></div>
-            <div class="stack"><p>Chat history with Markdown renderer and cloud HTTP worker.</p><p class="pkg__meta"><code>chat_bubble(from_user, &amp;body_md)</code></p></div>
-            <div class="cmd"><code>velt add ai-chat</code><button type="button" data-copy="velt add ai-chat" aria-label="Copy velt add ai-chat">Copy</button></div>
-          </li>
-          <li class="pkg">
-            <div class="pkg__head"><span class="pkg__name">settings-panel</span><span class="badge">Template</span></div>
-            <div class="stack"><p>Settings panel with theme switcher and accent color.</p><p class="pkg__meta"><code>settings_panel()</code></p></div>
-            <div class="cmd"><code>velt add settings-panel</code><button type="button" data-copy="velt add settings-panel" aria-label="Copy velt add settings-panel">Copy</button></div>
-          </li>
-          <li class="pkg">
-            <div class="pkg__head"><span class="pkg__name">auth-modal</span><span class="badge">Template</span></div>
-            <div class="stack"><p>Sign-in dialog with password field; the key lives in the system keychain.</p><p class="pkg__meta"><code>auth_modal(app_id, open, api_key)</code></p></div>
-            <div class="cmd"><code>velt add auth-modal</code><button type="button" data-copy="velt add auth-modal" aria-label="Copy velt add auth-modal">Copy</button></div>
-          </li>
-          <li class="pkg">
-            <div class="pkg__head"><span class="pkg__name">cloud-sync</span><span class="badge">Template</span></div>
-            <div class="stack"><p>Background HTTP and <code>prefs.json</code> in the local app folder.</p><p class="pkg__meta"><code>sync_card(app_id, status)</code></p></div>
-            <div class="cmd"><code>velt add cloud-sync</code><button type="button" data-copy="velt add cloud-sync" aria-label="Copy velt add cloud-sync">Copy</button></div>
-          </li>
-          <li class="pkg">
-            <div class="pkg__head"><span class="pkg__name">updater-ui</span><span class="badge">Template</span></div>
-            <div class="stack"><p>Auto-updater dialog and status banner for <code>update_status()</code>.</p><p class="pkg__meta"><code>updater_modal(open)</code></p></div>
-            <div class="cmd"><code>velt add updater-ui</code><button type="button" data-copy="velt add updater-ui" aria-label="Copy velt add updater-ui">Copy</button></div>
-          </li>
+      <div>
+        <h2>Build</h2>
+        <ul>
+          <li><a href="/components.html">Components</a></li>
+          <li><a href="/packages.html">Packages</a></li>
+          <li><a href="/ai.html">AI agents</a></li>
+          <li><a href="/llms.txt">llms.txt</a></li>
         </ul>
       </div>
-    </section>
-
-    <!-- Community -->
-    <section class="section" id="community">
-      <div class="wrap">
-        <div class="head head--split">
-          <h2>Community packages.</h2>
-          <p class="lead">Every crate named <code>velt-&lt;name&gt;</code> with the keyword <code>velt-plugin</code>. The list only loads when you ask for it — no request to crates.io before that.</p>
-        </div>
-        <div class="live">
-          <div class="live__bar">
-            <button class="btn btn--ghost" type="button" id="community-load">Load packages from crates.io</button>
-            <button class="btn btn--ghost btn--sm" type="button" id="community-forget" hidden>Don't load automatically on the next visit</button>
-          </div>
-          <div class="empty" id="community-state" hidden></div>
-          <ul class="pkgs" id="community-list"></ul>
-        </div>
+      <div>
+        <h2>Project</h2>
+        <ul>
+          <li><a href="https://github.com/velt-rs/velt">GitHub</a></li>
+          <li><a href="https://github.com/velt-rs/velt/releases">Releases</a></li>
+          <li><a href="https://docs.rs/velt">API on docs.rs</a></li>
+          <li><a href="https://crates.io/crates/velt">crates.io</a></li>
+        </ul>
       </div>
-    </section>
-
-    <!-- Publish -->
-    <section class="section" id="veroeffentlichen">
-      <div class="wrap">
-        <div class="head head--split">
-          <h2>Your own package.</h2>
-          <p class="lead">A Velt package is a perfectly normal crate. The plugin template takes the boilerplate off your hands — component, demo, test and README are ready.</p>
-        </div>
-        <ol class="steps">
-          <li>
-            <h3>Create</h3>
-            <p><code>velt new kpi --template plugin</code> creates the crate <code>velt-kpi</code> with a sample component built only from Velt primitives and theme tokens.</p>
-          </li>
-          <li>
-            <h3>Develop</h3>
-            <p><code>cargo run --example demo</code> shows the component in a window, <code>--screenshot</code> renders the image for the README, <code>cargo test</code> checks it.</p>
-          </li>
-          <li>
-            <h3>Publish</h3>
-            <p><code>cargo publish</code> — afterwards others find it with <code>velt search kpi</code> and install it with <code>velt add kpi</code>.</p>
-          </li>
-        </ol>
-        <div class="code code--plain" style="margin-top: var(--s-7)">
-          <pre><code data-lang="bash">velt new kpi --template plugin
-cd kpi
-cargo run --example demo -- --screenshot screenshot.png --size 720x320
-cargo publish</code></pre>
-        </div>
-        <div class="callout" style="margin-top: var(--s-6)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-          <b>What makes a good Velt package</b>
-          <p>Theme tokens instead of hard-coded colors, so it fits light and dark. Keyboard and screen reader support. <code>velt</code> with <code>default-features = false</code> and only the features it needs. A screenshot in the README.</p>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer class="footer">
-    <div class="wrap">
-      <div class="footer__grid" style="--cols: 3">
-        <div class="footer__about">
-          <a class="brand" href="/">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#fafafb"/><path d="M6.5 6.5h3.1L12 14.1l2.4-7.6h3.1L13.2 18h-2.4z" fill="#09090b"/></svg>
-            Velt
-          </a>
-          <p>GPU-native desktop UI in pure Rust. A project by Edgar Kessler.</p>
-        </div>
-        <div>
-          <h4>Product</h4>
-          <ul>
-            <li><a href="/docs">Documentation</a></li>
-            <li><a href="/packages">Packages</a></li>
-            <li><a href="/components">Components</a></li>
-            <li><a href="/docs#roadmap">Roadmap</a></li>
-          </ul>
-        </div>
-        <div>
-          <h4>Build</h4>
-          <ul>
-            <li><a href="/docs#schnellstart">Quickstart</a></li>
-            <li><a href="/docs#headless">Headless tests</a></li>
-            <li><a href="/docs#plugins">Publish plugins</a></li>
-            <li><a href="/docs#features">Feature flags</a></li>
-          </ul>
-        </div>
-        <div>
-          <h4>Legal</h4>
-          <ul>
-            <li><a href="https://edgarkessler.de/impressum" title="Imprint (German)">Impressum</a></li>
-            <li><a href="https://edgarkessler.de/datenschutz" title="Privacy policy (German)">Datenschutz</a></li>
-          </ul>
-        </div>
-      </div>
-      <div class="footer__base">
-        <span>© 2026 Velt · MIT or Apache-2.0</span>
-        <span>No cookies, no tracking</span>
+      <div>
+        <h2>Legal</h2>
+        <ul>
+          <li><a href="https://edgarkessler.de/impressum">Legal notice</a></li>
+          <li><a href="https://edgarkessler.de/datenschutz">Privacy</a></li>
+        </ul>
       </div>
     </div>
-  </footer>
+    <div class="footer__base"><span>© 2026 Velt contributors · MIT or Apache-2.0</span><span>No cookies. No tracking. No third-party requests unless you ask.</span></div>
+  </div>
+</footer>
 </body>
 </html>
