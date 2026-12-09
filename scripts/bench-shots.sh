@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Pixelvergleich: rendert alle Showcase-Seiten (hell + dunkel), Overlays, Hello und den Stresstest
-# headless mit zwei Binary-Ordnern und vergleicht die PNGs Pixel für Pixel (Python + Pillow).
+# Pixelvergleich: rendert alle Showcase-Seiten (hell + dunkel, dazu mit Rebuild in jedem Frame),
+# Overlays, Hello und den Stresstest headless mit zwei Binary-Ordnern und vergleicht die PNGs Pixel
+# für Pixel (Python + Pillow).
 # Gehört zu scripts/bench.sh – eine Optimierung darf das Bild nicht verändern (docs/perf.md).
 #
 #   scripts/bench-shots.sh <ordnerA> <ordnerB> [ausgabeordner]
@@ -24,6 +25,12 @@ render() {
     for page in overview components motion lists typography glass kit; do
         "$dir/showcase" --screenshot "$out/$page.png" --page "$page" >/dev/null 2>&1
         "$dir/showcase" --screenshot "$out/$page-light.png" --page "$page" --light >/dev/null 2>&1
+    done
+    # Rebuild in jedem Frame: das Layout übernimmt unveränderte Teilbäume – das Bild muss gleich bleiben.
+    # (Ohne die Übersicht: ihre Live-Messwerte ändern sich mit jedem Rebuild.)
+    for page in components motion lists typography glass kit; do
+        VELT_BENCH=1 VELT_BENCH_REBUILD=1 VELT_QUIET=1 "$dir/showcase" --screenshot "$out/$page-rebuild.png" \
+            --page "$page" --script "wait 30" >/dev/null 2>&1
     done
     "$dir/showcase" --screenshot "$out/overview-cmd.png" --page overview --cmd >/dev/null 2>&1
     "$dir/showcase" --screenshot "$out/overview-modal.png" --page overview --modal >/dev/null 2>&1
