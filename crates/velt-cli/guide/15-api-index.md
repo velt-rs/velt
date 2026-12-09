@@ -25,7 +25,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `report_error(msg)` | show an error banner and pass the message to the error hook |
 | `set_error_hook(f)` | receive every caught panic and reported error (logging) |
 | `cloud` | module: `spawn_bg`, and with feature `cloud`: `http_get`, `http_get_bytes`, `http_post_json`, `image_url`, `pref_*`, `prefs_*` |
-| `os` | module: native file dialogs, `open_path`, dropped files, `haptic` |
+| `os` | module: native dialogs, window control, `open_path`, dropped files, `haptic` and the desktop integration below |
 
 ## State and hooks
 
@@ -406,6 +406,38 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `A11yTree` | the semantic tree of a window (built while a screen reader runs) |
 | `A11yNode` | one node of that tree |
 | `A11yAction` | action requested by assistive technology (click, focus …) |
+
+## Desktop integration
+
+`App` builder methods and `velt::os` items from [Desktop integration](https://docs.rs/velt/latest/velt/guide/desktop_integration/index.html).
+`dialogs` and `window-state` are default features; `desktop` turns on all of them.
+
+| Item | Feature | Description |
+|---|---|---|
+| `App::app_id(id)` | | stable id for config folder, single-instance lock, autostart entry, notification sender |
+| `App::hide_on_close(bool)` | | the close button only hides the window; the app keeps running |
+| `App::start_hidden(bool)` | | open no window at start (tray apps, launch at login) |
+| `App::remember_window_state()` | `window-state` | restore size, position and maximized state on the next start |
+| `App::tray(os::Tray)` | `tray` | tray / menu bar icon with menu |
+| `App::single_instance(f)` | `single-instance` | a second launch hands its arguments to `f` and exits |
+| `App::on_open_url(f)` | `deep-link` | `myapp://…` links, at launch and while running |
+| `App::global_shortcut(accel, f)` | `global-shortcut` | system-wide shortcut such as `"CmdOrCtrl+Shift+K"` |
+| `os::show_window()`, `os::hide_window()`, `os::quit()` | | bring the window back, hide it, quit cleanly; any thread |
+| `os::app_id()` | | the app id in use |
+| `os::pick_file`, `os::pick_files`, `os::pick_folder`, `os::save_file` | `dialogs` | file and folder dialogs in one call |
+| `os::FileDialog` | `dialogs` | `title`, `filter`, `directory`, `file_name`, then `pick_file`, `pick_files`, `pick_folder` or `save_file` |
+| `os::message`, `os::confirm`, `os::ask` | `dialogs` | OK, OK / Cancel and Yes / No message boxes |
+| `os::MessageDialog`, `os::MessageKind` | `dialogs` | message box with `Info`, `Warning` or `Error` icon |
+| `os::Tray` | `tray` | `icon` (PNG bytes), `template`, `tooltip`, `title`, `menu`, `on_click` |
+| `os::TrayMenu` | `tray` | `item`, `label`, `check`, `separator`, `submenu` |
+| `os::set_tray`, `os::remove_tray` | `tray` | replace or remove the tray icon at runtime |
+| `os::set_tray_icon`, `os::set_tray_tooltip`, `os::set_tray_title` | `tray` | update the tray icon from any thread |
+| `os::notify(title, body)` | `notifications` | simple notification; any thread |
+| `os::Notification` | `notifications` | `body`, `action(label, f)`, `on_click(f)`, `show()` |
+| `os::global_shortcut`, `os::remove_global_shortcut` | `global-shortcut` | register or release a shortcut at runtime, with errors |
+| `os::set_autostart(bool)`, `os::autostart_enabled()` | `autostart` | launch at login on or off; current state |
+| `os::autostarted()` | `autostart` | was this launch started at login (`--autostart`)? |
+| `os::register_url_scheme`, `os::unregister_url_scheme` | `deep-link` | register `myapp://` on Windows and Linux; macOS checks the bundle |
 
 ## Updates *updater*
 

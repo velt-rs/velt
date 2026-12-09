@@ -325,6 +325,9 @@ pub fn install_update() {
 
 /// Startet die aktualisierte App sauber neu (auf macOS über `open -n <App.app>`).
 pub fn relaunch_app() {
+    // Fensterzustand sichern, Tray-Symbol weg, Single-Instance freigeben – sonst reicht die neue
+    // Instanz ihren Start an diese weiter, die gerade endet.
+    crate::desktop::exiting();
     if let Ok(exe) = std::env::current_exe() {
         #[cfg(target_os = "macos")]
         if let Some(bundle) = velt_update::bundle_of_exe(&exe) {

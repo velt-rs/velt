@@ -68,6 +68,7 @@
 //! | [Recipes](guide::recipes) | 20+ copy-paste solutions |
 //! | [Troubleshooting](guide::troubleshooting) | Compiler errors, runtime mistakes, performance |
 //! | [API index](guide::api_index) | Every prelude item in one line |
+//! | [Desktop integration](guide::desktop_integration) | Tray, notifications, single instance, deep links, global shortcuts, autostart, window state, dialogs |
 //! | [Images and vector graphics](guide::images_and_vector) | PNG/JPEG/GIF/WebP, SVG, Lucide icons, vector paths |
 //!
 //! ## Crate features
@@ -79,13 +80,22 @@
 //! | `cloud` | no | `cloud::http_get`, `cloud::http_post_json`, JSON prefs (`cloud::pref_get_str` …) |
 //! | `updater` | no | Signed Ed25519 + bsdiff delta updater (`App::updater`, `update_status()` …) |
 //! | `secrets` | no | API keys and tokens in the OS keychain (`velt::secrets`) |
+//! | `dialogs` | yes | Native file, folder and message dialogs on macOS, Windows and Linux (`os::FileDialog`, `os::confirm` …) |
+//! | `window-state` | yes | Remember window size, position and maximized state (`App::remember_window_state`) |
+//! | `tray` | no | Tray / menu bar icon with menu (`App::tray`, `os::Tray`) |
+//! | `notifications` | no | Native notifications with an action button (`os::notify`, `os::Notification`) |
+//! | `single-instance` | no | A second launch hands its arguments to the running app (`App::single_instance`) |
+//! | `deep-link` | no | Custom URL schemes `myapp://…` (`App::on_open_url`, `os::register_url_scheme`) |
+//! | `global-shortcut` | no | System-wide keyboard shortcuts (`App::global_shortcut`) |
+//! | `autostart` | no | Launch at login (`os::set_autostart`) |
+//! | `desktop` | no | All of the desktop integration above |
 //! | `vector` | no | Vector paths in `canvas` (`VectorPath`, `fill_path`, `stroke_path`) |
 //! | `svg` | no | `svg(…)`, `svg_file(…)`, SVG in `image_*`, own SVG icons (`Icon::svg`); includes `vector` |
 //! | `icons` | no | The Lucide icon set (2000+ icons) as `lucide::house()` …; includes `svg` |
 //! | `gif` | no | GIF images, animated ones included |
 //! | `webp` | no | WebP images (lossy, lossless, animated) |
 //! | `media` | no | `svg` + `icons` + `gif` + `webp` |
-//! | `full` | no | `cloud` + `updater` + `secrets` + `media` |
+//! | `full` | no | `cloud` + `updater` + `secrets` + `media` + `desktop` |
 //! | `testing` | no | UI tests with `cargo test` (`velt::testing`) — enable it under `[dev-dependencies]` |
 //!
 //! ## Crate map
@@ -260,5 +270,19 @@ macro_rules! __doc_media {
 #[macro_export]
 #[cfg(not(feature = "testing"))]
 macro_rules! __doc_testing {
+    ($($t:tt)*) => {};
+}
+
+#[doc(hidden)]
+#[macro_export]
+#[cfg(feature = "desktop")]
+macro_rules! __doc_desktop {
+    ($($t:tt)*) => { $($t)* };
+}
+
+#[doc(hidden)]
+#[macro_export]
+#[cfg(not(feature = "desktop"))]
+macro_rules! __doc_desktop {
     ($($t:tt)*) => {};
 }
