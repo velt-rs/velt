@@ -17,6 +17,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use velt_ui::WindowHandle;
 use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowAttributes};
@@ -70,6 +71,9 @@ static UI_THREAD: OnceLock<std::thread::ThreadId> = OnceLock::new();
 
 thread_local! {
     static WINDOW: RefCell<Option<Arc<Window>>> = const { RefCell::new(None) };
+    /// Weitere Fenster (`velt::open_window`) mit ihrer Kennung – für Dialoge (Elternfenster) und
+    /// das Speichern des Fensterzustands beim Beenden.
+    static EXTRA: RefCell<Vec<Extra>> = const { RefCell::new(Vec::new()) };
     static HIDE_ON_CLOSE: Cell<bool> = const { Cell::new(false) };
     /// `App::start_hidden`: Das Fenster wurde noch nie gezeigt (Maximieren wartet bis dahin).
     static START_HIDDEN: Cell<bool> = const { Cell::new(false) };
@@ -277,6 +281,76 @@ pub(crate) fn window_event(event: &WindowEvent) {
     let _ = event;
 }
 
+// ---------------------------------------------------------------------- weitere Fenster
+//
+// Tray, Dock, Single-Instance und `os::show_window()` meinen immer das Hauptfenster. Weitere
+// Fenster merken sich ihren Zustand je `Window::id` (mit `App::remember_window_state()`).
+
+/// Ein weiteres Fenster: Handle, Kennung (`Window::id`), winit-Fenster.
+type Extra = (WindowHandle, Option<String>, Arc<Window>);
+
+/// Weiteres Fenster kurz vor dem Erzeugen (X11: gemerkte Position als Attribut).
+pub(crate) fn extra_window_attributes(
+    key: Option<&str>,
+    attrs: WindowAttributes,
+    el: &ActiveEventLoop,
+) -> WindowAttributes {
+    #[cfg(all(feature = "window-state", unix, not(target_os = "macos")))]
+    let attrs = match key {
+        Some(k) => crate::window_state::initial_position_for(k, attrs, el),
+        None => attrs,
+    };
+    let _ = (key, el);
+    attrs
+}
+
+/// Weiteres Fenster existiert (noch unsichtbar): merken, gespeicherte Position anwenden.
+pub(crate) fn extra_window_created(handle: WindowHandle, key: Option<&str>, window: &Arc<Window>) {
+    EXTRA.with(|e| e.borrow_mut().push((handle, key.map(str::to_string), window.clone())));
+    #[cfg(feature = "window-state")]
+    if let Some(k) = key {
+        crate::window_state::apply_position_for(k, window);
+    }
+}
+
+/// Weiteres Fenster ist sichtbar: ab jetzt Zustand mitschreiben.
+pub(crate) fn extra_window_shown(key: Option<&str>, window: &Window) {
+    #[cfg(feature = "window-state")]
+    if let Some(k) = key {
+        crate::window_state::after_show_for(k, window);
+    }
+    let _ = (key, window);
+}
+
+/// Jedes Ereignis eines weiteren Fensters (billig): Fensterzustand mitschreiben.
+pub(crate) fn extra_window_event(window: &Window, key: Option<&str>, event: &WindowEvent) {
+    #[cfg(feature = "window-state")]
+    if let Some(k) = key {
+        match event {
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) => crate::window_state::changed_for(k, window),
+            WindowEvent::Focused(true) => crate::window_state::after_show_for(k, window),
+            _ => {}
+        }
+    }
+    let _ = (window, key, event);
+}
+
+/// Weiteres Fenster wird abgebaut: Zustand sofort schreiben, vergessen.
+pub(crate) fn extra_window_closed(handle: WindowHandle, key: Option<&str>, window: &Window) {
+    EXTRA.with(|e| e.borrow_mut().retain(|(h, ..)| *h != handle));
+    #[cfg(feature = "window-state")]
+    if let Some(k) = key {
+        crate::window_state::closing(k, window);
+    }
+    let _ = (key, window);
+}
+
+/// Weitere Fenster mit Kennung (Fensterzustand beim Beenden).
+#[cfg_attr(not(feature = "window-state"), allow(dead_code))]
+pub(crate) fn extra_windows_with_key() -> Vec<(String, Arc<Window>)> {
+    EXTRA.with(|e| e.borrow().iter().filter_map(|(_, k, w)| Some((k.clone()?, w.clone()))).collect())
+}
+
 /// Schließen angefragt (Knopf, ⌘W, `WindowAction::Close`): beenden – oder mit
 /// `App::hide_on_close(true)` nur verstecken.
 pub(crate) fn close(el: &ActiveEventLoop) {
@@ -388,10 +462,24 @@ pub(crate) fn on_ui_thread() -> bool {
     UI_THREAD.get().is_none_or(|id| *id == std::thread::current().id())
 }
 
-/// Das Fenster der App (nur auf dem UI-Thread und erst nach dem Erzeugen).
+/// Das Hauptfenster der App (nur auf dem UI-Thread und erst nach dem Erzeugen).
 pub(crate) fn with_window<R>(f: impl FnOnce(&Window) -> R) -> Option<R> {
     let w = WINDOW.with(|w| w.borrow().clone())?;
     Some(f(&w))
+}
+
+/// Das Fenster, dessen Handler gerade läuft (`velt::current_window`) – sonst das Hauptfenster.
+/// Elternfenster für Dialoge (Windows/Linux; macOS zeigt sie app-modal).
+#[cfg_attr(any(not(feature = "dialogs"), target_os = "macos"), allow(dead_code))]
+pub(crate) fn with_current_window<R>(f: impl FnOnce(&Window) -> R) -> Option<R> {
+    let current = velt_ui::current_window();
+    let extra = (!current.is_main())
+        .then(|| EXTRA.with(|e| e.borrow().iter().find(|(h, ..)| *h == current).map(|(_, _, w)| w.clone())))
+        .flatten();
+    match extra {
+        Some(w) => Some(f(&w)),
+        None => with_window(f),
+    }
 }
 
 /// Fenstertitel aus `App::title` (für Benachrichtigungen, Autostart- und URL-Einträge).

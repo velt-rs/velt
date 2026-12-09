@@ -39,6 +39,12 @@ impl WindowHandle {
         self.0
     }
 
+    /// Griff zu einer laufenden Nummer (Devtools: `--window 2`).
+    #[doc(hidden)]
+    pub fn from_index(index: u32) -> WindowHandle {
+        WindowHandle(index)
+    }
+
     /// Schließt das Fenster. Beim Hauptfenster heißt das dasselbe wie der Schließen-Knopf: die App
     /// endet – oder versteckt sich mit `App::hide_on_close(true)`.
     pub fn close(self) {
@@ -56,6 +62,8 @@ impl WindowHandle {
             was_open
         });
         if was_open {
+            // Views, die `is_open()` lesen, bauen neu.
+            velt_core::mark_dirty();
             crate::ui::request_frame();
         }
     }
@@ -73,13 +81,16 @@ impl WindowHandle {
         with_registry(|r| {
             if let Some(e) = r.open.iter_mut().find(|e| e.handle == self.0) {
                 e.title.clone_from(&title);
+            } else if !self.is_main() {
+                return; // schon zu
             }
             r.requests.push(WindowRequest::SetTitle(self, title));
         });
     }
 
     /// Ist das Fenster offen (bzw. schon zum Öffnen angefragt)? Das Hauptfenster ist es immer,
-    /// auch versteckt.
+    /// auch versteckt. Öffnet oder schließt ein Fenster, bauen alle Views einmal neu – eine View,
+    /// die das hier liest, zeigt also immer den aktuellen Stand.
     pub fn is_open(self) -> bool {
         self.is_main() || with_registry(|r| r.open.iter().any(|e| e.handle == self.0))
     }
@@ -122,7 +133,8 @@ impl Window {
     /// Feste Kennung, z. B. `"settings"`:
     /// - Ist schon ein Fenster mit dieser Kennung offen, holt [`open_window`] es nach vorn,
     ///   statt ein zweites zu öffnen (Einstellungen, Über, Inspector …).
-    /// - Mit `App::remember_window_state()` merkt sich die App Größe und Position je Kennung.
+    /// - Mit `App::remember_window_state()` merkt sich die App die Position je Kennung, bei
+    ///   veränderbarer Größe auch die Größe.
     /// - `velt devtools --window settings` wählt das Fenster.
     pub fn id(mut self, id: impl Into<String>) -> Window {
         self.id = Some(id.into());
@@ -175,6 +187,7 @@ pub fn open_window(window: Window, view: impl FnMut(&mut Cx) -> Element + 'stati
         r.requests.push(WindowRequest::Open { handle: h, window, view: Box::new(view) });
         h
     });
+    velt_core::mark_dirty();
     crate::ui::request_frame();
     handle
 }
@@ -211,7 +224,17 @@ pub fn take_window_requests() -> Vec<WindowRequest> {
 /// Die Shell meldet: das Fenster ist zu (Schließen-Knopf, ⌘W, nicht zu öffnen).
 #[doc(hidden)]
 pub fn window_closed(handle: WindowHandle) {
-    with_registry(|r| r.open.retain(|e| e.handle != handle.0));
+    // Auch beim Abbau des Threads (Fenster fallen dann evtl. nach der Registry).
+    let removed = REGISTRY.try_with(|r| {
+        let mut r = r.borrow_mut();
+        let before = r.open.len();
+        r.open.retain(|e| e.handle != handle.0);
+        r.open.len() != before
+    });
+    if removed == Ok(true) {
+        // Views, die `is_open()` lesen, bauen neu.
+        velt_core::mark_dirty();
+    }
 }
 
 /// Offene weitere Fenster mit Kennung und Titel (ohne das Hauptfenster).
@@ -320,6 +343,7 @@ mod tests {
         // Geschlossene Fenster: nichts mehr anfragen.
         b.close();
         b.focus();
+        b.set_title("weg");
         assert!(!has_window_requests());
     }
 

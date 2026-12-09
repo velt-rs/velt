@@ -2,9 +2,12 @@
 //!
 //! Kostet nichts, solange keine Hilfstechnologie läuft: Erst wenn das System den Baum
 //! anfragt, merkt sich der Painter die Rechtecke und die Shell schickt Änderungen.
+//!
+//! Jedes Fenster hat seinen eigenen Adapter und Baum; ob ein Screenreader zuhört und welche
+//! Aktionen anstehen, gilt je Fenster.
 
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use accesskit::{
     Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, Node, NodeId, Rect, Role,
@@ -13,23 +16,27 @@ use accesskit::{
 use velt_ui::{A11yAction, A11yNode, A11yTree, Role as VRole, Ui};
 use winit::window::Window;
 
-static ACTIVE: AtomicBool = AtomicBool::new(false);
-static PENDING: Mutex<Vec<ActionRequest>> = Mutex::new(Vec::new());
+/// Was die AccessKit-Rückrufe (beliebiger Thread) für ein Fenster melden.
+#[derive(Default)]
+struct Shared {
+    active: AtomicBool,
+    pending: Mutex<Vec<ActionRequest>>,
+}
 
-struct Activation;
+struct Activation(Arc<Shared>);
 impl ActivationHandler for Activation {
     fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
         // Der Baum entsteht im nächsten Frame auf dem UI-Thread (volle Aktualisierung).
-        ACTIVE.store(true, Ordering::Release);
+        self.0.active.store(true, Ordering::Release);
         crate::wake_ui();
         None
     }
 }
 
-struct Actions;
+struct Actions(Arc<Shared>);
 impl ActionHandler for Actions {
     fn do_action(&mut self, request: ActionRequest) {
-        if let Ok(mut q) = PENDING.lock() {
+        if let Ok(mut q) = self.0.pending.lock() {
             q.push(request);
         }
         crate::wake_ui();
@@ -37,10 +44,10 @@ impl ActionHandler for Actions {
 }
 
 #[cfg_attr(target_os = "macos", allow(dead_code))]
-struct Deactivation;
+struct Deactivation(Arc<Shared>);
 impl DeactivationHandler for Deactivation {
     fn deactivate_accessibility(&mut self) {
-        ACTIVE.store(false, Ordering::Release);
+        self.0.active.store(false, Ordering::Release);
     }
 }
 
@@ -50,6 +57,7 @@ pub(crate) struct A11y {
     #[cfg(not(target_os = "macos"))]
     adapter: accesskit_winit::Adapter,
     last: Option<(Vec<A11yNode>, u64)>,
+    shared: Arc<Shared>,
 }
 
 impl A11y {
@@ -61,21 +69,30 @@ impl A11y {
             RawWindowHandle::AppKit(h) => h.ns_view.as_ptr(),
             _ => return None,
         };
+        let shared = Arc::new(Shared::default());
         // SAFETY: `view` ist der lebende NSView des winit-Fensters; AccessKit hält eine eigene Referenz.
-        let adapter = unsafe { accesskit_macos::SubclassingAdapter::new(view, Activation, Actions) };
-        Some(A11y { adapter, last: None })
+        let adapter = unsafe {
+            accesskit_macos::SubclassingAdapter::new(view, Activation(shared.clone()), Actions(shared.clone()))
+        };
+        Some(A11y { adapter, last: None, shared })
     }
 
     /// Muss vor dem ersten `set_visible(true)` laufen.
     #[cfg(not(target_os = "macos"))]
     pub fn new(event_loop: &winit::event_loop::ActiveEventLoop, window: &Window) -> Option<A11y> {
-        let adapter =
-            accesskit_winit::Adapter::with_direct_handlers(event_loop, window, Activation, Actions, Deactivation);
-        Some(A11y { adapter, last: None })
+        let shared = Arc::new(Shared::default());
+        let adapter = accesskit_winit::Adapter::with_direct_handlers(
+            event_loop,
+            window,
+            Activation(shared.clone()),
+            Actions(shared.clone()),
+            Deactivation(shared.clone()),
+        );
+        Some(A11y { adapter, last: None, shared })
     }
 
-    pub fn is_active() -> bool {
-        ACTIVE.load(Ordering::Acquire)
+    pub fn is_active(&self) -> bool {
+        self.shared.active.load(Ordering::Acquire)
     }
 
     /// Fenster-Events an AccessKit (Fokus, Größe) weiterreichen.
@@ -91,8 +108,9 @@ impl A11y {
     }
 
     /// Ausstehende Aktionen (VoiceOver „Drücken“, Fokus, Wert setzen) auf der UI ausführen.
-    pub fn apply_actions(ui: &mut Ui) -> bool {
-        let reqs: Vec<ActionRequest> = PENDING.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default();
+    pub fn apply_actions(&self, ui: &mut Ui) -> bool {
+        let reqs: Vec<ActionRequest> =
+            self.shared.pending.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default();
         let mut any = false;
         for r in reqs {
             let id = r.target_node.0;
@@ -110,7 +128,7 @@ impl A11y {
 
     /// Nach jedem Frame: geänderten Baum melden (nur wenn ein Screenreader zuhört).
     pub fn update(&mut self, ui: &mut Ui, title: &str, scale: f32) {
-        let active = Self::is_active();
+        let active = self.is_active();
         ui.set_a11y_active(active);
         if !active {
             self.last = None;

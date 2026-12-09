@@ -70,6 +70,7 @@
 //! | [API index](guide::api_index) | Every prelude item in one line |
 //! | [Desktop integration](guide::desktop_integration) | Tray, notifications, single instance, deep links, global shortcuts, autostart, window state, dialogs |
 //! | [Images and vector graphics](guide::images_and_vector) | PNG/JPEG/GIF/WebP, SVG, Lucide icons, vector paths |
+//! | [Multiple windows](guide::multiple_windows) | `open_window`, settings and document windows, closing, devtools and tests |
 //!
 //! ## Crate features
 //!
@@ -183,6 +184,8 @@ pub mod prelude {
         Form, Router, Rule, form_valid, format_number, locale, parse_number, set_locale, tr, tr_n, use_form, validate,
     };
     pub use velt_ui::{card_box, hstack, vstack, zstack};
+    // Weitere Fenster.
+    pub use velt_ui::{Window, WindowHandle, current_window, open_window};
     // Komponenten-Kit (Feature `kit`, Paket `velt-kit`) – explizit, damit nichts mehrdeutig wird.
     #[cfg(feature = "kit")]
     pub use velt_kit::{

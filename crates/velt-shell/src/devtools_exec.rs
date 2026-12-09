@@ -20,6 +20,9 @@ const SETTLE_MAX: Duration = Duration::from_millis(2500);
 const SETTLE_FRAMES: u32 = 600;
 
 /// Wo ein Befehl ausgeführt wird: offscreen (Headless) oder im Fenster.
+///
+/// Hat die App mehrere Fenster, gelten `ui`, `frame`, `capture`, `resize` und `title` dem
+/// gewählten ([`Host::select_window`]) – ohne Wahl dem zuletzt fokussierten, sonst dem Hauptfenster.
 pub trait Host {
     fn ui(&mut self) -> &mut Ui;
     /// Einen Frame bauen, layouten und zeichnen (im Fenster auch anzeigen).
@@ -33,6 +36,109 @@ pub trait Host {
     fn title(&self) -> String;
     fn quit(&mut self);
     fn headless(&self) -> bool;
+
+    /// Alle offenen Fenster, das Hauptfenster zuerst (Vorgabe: nur das eine).
+    fn windows(&mut self) -> Vec<WindowInfo> {
+        let title = self.title();
+        let v = self.ui().viewport();
+        vec![WindowInfo { handle: 0, id: None, title, focused: true, visible: true, selected: true, size: (v.w, v.h) }]
+    }
+
+    /// Fenster für die folgenden Befehle wählen ([`pick_window`]); `None` = Vorgabe (zuletzt
+    /// fokussiertes Fenster, sonst das Hauptfenster).
+    fn select_window(&mut self, sel: Option<&str>) -> Result<(), CmdError> {
+        match sel {
+            Some(sel) => pick_window(&self.windows(), sel).map(|_| ()),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Fenster wählen und dessen Rechtecke mitschreiben lassen (Grundlage für `tree`/`click`).
+pub(crate) fn select(host: &mut dyn Host, sel: Option<&str>) -> Result<(), CmdError> {
+    host.select_window(sel)?;
+    // Ein Screenreader-Wechsel setzt das nicht zurück – `set_a11y_active` verodert es mit den Devtools.
+    let ui = host.ui();
+    let a = ui.a11y_active();
+    ui.set_a11y_active(a);
+    Ok(())
+}
+
+// ====================================================================== Fenster
+
+/// Ein offenes Fenster der App (`info`, `velt devtools list`, Fenster-Selektor).
+#[derive(Clone, Debug, PartialEq)]
+pub struct WindowInfo {
+    /// Fensternummer: `0` = Hauptfenster, weitere in der Reihenfolge des Öffnens (nie wiederverwendet).
+    pub handle: u32,
+    /// Feste Kennung aus `Window::id(..)`.
+    pub id: Option<String>,
+    pub title: String,
+    pub focused: bool,
+    pub visible: bool,
+    /// Ziel der Befehle (ohne `window`: das zuletzt fokussierte Fenster).
+    pub selected: bool,
+    /// Größe in pt.
+    pub size: (f32, f32),
+}
+
+impl WindowInfo {
+    pub fn to_json(&self) -> Json {
+        let mut o = Json::obj().with("handle", self.handle).with("title", self.title.as_str());
+        if let Some(id) = &self.id {
+            o.set("id", id.as_str());
+        }
+        o.with("main", self.handle == 0)
+            .with("focused", self.focused)
+            .with("visible", self.visible)
+            .with("selected", self.selected)
+            .with("size", Json::Arr(vec![r1(self.size.0).into(), r1(self.size.1).into()]))
+    }
+
+    /// Kurzform für Meldungen: `#1 settings „Einstellungen“`.
+    pub fn describe(&self) -> String {
+        let id = self.id.as_deref().map(|i| format!(" {i}")).unwrap_or_default();
+        let main = if self.handle == 0 { " (main)" } else { "" };
+        format!("#{}{id} „{}“{main}", self.handle, self.title)
+    }
+}
+
+/// Fenster-Selektor auflösen: `main`, Nummer (`1` oder `#1`), Kennung (`Window::id`) oder Titel
+/// (genau, sonst ein eindeutiger Teil; Groß-/Kleinschreibung egal). Liefert die Fensternummer.
+pub fn pick_window(infos: &[WindowInfo], sel: &str) -> Result<u32, CmdError> {
+    let s = sel.trim();
+    let lower = s.to_lowercase();
+    let by = |f: &dyn Fn(&WindowInfo) -> bool| infos.iter().filter(|w| f(w)).map(|w| w.handle).collect::<Vec<_>>();
+    if s.is_empty() || lower == "main" {
+        return Ok(0);
+    }
+    if let Ok(n) = s.trim_start_matches('#').parse::<u32>()
+        && infos.iter().any(|w| w.handle == n)
+    {
+        return Ok(n);
+    }
+    let tries: [Vec<u32>; 4] = [
+        by(&|w| w.id.as_deref() == Some(s)),
+        by(&|w| w.id.as_deref().is_some_and(|i| i.to_lowercase() == lower)),
+        by(&|w| w.title.to_lowercase() == lower),
+        by(&|w| w.title.to_lowercase().contains(&lower)),
+    ];
+    for hits in tries {
+        match hits.as_slice() {
+            [] => {}
+            [one] => return Ok(*one),
+            many => {
+                let names: Vec<String> =
+                    infos.iter().filter(|w| many.contains(&w.handle)).map(WindowInfo::describe).collect();
+                return Err(bad(format!("Fenster '{sel}' ist mehrdeutig: {}", names.join(", ")))
+                    .hint("Mit Nummer (#1) oder Kennung (Window::id) wählen"));
+            }
+        }
+    }
+    let mut e = CmdError::new("not_found", format!("kein offenes Fenster '{sel}'"))
+        .hint("main, Nummer (#1), Kennung (Window::id) oder Titel – `info` listet die offenen Fenster");
+    e.suggestions = infos.iter().map(WindowInfo::describe).collect();
+    Err(e)
 }
 
 // ====================================================================== Fehler
@@ -196,6 +302,8 @@ pub enum Command {
     Script {
         src: String,
     },
+    /// Script `window <selektor>`: folgende Schritte gelten diesem Fenster.
+    Window(String),
 }
 
 impl Command {
@@ -227,6 +335,7 @@ impl Command {
             Command::Reload => "reload",
             Command::Quit => "quit",
             Command::Script { .. } => "script",
+            Command::Window(_) => "window",
         }
     }
 
@@ -577,6 +686,7 @@ enum Phase {
     Resize { deadline: Instant, want: Size },
     Settle { result: Json, deadline: Instant, frames: u32 },
     Script(Box<ScriptRun>),
+    Window(Instant),
     Done,
 }
 
@@ -589,6 +699,8 @@ pub struct Exec {
     settle: bool,
     phase: Phase,
     log_mark: u64,
+    /// Offene Fenster beim Start – öffnet oder schließt die Aktion eins, steht das in der Antwort.
+    windows_mark: Vec<u32>,
 }
 
 fn r1(v: f32) -> f64 {
@@ -640,7 +752,7 @@ fn click_at(host: &mut dyn Host, p: Point, button: MouseButton) {
 impl Exec {
     /// `live`: Anfrage über den Endpunkt (mit Ruhe-Warten); `false` für Script-Schritte.
     pub fn new(cmd: Command, live: bool) -> Exec {
-        Exec { cmd, live, settle: live, phase: Phase::Start, log_mark: 0 }
+        Exec { cmd, live, settle: live, phase: Phase::Start, log_mark: 0, windows_mark: Vec::new() }
     }
 
     /// Ohne Warten auf Ruhe nach Aktionen (`"settle": false`).
@@ -654,6 +766,9 @@ impl Exec {
         match std::mem::replace(&mut self.phase, Phase::Done) {
             Phase::Start => {
                 self.log_mark = last_log_seq();
+                if self.live {
+                    self.windows_mark = host.windows().iter().map(|w| w.handle).collect();
+                }
                 self.start(host).unwrap_or_else(|e| Poll::Ready(Err(e)))
             }
             Phase::Until(t) => {
@@ -699,6 +814,7 @@ impl Exec {
                 }
             }
             Phase::Settle { result, deadline, frames } => self.settle_step(host, result, deadline, frames),
+            Phase::Window(deadline) => self.pick(host, deadline),
             Phase::Script(mut run) => match run.poll(host) {
                 Some(t) => {
                     self.phase = Phase::Script(run);
@@ -718,17 +834,17 @@ impl Exec {
     fn settle_step(&mut self, host: &mut dyn Host, result: Json, deadline: Instant, frames: u32) -> Poll {
         let busy = host.ui().needs_frame();
         if frames > 0 && !busy {
-            return Poll::Ready(Ok(self.decorate(result, true)));
+            return Poll::Ready(Ok(self.decorate(host, result, true)));
         }
         if clock::now() >= deadline || frames >= SETTLE_FRAMES {
-            return Poll::Ready(Ok(self.decorate(result, false)));
+            return Poll::Ready(Ok(self.decorate(host, result, false)));
         }
         host.tick();
         self.phase = Phase::Settle { result, deadline, frames: frames + 1 };
         Poll::Pending(if host.headless() { clock::now() } else { clock::now() + TICK })
     }
 
-    fn decorate(&self, mut result: Json, settled: bool) -> Json {
+    fn decorate(&self, host: &mut dyn Host, mut result: Json, settled: bool) -> Json {
         if !settled {
             result.set("settled", false);
             result
@@ -738,7 +854,33 @@ impl Exec {
         if !errors.is_empty() {
             result.set("errors", Json::Arr(errors));
         }
+        // Fenster auf- oder zugegangen: alle offenen melden (welches jetzt Ziel ist, steht dabei).
+        if self.live {
+            let now = host.windows();
+            if now.iter().map(|w| w.handle).ne(self.windows_mark.iter().copied()) {
+                result.set("windows", Json::Arr(now.iter().map(WindowInfo::to_json).collect()));
+            }
+        }
         result
+    }
+
+    /// `window <selektor>`: wählen – ein gerade erst geöffnetes Fenster bis 5 s abwarten.
+    fn pick(&mut self, host: &mut dyn Host, deadline: Instant) -> Poll {
+        let Command::Window(sel) = self.cmd.clone() else {
+            return Poll::Ready(Err(CmdError::new("failed", "interner Fehler: kein window")));
+        };
+        match select(host, Some(&sel)) {
+            Ok(()) => {
+                let w = host.windows().into_iter().find(|w| w.selected);
+                Poll::Ready(Ok(Json::obj().with("window", w.map_or(Json::Null, |w| w.to_json()))))
+            }
+            Err(e) if e.code == "not_found" && clock::now() < deadline => {
+                host.tick();
+                self.phase = Phase::Window(deadline);
+                Poll::Pending(if host.headless() { clock::now() } else { clock::now() + TICK })
+            }
+            Err(e) => Poll::Ready(Err(e)),
+        }
     }
 
     /// Ausstehenden Frame zeichnen, bevor gelesen wird (nur live – Scripts behalten ihren Takt).
@@ -990,6 +1132,7 @@ impl Exec {
                 host.quit();
                 Poll::Ready(Ok(Json::obj().with("quit", true)))
             }
+            Command::Window(_) => self.pick(host, now + Duration::from_millis(5000)),
             Command::Script { src } => {
                 let steps = parse_script(&src).map_err(|errs| {
                     bad(format!("Script ungültig ({} Fehler), nichts ausgeführt", errs.len()))
@@ -1034,11 +1177,16 @@ impl Exec {
 }
 
 fn info_json(host: &mut dyn Host) -> Json {
-    let title = host.title();
+    let windows = host.windows();
+    // Die App heißt wie ihr Hauptfenster; viewport, scale und frame gelten dem gewählten Fenster.
+    let title = windows.iter().find(|w| w.handle == 0).map_or_else(|| host.title(), |w| w.title.clone());
+    let selected = windows.iter().find(|w| w.selected).map_or(0, |w| w.handle);
     let headless = host.headless();
     let ui = host.ui();
     Json::obj()
         .with("app", title)
+        .with("window", selected)
+        .with("windows", Json::Arr(windows.iter().map(WindowInfo::to_json).collect()))
         .with("pid", std::process::id())
         .with("velt", env!("CARGO_PKG_VERSION"))
         .with("protocol", velt_core::devtools::PROTOCOL)
@@ -1227,6 +1375,7 @@ pub(crate) const STEPS: &[(&str, &str)] = &[
     ("type", "type <text>"),
     ("wait", "wait <frames> | wait <n>ms | wait <n>s"),
     ("screenshot", "screenshot <datei.png>"),
+    ("window", "window main|<nummer>|<kennung>|<titel>   (wartet bis 5 s, bis es offen ist)"),
 ];
 
 /// Ein geprüfter Schritt mit Herkunft (für Meldungen).
@@ -1444,6 +1593,10 @@ fn parse_step(raw: &str) -> Result<Parsed, String> {
             )),
             _ => Err(format!("erwartet genau eine Frame-Anzahl – Aufbau: {}", usage(cmd))),
         },
+        "window" => {
+            let t = text()?;
+            Ok((Command::Window(t.clone()), Some(format!("{cmd} '{t}' nicht offen")), true))
+        }
         "screenshot" => plain(Command::Screenshot {
             path: Some(text()?),
             max_width: None,
@@ -1659,6 +1812,47 @@ mod tests {
         assert_eq!(got[5], Command::Locale("en-US".into()));
         assert!(matches!(&got[6], Command::Screenshot { path: Some(p), .. } if p == "/tmp/x.png"));
         assert_eq!(got[7], Command::Press { key: "s".into(), mods: "primary".into(), repeat: 1 });
+    }
+
+    #[test]
+    fn window_step_and_selector() {
+        assert_eq!(
+            steps("window settings; window #1"),
+            vec![Command::Window("settings".into()), Command::Window("#1".into())]
+        );
+        assert!(errors("window")[0].msg.contains("Argument fehlt"));
+
+        let w = |handle, id: Option<&str>, title: &str| WindowInfo {
+            handle,
+            id: id.map(str::to_string),
+            title: title.into(),
+            focused: false,
+            visible: true,
+            selected: false,
+            size: (100.0, 80.0),
+        };
+        let all = [
+            w(0, None, "Notizen"),
+            w(1, Some("settings"), "Einstellungen"),
+            w(2, None, "Neue Notiz"),
+            w(3, None, "Neue Notiz 2"),
+        ];
+        let pick = |s: &str| pick_window(&all, s);
+        assert_eq!(pick("main"), Ok(0));
+        assert_eq!(pick("#1"), Ok(1));
+        assert_eq!(pick("2"), Ok(2));
+        assert_eq!(pick("settings"), Ok(1));
+        assert_eq!(pick("Settings"), Ok(1));
+        assert_eq!(pick("einstellungen"), Ok(1));
+        // Genauer Titel geht vor einem Teil davon.
+        assert_eq!(pick("neue notiz"), Ok(2));
+        assert_eq!(pick("notiz 2"), Ok(3));
+        let e = pick("Notiz").unwrap_err();
+        assert_eq!(e.code, "bad_request", "{e:?}");
+        let e = pick("#9").unwrap_err();
+        assert_eq!(e.code, "not_found");
+        assert_eq!(e.suggestions.len(), 4, "{e:?}");
+        assert!(e.suggestions[1].contains("settings"), "{e:?}");
     }
 
     #[test]
@@ -1924,5 +2118,13 @@ mod tests {
         let f = r.get("failure").unwrap_or_else(|| panic!("failure erwartet: {r}"));
         assert_eq!(f.get("code").and_then(Json::as_str), Some("not_found"), "{r}");
         assert_eq!(f.get("step").and_then(Json::as_u64), Some(2), "{r}");
+
+        // Ein Fenster: `info` listet es, `window main` wählt es.
+        let r = drive(&mut host, Command::Info).unwrap();
+        let ws = r.get("windows").and_then(Json::as_array).unwrap_or_default();
+        assert_eq!(ws.len(), 1, "{r}");
+        assert_eq!(ws[0].get("selected"), Some(&Json::Bool(true)), "{r}");
+        let r = drive(&mut host, Command::Window("main".into())).unwrap();
+        assert_eq!(r.get("window").and_then(|w| w.get("handle")).and_then(Json::as_u64), Some(0), "{r}");
     }
 }

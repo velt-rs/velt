@@ -11,16 +11,13 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
-#[cfg(target_os = "macos")]
-use velt_core::Color;
-use velt_core::{Point, Size};
-use velt_render::{Renderer, Scene, wgpu};
+use velt_core::Point;
+use velt_render::{Renderer, wgpu};
 use velt_text::TextSystem;
 use velt_text::cosmic_text::fontdb;
-#[cfg(not(target_os = "macos"))]
-use velt_ui::WindowMetrics;
 use velt_ui::{
     Cursor, Cx, Element, FrameStats, Key, KeyEvent, Modifiers, MouseButton, ScrollPhase, Theme, Ui, WindowAction,
+    WindowHandle,
 };
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
@@ -65,6 +62,9 @@ pub mod updater;
 mod wake_tests;
 #[cfg(feature = "window-state")]
 mod window_state;
+mod windows;
+
+use windows::Slot;
 
 #[cfg(feature = "updater")]
 pub use updater::{
@@ -353,29 +353,22 @@ impl App {
             title: self.title,
             size: self.size,
             min_size: self.min_size,
-            view: self.view,
+            view: Some(self.view),
             start,
             fonts: Some(fonts),
             locale_probe,
             pre_gpu: Some(pre_gpu),
             full_fonts: None,
-            window: None,
             gpu: None,
-            ui: None,
-            scene: Scene::new(),
+            windows: Vec::new(),
             modifiers: Modifiers::default(),
-            cursor: Cursor::Default,
-            focused: true,
             system_dark,
-            last_fullscreen: false,
-            last_live_resize: false,
-            #[cfg(target_os = "macos")]
-            last_appearance: None,
             #[cfg(target_os = "macos")]
             menu_installed: false,
-            ime_allowed: false,
-            #[cfg(feature = "a11y")]
-            a11y: None,
+            #[cfg(all(feature = "a11y", not(target_os = "macos")))]
+            main_a11y: None,
+            last_focused: WindowHandle::MAIN,
+            devtools_window: None,
             bench: Bench::from_env(),
             trace,
         };
@@ -461,16 +454,25 @@ fn fatal_gpu(detail: &str) -> ! {
     ))
 }
 
+/// GPU aller Fenster: Device, Queue und Renderer (Pipelines, Glyphen-Atlas) gibt es einmal je App.
 struct Gpu {
-    surface: wgpu::Surface<'static>,
+    /// Bleibt für die Oberflächen weiterer Fenster.
+    instance: wgpu::Instance,
+    adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
-    config: wgpu::SurfaceConfiguration,
     renderer: Renderer,
 }
 
+/// Zeichenfläche (Swapchain) eines Fensters.
+struct Surface {
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+}
+
 impl Gpu {
-    fn new(window: Arc<Window>, pre: Option<PreGpu>) -> Gpu {
+    /// GPU für das Hauptfenster (meist schon im Hintergrund vorbereitet) samt dessen Oberfläche.
+    fn new(window: Arc<Window>, pre: Option<PreGpu>) -> (Gpu, Surface) {
         let (instance, surface, adapter, device, queue, mut renderer) = if let Some(p) = pre {
             let surface = p.instance.create_surface(window.clone()).unwrap_or_else(|e| fatal_gpu(&e.to_string()));
             (p.instance, surface, p.adapter, p.device, p.queue, Some(p.renderer))
@@ -509,7 +511,6 @@ impl Gpu {
             .unwrap_or_else(|e| fatal_gpu(&e.to_string()));
             (instance, surface, adapter, device, queue, None)
         };
-        let _ = &instance;
         let size = window.inner_size();
         let caps = surface.get_capabilities(&adapter);
         let format = caps
@@ -518,33 +519,61 @@ impl Gpu {
             .copied()
             .find(|f| matches!(f, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm))
             .unwrap_or(caps.formats[0]);
-        let mut config =
-            surface.get_default_config(&adapter, size.width.max(1), size.height.max(1)).expect("Surface-Config");
-        config.format = format;
-        config.present_mode = if std::env::var_os("VELT_NO_VSYNC").is_some() {
-            wgpu::PresentMode::AutoNoVsync
-        } else {
-            wgpu::PresentMode::AutoVsync
-        };
-        config.desired_maximum_frame_latency = 2;
-        if caps.alpha_modes.contains(&wgpu::CompositeAlphaMode::Opaque) {
-            config.alpha_mode = wgpu::CompositeAlphaMode::Opaque;
-        }
+        let config = surface_config(&surface, &adapter, &caps, format, size.width, size.height);
         surface.configure(&device, &config);
         let renderer = match renderer.take() {
             Some(r) if r.format() == format => r,
             _ => Renderer::new(&device, &queue, format),
         };
-        Gpu { surface, device, queue, config, renderer }
+        (Gpu { instance, adapter, device, queue, renderer }, Surface { surface, config })
     }
 
-    fn resize(&mut self, w: u32, h: u32) {
+    /// Oberfläche für ein weiteres Fenster – im Format des gemeinsamen Renderers (dessen
+    /// Pipelines sind für genau ein Format gebaut).
+    fn surface_for(&self, window: Arc<Window>) -> Result<Surface, String> {
+        let size = window.inner_size();
+        let surface = self.instance.create_surface(window).map_err(|e| e.to_string())?;
+        let caps = surface.get_capabilities(&self.adapter);
+        let format = self.renderer.format();
+        if !caps.formats.contains(&format) {
+            return Err(format!("die Oberfläche kann {format:?} nicht darstellen"));
+        }
+        let config = surface_config(&surface, &self.adapter, &caps, format, size.width, size.height);
+        surface.configure(&self.device, &config);
+        Ok(Surface { surface, config })
+    }
+}
+
+fn surface_config(
+    surface: &wgpu::Surface<'static>,
+    adapter: &wgpu::Adapter,
+    caps: &wgpu::SurfaceCapabilities,
+    format: wgpu::TextureFormat,
+    w: u32,
+    h: u32,
+) -> wgpu::SurfaceConfiguration {
+    let mut config = surface.get_default_config(adapter, w.max(1), h.max(1)).expect("Surface-Config");
+    config.format = format;
+    config.present_mode = if std::env::var_os("VELT_NO_VSYNC").is_some() {
+        wgpu::PresentMode::AutoNoVsync
+    } else {
+        wgpu::PresentMode::AutoVsync
+    };
+    config.desired_maximum_frame_latency = 2;
+    if caps.alpha_modes.contains(&wgpu::CompositeAlphaMode::Opaque) {
+        config.alpha_mode = wgpu::CompositeAlphaMode::Opaque;
+    }
+    config
+}
+
+impl Surface {
+    fn resize(&mut self, device: &wgpu::Device, w: u32, h: u32) {
         if w == 0 || h == 0 || (self.config.width == w && self.config.height == h) {
             return;
         }
         self.config.width = w;
         self.config.height = h;
-        self.surface.configure(&self.device, &self.config);
+        self.surface.configure(device, &self.config);
     }
 }
 
@@ -723,30 +752,27 @@ struct Runner {
     title: String,
     size: (f32, f32),
     min_size: (f32, f32),
-    view: View,
+    /// View des Hauptfensters, bis es existiert (danach lebt sie in dessen [`Slot`]).
+    view: Option<View>,
     start: Instant,
     fonts: Option<JoinHandle<TextSystem>>,
     locale_probe: Option<JoinHandle<String>>,
     pre_gpu: Option<JoinHandle<Option<PreGpu>>>,
     full_fonts: Option<Receiver<fontdb::Database>>,
-    window: Option<Arc<Window>>,
     gpu: Option<Gpu>,
-    ui: Option<Ui>,
-    scene: Scene,
+    /// Alle offenen Fenster; das Hauptfenster (sobald es existiert) an Stelle 0.
+    windows: Vec<Slot>,
     modifiers: Modifiers,
-    cursor: Cursor,
-    focused: bool,
     system_dark: bool,
-    last_fullscreen: bool,
-    last_live_resize: bool,
-    #[cfg(target_os = "macos")]
-    last_appearance: Option<(bool, Color)>,
     #[cfg(target_os = "macos")]
     menu_installed: bool,
-    /// IME (Chinesisch/Japanisch/Koreanisch …) ist nur aktiv, solange ein Textfeld Fokus hat.
-    ime_allowed: bool,
-    #[cfg(feature = "a11y")]
-    a11y: Option<a11y::A11y>,
+    /// Screenreader-Brücke des Hauptfensters (Windows/Linux): entsteht in `resumed`, vor dem Fenster-Slot.
+    #[cfg(all(feature = "a11y", not(target_os = "macos")))]
+    main_a11y: Option<a11y::A11y>,
+    /// Zuletzt fokussiertes Fenster – Vorgabe für Devtools-Befehle ohne `window`.
+    last_focused: WindowHandle,
+    /// Für den laufenden Devtools-Auftrag gewähltes Fenster (`None`: zuletzt fokussiertes).
+    devtools_window: Option<WindowHandle>,
 }
 
 impl Runner {
@@ -782,7 +808,7 @@ impl Runner {
         };
         let pre = self.pre_gpu.take().and_then(|h| h.join().ok().flatten());
         step("pre_gpu.join");
-        let gpu = Gpu::new(window.clone(), pre);
+        let (gpu, surface) = Gpu::new(window.clone(), pre);
         step("Gpu::new (surface)");
         let text = self.fonts.take().map(|h| h.join().expect("Schriften")).unwrap_or_else(TextSystem::new_fast);
         step("fonts.join");
@@ -790,19 +816,20 @@ impl Runner {
             velt_ui::i18n::set_locale(&tag);
         }
         let needs_full = !text.has_full_fonts();
-        self.ui = Some(Ui::new(text));
+        let view = self.view.take().unwrap_or_else(|| Box::new(|_| velt_ui::div()));
+        let slot =
+            Slot::new(WindowHandle::MAIN, None, self.title.clone(), window.clone(), surface, None, Ui::new(text), view);
         self.gpu = Some(gpu);
-        self.window = Some(window.clone());
+        self.windows.push(slot);
         desktop::window_created(&window);
         #[cfg(target_os = "macos")]
         macos::sync_metal_layer_resize(&window, false);
-        self.sync_appearance();
-        self.sync_viewport(true);
+        let system_dark = self.system_dark;
+        self.windows[0].sync_appearance();
+        self.windows[0].sync_viewport(system_dark, true);
         step("sync_appearance+viewport");
-        if self.trace
-            && let Some(ui) = &self.ui
-        {
-            let m = ui.window_metrics();
+        if self.trace {
+            let m = self.windows[0].ui.window_metrics();
             eprintln!(
                 "velt macos: ampeln=({:.1},{:.1} {:.1}x{:.1}) corner_radius={:.1} safe_top={:.1} titlebar={:.1} {}Hz dark={} reduce_motion={}",
                 m.window_controls.x,
@@ -817,22 +844,24 @@ impl Runner {
                 m.reduce_motion
             );
         }
-        self.render();
+        self.render(0);
         step("erster Frame");
         // Screenreader-Brücke muss vor dem ersten Sichtbarwerden hängen (AccessKit-Vorgabe).
         #[cfg(all(feature = "a11y", target_os = "macos"))]
         {
-            self.a11y = a11y::A11y::new(&window);
+            self.windows[0].a11y = a11y::A11y::new(&window);
             step("a11y adapter");
+        }
+        #[cfg(all(feature = "a11y", not(target_os = "macos")))]
+        {
+            self.windows[0].a11y = self.main_a11y.take();
         }
         if desktop::show_at_start() {
             window.set_visible(true);
         }
         step("window.set_visible");
         let ms = self.start.elapsed().as_secs_f32() * 1000.0;
-        if let Some(ui) = &mut self.ui {
-            ui.set_startup_ms(ms);
-        }
+        self.windows[0].ui.set_startup_ms(ms);
         // Startzeit melden: im Debug-Build (abschaltbar mit VELT_QUIET) oder mit VELT_TRACE – nie still im Release.
         if (cfg!(debug_assertions) && std::env::var_os("VELT_QUIET").is_none()) || self.trace {
             match perf::since_process_start_ms() {
@@ -863,109 +892,67 @@ impl Runner {
             self.full_fonts = Some(rx);
         }
     }
-    fn render(&mut self) {
-        let (Some(gpu), Some(ui), Some(window)) = (&mut self.gpu, &mut self.ui, &self.window) else { return };
-        let cpu0 = if self.bench.is_some() { perf::thread_cpu_us() } else { 0 };
+
+    /// Einen Frame des Fensters an Stelle `i` bauen, zeichnen und anzeigen.
+    fn render(&mut self, i: usize) {
+        let Some(gpu) = &mut self.gpu else { return };
+        let Some(s) = self.windows.get_mut(i) else { return };
+        // Gemessen wird das Hauptfenster (`VELT_BENCH`).
+        let mut bench = if i == 0 { self.bench.as_mut() } else { None };
+        let cpu0 = if bench.is_some() { perf::thread_cpu_us() } else { 0 };
         #[cfg(feature = "a11y")]
-        if a11y::A11y::apply_actions(ui) {
+        if s.a11y.as_ref().is_some_and(|a| a.apply_actions(&mut s.ui)) {
             velt_core::mark_dirty();
         }
-        ui.frame(&mut *self.view, &mut self.scene, &mut gpu.renderer.atlas);
+        s.ui.frame(&mut *s.view, &mut s.scene, &mut gpu.renderer.atlas);
+        let mut atlas_cleared = false;
         if gpu.renderer.atlas.take_overflow() {
-            // Atlas voll: leeren und gleich nochmal (passiert praktisch nie).
+            // Atlas voll: leeren und gleich nochmal (passiert praktisch nie). Andere Fenster zeigen
+            // danach auf verworfene Plätze – sie zeichnen neu (unten).
             gpu.renderer.atlas.clear();
-            ui.frame(&mut *self.view, &mut self.scene, &mut gpu.renderer.atlas);
+            atlas_cleared = true;
+            s.ui.frame(&mut *s.view, &mut s.scene, &mut gpu.renderer.atlas);
         }
-        let frame = match gpu.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+        let frame = match s.surface.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => Some(f),
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                let s = window.inner_size();
-                gpu.resize(s.width, s.height);
-                window.request_redraw();
-                return;
+                let size = s.window.inner_size();
+                s.surface.resize(&gpu.device, size.width, size.height);
+                s.window.request_redraw();
+                None
             }
-            _ => return,
+            _ => None,
         };
-        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let t = Instant::now();
-        let stats = gpu.renderer.render(&self.scene, &view, gpu.config.width, gpu.config.height);
-        let submit_us = t.elapsed().as_micros() as u32;
-        let gpu_us = if self.bench.as_ref().is_some_and(|b| b.gpu) {
+        if let Some(frame) = frame {
+            let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let (w, h) = (s.surface.config.width, s.surface.config.height);
             let t = Instant::now();
-            let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
-            t.elapsed().as_micros() as u32
-        } else {
-            0
-        };
-        window.pre_present_notify();
-        gpu.queue.present(frame);
-        ui.report_render(stats, submit_us);
-        if let Some(b) = &mut self.bench {
-            b.record(*ui.stats(), gpu_us, perf::thread_cpu_us().saturating_sub(cpu0) as u32);
-        }
-        #[cfg(feature = "a11y")]
-        if let Some(a) = &mut self.a11y {
-            a.update(ui, &self.title, window.scale_factor() as f32);
-        }
-        self.sync_appearance();
-    }
-
-    fn sync_viewport(&mut self, remeasure_os: bool) {
-        let (Some(ui), Some(window)) = (&mut self.ui, &self.window) else { return };
-        let s = window.inner_size();
-        let scale = window.scale_factor() as f32;
-        ui.set_viewport(Size::new(s.width as f32 / scale, s.height as f32 / scale), scale);
-        let is_fs = window.fullscreen().is_some();
-        if remeasure_os || is_fs != self.last_fullscreen {
-            self.last_fullscreen = is_fs;
-            self.sync_metrics();
-        }
-    }
-
-    fn sync_live_resize(&mut self) {
-        #[cfg(target_os = "macos")]
-        if let Some(window) = &self.window {
-            let live = macos::in_live_resize(window);
-            if live != self.last_live_resize {
-                macos::sync_metal_layer_resize(window, live);
-                self.last_live_resize = live;
-                if !live {
-                    self.sync_metrics();
-                }
+            let stats = match &mut s.target {
+                Some(target) => gpu.renderer.render_to(target, &s.scene, &view, w, h),
+                None => gpu.renderer.render(&s.scene, &view, w, h),
+            };
+            let submit_us = t.elapsed().as_micros() as u32;
+            let gpu_us = if bench.as_ref().is_some_and(|b| b.gpu) {
+                let t = Instant::now();
+                let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+                t.elapsed().as_micros() as u32
+            } else {
+                0
+            };
+            s.window.pre_present_notify();
+            gpu.queue.present(frame);
+            s.ui.report_render(stats, submit_us);
+            if let Some(b) = &mut bench {
+                b.record(*s.ui.stats(), gpu_us, perf::thread_cpu_us().saturating_sub(cpu0) as u32);
             }
-        }
-    }
-
-    fn sync_metrics(&mut self) {
-        let (Some(ui), Some(window)) = (&mut self.ui, &self.window) else { return };
-        #[cfg(target_os = "macos")]
-        let metrics = macos::measure_window(window, self.focused, self.system_dark);
-        // Windows/Linux: native Titelleiste über dem Inhalt – nichts reservieren.
-        #[cfg(not(target_os = "macos"))]
-        let metrics = WindowMetrics {
-            fullscreen: window.fullscreen().is_some(),
-            focused: self.focused,
-            system_dark: self.system_dark,
-            refresh_rate_hz: window
-                .current_monitor()
-                .and_then(|m| m.refresh_rate_millihertz())
-                .filter(|&mhz| mhz > 0)
-                .map_or(60, |mhz| mhz.div_ceil(1000)),
-            ..WindowMetrics::default()
-        };
-        ui.set_window_metrics(metrics);
-    }
-
-    fn sync_appearance(&mut self) {
-        #[cfg(target_os = "macos")]
-        {
-            let Some(window) = &self.window else { return };
-            let th = velt_ui::target_theme();
-            let key = (th.dark, th.background);
-            if self.last_appearance != Some(key) {
-                macos::sync_window_appearance(window, th.dark, th.background);
-                self.last_appearance = Some(key);
+            #[cfg(feature = "a11y")]
+            if let Some(a) = &mut s.a11y {
+                a.update(&mut s.ui, &s.title, s.window.scale_factor() as f32);
             }
+            s.sync_appearance();
+        }
+        if atlas_cleared {
+            self.invalidate_others(i);
         }
     }
 }
@@ -1030,23 +1017,25 @@ impl ApplicationHandler<UserEvent> for Runner {
         if matches!(event, UserEvent::Devtools) {
             return; // about_to_wait führt den Auftrag aus
         }
-        // Weckruf (`wake_ui`, Hintergrund-Ergebnis): übernehmen; gezeichnet wird, wenn sich etwas tat.
-        if let (Some(ui), Some(w)) = (&mut self.ui, &self.window) {
-            ui.run_pending();
-            if ui.needs_frame() {
-                w.request_redraw();
+        // Weckruf (`wake_ui`, Hintergrund-Ergebnis): übernehmen; gezeichnet wird, wo sich etwas tat.
+        let Some(main) = self.windows.first_mut() else { return };
+        main.ui.run_pending();
+        for s in &self.windows {
+            if s.ui.needs_frame() {
+                s.window.request_redraw();
             }
         }
     }
 
     fn resumed(&mut self, el: &ActiveEventLoop) {
-        if self.window.is_some() {
+        if !self.windows.is_empty() {
             #[cfg(target_os = "macos")]
             if !self.menu_installed {
                 self.menu_installed = true;
                 macos::install_menu_bar(&self.title);
                 // Nach AppKit-Start einmal nachmessen (Traffic-Light-Frames finalisieren bei Aktivierung).
-                self.sync_metrics();
+                let system_dark = self.system_dark;
+                self.windows[0].sync_metrics(system_dark);
                 if self.trace {
                     eprintln!(
                         "velt trace: {:<26} (gesamt {:>6.1} ms)",
@@ -1070,76 +1059,87 @@ impl ApplicationHandler<UserEvent> for Runner {
         let window = Arc::new(el.create_window(attrs).expect("Fenster"));
         #[cfg(all(feature = "a11y", not(target_os = "macos")))]
         {
-            self.a11y = a11y::A11y::new(el, &window);
+            self.main_a11y = a11y::A11y::new(el, &window);
         }
         self.attach_window(window, mark);
         #[cfg(target_os = "macos")]
         if !self.menu_installed {
             self.menu_installed = true;
             macos::install_menu_bar(&self.title);
-            self.sync_metrics();
+            let system_dark = self.system_dark;
+            self.windows[0].sync_metrics(system_dark);
         }
     }
 
-    fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
-        let scale = self.window.as_ref().map(|w| w.scale_factor()).unwrap_or(1.0);
-        #[cfg(feature = "a11y")]
-        if let (Some(a), Some(w)) = (&mut self.a11y, &self.window) {
-            a.window_event(w, &event);
+    fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        let Some(i) = self.windows.iter().position(|s| s.window.id() == id) else { return };
+        let system_dark = self.system_dark;
+        {
+            let s = &mut self.windows[i];
+            #[cfg(feature = "a11y")]
+            if let Some(a) = &mut s.a11y {
+                a.window_event(&s.window, &event);
+            }
+            if i == 0 {
+                desktop::window_event(&event);
+            } else {
+                desktop::extra_window_event(&s.window, s.key.as_deref(), &event);
+            }
         }
-        desktop::window_event(&event);
+        let scale = self.windows[i].window.scale_factor();
         match event {
-            WindowEvent::CloseRequested => desktop::close(el),
+            WindowEvent::CloseRequested => self.request_close(el, i),
             WindowEvent::Resized(size) => {
-                self.sync_live_resize();
-                if let Some(gpu) = &mut self.gpu {
-                    gpu.resize(size.width, size.height);
+                let s = &mut self.windows[i];
+                s.sync_live_resize(system_dark);
+                if let Some(gpu) = &self.gpu {
+                    s.surface.resize(&gpu.device, size.width, size.height);
                 }
                 // Kein AppKit-Overhead pro Resize-Pixel: nur Viewport neu setzen & sofort zeichnen.
-                self.sync_viewport(false);
-                self.render();
+                s.sync_viewport(system_dark, false);
+                self.render(i);
             }
             WindowEvent::ScaleFactorChanged { .. } => {
-                self.sync_viewport(true);
+                self.windows[i].sync_viewport(system_dark, true);
                 if let Some(gpu) = &mut self.gpu {
                     gpu.renderer.atlas.clear();
                 }
+                // Der Atlas gehört allen Fenstern.
+                self.invalidate_others(i);
             }
             WindowEvent::Focused(f) => {
-                self.focused = f;
-                self.sync_metrics();
+                let s = &mut self.windows[i];
+                s.focused = f;
+                if f {
+                    self.last_focused = s.handle;
+                }
+                s.sync_metrics(system_dark);
             }
             WindowEvent::ThemeChanged(t) => {
                 self.system_dark = matches!(t, winit::window::Theme::Dark);
                 velt_ui::set_system_dark(self.system_dark);
-                self.sync_metrics();
-                if let Some(w) = &self.window {
-                    w.request_redraw();
+                let system_dark = self.system_dark;
+                for s in &mut self.windows {
+                    s.sync_metrics(system_dark);
+                    s.window.request_redraw();
                 }
             }
-            WindowEvent::RedrawRequested => self.render(),
+            WindowEvent::RedrawRequested => self.render(i),
             WindowEvent::CursorMoved { position, .. } => {
                 let p = position.to_logical::<f32>(scale);
-                if let Some(ui) = &mut self.ui {
-                    ui.pointer_move(Point::new(p.x, p.y));
-                }
+                self.windows[i].ui.pointer_move(Point::new(p.x, p.y));
             }
-            WindowEvent::CursorLeft { .. } => {
-                if let Some(ui) = &mut self.ui {
-                    ui.pointer_leave();
-                }
-            }
+            WindowEvent::CursorLeft { .. } => self.windows[i].ui.pointer_leave(),
             WindowEvent::MouseInput { state, button, .. } => {
                 let b = match button {
                     winit::event::MouseButton::Left => MouseButton::Left,
                     winit::event::MouseButton::Right => MouseButton::Right,
                     _ => MouseButton::Middle,
                 };
-                if let Some(ui) = &mut self.ui {
-                    match state {
-                        ElementState::Pressed => ui.pointer_down(b),
-                        ElementState::Released => ui.pointer_up(b),
-                    }
+                let ui = &mut self.windows[i].ui;
+                match state {
+                    ElementState::Pressed => ui.pointer_down(b),
+                    ElementState::Released => ui.pointer_up(b),
                 }
             }
             WindowEvent::MouseWheel { delta, phase, .. } => {
@@ -1155,23 +1155,20 @@ impl ApplicationHandler<UserEvent> for Runner {
                     TouchPhase::Moved => ScrollPhase::Moved,
                     TouchPhase::Ended | TouchPhase::Cancelled => ScrollPhase::Ended,
                 };
-                if let Some(ui) = &mut self.ui {
-                    ui.scroll(d, precise, if precise { ph } else { ScrollPhase::None });
-                }
+                self.windows[i].ui.scroll(d, precise, if precise { ph } else { ScrollPhase::None });
             }
             WindowEvent::ModifiersChanged(m) => {
                 let s = m.state();
                 self.modifiers =
                     Modifiers { shift: s.shift_key(), ctrl: s.control_key(), alt: s.alt_key(), cmd: s.super_key() };
-                if let Some(ui) = &mut self.ui {
-                    ui.modifiers_changed(self.modifiers);
-                }
+                self.windows[i].ui.modifiers_changed(self.modifiers);
             }
             WindowEvent::KeyboardInput { event, is_synthetic: false, .. } if event.state == ElementState::Pressed => {
                 let ke = map_key(&event, self.modifiers);
                 if self.modifiers.primary() && (ke.is_char("q") || ke.is_char("w")) {
                     if ke.is_char("w") {
-                        desktop::close(el)
+                        // ⌘W bzw. Strg+W schließt das Fenster, in dem getippt wurde.
+                        self.request_close(el, i);
                     } else {
                         el.exit()
                     }
@@ -1180,30 +1177,14 @@ impl ApplicationHandler<UserEvent> for Runner {
                 // ⌃⌘F (macOS); Windows/Linux: F11 in `Ui::key`, sofern die App die Taste nicht nutzt.
                 #[cfg(target_os = "macos")]
                 if self.modifiers.cmd && self.modifiers.ctrl && ke.is_char("f") {
-                    if let Some(w) = &self.window {
-                        macos::toggle_fullscreen(w);
-                    }
+                    macos::toggle_fullscreen(&self.windows[i].window);
                     return;
                 }
-                if let Some(ui) = &mut self.ui {
-                    ui.key(ke);
-                }
+                self.windows[i].ui.key(ke);
             }
-            WindowEvent::Ime(winit::event::Ime::Commit(s)) => {
-                if let Some(ui) = &mut self.ui {
-                    ui.ime_commit(&s);
-                }
-            }
-            WindowEvent::Ime(winit::event::Ime::Preedit(s, _)) => {
-                if let Some(ui) = &mut self.ui {
-                    ui.ime_preedit(&s);
-                }
-            }
-            WindowEvent::Ime(winit::event::Ime::Disabled) => {
-                if let Some(ui) = &mut self.ui {
-                    ui.ime_preedit("");
-                }
-            }
+            WindowEvent::Ime(winit::event::Ime::Commit(s)) => self.windows[i].ui.ime_commit(&s),
+            WindowEvent::Ime(winit::event::Ime::Preedit(s, _)) => self.windows[i].ui.ime_preedit(&s),
+            WindowEvent::Ime(winit::event::Ime::Disabled) => self.windows[i].ui.ime_preedit(""),
             WindowEvent::HoveredFile(path) => {
                 os::set_hovered_file(Some(path));
             }
@@ -1220,60 +1201,69 @@ impl ApplicationHandler<UserEvent> for Runner {
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         desktop::pump(el);
-        if let (Some(rx), Some(ui)) = (&self.full_fonts, &mut self.ui)
+        if let Some(rx) = &self.full_fonts
             && let Ok(db) = rx.try_recv()
         {
             let t = Instant::now();
-            ui.merge_fonts(db);
+            // In jedes Fenster dieselbe Datenbank in derselben Reihenfolge: gleiche Font-IDs, der
+            // geteilte Glyphen-Atlas bleibt gültig.
+            let n = self.windows.len();
+            let mut db = Some(db);
+            for (k, s) in self.windows.iter_mut().enumerate() {
+                let d = if k + 1 == n { db.take() } else { db.clone() };
+                if let Some(d) = d {
+                    s.ui.merge_fonts(d);
+                }
+            }
             self.full_fonts = None;
             if self.trace {
                 eprintln!("velt trace: Fallback-Schriften eingemischt in {:.2} ms", t.elapsed().as_secs_f32() * 1000.0);
             }
         }
-        if self.last_live_resize {
-            self.sync_live_resize();
-        }
-        let devtools_wake = devtools::pump_windowed(self, el);
-        let (Some(ui), Some(window)) = (&mut self.ui, &self.window) else { return };
-        // Timer, Weckrufe und Hintergrund-Ergebnisse unabhängig vom Zeichnen: ein verdecktes Fenster
-        // bekommt evtl. kein RedrawRequested, der Zustand läuft trotzdem weiter.
-        ui.run_pending();
-        for a in ui.take_actions() {
-            match a {
-                WindowAction::Drag => {
-                    let _ = window.drag_window();
-                }
-                WindowAction::ToggleMaximize => window.set_maximized(!window.is_maximized()),
-                WindowAction::ToggleFullscreen => {
-                    #[cfg(target_os = "macos")]
-                    macos::toggle_fullscreen(window);
-                    #[cfg(not(target_os = "macos"))]
-                    window.set_fullscreen(if window.fullscreen().is_some() {
-                        None
-                    } else {
-                        Some(winit::window::Fullscreen::Borderless(None))
-                    });
-                }
-                WindowAction::Minimize => window.set_minimized(true),
-                WindowAction::Close => desktop::close(el),
+        let system_dark = self.system_dark;
+        for s in &mut self.windows {
+            if s.last_live_resize {
+                s.sync_live_resize(system_dark);
             }
         }
-        // IME nur bei fokussiertem Textfeld; Kandidatenfenster folgt dem Cursor.
-        let want_ime = ui.has_focus();
-        if want_ime != self.ime_allowed {
-            self.ime_allowed = want_ime;
-            window.set_ime_allowed(want_ime);
+        let devtools_wake = devtools::pump_windowed(self, el);
+        let Some(main) = self.windows.first_mut() else { return };
+        // Timer, Weckrufe und Hintergrund-Ergebnisse gelten der App – einmal für alle Fenster. Ein
+        // verdecktes Fenster bekommt evtl. kein RedrawRequested, der Zustand läuft trotzdem weiter.
+        main.ui.run_pending();
+        // `open_window`, `WindowHandle::close` & Co. aus Handlern, Timern und vor dem Start.
+        self.handle_window_requests(el);
+        let mut close: Vec<usize> = Vec::new();
+        for (i, s) in self.windows.iter_mut().enumerate() {
+            for a in s.ui.take_actions() {
+                match a {
+                    WindowAction::Drag => {
+                        let _ = s.window.drag_window();
+                    }
+                    WindowAction::ToggleMaximize => {
+                        if s.window.is_resizable() {
+                            s.window.set_maximized(!s.window.is_maximized());
+                        }
+                    }
+                    WindowAction::ToggleFullscreen => {
+                        #[cfg(target_os = "macos")]
+                        macos::toggle_fullscreen(&s.window);
+                        #[cfg(not(target_os = "macos"))]
+                        s.window.set_fullscreen(if s.window.fullscreen().is_some() {
+                            None
+                        } else {
+                            Some(winit::window::Fullscreen::Borderless(None))
+                        });
+                    }
+                    WindowAction::Minimize => s.window.set_minimized(true),
+                    WindowAction::Close => close.push(i),
+                }
+            }
+            s.sync_input();
         }
-        if want_ime && let Some(r) = ui.ime_cursor_area() {
-            window.set_ime_cursor_area(
-                winit::dpi::LogicalPosition::new(r.x as f64, r.y as f64),
-                winit::dpi::LogicalSize::new(r.w.max(1.0) as f64, r.h.max(1.0) as f64),
-            );
-        }
-        let c = ui.cursor();
-        if c != self.cursor {
-            self.cursor = c;
-            window.set_cursor(map_cursor(c));
+        close.dedup();
+        for i in close.into_iter().rev() {
+            self.request_close(el, i);
         }
         if self.bench.as_ref().is_some_and(|b| b.done()) {
             if let Some(b) = self.bench.take() {
@@ -1286,12 +1276,30 @@ impl ApplicationHandler<UserEvent> for Runner {
             if b.rebuild {
                 velt_core::mark_dirty();
             }
+            // Außerhalb jedes Fensters: gilt dem Hauptfenster, das gemessen wird.
             velt_ui::request_frame();
         }
         let now = Instant::now();
-        let wake = [ui.next_wakeup(), devtools_wake].into_iter().flatten().min();
-        if ui.needs_frame() || wake.is_some_and(|t| t <= now) {
-            window.request_redraw();
+        let mut wake = devtools_wake;
+        let mut redraw = false;
+        for s in &self.windows {
+            if s.ui.frame_due(now) {
+                s.window.request_redraw();
+                redraw = true;
+            }
+            if let Some(t) = s.ui.next_wakeup() {
+                wake = Some(wake.map_or(t, |w| w.min(t)));
+            }
+        }
+        // Ein wartender Devtools-Befehl braucht den nächsten Durchlauf (Frame des gewählten Fensters).
+        if !redraw && devtools_wake.is_some_and(|t| t <= now) {
+            let i = self.devtools_index();
+            if let Some(s) = self.windows.get(i) {
+                s.window.request_redraw();
+                redraw = true;
+            }
+        }
+        if redraw {
             el.set_control_flow(ControlFlow::Wait);
         } else if let Some(t) = wake {
             el.set_control_flow(ControlFlow::WaitUntil(t));

@@ -326,7 +326,7 @@ mod imp {
             f = f.set_file_name(name);
         }
         // Modal zum App-Fenster (nur auf dem UI-Thread bekannt).
-        crate::desktop::with_window(|w| f.clone().set_parent(w)).unwrap_or(f)
+        crate::desktop::with_current_window(|w| f.clone().set_parent(w)).unwrap_or(f)
     }
 
     pub(super) fn pick(d: &FileDialog, folders: bool, multiple: bool) -> Vec<PathBuf> {
@@ -358,7 +358,7 @@ mod imp {
                 Buttons::OkCancel => MessageButtons::OkCancel,
                 Buttons::YesNo => MessageButtons::YesNo,
             });
-        let d = crate::desktop::with_window(|w| d.clone().set_parent(w)).unwrap_or(d);
+        let d = crate::desktop::with_current_window(|w| d.clone().set_parent(w)).unwrap_or(d);
         matches!(d.show(), MessageDialogResult::Ok | MessageDialogResult::Yes)
     }
 

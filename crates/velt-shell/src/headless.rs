@@ -16,15 +16,19 @@
 //! - `2` Script- oder Aufruffehler (unbekannter Schritt, falsche Argumente) – nichts ausgeführt
 //!
 //! Scripts laufen über denselben Befehls-Ausführer wie der Devtools-Endpunkt (`devtools_exec`).
+//!
+//! Weitere Fenster (`velt::open_window`) entstehen offscreen genauso; der Script-Schritt
+//! `window <kennung>` bzw. `"window"` einer Devtools-Anfrage wählt, welchem Fenster die Befehle
+//! gelten. `--screenshot` und `--dump-tree` zeigen das am Ende gewählte Fenster.
 
 use std::time::{Duration, Instant};
 use velt_core::Size;
-use velt_render::{Renderer, Scene, wgpu};
+use velt_render::{RenderTarget, Renderer, Scene, wgpu};
 use velt_text::TextSystem;
-use velt_ui::{Ui, WindowMetrics};
+use velt_ui::{Ui, WindowHandle, WindowMetrics, WindowRequest};
 
 use crate::View;
-use crate::devtools_exec::{Host, ScriptRun, parse_script};
+use crate::devtools_exec::{CmdError, Host, ScriptRun, WindowInfo, parse_script, pick_window};
 
 /// Exit-Code: eine Prüfung im Script ist fehlgeschlagen.
 const EXIT_ASSERT_FAILED: i32 = 1;
@@ -146,55 +150,206 @@ impl Options {
 /// Erzeugt das Render-Ziel in Größe (b, h) – im Format der gewählten GPU.
 type MakeTarget = Box<dyn Fn(&wgpu::Device, u32, u32) -> wgpu::TextureView>;
 
-/// Offscreen-Ziel: rendert in eine Textur statt in ein Fenster.
-struct Offscreen {
+/// Ein Fenster offscreen (das Hauptfenster an Stelle 0, weitere über `velt::open_window`).
+struct OffWindow {
+    handle: WindowHandle,
+    key: Option<String>,
+    title: String,
     view: View,
     ui: Ui,
-    renderer: Renderer,
-    device: wgpu::Device,
     scene: Scene,
+    /// Textur, in die gezeichnet wird.
     target: wgpu::TextureView,
-    // Kennt das Zielformat der gewählten GPU (Metal: BGRA, Software-Renderer oft RGBA).
-    make_target: MakeTarget,
+    /// Zeichenziel im Renderer; `None` = dessen eigenes (Hauptfenster).
+    rt: Option<RenderTarget>,
     w: u32,
     h: u32,
+}
+
+/// Offscreen-Ziel: rendert in Texturen statt in Fenster.
+struct Offscreen {
+    windows: Vec<OffWindow>,
+    renderer: Renderer,
+    device: wgpu::Device,
+    // Kennt das Zielformat der gewählten GPU (Metal: BGRA, Software-Renderer oft RGBA).
+    make_target: MakeTarget,
     scale: f32,
+    /// Fensterrahmen für weitere Fenster (wie beim Hauptfenster).
+    metrics: WindowMetrics,
     t0: Instant,
     first: bool,
-    title: String,
     quit: bool,
     /// `VELT_BENCH=1`: Messung je Frame (siehe `crate::Bench`).
     bench: Option<crate::Bench>,
+    /// „Fokussiert“: das zuletzt geöffnete Fenster, nach dessen Schließen das Hauptfenster.
+    focused: WindowHandle,
+    /// Gewählt per Script-Schritt `window` bzw. Devtools-Feld `"window"`.
+    selected: Option<WindowHandle>,
+}
+
+impl Offscreen {
+    fn index_of(&self, h: WindowHandle) -> Option<usize> {
+        self.windows.iter().position(|w| w.handle == h)
+    }
+
+    /// Ziel der Befehle: gewählt, sonst fokussiert, sonst das Hauptfenster.
+    fn current(&self) -> usize {
+        self.selected.and_then(|h| self.index_of(h)).or_else(|| self.index_of(self.focused)).unwrap_or(0)
+    }
+
+    fn cur(&mut self) -> &mut OffWindow {
+        let i = self.current();
+        &mut self.windows[i]
+    }
+
+    fn needs_frame(&self) -> bool {
+        self.windows.iter().any(|w| w.ui.needs_frame())
+    }
+
+    fn next_wakeup(&self) -> Option<Instant> {
+        self.windows.iter().filter_map(|w| w.ui.next_wakeup()).min()
+    }
+
+    /// `open_window`, `WindowHandle::{close, focus, set_title}` ausführen.
+    fn handle_requests(&mut self) {
+        if !velt_ui::has_window_requests() {
+            return;
+        }
+        for req in velt_ui::take_window_requests() {
+            match req {
+                WindowRequest::Open { handle, window, view } => self.open(handle, &window, view),
+                WindowRequest::Close(h) => self.close(h),
+                WindowRequest::Focus(h) => {
+                    if self.index_of(h).is_some() {
+                        self.focused = h;
+                        self.selected = None;
+                    }
+                }
+                WindowRequest::SetTitle(h, title) => {
+                    if let Some(i) = self.index_of(h) {
+                        self.windows[i].title = title;
+                    }
+                }
+            }
+        }
+    }
+
+    fn open(&mut self, handle: WindowHandle, spec: &velt_ui::Window, view: View) {
+        let p = spec.parts();
+        let max = 8192.0 / self.scale;
+        let (w, h) = (p.size.0.clamp(1.0, max), p.size.1.clamp(1.0, max));
+        let main = &self.windows[0].ui;
+        let mut ui = Ui::for_window(main.text.fork(), handle);
+        ui.fixed_dt = main.fixed_dt;
+        ui.set_window_metrics(self.metrics);
+        ui.set_viewport(Size::new(w, h), self.scale);
+        ui.set_a11y_active(true);
+        let (pw, ph) = ((w * self.scale) as u32, (h * self.scale) as u32);
+        let target = (self.make_target)(&self.device, pw, ph);
+        self.windows.push(OffWindow {
+            handle,
+            key: p.id.map(str::to_string),
+            title: p.title.to_string(),
+            view,
+            ui,
+            scene: Scene::new(),
+            target,
+            rt: Some(self.renderer.new_target()),
+            w: pw,
+            h: ph,
+        });
+        // Wie im echten Fenster: das neue Fenster kommt nach vorn und ist ab jetzt das Ziel –
+        // auch nach einem Script-Schritt `window` (wie `TestApp::window`).
+        self.focused = handle;
+        self.selected = None;
+    }
+
+    /// Ein weiteres Fenster schließen (das Hauptfenster bleibt – headless beendet `quit`).
+    fn close(&mut self, h: WindowHandle) {
+        if h.is_main() {
+            return;
+        }
+        let Some(i) = self.index_of(h) else { return };
+        let win = self.windows.remove(i);
+        velt_ui::window_closed(win.handle);
+        if self.focused == h {
+            self.focused = WindowHandle::MAIN;
+        }
+        if self.selected == Some(h) {
+            self.selected = None;
+        }
+    }
+
+    /// Fenster `i` bauen und zeichnen; `true`, wenn dabei der geteilte Glyphen-Atlas geleert wurde.
+    fn frame_window(&mut self, i: usize) -> bool {
+        let Offscreen { windows, renderer, .. } = self;
+        let w = &mut windows[i];
+        w.ui.frame(&mut *w.view, &mut w.scene, &mut renderer.atlas);
+        let mut cleared = false;
+        if renderer.atlas.take_overflow() {
+            // Wie im Fenster: Atlas leeren und den Frame gleich nochmal zeichnen – sonst zeigte
+            // die Szene auf Atlas-Plätze, deren Pixel mit dem Leeren verworfen wurden.
+            renderer.atlas.clear();
+            cleared = true;
+            w.ui.frame(&mut *w.view, &mut w.scene, &mut renderer.atlas);
+        }
+        let t = Instant::now();
+        let stats = match &mut w.rt {
+            Some(rt) => renderer.render_to(rt, &w.scene, &w.target, w.w, w.h),
+            None => renderer.render(&w.scene, &w.target, w.w, w.h),
+        };
+        w.ui.report_render(stats, t.elapsed().as_micros() as u32);
+        cleared
+    }
 }
 
 impl Host for Offscreen {
     fn ui(&mut self) -> &mut Ui {
-        &mut self.ui
+        &mut self.cur().ui
     }
 
     fn frame(&mut self) {
+        self.handle_requests();
         let cpu0 = crate::perf::thread_cpu_us();
         if self.bench.as_ref().is_some_and(|b| b.rebuild) {
             velt_core::mark_dirty();
         }
-        self.ui.frame(&mut *self.view, &mut self.scene, &mut self.renderer.atlas);
-        if self.renderer.atlas.take_overflow() {
-            // Wie im Fenster: Atlas leeren und den Frame gleich nochmal zeichnen – sonst zeigte
-            // die Szene auf Atlas-Plätze, deren Pixel mit dem Leeren verworfen wurden.
-            self.renderer.atlas.clear();
-            self.ui.frame(&mut *self.view, &mut self.scene, &mut self.renderer.atlas);
+        // Alle Fenster: Animationen und Zustand laufen überall im selben Takt.
+        let mut cleared = None;
+        for i in 0..self.windows.len() {
+            if self.frame_window(i) {
+                cleared = Some(i);
+            }
         }
-        let t = Instant::now();
-        let stats = self.renderer.render(&self.scene, &self.target, self.w, self.h);
-        self.ui.report_render(stats, t.elapsed().as_micros() as u32);
+        if let Some(c) = cleared {
+            // Geteilter Atlas geleert: die anderen Fenster zeigen auf verworfene Plätze.
+            for i in (0..self.windows.len()).filter(|&i| i != c) {
+                self.windows[i].ui.invalidate();
+                self.frame_window(i);
+            }
+        }
+        let main = &mut self.windows[0];
         if let Some(b) = &mut self.bench {
-            b.record(*self.ui.stats(), 0, crate::perf::thread_cpu_us().saturating_sub(cpu0) as u32);
+            b.record(*main.ui.stats(), 0, crate::perf::thread_cpu_us().saturating_sub(cpu0) as u32);
             // GPU nicht davonlaufen lassen (außerhalb der Messung): wie VSync im Fenster.
             let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
         }
         if self.first {
             self.first = false;
-            self.ui.set_startup_ms(self.t0.elapsed().as_secs_f32() * 1000.0);
+            main.ui.set_startup_ms(self.t0.elapsed().as_secs_f32() * 1000.0);
+        }
+        // Fensteraktionen: weitere Fenster schließen sich (`WindowAction::Close`); Ziehen,
+        // Maximieren & Co. gibt es offscreen nicht.
+        let mut close = Vec::new();
+        for w in &mut self.windows {
+            for a in w.ui.take_actions() {
+                if a == velt_ui::WindowAction::Close {
+                    close.push(w.handle);
+                }
+            }
+        }
+        for h in close {
+            self.close(h);
         }
     }
 
@@ -203,21 +358,30 @@ impl Host for Offscreen {
     }
 
     fn capture(&mut self) -> Result<(u32, u32, Vec<u8>), String> {
-        Ok((self.w, self.h, self.renderer.capture(&self.scene, self.w, self.h)))
+        let i = self.current();
+        let Offscreen { windows, renderer, .. } = self;
+        let w = &mut windows[i];
+        let px = match &mut w.rt {
+            Some(rt) => renderer.capture_to(rt, &w.scene, w.w, w.h),
+            None => renderer.capture(&w.scene, w.w, w.h),
+        };
+        Ok((w.w, w.h, px))
     }
 
     fn resize(&mut self, w: f32, h: f32) {
         // GPU-Texturen: höchstens 8192 px je Kante.
         let max = 8192.0 / self.scale;
         let (nw, nh) = (w.max(200.0).min(max), h.max(200.0).min(max));
-        self.w = (nw * self.scale) as u32;
-        self.h = (nh * self.scale) as u32;
-        self.target = (self.make_target)(&self.device, self.w, self.h);
-        self.ui.set_viewport(Size::new(nw, nh), self.scale);
+        let (scale, i) = (self.scale, self.current());
+        let win = &mut self.windows[i];
+        win.w = (nw * scale) as u32;
+        win.h = (nh * scale) as u32;
+        win.target = (self.make_target)(&self.device, win.w, win.h);
+        win.ui.set_viewport(Size::new(nw, nh), scale);
     }
 
     fn title(&self) -> String {
-        self.title.clone()
+        self.windows[self.current()].title.clone()
     }
 
     fn quit(&mut self) {
@@ -226,6 +390,34 @@ impl Host for Offscreen {
 
     fn headless(&self) -> bool {
         true
+    }
+
+    fn windows(&mut self) -> Vec<WindowInfo> {
+        let cur = self.current();
+        self.windows
+            .iter()
+            .enumerate()
+            .map(|(i, w)| {
+                let v = w.ui.viewport();
+                WindowInfo {
+                    handle: w.handle.index(),
+                    id: w.key.clone(),
+                    title: w.title.clone(),
+                    focused: w.handle == self.focused,
+                    visible: true,
+                    selected: i == cur,
+                    size: (v.w, v.h),
+                }
+            })
+            .collect()
+    }
+
+    fn select_window(&mut self, sel: Option<&str>) -> Result<(), CmdError> {
+        self.selected = match sel {
+            None => None,
+            Some(sel) => Some(WindowHandle::from_index(pick_window(&Host::windows(self), sel)?)),
+        };
+        Ok(())
     }
 }
 
@@ -305,23 +497,32 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32)) {
         tex.create_view(&wgpu::TextureViewDescriptor::default())
     };
     let target_view = make_target(&device, w, h);
-    let mut host = Offscreen {
+    let main = OffWindow {
+        handle: WindowHandle::MAIN,
+        key: None,
+        title: title.to_string(),
         view,
         ui,
-        renderer,
-        device,
         scene,
         target: target_view,
-        make_target: Box::new(make_target),
+        rt: None,
         w,
         h,
+    };
+    let mut host = Offscreen {
+        windows: vec![main],
+        renderer,
+        device,
+        make_target: Box::new(make_target),
         scale: o.scale,
+        metrics,
         t0,
         first: true,
-        title: title.to_string(),
         quit: false,
         // `VELT_BENCH=1`: jeden Frame messen (Thread-CPU), am Ende Statistik + `velt-bench:`-Zeile.
         bench: crate::Bench::from_env().map(crate::Bench::headless),
+        focused: WindowHandle::MAIN,
+        selected: None,
     };
     host.frame();
 
@@ -351,8 +552,10 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32)) {
     }
 
     let mut io_error = false;
+    // Baum und Bild zeigen das gewählte Fenster (ohne `window`-Schritt: das zuletzt geöffnete).
+    let cur = host.current();
     if let Some(tree_out) = &o.dump_tree {
-        let json = host.ui.dump_tree_json();
+        let json = host.windows[cur].ui.dump_tree_json();
         if tree_out == "-" {
             println!("{json}");
         } else if let Err(e) = std::fs::write(tree_out, &json) {
@@ -364,8 +567,10 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32)) {
     }
 
     if let Some(path) = &o.path {
-        let (w, h) = (host.w, host.h);
-        let px = host.renderer.capture(&host.scene, w, h);
+        let (w, h, px) = match host.capture() {
+            Ok(c) => c,
+            Err(e) => crate::fatal(&e),
+        };
         let written = std::fs::File::create(path).map_err(|e| e.to_string()).and_then(|file| {
             let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
             enc.set_color(png::ColorType::Rgba);
@@ -374,7 +579,8 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32)) {
         });
         match written {
             Ok(()) => {
-                let s = host.ui.stats();
+                let win = &host.windows[cur];
+                let s = win.ui.stats();
                 eprintln!(
                     "velt headless: {} ({}x{}) in {:.0} ms · {} Elemente · {} Instanzen · Layout {} µs · Paint {} µs",
                     path,
@@ -382,7 +588,7 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32)) {
                     h,
                     t0.elapsed().as_secs_f32() * 1000.0,
                     s.elements,
-                    host.scene.len(),
+                    win.scene.len(),
                     s.layout_us,
                     s.paint_us
                 );
@@ -423,8 +629,9 @@ const IDLE_FRAME: Duration = Duration::from_millis(100);
 /// Offscreen weiterlaufen und Devtools-Aufträge bedienen – bis `quit` oder der Elternprozess endet.
 fn serve(host: &mut Offscreen) {
     // Feste Zeitschritte: nach einer Aktion spult `settle` Animationen in wenigen ms ab.
-    host.ui.fixed_dt = Some(1.0 / 60.0);
-    let mut live = match crate::devtools::start_headless(&host.title) {
+    host.windows[0].ui.fixed_dt = Some(1.0 / 60.0);
+    let title = host.windows[0].title.clone();
+    let mut live = match crate::devtools::start_headless(&title) {
         Ok(live) => live,
         Err(e) => {
             eprintln!("velt headless: Devtools-Endpunkt nicht gestartet: {e}");
@@ -446,7 +653,7 @@ fn serve(host: &mut Offscreen) {
         if next.is_some_and(|t| t <= now) {
             continue;
         }
-        let due = if host.ui.needs_frame() { Some(last_frame + IDLE_FRAME) } else { host.ui.next_wakeup() };
+        let due = if host.needs_frame() { Some(last_frame + IDLE_FRAME) } else { host.next_wakeup() };
         if next.is_none() && due.is_some_and(|t| t <= now) {
             host.frame();
             last_frame = Instant::now();
