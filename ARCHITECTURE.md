@@ -23,7 +23,9 @@ zusammenspielen und warum sie so gebaut sind.
 
 Abhängigkeiten zeigen nur nach unten. `velt-core` hat null Dependencies und kompiliert in
 Sekunden. Daneben: `velt-kit` (Komponenten-Kit, Feature `kit`), `velt-update` (signierte
-Delta-Updates, Feature `updater`) und `velt-cli` (das Werkzeug `velt`, siehe unten).
+Delta-Updates, Feature `updater`; installieren nur in macOS-`.app`-Bundles, unter Windows/Linux nur
+prüfen), `velt-build` (build.rs-Helfer: Icon und Versionsinfo in die Windows-`.exe`, ohne
+Abhängigkeiten) und `velt-cli` (das Werkzeug `velt`, siehe unten).
 
 Das Dev-Profil baut alles mit `opt-level = 0` – kein LLVM-Optimieren von 100+ Crates, schneller
 Kalt-Build und Edit-Compile-Loop; nur der Glyphen-Rasterer swash bekommt `opt-level = 1`, damit
@@ -172,7 +174,7 @@ Event-Loop schläft mit `ControlFlow::Wait`/`WaitUntil`; gerendert wird nur bei 
 ## Die CLI (`velt-cli`)
 
 Ein Binary ohne GPU- und Fenster-Abhängigkeiten (nur `velt-core`, `velt-update`, `serde_json`,
-`png`). Hilfe und Meldungen sind deutsch; der Guide und die Projekt-Extras (README, AGENTS.md,
+`png`, `flate2`, `crc32fast`). Hilfe und Meldungen sind deutsch; der Guide und die Projekt-Extras (README, AGENTS.md,
 CI, Devcontainer) englisch, weil Agents und Mitwirkende sie weltweit lesen.
 
 | Modul | Aufgabe |
@@ -182,9 +184,10 @@ CI, Devcontainer) englisch, weil Agents und Mitwirkende sie weltweit lesen.
 | `dev.rs` | `velt dev`: beobachtet Dateien; ändern sich nur Literale, landet ein Hot-Patch (`velt-core/hot.rs`) in der Datei aus `VELT_HOT_PATCH`, sonst Neubau im Hintergrund. Strg+C/SIGTERM beenden die App mit und löschen die Patch-Datei |
 | `docs.rs`, `guide/` | `velt docs`: der Guide (`velt::guide`, Quelle der Wahrheit, doc-getestet) als eingebettete Kopien; `scripts/build-llms.sh` erzeugt sie und `website/llms*.txt` |
 | `devtools_cli.rs`, `mcp.rs`, `mcp/` | `velt devtools`, `velt mcp` (siehe oben) |
-| `doctor.rs` | `velt doctor`: Rust (MSRV = `rust-version`), C-Toolchain, Linux-Bibliotheken, GPU, PATH, velt-Quelle – Text oder `--json` |
+| `doctor.rs` | `velt doctor`: Rust (MSRV = `rust-version`), C-Toolchain, Linux-Bibliotheken, GPU, PATH, velt-Quelle, Werkzeuge für `velt bundle` je System – Text oder `--json` |
 | `selfupdate.rs` | `velt self-update`: erkennt den Installationsweg (Installer, `cargo install`, Checkout) und aktualisiert auf demselben |
-| `main.rs` | Befehle und Hilfe, `bundle`/`install` (macOS .app/.dmg, Signatur, Notarisierung), `keygen`/`release` (Ed25519 + bsdiff über `velt-update`) |
+| `bundle/` | `velt bundle`/`velt install` für das laufende System: `macos.rs` (.app/.dmg, Signatur, Notarisierung), `windows.rs` (portables .zip, Inno-Setup-Skript und -Installer), `linux.rs` (.tar.gz mit install.sh, .deb in reinem Rust mit Abhängigkeiten aus dem ELF, AppImage über `appimagetool`), `icon.rs` (ein Icon → icns/ico/PNG-Größen), `archive.rs` (zip, tar.gz, ar); Update-URL/-Schlüssel gehen über `VELT_BUNDLE_*` beim Bauen ins Programm (`velt-update/build.rs`) |
+| `main.rs` | Befehle und Hilfe, `keygen`/`release` (Ed25519 + bsdiff über `velt-update`) |
 
 Ausgeliefert wird über `scripts/release.sh` (prüfen, Version setzen, taggen) und
 `.github/workflows/release.yml` (Binaries für fünf Plattformen, Installer-Probe, crates.io,

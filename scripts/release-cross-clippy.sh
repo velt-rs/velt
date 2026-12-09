@@ -1,6 +1,7 @@
 #!/bin/sh
-# Cross-Clippy für die velt-CLI: prüft den Code für die anderen Release-Plattformen (Windows,
-# Linux) auf diesem Rechner – ohne deren C-Toolchain.
+# Cross-Clippy für die velt-CLI und was mit ihr bzw. mit den Apps auf Windows und Linux läuft
+# (velt-update mit Bundle-Tausch und Journal, velt-build): prüft den Code samt Tests für die anderen
+# Release-Plattformen auf diesem Rechner – ohne deren C-Toolchain.
 #
 #   scripts/release-cross-clippy.sh [<ziel-triple> …]
 #       Vorgabe: x86_64-pc-windows-msvc x86_64-unknown-linux-gnu
@@ -57,8 +58,8 @@ installed=$(rustup target list --installed)
 for target in "$@"; do
     printf '%s\n' "$installed" | grep -qx "$target" || rustup target add "$target"
     var=$(printf '%s' "$target" | tr '-' '_')
-    printf '→ cargo clippy -p velt-cli --target %s\n' "$target"
+    printf '→ cargo clippy -p velt-cli -p velt-update -p velt-build --target %s\n' "$target"
     (cd "$ROOT" && env "CC_$var=$stub/cc" "AR_$var=$stub/ar" \
-        cargo clippy -p velt-cli --all-targets --locked --target "$target" -- -D warnings)
+        cargo clippy -p velt-cli -p velt-update -p velt-build --all-targets --locked --target "$target" -- -D warnings)
 done
-printf '✓ velt-cli ohne Clippy-Warnungen für: %s\n' "$*"
+printf '✓ velt-cli, velt-update und velt-build ohne Clippy-Warnungen für: %s\n' "$*"

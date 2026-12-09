@@ -588,6 +588,40 @@ pub fn check_linux(p: &dyn Probe) -> Vec<Check> {
     out
 }
 
+// ---------------------------------------------------------------- velt bundle (Windows, Linux)
+
+/// Was `velt bundle` außer dem eigenen Code nutzt: Windows Inno Setup (Installer), Linux
+/// appimagetool (AppImage). ZIP, tar.gz und .deb baut velt selbst. macOS: in [`check_macos`].
+pub fn check_bundle_tools(p: &dyn Probe, os: Os) -> Option<Check> {
+    match os {
+        Os::Windows => {
+            let in_path = p.run("iscc", &["/?"]).is_some();
+            let found = in_path || crate::bundle::iscc_candidates(|k| p.env(k)).iter().any(|c| p.exists(c));
+            Some(if found {
+                Check::ok("bundle-tools", "velt bundle", ".zip und Installer (Inno Setup)")
+            } else {
+                Check::warn(
+                    "bundle-tools",
+                    "velt bundle",
+                    "Inno Setup fehlt – `velt bundle` baut nur das portable .zip, keinen Installer",
+                    "winget install JRSoftware.InnoSetup",
+                )
+            })
+        }
+        Os::Linux => Some(if p.run("appimagetool", &["--version"]).is_some() {
+            Check::ok("bundle-tools", "velt bundle", ".tar.gz, .deb und AppImage (appimagetool)")
+        } else {
+            Check::warn(
+                "bundle-tools",
+                "velt bundle",
+                "appimagetool fehlt – `velt bundle` baut .tar.gz und .deb, aber kein AppImage",
+                "https://github.com/AppImage/appimagetool/releases herunterladen, ausführbar machen, in den PATH legen",
+            )
+        }),
+        Os::Macos | Os::Other => None,
+    }
+}
+
 // ---------------------------------------------------------------- Allgemein
 
 fn check_git(p: &dyn Probe, os: Os) -> Check {
@@ -681,6 +715,7 @@ pub fn run_checks(p: &dyn Probe, os: Os) -> Vec<Check> {
         Os::Linux => checks.extend(check_linux(p)),
         Os::Other => {}
     }
+    checks.extend(check_bundle_tools(p, os));
     checks.push(check_git(p, os));
     checks.push(check_path(p, os, env::current_exe().ok()));
     checks.extend(check_disk(p, os));
@@ -732,7 +767,9 @@ AUFRUF:
 
 Geprüft werden Rust (mindestens {MSRV}) und Cargo, C-Toolchain und Linker (Xcode Command Line
 Tools, MSVC Build Tools), Systembibliotheken unter Linux, GPU bzw. Software-Rendering, git,
-freier Platz, PATH und woher `velt new` die Crate velt nimmt. Jede Warnung nennt die Lösung.
+freier Platz, PATH und woher `velt new` die Crate velt nimmt – dazu die Werkzeuge für
+`velt bundle` (macOS: codesign, iconutil, hdiutil, notarytool; Windows: Inno Setup; Linux:
+appimagetool). Jede Warnung nennt die Lösung.
 
 Exit-Code: 0 bereit (Warnungen möglich) · 1 etwas blockiert das Bauen oder Starten"#
     );
@@ -1052,6 +1089,27 @@ mod tests {
         let gpu = check_linux(&p).into_iter().find(|c| c.id == "gpu").unwrap();
         assert_eq!(gpu.level, Level::Warn);
         assert_eq!(gpu.fix.as_deref(), Some("sudo apt install libvulkan1 mesa-vulkan-drivers"));
+    }
+
+    #[test]
+    fn bundle_tools_per_system() {
+        let none = Fake::default()
+            .var("ProgramFiles(x86)", r"C:\Program Files (x86)")
+            .var("LOCALAPPDATA", r"C:\Users\a\AppData\Local");
+        let w = check_bundle_tools(&none, Os::Windows).unwrap();
+        assert_eq!(w.level, Level::Warn);
+        assert_eq!(w.fix.as_deref(), Some("winget install JRSoftware.InnoSetup"));
+        let winget = none.file(r"C:\Users\a\AppData\Local\Programs\Inno Setup 6\ISCC.exe");
+        assert_eq!(check_bundle_tools(&winget, Os::Windows).unwrap().level, Level::Ok);
+        let in_path = Fake::default().cmd("iscc /?", "Inno Setup 6 Command-Line Compiler");
+        assert_eq!(check_bundle_tools(&in_path, Os::Windows).unwrap().level, Level::Ok);
+
+        let l = check_bundle_tools(&Fake::default(), Os::Linux).unwrap();
+        assert_eq!(l.level, Level::Warn);
+        assert!(l.detail.contains(".deb"), "{}", l.detail);
+        let tool = Fake::default().cmd("appimagetool --version", "appimagetool, continuous build");
+        assert_eq!(check_bundle_tools(&tool, Os::Linux).unwrap().level, Level::Ok);
+        assert!(check_bundle_tools(&Fake::default(), Os::Macos).is_none(), "macOS prüft check_macos");
     }
 
     #[test]

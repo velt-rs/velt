@@ -1284,7 +1284,7 @@ pub fn cmd_docs_quick(args: &[String]) -> Result<(), String> {
         ),
         (
             "updater",
-            "AUTO-UPDATER (Ed25519 + bsdiff + Auto-Rollback):\n  App::new(view).updater(APP_ID, \"0.1.0\", MANIFEST_URL, PUBKEY_B64).run()\n  update_status(), check_for_updates(), install_update(), relaunch_app()\n  CLI: `velt keygen`, `velt bundle --dmg`, `velt release --app Neu.app --prev Alt.app --version 0.2.0 --key key --out dir`",
+            "AUTO-UPDATER (Ed25519 + bsdiff + Auto-Rollback):\n  App::new(view).updater(APP_ID, \"0.1.0\", MANIFEST_URL, PUBKEY_B64).run()\n  oder ohne Code: `velt bundle --update-url MANIFEST_URL --update-key PUBKEY_B64` (Info.plist + ins Programm eingebettet)\n  update_status(), check_for_updates(), install_update(), relaunch_app()\n  Installieren nur im macOS-.app – Windows/Linux melden neue Versionen nur (UpdateStatus::Available)\n  CLI: `velt keygen`, `velt bundle --dmg`, `velt release --app Neu.app --prev Alt.app --version 0.2.0 --key key --out dir`",
         ),
         (
             "cloud",

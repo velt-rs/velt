@@ -181,9 +181,145 @@ jobs:
       - name: cargo package (jedes Crate baut aus seinem Paket)
         run: scripts/release.sh publish --dry-run
 
+  # Rauchtest `velt bundle` auf allen drei Systemen: eine frische App aus `velt new` (Velt aus diesem
+  # Checkout, Feature `updater` über `velt add updater-ui`) wird verpackt und geprüft – Dateinamen,
+  # URL-Schema, eingebettete Update-Konfiguration, ein Headless-Start; Windows mit Versionsinfo aus
+  # velt-build und einem echten Installer-Durchlauf, Linux mit installiertem .deb. Veröffentlicht
+  # wird davon nichts. Release-Profil ohne LTO, damit der Lauf kurz bleibt.
+  bundle-smoke:
+    name: velt bundle (${{ matrix.os }})
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    env:
+      # Öffentlicher Testschlüssel (`velt keygen`) und eine Adresse, die nie auflöst – nur für den Test.
+      UPDATE_KEY: Ho95jP4WO3YN88AO1hAa6ENVYFjtNdbZKJYDPn86svA=
+      UPDATE_URL: https://example.invalid/smoke/manifest.json
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux-Systempakete (wie CI), desktop-file-utils, Mesa (Headless-Start ohne GPU)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libdbus-1-dev pkg-config desktop-file-utils mesa-vulkan-drivers
+      - name: Inno Setup 6.3+ (für den Installer)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: choco upgrade innosetup -y --no-progress
+      - name: App anlegen und verpacken
+        shell: bash
+        run: |
+          cargo build --locked -p velt-cli
+          velt="$(pwd)/target/debug/velt"
+          cd "$RUNNER_TEMP"
+          "$velt" new smoke --velt-path "$GITHUB_WORKSPACE" --no-git
+          cd smoke
+          cp "$GITHUB_WORKSPACE/Cargo.lock" .
+          "$velt" add updater-ui
+          "$velt" bundle --id rs.velt.smoke --url-scheme velt-smoke --update-url "$UPDATE_URL" --update-key "$UPDATE_KEY" 2>&1 | tee bundle.log
+          ls -la dist
+          if grep -q "liest keine Update-Konfiguration" bundle.log; then
+            echo "::error::Update-Konfiguration nicht ins Programm eingebettet"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/shots"
+      - name: Prüfen (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/smoke"
+          expect() { if [ "$2" != "$3" ]; then echo "::error::$1: erwartet '$3', erhalten '$2'"; exit 1; fi; }
+          plist=dist/Smoke.app/Contents/Info.plist
+          expect CFBundleIdentifier "$(plutil -extract CFBundleIdentifier raw "$plist")" rs.velt.smoke
+          expect URL-Schema "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw "$plist")" velt-smoke
+          expect VeltUpdateURL "$(plutil -extract VeltUpdateURL raw "$plist")" "$UPDATE_URL"
+          expect VeltUpdatePublicKey "$(plutil -extract VeltUpdatePublicKey raw "$plist")" "$UPDATE_KEY"
+          codesign --verify --strict dist/Smoke.app
+          grep -q "$UPDATE_URL" dist/Smoke.app/Contents/MacOS/smoke || { echo "::error::Update-URL fehlt im Programm"; exit 1; }
+          dist/Smoke.app/Contents/MacOS/smoke --screenshot "$RUNNER_TEMP/shots/smoke-macos.png"
+      - name: Prüfen (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/smoke"
+          deb=$(ls dist/smoke_*_amd64.deb)
+          tgz=$(ls dist/Smoke-*-linux-x86_64.tar.gz)
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb"
+          dpkg-deb -x "$deb" deb-root
+          desktop="deb-root/usr/share/applications/rs.velt.smoke.desktop"
+          desktop-file-validate "$desktop"
+          grep -qx 'MimeType=x-scheme-handler/velt-smoke;' "$desktop" || { echo "::error::MimeType fehlt"; exit 1; }
+          grep -qx 'Exec=smoke %u' "$desktop" || { echo "::error::Exec ohne %u"; exit 1; }
+          grep -q "$UPDATE_URL" deb-root/usr/bin/smoke || { echo "::error::Update-URL fehlt im Programm"; exit 1; }
+          tar -tzf "$tgz" > tgz-contents.txt
+          grep -q '/install.sh$' tgz-contents.txt || { echo "::error::install.sh fehlt im tar.gz"; exit 1; }
+          # Installieren wie ein Nutzer (zieht Depends und Recommends, darunter Mesa/lavapipe) und starten.
+          sudo apt-get install -y "./$deb"
+          VELT_GPU=software smoke --screenshot "$RUNNER_TEMP/shots/smoke-linux.png"
+          sudo apt-get remove -y smoke
+      - name: Prüfen (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Set-Location (Join-Path $env:RUNNER_TEMP 'smoke')
+          $zip = Get-ChildItem dist -Filter 'Smoke-*-windows-*.zip' | Select-Object -First 1
+          if (-not $zip) { throw 'kein portables ZIP in dist' }
+          $unpacked = Join-Path $env:RUNNER_TEMP 'smoke-zip'
+          Expand-Archive -Path $zip.FullName -DestinationPath $unpacked
+          $exe = Join-Path $unpacked 'Smoke\smoke.exe'
+          if (-not (Test-Path $exe)) { throw 'Smoke\smoke.exe fehlt im ZIP' }
+          $vi = (Get-Item $exe).VersionInfo
+          Write-Host "ProductName=$($vi.ProductName) ProductVersion=$($vi.ProductVersion) FileVersion=$($vi.FileVersion)"
+          if ($vi.ProductName -ne 'Smoke') { throw 'Versionsinfo fehlt in der .exe (velt-build)' }
+          if (-not (Select-String -Path $exe -Pattern $env:UPDATE_URL -SimpleMatch -Quiet)) { throw 'Update-URL fehlt im Programm' }
+          $setup = Get-ChildItem dist -Filter 'Smoke-*-setup.exe' | Select-Object -First 1
+          if (-not $setup) {
+            if (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") { throw 'Inno Setup ist installiert, aber kein Installer entstanden' }
+            Write-Host '::warning::Inno Setup fehlt – Installer nicht geprüft'
+            return
+          }
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installer: Exit-Code $($p.ExitCode)" }
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Smoke'
+          if (-not (Test-Path (Join-Path $dir 'smoke.exe'))) { throw "Installer: $dir\smoke.exe fehlt" }
+          $cmd = (Get-ItemProperty 'HKCU:\Software\Classes\velt-smoke\shell\open\command').'(default)'
+          Write-Host "velt-smoke:// -> $cmd"
+          if ($cmd -notlike '*smoke.exe*%1*') { throw 'URL-Schema nicht eingetragen' }
+          $u = Start-Process -FilePath (Join-Path $dir 'unins000.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($u.ExitCode -ne 0) { throw "Deinstallation: Exit-Code $($u.ExitCode)" }
+      # Ob Velt-Apps auf dem Windows-Runner ohne GPU (WARP) headless starten, ist noch offen – nur Hinweis.
+      - name: Headless-Start (Windows, nur Hinweis)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          & (Join-Path $env:RUNNER_TEMP 'smoke-zip\Smoke\smoke.exe') --screenshot (Join-Path $env:RUNNER_TEMP 'shots\smoke-windows.png')
+          if ($LASTEXITCODE -ne 0) { throw "smoke.exe --screenshot: Exit-Code $LASTEXITCODE" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bundle-smoke-${{ runner.os }}
+          path: |
+            ${{ runner.temp }}/smoke/bundle.log
+            ${{ runner.temp }}/smoke/dist/*.zip
+            ${{ runner.temp }}/smoke/dist/*-setup.exe
+            ${{ runner.temp }}/smoke/dist/*.tar.gz
+            ${{ runner.temp }}/smoke/dist/*.deb
+            ${{ runner.temp }}/shots/*.png
+          if-no-files-found: warn
+          retention-days: 7
+
   publish-crates:
     name: crates.io
-    needs: [prepare, build, package-check]
+    needs: [prepare, build, package-check, bundle-smoke]
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-latest
     # Geschützte Umgebung: hier liegt CARGO_REGISTRY_TOKEN, optional mit Freigabe durch den Maintainer.
@@ -201,10 +337,11 @@ jobs:
 
   github-release:
     name: GitHub-Release
-    needs: [prepare, build, package-check, publish-crates]
+    needs: [prepare, build, package-check, bundle-smoke, publish-crates]
     # Erst wenn die Crates auf crates.io sind: neue Projekte brauchen `velt = "<version>"` von dort.
     if: >-
       ${{ !cancelled() && needs.build.result == 'success' && needs.package-check.result == 'success'
+      && needs.bundle-smoke.result == 'success'
       && (needs.publish-crates.result == 'success' || needs.prepare.outputs.publish != 'true') }}
     runs-on: ubuntu-latest
     permissions:

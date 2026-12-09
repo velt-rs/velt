@@ -12,9 +12,27 @@
 //!   bevor das neue Bundle bereitsteht. Optional zusätzlich `codesign --verify`.
 //! - **Atomar:** Das neue Bundle entsteht neben dem alten (`Demo.app.velt-new`) und wird per
 //!   `renamex_np(…, RENAME_SWAP)` in einem Schritt getauscht. Die alte Version bleibt als
-//!   Backup (`Demo.app.velt-old`).
+//!   Backup (`Demo.app.velt-old`). Kann das Dateisystem nicht atomar tauschen (z. B. exFAT),
+//!   geht es über drei Umbenennungen mit Journal, das ein unterbrochener Tausch beim nächsten
+//!   Start repariert.
 //! - **Rollback:** Die neue Version ist auf Probe, bis [`mark_healthy`] sie bestätigt.
 //!   Startet sie zweimal, ohne gesund zu werden, tauscht [`startup_guard`] das Backup zurück.
+//!
+//! ## Systeme
+//!
+//! | | macOS (`.app`-Bundle) | Windows, Linux |
+//! |---|---|---|
+//! | Prüfen ([`Updater::check`]): signiertes Manifest, Version, Notes | ja | ja |
+//! | Laden, Installieren, Rollback ([`Updater::download`], [`Staged::install`]) | ja | nein |
+//!
+//! Installiert wird nur in ein `.app`-Bundle. Unter Windows und Linux meldet der Updater neue
+//! Versionen (zum Beispiel mit einem Download-Link in der App); eingespielt werden sie dort mit
+//! dem Installer bzw. Paket aus `velt bundle`. [`Updater::download`] endet dort mit
+//! [`Error::Config`], bevor etwas geladen wird.
+//!
+//! Konfiguration: [`Config::from_bundle`] liest die Info.plist (macOS), [`Config::embedded`] die
+//! Werte, die `velt bundle --update-url … --update-key …` beim Bauen ins Programm einbettet
+//! (alle Systeme), [`Config::new`] nimmt sie direkt.
 //!
 //! ## In der App
 //!
@@ -22,8 +40,8 @@
 //! use velt::prelude::*;
 //!
 //! fn main() {
-//!     // URL, Schlüssel, Bundle-ID und Version stehen in der Info.plist (von `velt bundle`).
-//!     let update = velt_update::Config::from_bundle();
+//!     // URL, Schlüssel, Bundle-ID und Version: Info.plist bzw. beim Bauen eingebettet (`velt bundle`).
+//!     let update = velt_update::Config::from_bundle().or_else(velt_update::Config::embedded);
 //!     if let Some(cfg) = &update {
 //!         velt_update::startup_guard(cfg); // ganz am Anfang: ggf. Rollback + Neustart
 //!     }
@@ -82,8 +100,8 @@ pub use patch::{apply as apply_patch_bytes, diff as diff_patch_bytes};
 pub use util::{compare_versions, format_bytes, is_newer, plist_string, rfc3339, sha256_hex};
 
 use bundle::{
-    check_no_symlink_parents, clone_file, create_new_file, join, join_checked, mode_of, remove_tree, set_mode, sibling,
-    swap,
+    check_no_symlink_parents, clone_file, create_new_file, join, join_checked, mode_of, recover_swap, remove_tree,
+    set_mode, sibling, swap,
 };
 use error::IoContext;
 use health::save_state;
@@ -149,14 +167,36 @@ impl Config {
     }
 
     /// Liest alles aus der Info.plist des laufenden Bundles (`CFBundleIdentifier`,
-    /// `CFBundleShortVersionString`, `VeltUpdateURL`, `VeltUpdatePublicKey` – schreibt
-    /// `velt bundle` aus `Velt.toml`). `None`, wenn die App nicht als Bundle läuft
-    /// (z. B. `cargo run`) oder keine Updates konfiguriert sind.
+    /// `CFBundleShortVersionString`, `VeltUpdateURL`, `VeltUpdatePublicKey` – die letzten beiden
+    /// schreibt `velt bundle --update-url … --update-key …`). `None`, wenn die App nicht als
+    /// Bundle läuft (z. B. `cargo run`) oder keine Updates konfiguriert sind.
     pub fn from_bundle() -> Option<Config> {
         let exe = std::env::current_exe().ok()?;
         let exe = fs::canonicalize(&exe).unwrap_or(exe);
         let bundle = bundle_of_exe(&exe)?;
         Config::from_bundle_path(&bundle).ok()
+    }
+
+    /// Beim Bauen eingebettet: `velt bundle --update-url … --update-key …` setzt
+    /// `VELT_BUNDLE_APP_ID`, `VELT_BUNDLE_VERSION`, `VELT_BUNDLE_UPDATE_URL` und
+    /// `VELT_BUNDLE_UPDATE_KEY` für den Release-Build. Gibt es auf allen Systemen – unter Windows
+    /// und Linux ist das der Platz der Info.plist. `None`, wenn nicht alle vier gesetzt waren
+    /// (z. B. `cargo build`) oder der Schlüssel ungültig ist.
+    pub fn embedded() -> Option<Config> {
+        Config::from_parts(
+            option_env!("VELT_EMBEDDED_APP_ID"),
+            option_env!("VELT_EMBEDDED_VERSION"),
+            option_env!("VELT_EMBEDDED_UPDATE_URL"),
+            option_env!("VELT_EMBEDDED_UPDATE_KEY"),
+        )
+    }
+
+    fn from_parts(app_id: Option<&str>, version: Option<&str>, url: Option<&str>, key: Option<&str>) -> Option<Config> {
+        fn some(v: Option<&str>) -> Option<&str> {
+            v.map(str::trim).filter(|v| !v.is_empty())
+        }
+        let key = PublicKey::from_base64(some(key)?).ok()?;
+        Some(Config::new(some(app_id)?, some(version)?, some(url)?, key))
     }
 
     /// Wie [`Config::from_bundle`], aber für ein beliebiges Bundle (Werkzeuge, Tests).
@@ -183,12 +223,7 @@ impl Config {
         let exe =
             std::env::current_exe().map_err(|e| Error::Config(format!("eigenes Programm nicht gefunden: {e}")))?;
         let exe = fs::canonicalize(&exe).unwrap_or(exe);
-        bundle_of_exe(&exe).ok_or_else(|| {
-            Error::Config(format!(
-                "{} liegt in keinem .app-Bundle – Updates gehen nur für gebündelte Apps",
-                exe.display()
-            ))
-        })
+        bundle_of_exe(&exe).ok_or_else(|| Error::Config(not_installable(&exe)))
     }
 
     /// Ordner mit dem Update-Zustand dieser App (gerätebezogen, wandert nicht mit dem Profil):
@@ -209,6 +244,21 @@ impl Config {
             Error::Config("kein Benutzerordner für den Update-Zustand (HOME/USERPROFILE fehlt)".into())
         })?;
         Ok(base.join(&self.app_id))
+    }
+}
+
+/// Warum hier nichts installiert wird – ehrlich je System.
+fn not_installable(exe: &Path) -> String {
+    if cfg!(target_os = "macos") {
+        format!(
+            "{} liegt in keinem .app-Bundle – Updates installiert der Updater nur in gebündelte Apps \
+             (`velt bundle`)",
+            exe.display()
+        )
+    } else {
+        "Updates installiert Velt 0.2 nur in macOS-.app-Bundles – unter Windows und Linux die neue \
+         Version mit dem Installer bzw. Paket einspielen (der Updater meldet sie nur)"
+            .to_string()
     }
 }
 
@@ -608,6 +658,10 @@ impl Staged {
         if self.cfg.verify_codesign {
             verify_codesign(&self.staging)?;
         }
+        // Rest eines früheren Tauschs ohne Systemunterstützung, dessen Rücknahme scheiterte
+        // (Probezeit gab es dann keine, startup_guard repariert ihn also nicht): jetzt aufräumen,
+        // solange `.velt-old` noch nicht die neue Version enthält – danach wäre unklar, was wohin gehört.
+        recover_swap(&self.bundle)?;
         let backup = sibling(&self.bundle, ".velt-old");
         remove_tree(&backup)?;
         // Zustand zuerst: stürzt etwas nach dem Tausch ab, gilt die Probezeit trotzdem.
@@ -621,19 +675,19 @@ impl Staged {
             boots: 0,
         });
         save_state(&self.cfg, &st)?;
-        if let Err(e) = swap(&self.staging, &self.bundle) {
+        // Neue Version erst unter den Backup-Namen, dann tauschen: danach liegt sie am Platz des
+        // Bundles und die alte unter `.velt-old` – ohne einen Schritt danach, nach dem eine
+        // Unterbrechung oder ein Fehler das Backup unter einem anderen Namen liegen ließe.
+        let swapped = fs::rename(&self.staging, &backup)
+            .ctx("Update bereitlegen", &self.staging)
+            .and_then(|()| swap(&backup, &self.bundle));
+        if let Err(e) = swapped {
             st.pending = None;
             let _ = save_state(&self.cfg, &st);
+            // Nicht getauscht: die neue Version liegt noch unter `staging` oder `backup`.
             let _ = remove_tree(&self.staging);
+            let _ = remove_tree(&backup);
             return Err(e);
-        }
-        // Unter `staging` liegt jetzt die alte Version → zum Backup machen.
-        if let Err(e) = fs::rename(&self.staging, &backup) {
-            eprintln!("velt-update: Backup bleibt unter {} ({e})", self.staging.display());
-            if let Some(p) = &mut st.pending {
-                p.backup = self.staging.clone();
-            }
-            save_state(&self.cfg, &st)?;
         }
         touch(&self.bundle);
         Ok(self.bundle)
@@ -839,6 +893,96 @@ mod tests {
         staged.install().unwrap();
         assert_eq!(fs::read(fx.bundle.join("Contents/MacOS/demo")).unwrap(), b"programm v2");
         assert!(sibling(&fx.bundle, ".velt-old").join("Contents").is_dir(), "Backup fehlt");
+        assert!(!fx.staging().exists());
+        // Erster Start der neuen Version auf Probe, dann gesund: das Backup verschwindet.
+        let v2 = fx.cfg("1.1.0");
+        assert_eq!(startup_guard(&v2), Startup::Probation { boot: 1, max: 2 });
+        mark_healthy(&v2).unwrap();
+        assert!(!sibling(&fx.bundle, ".velt-old").exists());
+        assert_eq!(load_state(&v2).healthy_version.as_deref(), Some("1.1.0"));
+    }
+
+    /// Fixture mit installierter v1.1.0 auf Probe; Backup v1.0.0 unter `.velt-old`.
+    fn installed_v2(name: &str) -> Fixture {
+        let fx = Fixture::new(name);
+        fx.publish(&fx.manifest(
+            "1.1.0",
+            &[("Contents/MacOS/demo", b"programm v2"), ("Contents/Info.plist", b"<plist>v2</plist>")],
+        ));
+        let up = Updater::new(fx.cfg("1.0.0"));
+        let info = up.check().unwrap().expect("Update erwartet");
+        up.download(&info, |_| {}).unwrap().install().unwrap();
+        fx
+    }
+
+    #[test]
+    fn unhealthy_update_rolls_back() {
+        let fx = installed_v2("rollback");
+        let v2 = fx.cfg("1.1.0");
+        assert_eq!(startup_guard(&v2), Startup::Probation { boot: 1, max: 2 });
+        assert_eq!(startup_guard(&v2), Startup::Probation { boot: 2, max: 2 });
+        // Zweimal ohne mark_healthy gestartet: beim dritten Start kommt die alte Version zurück.
+        assert_eq!(startup_guard(&v2), Startup::RolledBack { from: "1.1.0".into(), to: "1.0.0".into() });
+        assert_eq!(fs::read(fx.bundle.join("Contents/MacOS/demo")).unwrap(), b"programm v1");
+        assert!(!sibling(&fx.bundle, ".velt-old").exists(), "kaputte Version gelöscht");
+        let st = load_state(&v2);
+        assert_eq!((st.pending, st.skipped_versions), (None, vec!["1.1.0".to_string()]));
+    }
+
+    /// Tausch ohne Systemunterstützung, Prozess endet nach dem zweiten von drei Schritten: die
+    /// neue Version liegt schon am Platz, die alte unter dem Zwischennamen. Der nächste Start
+    /// bringt sie als Backup an ihren Platz – Rollback bleibt möglich.
+    #[test]
+    fn interrupted_install_is_repaired_at_next_start() {
+        let fx = installed_v2("cut");
+        let backup = sibling(&fx.bundle, ".velt-old");
+        // Zurück auf den Stand direkt vor dem Tausch (neu unter `.velt-old`, alt am Platz) …
+        bundle::swap(&backup, &fx.bundle).unwrap();
+        // … und ohne atomaren Tausch noch einmal, mit „Absturz“ nach dem zweiten Schritt.
+        let mut n = 0;
+        let cut = bundle::swap_journaled(&backup, &fx.bundle, &mut |from, to| {
+            n += 1;
+            if n <= 2 { fs::rename(from, to) } else { Err(std::io::Error::other("Prozess beendet")) }
+        });
+        assert!(cut.is_err());
+        assert!(!backup.exists(), "Backup liegt unter dem Zwischennamen");
+        let v2 = fx.cfg("1.1.0");
+        assert_eq!(startup_guard(&v2), Startup::Probation { boot: 1, max: 2 });
+        assert_eq!(fs::read(backup.join("Contents/MacOS/demo")).unwrap(), b"programm v1");
+        assert_eq!(fs::read(fx.bundle.join("Contents/MacOS/demo")).unwrap(), b"programm v2");
+        let names: Vec<String> = fs::read_dir(fx.bundle.parent().unwrap())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(names.iter().all(|n| n == "Demo.app" || n == "Demo.app.velt-old"), "{names:?}");
+    }
+
+    /// Doppelfehler im Tausch ohne Systemunterstützung: der dritte Schritt und seine Rücknahme
+    /// scheitern, `install` meldet den Fehler und keine Probezeit (pending = None). Der Rest unter
+    /// dem Zwischennamen darf das nächste Update nicht blockieren.
+    #[test]
+    fn swap_leftover_does_not_block_the_next_install() {
+        let fx = installed_v2("leftover");
+        let backup = sibling(&fx.bundle, ".velt-old");
+        let mut n = 0;
+        let cut = bundle::swap_journaled(&backup, &fx.bundle, &mut |from, to| {
+            n += 1;
+            if n <= 2 { fs::rename(from, to) } else { Err(std::io::Error::other("Umbenennen verweigert")) }
+        });
+        assert!(cut.is_err());
+        assert!(sibling(&fx.bundle, ".velt-swap").is_dir() && !backup.exists());
+        let v2 = fx.cfg("1.1.0");
+        let mut st = load_state(&v2);
+        st.pending = None;
+        save_state(&v2, &st).unwrap();
+
+        fx.publish(&fx.manifest("1.2.0", &[("Contents/MacOS/demo", b"programm v3")]));
+        let up = Updater::new(v2.clone());
+        let info = up.check().unwrap().expect("Update erwartet");
+        up.download(&info, |_| {}).unwrap().install().unwrap();
+        assert_eq!(fs::read(fx.bundle.join("Contents/MacOS/demo")).unwrap(), b"programm v3");
+        assert!(!sibling(&fx.bundle, ".velt-swap").exists() && !sibling(&fx.bundle, ".velt-swap.json").exists());
+        assert_eq!(fs::read(backup.join("Contents/MacOS/demo")).unwrap(), b"programm v1", "Backup = Stand davor");
     }
 
     #[test]
@@ -956,6 +1100,45 @@ mod tests {
         let key = SigningKey::from_seed([1; 32]).public_key();
         for id in ["../evil", "a/b", "..", "", "C:\\x"] {
             assert!(Config::new(id, "1.0.0", "file:///x", key).state_dir().is_err(), "{id:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod embedded_tests {
+    use super::*;
+
+    #[test]
+    fn embedded_config_needs_all_four_values() {
+        let key = SigningKey::from_seed([7; 32]).public_key().to_base64();
+        let cfg = Config::from_parts(
+            Some("com.example.notes"),
+            Some("1.2.0"),
+            Some("https://u.example/manifest.json"),
+            Some(&format!(" {key}\n")),
+        )
+        .unwrap();
+        assert_eq!((cfg.app_id.as_str(), cfg.current_version.as_str()), ("com.example.notes", "1.2.0"));
+        assert_eq!(cfg.manifest_url, "https://u.example/manifest.json");
+        assert_eq!(cfg.public_key.to_base64(), key);
+        assert!(Config::from_parts(None, Some("1"), Some("u"), Some(&key)).is_none());
+        assert!(Config::from_parts(Some("a"), Some(" "), Some("u"), Some(&key)).is_none());
+        assert!(Config::from_parts(Some("a"), Some("1"), Some("u"), Some("kein-schlüssel")).is_none());
+        // Ohne `velt bundle --update-url …` ist nichts eingebettet.
+        if option_env!("VELT_EMBEDDED_UPDATE_URL").is_none() {
+            assert!(Config::embedded().is_none());
+        }
+    }
+
+    #[test]
+    fn plain_binaries_get_an_honest_error() {
+        let key = SigningKey::from_seed([7; 32]).public_key();
+        let e = Config::new("a", "1", "u", key).bundle().expect_err("Testprogramm liegt in keinem .app-Bundle");
+        let text = e.to_string();
+        if cfg!(target_os = "macos") {
+            assert!(text.contains(".app-Bundle"), "{text}");
+        } else {
+            assert!(text.contains("nur in macOS") && text.contains("Installer"), "{text}");
         }
     }
 }

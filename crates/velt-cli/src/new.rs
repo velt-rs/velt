@@ -22,8 +22,9 @@ pub const TEMPLATES: [&str; 4] = ["minimal", "dashboard", "ai-chat", "plugin"];
 pub const SOURCE_ENV: &str = "VELT_SOURCE";
 
 /// Namen, die mit Velt selbst kollidieren (Paket hinge von sich selbst ab) oder die Rust reserviert.
-const RESERVED: [&str; 14] = [
+const RESERVED: [&str; 15] = [
     "velt",
+    "velt-build",
     "velt-core",
     "velt-ui",
     "velt-kit",
@@ -73,6 +74,22 @@ pub fn default_req() -> String {
     version_req(env!("CARGO_PKG_VERSION"))
 }
 
+/// velt-build erscheint mit Velt 0.2 auf crates.io; davor gibt es kein Paket, das `velt-build =
+/// "0.1"` erfüllt. Bis zum Release legt eine CLI aus dem Checkout (Version 0.1.x) mit crates.io als
+/// Quelle deshalb kein build.rs an.
+const VELT_BUILD_SINCE: (u64, u64) = (0, 2);
+
+/// Kann die Anforderung `req` (`0.2`, `=0.2.1`, `^1`, `0`) eine velt-build-Version treffen?
+/// Was sich nicht lesen lässt, zählt als ja.
+fn crates_has_velt_build(req: &str) -> bool {
+    let first = req.split(',').next().unwrap_or("").trim().trim_start_matches(['=', '^', '~', '>', ' ']);
+    let mut parts = first.split('.').map(|p| p.trim().parse::<u64>());
+    match (parts.next(), parts.next()) {
+        (Some(Ok(major)), Some(Ok(minor))) => (major, minor) >= VELT_BUILD_SINCE,
+        _ => true,
+    }
+}
+
 impl VeltSource {
     /// Liest `VELT_SOURCE`: `crates`, `crates:<anf>`, `path:<ordner>`, `git:<url>[#branch=…|#tag=…|#rev=…]`.
     pub fn parse(spec: &str, cwd: &Path) -> Result<VeltSource, String> {
@@ -112,6 +129,22 @@ impl VeltSource {
         match self {
             VeltSource::Crates(req) => format!("velt = {}", toml_str(req)),
             _ => format!("velt = {{ {} }}", self.location()),
+        }
+    }
+
+    /// `velt-build = …` für `[build-dependencies]`: Icon und Versionsinfo der Windows-`.exe`.
+    /// `None` bei einem lokalen Checkout ohne `crates/velt-build` (älter als dieses velt) und bei
+    /// einer crates.io-Anforderung, die keine veröffentlichte velt-build-Version treffen kann.
+    pub fn build_dep(&self) -> Option<String> {
+        match self {
+            VeltSource::Crates(req) => crates_has_velt_build(req).then(|| format!("velt-build = {}", toml_str(req))),
+            VeltSource::Path(p) => {
+                let dir = p.parent()?.join("velt-build");
+                dir.join("Cargo.toml")
+                    .is_file()
+                    .then(|| format!("velt-build = {{ path = {} }}", toml_str(&path_for_toml(&dir))))
+            }
+            VeltSource::Git { .. } => Some(format!("velt-build = {{ {} }}", self.location())),
         }
     }
 
@@ -449,6 +482,11 @@ pub fn app_cargo_toml(name: &str, source: &VeltSource, ws: &Workspace) -> String
         msrv = env!("CARGO_PKG_RUST_VERSION"),
         dep = source.app_dep()
     );
+    if let Some(build) = source.build_dep() {
+        out.push_str(&format!(
+            "\n# Windows: icon and version info in the .exe (build.rs)\n[build-dependencies]\n{build}\n"
+        ));
+    }
     match ws {
         // Profile gelten nur in der Workspace-Wurzel – im Mitglied wären sie wirkungslos (mit Warnung).
         Workspace::Member(_) => {}
@@ -463,6 +501,16 @@ pub fn app_cargo_toml(name: &str, source: &VeltSource, ws: &Workspace) -> String
     }
     out
 }
+
+/// build.rs neuer Apps (englisch wie die übrigen Projektdateien): Icon und Versionsinfo der
+/// Windows-`.exe` über velt-build; `velt bundle` reicht Name, Version und Icon durch.
+pub const APP_BUILD_RS: &str = "\
+// Windows: puts the app icon and version info into the .exe – `velt bundle` passes name, version
+// and icon through. Does nothing on macOS and Linux.
+fn main() {
+    velt_build::windows_resources().compile();
+}
+";
 
 /// README des neuen Projekts – englisch wie die Projekt-Extras (AGENTS.md, CI).
 fn app_readme(name: &str, template: &str) -> String {
@@ -484,7 +532,7 @@ velt dev           # with hot reload: spacing, colors and texts change live
 velt add command-palette            # ready-made components into src/components/ (all: velt list)
 velt docs --search "modal form"     # the Velt guide, offline (chapters: velt docs)
 cargo run -- --screenshot app.png   # render headless – also for UI tests in CI
-velt bundle --dmg                   # build the macOS app (.app/.dmg)
+velt bundle                         # package for this OS: .app/.dmg, .zip/installer, .tar.gz/.deb
 velt doctor                         # check the system when something does not build
 ```
 
@@ -580,6 +628,9 @@ pub fn create_project(
         krate
     } else {
         write(&dir.join("Cargo.toml"), &app_cargo_toml(name, source, &workspace))?;
+        if source.build_dep().is_some() {
+            write(&dir.join("build.rs"), APP_BUILD_RS)?;
+        }
         write(&dir.join("src/main.rs"), &registry::template_main_rs(name, template))?;
         write(&dir.join("README.md"), &app_readme(name, template))?;
         write(&dir.join(".gitignore"), APP_GITIGNORE)?;
@@ -737,6 +788,14 @@ mod tests {
         fs::write(krate.join("Cargo.toml"), "[package]\nname = \"velt\"\nversion = \"0.0.0\"\nedition = \"2024\"\n")
             .unwrap();
         fs::write(krate.join("src/lib.rs"), "").unwrap();
+        let build = root.join("crates/velt-build");
+        fs::create_dir_all(build.join("src")).unwrap();
+        fs::write(
+            build.join("Cargo.toml"),
+            "[package]\nname = \"velt-build\"\nversion = \"0.0.0\"\nedition = \"2024\"\n",
+        )
+        .unwrap();
+        fs::write(build.join("src/lib.rs"), "").unwrap();
         krate
     }
 
@@ -771,6 +830,19 @@ mod tests {
         };
         assert_eq!(git.app_dep(), r#"velt = { git = "https://example.org/velt.git", tag = "v0.2.0" }"#);
         assert_eq!(VeltSource::Git { url: "u".into(), reference: None }.app_dep(), r#"velt = { git = "u" }"#);
+        // velt-build kommt aus derselben Quelle; ein Checkout ohne crates/velt-build bekommt keinen.
+        assert_eq!(
+            git.build_dep().unwrap(),
+            r#"velt-build = { git = "https://example.org/velt.git", tag = "v0.2.0" }"#
+        );
+        assert_eq!(VeltSource::Crates("0.2".into()).build_dep().unwrap(), r#"velt-build = "0.2""#);
+        // velt-build gibt es auf crates.io erst ab 0.2.
+        assert_eq!(VeltSource::Crates("0.1".into()).build_dep(), None);
+        assert_eq!(VeltSource::Crates("~0.1.5".into()).build_dep(), None);
+        for req in ["=0.2.1", "^0.3", "1", "0", ">=0.2, <0.4"] {
+            assert!(VeltSource::Crates(req.into()).build_dep().is_some(), "{req}");
+        }
+        assert_eq!(VeltSource::Path("/gibt/es/nicht/crates/velt".into()).build_dep(), None);
     }
 
     #[test]
@@ -939,6 +1011,9 @@ mod tests {
         assert!(fs::read_to_string(dir.join(".mcp.json")).unwrap().contains("\"mcp\""));
         let manifest = fs::read_to_string(dir.join("Cargo.toml")).unwrap();
         assert!(manifest.contains(&source.app_dep()), "{manifest}");
+        let build_dep = format!("[build-dependencies]\n{}\n", source.build_dep().unwrap());
+        assert!(manifest.contains(&build_dep) && build_dep.contains("crates/velt-build"), "{manifest}");
+        assert_eq!(fs::read_to_string(dir.join("build.rs")).unwrap(), APP_BUILD_RS);
         assert!(manifest.contains(&format!("rust-version = \"{}\"", env!("CARGO_PKG_RUST_VERSION"))));
         assert!(manifest.trim_end().ends_with("[workspace]"));
         assert!(fs::read_to_string(dir.join(".gitignore")).unwrap().contains("/keys"));
@@ -964,6 +1039,8 @@ mod tests {
         let manifest = fs::read_to_string(app.join("Cargo.toml")).unwrap();
         assert!(manifest.contains("\n[dependencies]\nvelt = \"0.2\"\n"), "{manifest}");
         assert!(manifest.contains("\n[dev-dependencies]\nvelt = { version = \"0.2\", features = [\"testing\"] }\n"));
+        assert!(manifest.contains("\n[build-dependencies]\nvelt-build = \"0.2\"\n"), "{manifest}");
+        assert!(app.join("build.rs").is_file());
         assert!(!manifest.contains("[workspace]"));
         cargo_reads_manifest(&app).unwrap();
 

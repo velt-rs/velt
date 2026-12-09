@@ -1,0 +1,15 @@
+[package]
+name = "velt-build"
+description = "Velt build helper for build.rs: embeds the app icon and version info into Windows executables (pure Rust, no rc.exe or windres); does nothing on other targets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords = ["build", "windows", "icon", "resources", "velt"]
+categories = ["development-tools::build-utils", "os::windows-apis"]
+
+# Bewusst ohne Abhängigkeiten: läuft in jedem build.rs, auch beim Cross-Kompilieren.
+[dependencies]

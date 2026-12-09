@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::Config;
-use crate::bundle::{bundle_executable, remove_tree, swap};
+use crate::bundle::{bundle_executable, recover_swap, remove_tree, swap};
 use crate::error::{Error, IoContext, Result};
 use crate::util::now_unix;
 
@@ -127,6 +127,11 @@ pub fn startup_guard(cfg: &Config) -> Startup {
 fn guard(cfg: &Config) -> Result<Startup> {
     let mut st = load_state(cfg);
     let Some(p) = st.pending.clone() else { return Ok(Startup::Normal) };
+    // Ein Tausch ohne Systemunterstützung (exFAT, Netzlaufwerk …), der mitten in der
+    // Installation oder im Rollback endete, wird zuerst zu Ende gebracht oder zurückgenommen.
+    if let Err(e) = recover_swap(&p.bundle) {
+        eprintln!("velt-update: {e}");
+    }
     if p.version != cfg.current_version {
         // Wir laufen gar nicht als die neue Version (manuell ersetzt, Rollback schon passiert …).
         st.pending = None;

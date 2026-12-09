@@ -454,7 +454,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `UpdateStatus` | `Idle`, `Checking`, `UpToDate`, `Available`, `Downloading`, `Verifying`, `ReadyToRestart`, `Error` |
 | `update_status()` | current updater status |
 | `check_for_updates()` | check the feed now (background) |
-| `install_update()` | download, verify and install |
+| `install_update()` | download, verify and install (macOS `.app` only; on Windows and Linux it reports an error) |
 | `relaunch_app()` | restart into the new version |
 | `dismiss_update()` | reset the status to `Idle` |
 | `set_auto_download(bool)` / `auto_download_enabled()` | download updates without asking |

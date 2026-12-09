@@ -5,7 +5,7 @@ All notable changes to Velt are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Velt adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (while below 1.0, a minor bump may break the API).
 All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `velt-text`, `velt-ui`,
-`velt-kit`, `velt-shell`, `velt-update`) share one version number.
+`velt-kit`, `velt-shell`, `velt-update`, `velt-build`) share one version number.
 
 ## [0.2.0] - UNRELEASED
 
@@ -68,6 +68,16 @@ First public release.
 - `velt new --template plugin` scaffolds a publishable UI package `velt-<name>`; `velt add <name>`
   installs `velt-<name>` from crates.io; `velt search`.
 - `velt bundle --sign/--notarize/--entitlements` for Developer ID signing and notarization on macOS.
+- `velt bundle` and `velt install` on Windows and Linux: a portable `.zip` and, with Inno Setup, a
+  per-user installer (`-setup.exe`) on Windows; a `.tar.gz` with `install.sh`/`uninstall.sh`, a `.deb`
+  built without `dpkg-deb` and, with `appimagetool`, an AppImage on Linux. `velt doctor` lists the
+  optional tools.
+- `velt bundle --icon <png|icns|ico>` (default: the project's icon, else Velt's), `--update-url` +
+  `--update-key` (macOS `Info.plist` and, on every system, built into the binary for
+  `velt_update::Config::embedded`) and `--url-scheme` (macOS `CFBundleURLTypes`, Windows installer,
+  Linux `.desktop` `MimeType`).
+- `velt-build`, a build-script helper that puts the app icon and version info into the Windows `.exe`
+  (pure Rust, no `rc.exe`); `velt new` adds it as a build dependency with a `build.rs`.
 - Feature flags `a11y` (default), `kit` (default), `cloud`, `updater`, `secrets` and `full`.
 - Headless runner: scripts are validated before they run, exit codes 0/1/2, right-click, `wait 400ms`.
 - CI on macOS, Windows and Linux; release workflow that builds, checksums, runs both install one-liners
@@ -87,8 +97,11 @@ First public release.
 - `velt dev` stops the app and deletes its temporary patch file on Ctrl+C, SIGTERM or a closed
   terminal, ends when the window is closed, and runs `examples/demo.rs` of UI packages without a
   binary.
-- `velt bundle` takes the binary name from `[package] name`; on Linux and Windows it explains that
-  bundling is macOS-only for now and how to build a release binary instead.
+- `velt bundle` packages for the system it runs on and finds the package and binary through
+  `cargo metadata` (workspace members, custom `build-dir`); macOS-only options are rejected elsewhere.
+- `velt-update` installs updates only into macOS `.app` bundles in 0.2. On Windows and Linux the
+  updater checks the signed feed and reports new versions; `install_update()` fails early with a
+  message that says so (design for later: `docs/research/updater-plain-binaries.md`).
 
 ### Fixed
 
@@ -98,6 +111,10 @@ First public release.
 - `velt add` never overwrites local changes (lock file; `--force` keeps a `.bak` copy).
 - Generated `Cargo.toml` files are valid on Windows (paths), and projects created inside another Cargo
   workspace build on their own.
+- `velt-update` swaps the app bundle atomically where the file system can (APFS/HFS+, and
+  `renameat2(RENAME_EXCHANGE)` on Linux). Elsewhere (exFAT, some network drives) it renames in three
+  journaled steps, undoes them on an error and repairs an interrupted swap at the next start, so the
+  installed app is never left missing and the rollback copy is never stranded.
 
 ### Security
 

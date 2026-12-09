@@ -22,8 +22,8 @@ Chapters:
 8. Theming and motion — Themes are sets of shadcn design tokens in OKLCH; light/dark mode follows the OS and cross-fades smoothly. Every visual property can animate with springs: transitions, enter animations and layout (FLIP) animations.
 9. Text input and accessibility — Text fields bound to signals, submit/change events, passwords and multi-line editing; keyboard focus, Tab order and global shortcuts; and the semantic tree that screen readers see.
 10. Testing and headless — UI tests with plain `cargo test` (`velt::testing`: clicks, typing, assertions, tree and image snapshots, no window), and every app binary runs headless too: screenshots, scripts with assertions and the UI tree as JSON, with exit codes for CI and coding agents.
-11. The `velt` CLI — One tool for the whole app lifecycle: create projects, run them with live hot-patching, add UI packages, read these docs offline, let you and AI agents drive the running app, bundle and sign macOS apps, and publish signed delta updates.
-12. Packaging and updates — Release builds, macOS `.app` bundles and disk images with Developer ID signing and notarization, and the built-in updater: Ed25519-signed delta updates with automatic rollback.
+11. The `velt` CLI — One tool for the whole app lifecycle: create projects, run them with live hot-patching, add UI packages, read these docs offline, let you and AI agents drive the running app, package it for macOS, Windows and Linux, and publish signed delta updates.
+12. Packaging and updates — Release builds, `velt bundle` for every system — macOS `.app`/`.dmg` with Developer ID signing and notarization, a portable `.zip` and a per-user installer on Windows, `.tar.gz`, `.deb` and AppImage on Linux — and the built-in updater: Ed25519-signed delta updates with automatic rollback (installs on macOS, reports new versions on Windows and Linux).
 13. Recipes — Copy-paste solutions for common app features: app shell, modal forms, tables, lists, settings, command palette, toasts, async loading, shortcuts, persistence and more. Every recipe compiles against this version of Velt.
 14. Troubleshooting — The compiler errors you will meet with Velt and their fixes, runtime mistakes that compile but misbehave, and performance pitfalls.
 15. API index — Every item in `velt::prelude` with a one-line description, grouped by topic. Items marked *kit* need the default `kit` feature, *updater*, *vector*, *svg* and *icons* the feature of that name, *testing* the `testing` feature (`velt::testing`, outside the prelude).
@@ -3505,7 +3505,7 @@ As soon as layout, focus or clicks matter, put the component into a `TestApp` (s
 
 # The `velt` CLI
 
-> One tool for the whole app lifecycle: create projects, run them with live hot-patching, add UI packages, read these docs offline, let you and AI agents drive the running app, bundle and sign macOS apps, and publish signed delta updates.
+> One tool for the whole app lifecycle: create projects, run them with live hot-patching, add UI packages, read these docs offline, let you and AI agents drive the running app, package it for macOS, Windows and Linux, and publish signed delta updates.
 
 Install it with the one-line installer from the GitHub release or `cargo install velt-cli` (the
 binary is called `velt`). `velt --help` lists every command with its options,
@@ -3524,8 +3524,8 @@ everywhere.
 | `velt devtools <command>` | see and drive a running app: tree, screenshot, click, type, logs … |
 | `velt mcp` | MCP server for AI agents (build, run, look, click, read the docs) |
 | `velt doctor` | check Rust, the C toolchain, libraries, GPU and the environment |
-| `velt bundle` | macOS `.app` (and `.dmg`), signed and notarized |
-| `velt install` | bundle and copy into `/Applications` |
+| `velt bundle` | package for this system: macOS `.app`/`.dmg` (signed, notarized), Windows `.zip` and installer, Linux `.tar.gz`, `.deb` and AppImage |
+| `velt install` | bundle and install on this machine |
 | `velt keygen` | create the Ed25519 key for update signatures |
 | `velt release` | build a signed delta-update directory |
 | `velt self-update` | update `velt` the same way it was installed |
@@ -3559,6 +3559,7 @@ Names of Velt's own crates and Rust's reserved crate names are rejected. The pro
 |---|---|
 | `Cargo.toml` | the `velt` dependency, a fast dev profile and `panic = "unwind"` for release |
 | `src/main.rs` | the app (plugin: `src/lib.rs` plus `examples/demo.rs`, started with `cargo run --example demo`) |
+| `build.rs` | puts the icon and version info into the Windows `.exe` (`velt-build`, a build dependency); does nothing on macOS and Linux |
 | `README.md`, `.gitignore` | how to run it; ignores `target/`, `dist/`, `keys/` and `*.key` |
 | `AGENTS.md`, `CLAUDE.md` | instructions for coding agents: commands, the rules for Velt code, how to verify UI changes |
 | `.mcp.json` | registers `velt mcp` for agents that read it (Claude Code, Cursor, …) |
@@ -3639,32 +3640,46 @@ velt docs --quick [topic]        # short cheat sheets: layout, theme, chart, mod
 Words that are not a chapter (`velt docs toast`) run a search. For coding agents,
 `velt docs --search` is the fastest way to find the right API and a working example.
 
-## `velt bundle` and `velt install` (macOS)
+## `velt bundle` and `velt install`
 
 ```sh
-velt bundle                                   # dist/<Name>.app, ad-hoc signed
-velt bundle --dmg                             # plus dist/<Name>-<version>.dmg
+velt bundle                                   # package for this system into dist/
+velt bundle --id com.example.notes --icon assets/icon.png --url-scheme notes
+velt bundle --update-url https://updates.example.com/notes/manifest.json --update-key <public key>
 velt bundle --dmg --id com.example.notes \
-  --sign "Developer ID Application: Example Ltd (TEAMID1234)" --notarize my-profile
-velt install                                  # bundle and copy to /Applications
+  --sign "Developer ID Application: Example Ltd (TEAMID1234)" --notarize my-profile   # macOS
+velt install                                  # bundle and install on this machine
 ```
+
+What lands in `dist/`:
+
+| System | Files |
+|---|---|
+| macOS | `<Name>.app`; with `--dmg` also `<Name>-<version>.dmg` |
+| Windows | `<Name>-<version>-windows-<arch>.zip` (portable); `<Name>-<version>-windows-<arch>-setup.exe` (per-user installer) when Inno Setup 6.3+ is installed, otherwise only its script `dist\windows\<Name>.iss` |
+| Linux | `<Name>-<version>-linux-<arch>.tar.gz` (with `install.sh`/`uninstall.sh`), `<package>_<version>_<arch>.deb`; `<Name>-<version>-<arch>.AppImage` when `appimagetool` is on the `PATH` |
 
 | Option | Default | Meaning |
 |---|---|---|
 | `--bin <name>` | package name from `./Cargo.toml` | which binary/package to build |
-| `--name <Title>` | from `--bin`, title-cased | app name (`<Title>.app`) |
-| `--version <x.y.z>` | package version | `CFBundleShortVersionString` |
-| `--id <bundle.id>` | `com.example.<bin>` | bundle identifier; required with `--sign`/`--notarize` |
-| `--dmg` | off | also build a styled disk image |
-| `--sign <identity>` | ad-hoc | sign with a Developer ID (hardened runtime, timestamp); env `VELT_SIGN_IDENTITY` |
-| `--entitlements <file>` | — | entitlements plist for codesign (only with `--sign`); env `VELT_ENTITLEMENTS` |
-| `--notarize <profile>` | — | notarize with `xcrun notarytool` and staple the ticket; needs `--sign`; env `VELT_NOTARY_PROFILE` |
+| `--name <Title>` | from `--bin`, title-cased | app name (`<Title>.app`, Start menu, `.desktop` entry) |
+| `--version <x.y.z>` | package version | version in the bundle, installer and package |
+| `--id <app.id>` | `com.example.<bin>` | app id (bundle identifier, installer `AppId`, `.desktop` name); required with `--sign`/`--notarize` |
+| `--icon <png\|icns\|ico>` | project icon (`assets/icon.png`, `brand/app-icon-1024.png` …), else the Velt icon | app icon; a 1024 × 1024 PNG gives every size |
+| `--update-url <url>` | — | feed for the built-in updater, with `--update-key`: macOS `Info.plist` (`VeltUpdateURL`) and, on every system, built into the binary |
+| `--update-key <base64>` | — | public key from `velt keygen` (`VeltUpdatePublicKey`) |
+| `--url-scheme <scheme>` | — | deep links: macOS `CFBundleURLTypes`, Windows installer registry keys, Linux `MimeType` in the `.desktop` entry |
+| `--dmg` | off | macOS only: also build a styled disk image |
+| `--sign <identity>` | ad-hoc | macOS only: sign with a Developer ID (hardened runtime, timestamp); env `VELT_SIGN_IDENTITY` |
+| `--entitlements <file>` | — | macOS only: entitlements plist for codesign (only with `--sign`); env `VELT_ENTITLEMENTS` |
+| `--notarize <profile>` | — | macOS only: notarize with `xcrun notarytool` and staple the ticket; needs `--sign`; env `VELT_NOTARY_PROFILE` |
 
-`velt install` accepts the same options and copies the app to `/Applications` (or
-`~/Applications` when that is not writable). Ad-hoc signed apps run on the machine that built
-them; other Macs need `--sign` and `--notarize`. The bundle gets a generated Velt app icon.
-Details and the one-time notarization setup are in
-[Packaging and updates](https://docs.rs/velt/latest/velt/guide/packaging_and_updates/index.html).
+There is no cross-bundling: each system packages its own build. `velt install` accepts the same
+options. macOS: copies the app to `/Applications` (or `~/Applications` when that is not
+writable). Windows: runs the installer silently, without Inno Setup copies the program folder to
+`%LOCALAPPDATA%\Programs\<Name>`. Linux: runs `install.sh` (into `~/.local`). Ad-hoc signed Mac
+apps run on the machine that built them; other Macs need `--sign` and `--notarize`. Details for
+every system are in [Packaging and updates](https://docs.rs/velt/latest/velt/guide/packaging_and_updates/index.html).
 
 ## `velt keygen`
 
@@ -3679,7 +3694,8 @@ velt keygen --out ~/secure/notes.key --id com.example.notes
 | `--id <bundle.id>` | `com.example.<package>` | app id stored in the key file |
 | `--force` | off | replace an existing key — shipped apps then never accept updates again |
 
-Prints the **public key** (base64) to embed in the app with `App::updater(..)`.
+Prints the **public key** (base64) to embed in the app with `App::updater(..)` or
+`velt bundle --update-key`.
 
 ## `velt release`
 
@@ -3743,8 +3759,9 @@ Checks what building and running Velt apps needs and prints a fix for every prob
 least the minimum supported version) and cargo, the C toolchain and linker (Xcode Command Line
 Tools, MSVC Build Tools, `cc` on Linux), the Linux window libraries, a GPU or software
 rendering, git, free disk space, whether `velt` is on `PATH`, which `velt` source `velt new`
-will use, and the macOS tools for `velt bundle` (`codesign`, `iconutil`, `hdiutil`,
-`xcrun notarytool`). `velt doctor --json` prints the report as JSON. The exit code is `1` when
+will use, and the tools for `velt bundle` on this system (macOS: `codesign`, `iconutil`,
+`hdiutil`, `xcrun notarytool`; Windows: Inno Setup for the installer; Linux: `appimagetool` for
+the AppImage). `velt doctor --json` prints the report as JSON. The exit code is `1` when
 something blocks building or running; warnings keep it at `0`.
 
 ## `velt self-update`
@@ -3772,7 +3789,7 @@ app: `VELT_THEME_FILE` (live theme CSS), `VELT_UPDATE_URL` (override the update 
 
 # Packaging and updates
 
-> Release builds, macOS `.app` bundles and disk images with Developer ID signing and notarization, and the built-in updater: Ed25519-signed delta updates with automatic rollback.
+> Release builds, `velt bundle` for every system — macOS `.app`/`.dmg` with Developer ID signing and notarization, a portable `.zip` and a per-user installer on Windows, `.tar.gz`, `.deb` and AppImage on Linux — and the built-in updater: Ed25519-signed delta updates with automatic rollback (installs on macOS, reports new versions on Windows and Linux).
 
 ## Release builds
 
@@ -3803,6 +3820,52 @@ App::new(|_cx| text("Notes"))
     .run();
 ```
 
+## `velt bundle`
+
+`velt bundle` builds the release binary and packages it for the system it runs on. There is no
+cross-bundling: build the Windows packages on Windows, the Linux packages on Linux — for example
+with a CI matrix (below). Everything lands in `dist/`:
+
+| System | File | What it is |
+|---|---|---|
+| macOS | `<Name>.app` | the app bundle, ad-hoc signed (runs on this Mac) or with your Developer ID (`--sign`) |
+| | `<Name>-<version>.dmg` | with `--dmg`: a styled disk image |
+| Windows | `<Name>-<version>-windows-<arch>.zip` | portable: `<Name>\<bin>.exe` plus `LICENSE`/`README` from the project |
+| | `<Name>-<version>-windows-<arch>-setup.exe` | installer, per user and without admin rights — only if Inno Setup is installed |
+| Linux | `<Name>-<version>-linux-<arch>.tar.gz` | binary, `.desktop` entry, icons, `install.sh` and `uninstall.sh` |
+| | `<package>_<version>_<arch>.deb` | Debian/Ubuntu package |
+| | `<Name>-<version>-<arch>.AppImage` | only if `appimagetool` is on the `PATH` |
+
+When an optional tool is missing, `velt bundle` skips that file and says how to get the tool;
+`velt doctor` lists them too. `velt install` takes the same options, bundles and then installs on
+this machine: macOS into `/Applications` (or `~/Applications`), Windows with the installer (without
+Inno Setup a copy into `%LOCALAPPDATA%\Programs\<Name>`), Linux with `install.sh` into `~/.local`.
+
+Options for every system:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--bin <name>` | the package in the current folder | which package or binary to build |
+| `--name <Title>` | from the binary name (`notes` → `Notes`) | the name users see |
+| `--version <1.2.0>` | `version` from `Cargo.toml` | the version written everywhere |
+| `--id <com.example.notes>` | `com.example.<bin>` | reverse-DNS app id: `CFBundleIdentifier`, `.desktop` file name, installer `AppId`. Use the same id as `App::app_id` |
+| `--icon <file>` | see below | app icon: PNG (best 1024 × 1024), `.icns` or `.ico` |
+| `--update-url <url>` | — | update feed (`manifest.json`) for the built-in updater; needs `--update-key` |
+| `--update-key <base64>` | — | public key from `velt keygen` |
+| `--url-scheme <scheme>` | — | deep links `<scheme>://…` ([Desktop integration](https://docs.rs/velt/latest/velt/guide/desktop_integration/index.html)) |
+
+Without `--icon`, `velt bundle` takes the first of `assets/icon.png`, `assets/app-icon.png`,
+`icon.png`, `brand/app-icon-1024.png`, `brand/app-icon.png`, `assets/icon.icns`,
+`brand/app-icon.icns`, `brand/AppIcon.icns`, `assets/icon.ico` and `brand/app-icon.ico` — first
+in the package folder, then in the workspace root — else the Velt icon. One square PNG is
+enough: every size and format is made from it.
+
+`--url-scheme` is checked like `os::register_url_scheme` (a letter first, then `a-z 0-9 + - .`;
+not `http`, `https` or `file`) and lands where each system looks for it: `CFBundleURLTypes` in the
+macOS `Info.plist` (written before signing), the per-user registry keys in the Windows installer,
+and `MimeType=x-scheme-handler/<scheme>` with `%u` in the Linux `.desktop` entry. The portable
+Windows `.zip` has no installer, so call `os::register_url_scheme` at startup as well.
+
 ## macOS: `.app`, `.dmg`, signing, notarization
 
 ```sh
@@ -3825,25 +3888,120 @@ For distribution to other Macs you need an Apple Developer ID:
 3. Check: `spctl -a -vv dist/Notes.app` should say "accepted, source=Notarized Developer ID".
 
 The identity and profile can also come from `VELT_SIGN_IDENTITY`, `VELT_NOTARY_PROFILE` and
-`VELT_ENTITLEMENTS` (handy in CI). `velt doctor` tells you which tools are missing.
+`VELT_ENTITLEMENTS` (handy in CI). `--dmg`, `--sign`, `--entitlements` and `--notarize` exist only
+on macOS. The icon is a classic `.icns`; macOS 26 and newer may draw such icons inside a gray
+rounded square. The native look needs an Icon Composer icon, which `velt bundle` does not make yet.
 
-## Windows and Linux
-
-There is no installer tooling yet: ship the release binary (`target/release/<name>` or
-`<name>.exe`). Windows renders with DirectX 12, Linux with Vulkan; both build warning-free in
-CI but are less tested on real hardware than macOS. Linux builds need the development
-packages that CI installs:
+## Windows: `.zip`, installer, icon in the `.exe`
 
 ```sh
-sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev \
-  libxrandr-dev libxi-dev libdbus-1-dev pkg-config
+velt bundle --id com.example.notes   # dist\Notes-1.0.0-windows-x64.zip (+ ...-setup.exe)
+```
+
+- **Portable `.zip`** — unpack anywhere and start `Notes\notes.exe`. Nothing is installed.
+- **Installer** — built with [Inno Setup](https://jrsoftware.org/isinfo.php) 6.3 or newer
+  (`winget install JRSoftware.InnoSetup`). It installs for the current user into
+  `%LOCALAPPDATA%\Programs\Notes` without admin rights (users can choose "all users" in the
+  dialog), adds a Start menu entry, an optional desktop icon, the URL scheme and an uninstaller
+  under Settings → Apps; English, German, French, Spanish and Italian. Without Inno Setup
+  `velt bundle` still writes the script, `dist\windows\Notes.iss`, and prints the `iscc` command.
+- **Icon and version info in the `.exe`** (Explorer, taskbar, Properties → Details) come from
+  `velt-build`, a helper for `build.rs`. `velt new` sets it up; for an existing project add:
+
+  ```toml
+  [build-dependencies]
+  velt-build = "0.2"
+  ```
+
+  ```rust,ignore
+  // build.rs
+  fn main() {
+      velt_build::windows_resources().compile();
+  }
+  ```
+
+  `velt bundle` passes the name, version and icon through. A plain `cargo build` takes the
+  version from `Cargo.toml` and `assets/icon.ico` if there is one. On macOS and Linux it does
+  nothing. It needs an MSVC target (the default on Windows); with `*-windows-gnu` it prints a
+  warning and leaves the `.exe` as it is.
+- **Signing** — `velt bundle` does not sign on Windows yet, so SmartScreen warns on first start.
+  To sign, use `signtool sign /fd SHA256 /tr <timestamp-url> /td SHA256 …` with your certificate
+  on `dist\windows\Notes\notes.exe`, then run `iscc dist\windows\Notes.iss` again and sign the
+  new `-setup.exe`. The `.zip` still contains the unsigned `.exe`, so pack it again yourself.
+
+## Linux: `.tar.gz`, `.deb`, AppImage
+
+```sh
+velt bundle --id com.example.notes   # dist/Notes-1.0.0-linux-x86_64.tar.gz, dist/notes_1.0.0_amd64.deb
+```
+
+- **`.tar.gz`** — for any distribution. `./install.sh` installs for the current user without
+  root: the program into `~/.local/lib/<app-id>/`, a link in `~/.local/bin`, the menu entry and
+  the icons into `~/.local/share`. `sudo PREFIX=/usr/local ./install.sh` installs for everyone.
+  `uninstall.sh` (also copied to `~/.local/lib/<app-id>/`) removes everything again.
+- **`.deb`** — for Debian, Ubuntu and derivatives: `sudo apt install ./notes_1.0.0_amd64.deb`.
+  It installs `/usr/bin/<bin>`, `/usr/share/applications/<app-id>.desktop` and the hicolor icons,
+  and needs no `dpkg-deb` to build. `Depends` comes from the binary itself (the glibc version
+  it needs and the libraries it links) plus what Velt loads at run time (`libxkbcommon0`,
+  `libvulkan1 | libegl1`); X11 and Wayland libraries and a Vulkan driver are `Recommends`. A
+  version like `1.0.0-beta.1` becomes `1.0.0~beta.1`, so that it sorts before `1.0.0`. The
+  maintainer is the first `authors` entry in `Cargo.toml` — write it as `"Name <mail>"`.
+- **AppImage** — one file that runs on most distributions. It needs
+  [`appimagetool`](https://github.com/AppImage/appimagetool/releases) on the `PATH`, which may
+  download the AppImage runtime on first use. Without it, `velt bundle` skips the AppImage.
+
+The `.desktop` entry has `StartupWMClass=<bin>`, so X11 docks group the window under the app's
+icon. Build on the oldest distribution you want to support: the binary needs at least the
+glibc version it was built against.
+
+## Building for all three systems in CI
+
+```yaml
+jobs:
+  bundle:
+    strategy:
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev \
+            libxrandr-dev libxi-dev libdbus-1-dev pkg-config
+      - if: runner.os == 'Windows'
+        run: choco install innosetup -y --no-progress   # for the installer; skip for .zip only
+      - run: cargo install velt-cli --locked
+      - run: velt bundle --id com.example.notes ${{ runner.os == 'macOS' && '--dmg' || '' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notes-${{ runner.os }}
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*-setup.exe
+            dist/*.tar.gz
+            dist/*.deb
 ```
 
 ## Delta updates (feature `updater`)
 
-The updater checks a static **feed** (any HTTPS host, or `file://` for tests), downloads only
-what changed (bsdiff patches against the installed version), verifies everything and swaps the
-app atomically. Enable it with `velt = { version = "0.2", features = ["updater"] }`.
+The updater checks a static **feed** (any HTTPS host, or `file://` for tests). In a macOS `.app`
+it also downloads only what changed (bsdiff patches against the installed version), verifies
+everything and swaps the app atomically. Enable it with
+`velt = { version = "0.2", features = ["updater"] }`.
+
+| | macOS (`.app` bundle) | Windows, Linux |
+|---|---|---|
+| check: signed feed, new version, release notes (`UpdateStatus::Available`) | yes | yes |
+| download, install, restart, rollback (`install_update()`) | yes | no — users install the new `-setup.exe`, `.deb` or archive |
+
+On Windows and Linux, Velt 0.2 only tells you that there is a new version. `install_update()`
+ends in `UpdateStatus::Error` with a message that says so, and with `auto_download_updates(true)`
+the status stays at `Available` instead of downloading. Show a hint where to get the new version
+instead of an "Update" button (example below). Installing in place on those systems is planned
+for a later release.
 
 ### 1. Create a signing key (once)
 
@@ -3862,6 +4020,10 @@ use velt::prelude::*;
 
 fn update_banner() -> Element {
     match update_status() {
+        // Windows and Linux: Velt 0.2 cannot install in place – point to the new download.
+        UpdateStatus::Available { version, .. } if !cfg!(target_os = "macos") => {
+            text(format!("Version {version} is available on example.com/notes"))
+        }
         UpdateStatus::Available { version, .. } => row()
             .gap(8.0)
             .child(text(format!("Version {version} is available")))
@@ -3892,8 +4054,8 @@ App::new(|_cx| col().full().child(update_banner()))
 | Function | Does |
 |---|---|
 | `update_status()` | current `UpdateStatus`: `Idle`, `Checking`, `UpToDate { checked_at }`, `Available { version, current, notes, pub_date, bundle_bytes, delta_bytes }`, `Downloading { version, percent, done_bytes, total_bytes }`, `Verifying { version }`, `ReadyToRestart { version, saved_pct, transferred_bytes }`, `Error(String)` |
-| `check_for_updates()` | check now (background thread); with auto-download it also downloads |
-| `install_update()` | download, verify and install the available version |
+| `check_for_updates()` | check now (background thread); with auto-download it also downloads (macOS `.app` only) |
+| `install_update()` | download, verify and install the available version (macOS `.app` only) |
 | `relaunch_app()` | restart into the new version |
 | `dismiss_update()` | back to `Idle` (hide your banner) |
 | `set_auto_download(bool)` / `auto_download_enabled()` | download updates without asking |
@@ -3902,9 +4064,19 @@ App::new(|_cx| col().full().child(update_banner()))
 Status changes wake the UI, so a view that reads `update_status()` stays current. The kit
 package `velt add updater-ui` gives you a finished update dialog and banner.
 
-Instead of `App::updater(..)`, a bundled app can carry the configuration in its `Info.plist`
-(`CFBundleIdentifier`, `CFBundleShortVersionString`, `VeltUpdateURL`, `VeltUpdatePublicKey`);
-`velt bundle` does not write the two `VeltUpdate*` keys yet.
+Instead of `App::updater(..)` you can leave the configuration to `velt bundle`:
+
+```sh
+velt bundle --id com.example.notes \
+  --update-url https://updates.example.com/notes/manifest.json --update-key <public key>
+```
+
+This writes `VeltUpdateURL` and `VeltUpdatePublicKey` into the macOS `Info.plist`, and on every
+system it builds the id, version, URL and key into the binary (`velt_update::Config::embedded`).
+An app with the `updater` feature and without `App::updater(..)` finds them on its own — the
+`Info.plist` first, then the built-in values — and checks in the background after the first
+frame. A plain `cargo build` or `cargo run` has no such configuration. If the binary does not
+contain the URL afterwards (the app is built without the `updater` feature), `velt bundle` warns.
 
 ### 3. Publish a release
 
@@ -3919,21 +4091,27 @@ Keep a copy of every shipped `.app` — `--prev` needs it to compute the patches
 directory contains `manifest.json`, its signature `manifest.json.sig`, `files/` and
 `patches/`; paths in the manifest are relative, so any static host or CDN works.
 
+`velt release` works on the macOS `.app`. Windows and Linux builds that use the same app id and
+feed read the same signed manifest, so they learn about the new version (and its notes) as soon
+as it is published — upload their new packages before the manifest.
+
 ### What the updater guarantees
 
 - **Signed** — the manifest is checked against the embedded public key *before* it is parsed;
-  unsigned or modified feeds are rejected.
+  unsigned or modified feeds are rejected (on every system).
 - **Verified** — every reconstructed file is checked against its SHA-256 from the manifest.
 - **Small** — unchanged files are cloned locally; changed files come as bsdiff patches when
   that is much smaller than the full file.
 - **Atomic** — the new bundle is assembled next to the old one and swapped in one step; the
-  old version stays as a backup.
+  old version stays as a backup. On a file system that cannot swap atomically (exFAT, some
+  network drives) the swap takes three renames with a journal: a failed step is undone, and an
+  interrupted swap is repaired at the next start.
 - **Rollback** — a new version is on probation until its first frame renders. If it fails to
   start twice, the backup is restored automatically.
 
-In-app installation currently needs a macOS `.app` bundle. For local testing point the app at
-a release directory with `VELT_UPDATE_URL=file:///path/to/release/manifest.json`; the public
-key can only be overridden (`VELT_UPDATE_PUBKEY`) in debug builds.
+Download, swap and rollback need a macOS `.app` bundle in Velt 0.2. For local testing point the
+app at a release directory with `VELT_UPDATE_URL=file:///path/to/release/manifest.json`; the
+public key can only be overridden (`VELT_UPDATE_PUBKEY`) in debug builds.
 
 ---
 
@@ -5528,7 +5706,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `UpdateStatus` | `Idle`, `Checking`, `UpToDate`, `Available`, `Downloading`, `Verifying`, `ReadyToRestart`, `Error` |
 | `update_status()` | current updater status |
 | `check_for_updates()` | check the feed now (background) |
-| `install_update()` | download, verify and install |
+| `install_update()` | download, verify and install (macOS `.app` only; on Windows and Linux it reports an error) |
 | `relaunch_app()` | restart into the new version |
 | `dismiss_update()` | reset the status to `Idle` |
 | `set_auto_download(bool)` / `auto_download_enabled()` | download updates without asking |
@@ -5872,20 +6050,16 @@ no deep links (`register_url_scheme` returns an error that says so):
 </array>
 ```
 
-`velt bundle` does not write this yet. Add it to the finished bundle and sign again:
-
-```sh
-plutil -insert CFBundleURLTypes -json \
-  '[{"CFBundleURLName":"com.example.notes","CFBundleURLSchemes":["notes"]}]' \
-  dist/Notes.app/Contents/Info.plist
-codesign --force --sign - dist/Notes.app   # or your Developer ID, then notarize
-```
+`velt bundle --url-scheme notes` writes exactly this before it signs the app; `CFBundleURLName`
+is the app id from `--id`.
 
 Launch Services ignores apps in temporary folders; install the app (`velt install`) or start it
 once from its final place.
 
-**Windows** — per user, no admin rights (`register_url_scheme` writes exactly this; a
-machine-wide installer uses `HKEY_LOCAL_MACHINE\Software\Classes` instead):
+**Windows** — per user, no admin rights. `register_url_scheme` writes exactly this, and so does
+the installer from `velt bundle --url-scheme notes` (under `HKEY_LOCAL_MACHINE\Software\Classes`
+when someone installs it for all users). The portable `.zip` has no installer: there the app's
+own `register_url_scheme` call at startup registers the scheme.
 
 ```text
 HKEY_CURRENT_USER\Software\Classes\notes
@@ -5914,7 +6088,8 @@ and makes it the default with `xdg-mime default <app-id>-url-notes.desktop x-sch
 (or, without xdg-utils, the line `x-scheme-handler/notes=<app-id>-url-notes.desktop;` under
 `[Default Applications]` in `~/.config/mimeapps.list`), then runs `update-desktop-database`.
 Packages (deb, rpm, AppImage) put `MimeType` and `%u` into the app's own `.desktop` file instead;
-in Flatpak and Snap the scheme belongs in the manifest and `register_url_scheme` returns an error.
+`velt bundle --url-scheme notes` does that in its `.deb`, `.tar.gz` and AppImage. In Flatpak and
+Snap the scheme belongs in the manifest and `register_url_scheme` returns an error.
 
 ## Global shortcuts
 
@@ -5986,7 +6161,7 @@ this launch came from it.
 | Tray | menu bar | notification area | StatusNotifierItem; GNOME needs the AppIndicator extension |
 | Notifications | needs an app bundle (fallback without) | yes | yes |
 | Single instance | yes | yes | yes |
-| Deep links | needs an app bundle with `CFBundleURLTypes` | yes | yes; Flatpak/Snap via manifest |
+| Deep links | needs an app bundle with `CFBundleURLTypes` (`velt bundle --url-scheme`) | yes | yes; Flatpak/Snap via manifest |
 | Global shortcuts | yes | yes | X11 only |
 | Launch at login | yes | yes | yes; not in Flatpak/Snap |
 

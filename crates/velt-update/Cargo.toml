@@ -1,6 +1,6 @@
 [package]
 name = "velt-update"
-description = "Velt – signierte Delta-Updates (Ed25519 + bsdiff) mit automatischem Rollback für Desktop-Apps (macOS, Windows, Linux)"
+description = "Velt – signierte Delta-Updates (Ed25519 + bsdiff) mit automatischem Rollback für macOS-App-Bundles; unter Windows und Linux vorerst nur die Update-Prüfung"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

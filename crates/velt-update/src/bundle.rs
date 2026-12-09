@@ -140,7 +140,7 @@ pub(crate) fn symlink(target: &str, link: &Path) -> std::io::Result<()> {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn cstr(p: &Path) -> std::io::Result<std::ffi::CString> {
     use std::os::unix::ffi::OsStrExt;
     std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| std::io::Error::other("Pfad enthält NUL"))
@@ -270,51 +270,198 @@ fn make_writable(path: &Path) {
     }
 }
 
-/// Tauscht zwei Ordner atomar (macOS: `renamex_np(…, RENAME_SWAP)`). Beide müssen existieren
-/// und auf demselben Volume liegen. Danach liegt der Inhalt von `a` unter `b` und umgekehrt.
+/// Zwischenname für den alten Inhalt von `b`, wenn das System nicht atomar tauschen kann.
+const SWAP_TMP: &str = ".velt-swap";
+/// Journal dieses Tauschs: nennt beide Partner, damit [`recover_swap`] ihn reparieren kann.
+const SWAP_JOURNAL: &str = ".velt-swap.json";
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq)]
+struct SwapJournal {
+    /// Partner, dessen Inhalt nach `b` wandert.
+    a: String,
+    /// Der Platz, der nie dauerhaft fehlen darf (das installierte Bundle).
+    b: String,
+}
+
+/// Tauscht zwei Ordner: danach liegt der Inhalt von `a` unter `b` und umgekehrt. Beide müssen
+/// existieren und auf demselben Volume liegen.
+///
+/// - In einem atomaren Schritt, wo das Dateisystem es kann: macOS `renamex_np(RENAME_SWAP)`
+///   (APFS, HFS+), Linux `renameat2(RENAME_EXCHANGE)` (ab Linux 3.15: ext4, btrfs, xfs, tmpfs …).
+/// - Sonst (Windows, FAT/exFAT, manche Netzlaufwerke) drei Umbenennungen über
+///   `<b>.velt-swap`, abgesichert durch ein Journal `<b>.velt-swap.json`, das vorher auf der Platte
+///   steht. Scheitert ein Schritt, nimmt `swap` die erledigten zurück. Endet der Prozess
+///   mittendrin, repariert [`recover_swap`] den Zustand beim nächsten Tausch und beim nächsten
+///   Start (`startup_guard`): `b` fehlt höchstens bis dahin, und der alte Inhalt bleibt nicht unter
+///   dem Zwischennamen liegen.
 pub(crate) fn swap(a: &Path, b: &Path) -> Result<()> {
+    recover_swap(b)?;
+    for p in [a, b] {
+        fs::symlink_metadata(p).ctx("Tauschen", p)?;
+    }
+    match exchange(a, b) {
+        Ok(()) => Ok(()),
+        Err(e) if exchange_unsupported(&e) => swap_journaled(a, b, &mut |from, to| fs::rename(from, to)),
+        Err(e) => Err(Error::Install(format!("atomarer Tausch {} ⇄ {} fehlgeschlagen: {e}", a.display(), b.display()))),
+    }
+}
+
+/// Der Systemaufruf, der zwei Namen atomar tauscht; `Unsupported` auf Systemen ohne.
+fn exchange(a: &Path, b: &Path) -> std::io::Result<()> {
     #[cfg(target_os = "macos")]
     {
-        let (ca, cb) = (cstr(a).ctx("Tauschen", a)?, cstr(b).ctx("Tauschen", b)?);
-        // SAFETY: gültige C-Strings; renamex_np ist ein reiner Systemaufruf.
+        let (ca, cb) = (cstr(a)?, cstr(b)?);
+        // SAFETY: zwei gültige, NUL-terminierte Pfade; renamex_np ist ein reiner Systemaufruf.
         let r = unsafe { libc::renamex_np(ca.as_ptr(), cb.as_ptr(), libc::RENAME_SWAP) };
-        if r != 0 {
-            let e = std::io::Error::last_os_error();
-            return Err(Error::Install(format!(
-                "atomarer Tausch {} ⇄ {} fehlgeschlagen: {e}",
-                a.display(),
-                b.display()
-            )));
-        }
-        Ok(())
+        if r == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
     }
     #[cfg(target_os = "linux")]
     {
-        use std::os::unix::ffi::OsStrExt;
-        let c = |p: &Path| {
-            std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| std::io::Error::other("Pfad enthält NUL"))
-        };
-        let (ca, cb) = (c(a).ctx("Tauschen", a)?, c(b).ctx("Tauschen", b)?);
-        // SAFETY: gültige C-Strings; renameat2(RENAME_EXCHANGE) tauscht atomar (ab Linux 3.15).
+        let (ca, cb) = (cstr(a)?, cstr(b)?);
+        // SAFETY: zwei gültige, NUL-terminierte Pfade relativ zum Arbeitsordner (AT_FDCWD);
+        // renameat2 ist ein reiner Systemaufruf.
         let r =
             unsafe { libc::renameat2(libc::AT_FDCWD, ca.as_ptr(), libc::AT_FDCWD, cb.as_ptr(), libc::RENAME_EXCHANGE) };
-        if r == 0 {
-            return Ok(());
-        }
-        // Dateisystem/Kernel ohne RENAME_EXCHANGE → nicht-atomarer Weg unten.
+        if r == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
-        // Nicht atomar (Fallback für andere Systeme): über einen Zwischennamen.
-        let tmp = sibling(b, ".velt-swap");
-        fs::rename(b, &tmp).ctx("Umbenennen", b)?;
-        if let Err(e) = fs::rename(a, b) {
-            // Ursprungszustand wiederherstellen, damit `b` nicht verschwindet.
-            let _ = fs::rename(&tmp, b);
-            return Err(Error::Io { context: format!("Umbenennen: {}", a.display()), source: e });
-        }
-        fs::rename(&tmp, a).ctx("Umbenennen", &tmp)
+        let _ = (a, b);
+        Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
     }
+}
+
+/// Kann das Dateisystem (oder der Kernel) nicht atomar tauschen? Dann der Weg mit Journal –
+/// andere Fehler (Rechte, fehlender Ordner, anderes Volume) gelten auch für ihn.
+fn exchange_unsupported(e: &std::io::Error) -> bool {
+    if e.kind() == std::io::ErrorKind::Unsupported {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        matches!(e.raw_os_error(), Some(c) if [libc::EINVAL, libc::ENOSYS, libc::ENOTSUP, libc::EOPNOTSUPP].contains(&c))
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
+}
+
+/// Tausch ohne Systemunterstützung (siehe [`swap`]): `b` → Zwischenname, `a` → `b`,
+/// Zwischenname → `a`. `rename` ist austauschbar, damit Tests jeden Schritt scheitern lassen.
+pub(crate) fn swap_journaled(
+    a: &Path,
+    b: &Path,
+    rename: &mut dyn FnMut(&Path, &Path) -> std::io::Result<()>,
+) -> Result<()> {
+    let tmp = sibling(b, SWAP_TMP);
+    let journal = sibling(b, SWAP_JOURNAL);
+    if fs::symlink_metadata(&tmp).is_ok() {
+        return Err(Error::Install(format!(
+            "{} liegt noch von einem unterbrochenen Tausch da – bitte von Hand prüfen",
+            tmp.display()
+        )));
+    }
+    write_journal(&journal, a, b)?;
+    let failed =
+        |what: &Path, e: std::io::Error| Error::Io { context: format!("Umbenennen: {}", what.display()), source: e };
+    if let Err(e) = rename(b, &tmp) {
+        drop_journal(&journal);
+        return Err(failed(b, e));
+    }
+    if let Err(e) = rename(a, b) {
+        // `b` sofort zurück; misslingt selbst das, repariert recover_swap es über das Journal.
+        if rename(&tmp, b).is_ok() {
+            drop_journal(&journal);
+        }
+        return Err(failed(a, e));
+    }
+    if let Err(e) = rename(&tmp, a) {
+        // Ganz zurück auf den Anfang, statt den alten Inhalt unter dem Zwischennamen zu lassen.
+        if rename(b, a).is_ok() && rename(&tmp, b).is_ok() {
+            drop_journal(&journal);
+        }
+        return Err(failed(&tmp, e));
+    }
+    drop_journal(&journal);
+    Ok(())
+}
+
+/// Repariert einen unterbrochenen Tausch ohne Systemunterstützung (siehe [`swap`]) am Bundle `b`;
+/// ohne Zwischennamen gibt es nichts zu tun.
+///
+/// - `b` fehlt (Abbruch nach dem ersten Schritt) → Zwischenname → `b`: wie vor dem Tausch.
+/// - `b` ist da, der Partner `a` aus dem Journal fehlt (Abbruch nach dem zweiten Schritt) →
+///   Zwischenname → `a`: der Tausch ist fertig.
+/// - Sonst ist unklar, was wohin gehört: nichts anfassen, Fehler.
+pub(crate) fn recover_swap(b: &Path) -> Result<()> {
+    let tmp = sibling(b, SWAP_TMP);
+    let journal = sibling(b, SWAP_JOURNAL);
+    let exists = |p: &Path| fs::symlink_metadata(p).is_ok();
+    if !exists(&tmp) {
+        // Journal ohne Zwischenname: vor dem ersten oder nach dem letzten Schritt unterbrochen.
+        if exists(&journal) {
+            drop_journal(&journal);
+        }
+        return Ok(());
+    }
+    let partner = fs::read(&journal)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<SwapJournal>(&bytes).ok())
+        .filter(|j| Path::new(&j.b) == b)
+        .map(|j| PathBuf::from(j.a));
+    if !exists(b) {
+        fs::rename(&tmp, b).ctx("Unterbrochenen Tausch zurücknehmen", &tmp)?;
+        eprintln!("velt-update: unterbrochenen Tausch zurückgenommen – {} ist wieder da", b.display());
+    } else if let Some(a) = partner.filter(|a| !exists(a)) {
+        fs::rename(&tmp, &a).ctx("Unterbrochenen Tausch beenden", &tmp)?;
+        eprintln!(
+            "velt-update: unterbrochenen Tausch beendet – alter Inhalt von {} unter {}",
+            b.display(),
+            a.display()
+        );
+    } else {
+        return Err(Error::Install(format!(
+            "{} stammt von einem unterbrochenen Tausch, aber {} ist da – bitte von Hand aufräumen",
+            tmp.display(),
+            b.display()
+        )));
+    }
+    drop_journal(&journal);
+    Ok(())
+}
+
+/// Journal schreiben und samt Ordnereintrag auf die Platte bringen, *bevor* umbenannt wird.
+fn write_journal(path: &Path, a: &Path, b: &Path) -> Result<()> {
+    use std::io::Write;
+    let utf8 = |p: &Path| {
+        p.to_str().map(str::to_string).ok_or_else(|| Error::Install(format!("Pfad ist kein UTF-8: {}", p.display())))
+    };
+    let json = serde_json::to_vec(&SwapJournal { a: utf8(a)?, b: utf8(b)? }).expect("Journal serialisierbar");
+    // Ein altes Journal (auch ein Symlink an seiner Stelle) wird entfernt, nie überschrieben.
+    let _ = fs::remove_file(path);
+    let mut f = create_new_file(path).ctx("Tausch-Journal schreiben", path)?;
+    f.write_all(&json).ctx("Tausch-Journal schreiben", path)?;
+    f.sync_all().ctx("Tausch-Journal schreiben", path)?;
+    sync_parent(path);
+    Ok(())
+}
+
+fn drop_journal(path: &Path) {
+    let _ = fs::remove_file(path);
+    sync_parent(path);
+}
+
+/// Umbenennungen im Ordner von `path` dauerhaft machen (Unix: fsync auf den Ordner).
+fn sync_parent(path: &Path) {
+    #[cfg(unix)]
+    if let Some(dir) = path.parent()
+        && let Ok(d) = fs::File::open(dir)
+    {
+        let _ = d.sync_all();
+    }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 /// `Demo.app` + `.velt-new` → `Demo.app.velt-new` (gleicher Ordner, gleiches Volume).
@@ -358,5 +505,159 @@ mod tests {
         );
         assert_eq!(bundle_of_exe(Path::new("/usr/local/bin/demo")), None);
         assert_eq!(sibling(Path::new("/A/Demo.app"), ".velt-new"), PathBuf::from("/A/Demo.app.velt-new"));
+    }
+
+    /// Frischer Testordner mit `Demo.app` („alt“) und `Demo.app.velt-old` („neu“) – so liegt es
+    /// beim Installieren direkt vor dem Tausch.
+    fn two_dirs(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!("velt-swap-{name}-{}", std::process::id()));
+        let _ = remove_tree(&root);
+        let (a, b) = (root.join("Demo.app.velt-old"), root.join("Demo.app"));
+        for (dir, what) in [(&a, "neu"), (&b, "alt")] {
+            fs::create_dir_all(dir.join("Contents")).unwrap();
+            fs::write(dir.join("Contents/was"), what).unwrap();
+        }
+        (root, a, b)
+    }
+
+    fn what(dir: &Path) -> Option<String> {
+        fs::read_to_string(dir.join("Contents/was")).ok()
+    }
+
+    fn pair(a: &Path, b: &Path) -> (Option<String>, Option<String>) {
+        (what(a), what(b))
+    }
+
+    fn both(a: &str, b: &str) -> (Option<String>, Option<String>) {
+        (Some(a.to_string()), Some(b.to_string()))
+    }
+
+    /// Zwischenname und Journal neben dem Bundle.
+    fn leftovers(b: &Path) -> Vec<PathBuf> {
+        [SWAP_TMP, SWAP_JOURNAL].iter().map(|s| sibling(b, s)).filter(|p| fs::symlink_metadata(p).is_ok()).collect()
+    }
+
+    #[test]
+    fn swap_exchanges_contents() {
+        let (root, a, b) = two_dirs("ok");
+        swap(&a, &b).unwrap();
+        assert_eq!(pair(&a, &b), both("alt", "neu"));
+        swap(&a, &b).unwrap();
+        assert_eq!(pair(&a, &b), both("neu", "alt"), "und zurück");
+        assert!(swap(&root.join("fehlt"), &b).is_err());
+        assert_eq!(what(&b).as_deref(), Some("alt"), "ohne Partner bleibt das Bundle, wie es ist");
+        assert!(leftovers(&b).is_empty());
+        let _ = remove_tree(&root);
+    }
+
+    /// Der Systemaufruf tauscht – oder meldet sauber, dass das Dateisystem es nicht kann.
+    #[test]
+    fn system_exchange_or_unsupported() {
+        let (root, a, b) = two_dirs("sys");
+        match exchange(&a, &b) {
+            Ok(()) => assert_eq!(pair(&a, &b), both("alt", "neu")),
+            // macOS: der Testordner liegt auf APFS, das immer tauschen kann.
+            Err(e) if cfg!(target_os = "macos") => panic!("APFS kann tauschen: {e}"),
+            Err(e) => {
+                assert!(exchange_unsupported(&e), "{e}");
+                assert_eq!(pair(&a, &b), both("neu", "alt"));
+            }
+        }
+        let _ = remove_tree(&root);
+    }
+
+    #[test]
+    fn journaled_swap_without_system_support() {
+        let (root, a, b) = two_dirs("journal");
+        let mut steps = 0;
+        swap_journaled(&a, &b, &mut |from, to| {
+            steps += 1;
+            assert!(sibling(&b, SWAP_JOURNAL).is_file(), "Journal steht vor jedem Schritt");
+            fs::rename(from, to)
+        })
+        .unwrap();
+        assert_eq!(steps, 3);
+        assert_eq!(pair(&a, &b), both("alt", "neu"));
+        assert!(leftovers(&b).is_empty());
+        let _ = remove_tree(&root);
+    }
+
+    /// Jeder der drei Schritte scheitert einmal: danach ist alles wie vorher, und weder der
+    /// Zwischenname noch das Journal bleiben liegen – auch nicht nach dem letzten Schritt.
+    #[test]
+    fn failed_step_is_undone() {
+        for fail_at in 1..=3 {
+            let (root, a, b) = two_dirs(&format!("fail{fail_at}"));
+            let mut n = 0;
+            let r = swap_journaled(&a, &b, &mut |from, to| {
+                n += 1;
+                if n == fail_at { Err(std::io::Error::other("simuliert")) } else { fs::rename(from, to) }
+            });
+            assert!(r.is_err(), "Schritt {fail_at}");
+            assert_eq!(pair(&a, &b), both("neu", "alt"), "Schritt {fail_at}");
+            assert!(leftovers(&b).is_empty(), "Schritt {fail_at}: {:?}", leftovers(&b));
+            let _ = remove_tree(&root);
+        }
+    }
+
+    /// Der Prozess endet nach dem ersten bzw. zweiten Schritt (simuliert: danach wirkt keine
+    /// Umbenennung mehr, auch kein Zurücknehmen). recover_swap stellt das Bundle wieder her bzw.
+    /// bringt den Tausch zu Ende; `swap` repariert so etwas selbst, bevor es tauscht.
+    #[test]
+    fn interrupted_swap_is_recovered() {
+        for stop_after in 1..=2 {
+            let (root, a, b) = two_dirs(&format!("cut{stop_after}"));
+            let mut n = 0;
+            let r = swap_journaled(&a, &b, &mut |from, to| {
+                n += 1;
+                if n <= stop_after { fs::rename(from, to) } else { Err(std::io::Error::other("Prozess beendet")) }
+            });
+            assert!(r.is_err());
+            assert_eq!(leftovers(&b).len(), 2, "Zwischenname und Journal bleiben für die Reparatur");
+            if stop_after == 1 {
+                assert!(!b.exists(), "genau der Fall: das Bundle fehlt");
+                recover_swap(&b).unwrap();
+                assert_eq!(pair(&a, &b), both("neu", "alt"), "zurückgenommen");
+            } else {
+                assert!(!a.exists());
+                recover_swap(&b).unwrap();
+                assert_eq!(pair(&a, &b), both("alt", "neu"), "zu Ende gebracht, Backup am Platz");
+            }
+            assert!(leftovers(&b).is_empty());
+            recover_swap(&b).unwrap();
+            let _ = remove_tree(&root);
+        }
+        // Über `swap`: erst reparieren, dann tauschen.
+        let (root, a, b) = two_dirs("cut-swap");
+        let mut n = 0;
+        let _ = swap_journaled(&a, &b, &mut |from, to| {
+            n += 1;
+            if n == 1 { fs::rename(from, to) } else { Err(std::io::Error::other("Prozess beendet")) }
+        });
+        swap(&a, &b).unwrap();
+        assert_eq!(pair(&a, &b), both("alt", "neu"));
+        assert!(leftovers(&b).is_empty());
+        let _ = remove_tree(&root);
+    }
+
+    /// Reste, bei denen unklar ist, was wohin gehört, bleiben unangetastet.
+    #[test]
+    fn unclear_leftovers_are_not_touched() {
+        let (root, a, b) = two_dirs("unklar");
+        let tmp = sibling(&b, SWAP_TMP);
+        fs::create_dir_all(tmp.join("Contents")).unwrap();
+        fs::write(tmp.join("Contents/was"), "dritter").unwrap();
+        assert!(recover_swap(&b).is_err());
+        assert!(swap(&a, &b).is_err(), "kein Tausch über unklare Reste hinweg");
+        assert_eq!((what(&a), what(&b), what(&tmp)), (Some("neu".into()), Some("alt".into()), Some("dritter".into())));
+        // Zwischenname ohne Journal (älterer Updater) und kein Bundle: zurück an seinen Platz.
+        remove_tree(&b).unwrap();
+        recover_swap(&b).unwrap();
+        assert_eq!(what(&b).as_deref(), Some("dritter"));
+        // Journal ohne Zwischennamen: nur aufräumen.
+        fs::write(sibling(&b, SWAP_JOURNAL), "{}").unwrap();
+        recover_swap(&b).unwrap();
+        assert!(leftovers(&b).is_empty());
+        let _ = remove_tree(&root);
     }
 }

@@ -314,20 +314,16 @@ no deep links (`register_url_scheme` returns an error that says so):
 </array>
 ```
 
-`velt bundle` does not write this yet. Add it to the finished bundle and sign again:
-
-```sh
-plutil -insert CFBundleURLTypes -json \
-  '[{"CFBundleURLName":"com.example.notes","CFBundleURLSchemes":["notes"]}]' \
-  dist/Notes.app/Contents/Info.plist
-codesign --force --sign - dist/Notes.app   # or your Developer ID, then notarize
-```
+`velt bundle --url-scheme notes` writes exactly this before it signs the app; `CFBundleURLName`
+is the app id from `--id`.
 
 Launch Services ignores apps in temporary folders; install the app (`velt install`) or start it
 once from its final place.
 
-**Windows** — per user, no admin rights (`register_url_scheme` writes exactly this; a
-machine-wide installer uses `HKEY_LOCAL_MACHINE\Software\Classes` instead):
+**Windows** — per user, no admin rights. `register_url_scheme` writes exactly this, and so does
+the installer from `velt bundle --url-scheme notes` (under `HKEY_LOCAL_MACHINE\Software\Classes`
+when someone installs it for all users). The portable `.zip` has no installer: there the app's
+own `register_url_scheme` call at startup registers the scheme.
 
 ```text
 HKEY_CURRENT_USER\Software\Classes\notes
@@ -356,7 +352,8 @@ and makes it the default with `xdg-mime default <app-id>-url-notes.desktop x-sch
 (or, without xdg-utils, the line `x-scheme-handler/notes=<app-id>-url-notes.desktop;` under
 `[Default Applications]` in `~/.config/mimeapps.list`), then runs `update-desktop-database`.
 Packages (deb, rpm, AppImage) put `MimeType` and `%u` into the app's own `.desktop` file instead;
-in Flatpak and Snap the scheme belongs in the manifest and `register_url_scheme` returns an error.
+`velt bundle --url-scheme notes` does that in its `.deb`, `.tar.gz` and AppImage. In Flatpak and
+Snap the scheme belongs in the manifest and `register_url_scheme` returns an error.
 
 ## Global shortcuts
 
@@ -432,7 +429,7 @@ this launch came from it.
 | Tray | menu bar | notification area | StatusNotifierItem; GNOME needs the AppIndicator extension |
 | Notifications | needs an app bundle (fallback without) | yes | yes |
 | Single instance | yes | yes | yes |
-| Deep links | needs an app bundle with `CFBundleURLTypes` | yes | yes; Flatpak/Snap via manifest |
+| Deep links | needs an app bundle with `CFBundleURLTypes` (`velt bundle --url-scheme`) | yes | yes; Flatpak/Snap via manifest |
 | Global shortcuts | yes | yes | X11 only |
 | Launch at login | yes | yes | yes; not in Flatpak/Snap |
 

@@ -4000,9 +4000,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "velt-build"
+version = "0.1.0"
+
+[[package]]
 name = "velt-cli"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
+ "flate2",
  "png",
  "serde_json",
  "velt-core",
