@@ -4,10 +4,15 @@
 !docs/**/*.png
 # Bild-Goldens von velt::testing (`*.actual.png`/`*.diff.png` ignoriert die .gitignore daneben)
 !**/tests/snapshots/*.png
+# Marke und ihre Kopien für die Website (erzeugt von brand/source/build.mjs)
+!brand/**/*.png
+!website/assets/brand/*.png
 .DS_Store
 
 # Arbeitsordner des Logo-Werkzeugs
 .auro-logo/
 .auro-logo-fast/
+# Werkzeuge für brand/source (npm ci beim ersten Bau)
+/brand/source/node_modules/
 # Arbeitskopien der Sub-Agents
 .claude/worktrees/

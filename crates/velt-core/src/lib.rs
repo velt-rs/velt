@@ -3,6 +3,11 @@
 //! Das Fundament von Velt – bewusst ohne eine einzige Dependency:
 //! Geometrie, OKLCH-Farben, reaktive Signals, Feder-Physik und das Wecken des UI-Threads.
 
+#![doc(
+    html_logo_url = "https://velt.edgarkessler.de/assets/brand/mark.svg",
+    html_favicon_url = "https://velt.edgarkessler.de/favicon.svg"
+)]
+
 pub mod clock;
 pub mod color;
 pub mod devtools;

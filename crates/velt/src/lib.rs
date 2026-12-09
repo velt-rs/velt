@@ -115,6 +115,11 @@
 //!   (index: <https://velt.edgarkessler.de/llms.txt>).
 //! - Projects created with `velt new` contain an `AGENTS.md` with the most important rules.
 
+#![doc(
+    html_logo_url = "https://velt.edgarkessler.de/assets/brand/mark.svg",
+    html_favicon_url = "https://velt.edgarkessler.de/favicon.svg"
+)]
+
 pub use velt_core as core;
 /// Per-OS user folders (config, data, state, cache) and crash-safe `write_atomic`.
 pub use velt_core::paths;

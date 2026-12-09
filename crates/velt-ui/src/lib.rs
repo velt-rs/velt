@@ -8,6 +8,11 @@
 //! - Hover/Press/Fokus-Varianten, Scroll mit Momentum & Gummiband, Textfelder
 //! - Widget-Kit + Design-Tokens (OKLCH) + Inspector (⌘⇧I)
 
+#![doc(
+    html_logo_url = "https://velt.edgarkessler.de/assets/brand/mark.svg",
+    html_favicon_url = "https://velt.edgarkessler.de/favicon.svg"
+)]
+
 pub mod a11y;
 pub mod charts;
 /// Zwischenablage (Text) – `clipboard::get()` / `clipboard::set(..)`.

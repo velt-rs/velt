@@ -51,6 +51,11 @@
 //!
 //! Veröffentlicht wird über das Manifest- & Patch-Format in [`manifest`].
 
+#![doc(
+    html_logo_url = "https://velt.edgarkessler.de/assets/brand/mark.svg",
+    html_favicon_url = "https://velt.edgarkessler.de/favicon.svg"
+)]
+
 mod bundle;
 mod error;
 mod health;

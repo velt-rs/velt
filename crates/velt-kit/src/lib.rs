@@ -32,6 +32,11 @@
 //!     .child(toaster()) // einmal an der Wurzel
 //! ```
 
+#![doc(
+    html_logo_url = "https://velt.edgarkessler.de/assets/brand/mark.svg",
+    html_favicon_url = "https://velt.edgarkessler.de/favicon.svg"
+)]
+
 use std::cell::Cell;
 use std::rc::Rc;
 use velt_core::{Color, Point, Rect};

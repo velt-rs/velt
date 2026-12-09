@@ -7,6 +7,11 @@
 //! - **Dual-Kawase Backdrop-Blur** für Glas-Flächen.
 //! - **Headless Capture** für Screenshots & visuelle Regressionstests.
 
+#![doc(
+    html_logo_url = "https://velt.edgarkessler.de/assets/brand/mark.svg",
+    html_favicon_url = "https://velt.edgarkessler.de/favicon.svg"
+)]
+
 mod atlas;
 mod offscreen;
 mod renderer;
