@@ -1,0 +1,58 @@
+# CI für {{name}}: bauen, testen und die App headless rendern – auf Ubuntu ohne GPU und ohne
+# Bildschirm, mit Mesa-Software-Rendering (lavapipe). Die Screenshots liegen danach als Artefakt
+# „screenshots“ am Lauf.
+#
+# UI-Prüfungen per Script: Exit-Code 0 = bestanden, 1 = Prüfung fehlgeschlagen, 2 = Script-Fehler.
+#   cargo run -- --screenshot shots/flow.png --script "click-id <test-id>; wait 10; assert-text <Text>"
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Build, Test & Screenshot (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+
+      # Fenster/Tastatur/Screenreader zum Bauen, Mesa zum Rendern ohne GPU, Schriften für Text und
+      # Emoji (für Chinesisch/Japanisch/Koreanisch zusätzlich fonts-noto-cjk).
+      - name: Systempakete
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libdbus-1-dev \
+            mesa-vulkan-drivers libvulkan1 libegl1 libegl-mesa0 libgl1-mesa-dri \
+            fonts-inter fonts-noto-core fonts-noto-color-emoji fonts-dejavu-core
+
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test
+
+      - name: Headless-Screenshots (Software-Rendering)
+        env:
+          VELT_GPU: software
+        run: |
+          mkdir -p shots
+          cargo run -- --screenshot shots/{{name}}-dark.png --script "theme dark; wait 30"
+          cargo run -- --screenshot shots/{{name}}-light.png --script "theme light; wait 30"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots/
+          if-no-files-found: warn

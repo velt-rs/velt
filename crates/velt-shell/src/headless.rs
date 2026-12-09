@@ -507,11 +507,13 @@ pub(crate) fn run(mut view: View, o: Options) {
     };
 
     let t0 = Instant::now();
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("GPU");
-    let (device, queue) =
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("Device");
-    let mut renderer = Renderer::new(&device, &queue, wgpu::TextureFormat::Bgra8Unorm);
+    // Ohne Fenster: echte GPU, sonst Software-Rendering (Mesa lavapipe/llvmpipe) – siehe velt_render::offscreen_gpu.
+    let gpu = pollster::block_on(velt_render::offscreen_gpu()).unwrap_or_else(|e| crate::fatal(&e));
+    if gpu.is_software() {
+        eprintln!("velt headless: GPU {}", gpu.describe());
+    }
+    let (device, target_format) = (gpu.device.clone(), gpu.format);
+    let mut renderer = Renderer::new(&device, &gpu.queue, target_format);
     let mut ui = Ui::new(TextSystem::new());
     ui.fixed_dt = Some(1.0 / 120.0);
     ui.inspector = o.inspector;
@@ -535,7 +537,7 @@ pub(crate) fn run(mut view: View, o: Options) {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Bgra8Unorm,
+            format: target_format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
             texture_binding_view_dimension: None,
