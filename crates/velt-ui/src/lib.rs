@@ -12,6 +12,7 @@ pub mod charts;
 /// Zwischenablage (Text) – `clipboard::get()` / `clipboard::set(..)`.
 pub mod clipboard;
 mod component;
+pub mod devtools;
 mod element;
 pub mod form;
 pub mod i18n;

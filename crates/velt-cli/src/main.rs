@@ -9,6 +9,8 @@
 //! - `velt release [Optionen]`    Signiertes Update-Verzeichnis (`manifest.json`, `.sig`, `bsdiff`-Patches) bauen
 //! - `velt doctor [--json]`       Prüft Rust, C-Toolchain, Systembibliotheken, GPU & Umgebung
 //! - `velt self-update`           Neueste CLI auf demselben Weg holen, auf dem sie kam
+//! - `velt devtools <befehl>`     Laufende App sehen & steuern (tree, screenshot, click, logs …)
+//! - `velt mcp`                   MCP-Server für KI-Agents (stdio)
 
 use std::collections::HashMap;
 use std::env;
@@ -25,11 +27,13 @@ use velt_update::{
     rfc3339, scan_bundle, sha256_hex,
 };
 
+mod devtools_cli;
 mod docs;
 mod doctor;
 mod extras;
 #[cfg(test)]
 mod extras_walk;
+mod mcp;
 mod new;
 mod plugin;
 mod registry;
@@ -63,6 +67,8 @@ fn main() -> ExitCode {
         "release" => cmd_release(&args[1..]),
         "doctor" => doctor::cmd_doctor(&args[1..]),
         "self-update" => selfupdate::cmd_self_update(&args[1..]),
+        "devtools" => return devtools_cli::run(&args[1..]),
+        "mcp" => return mcp::run(&args[1..]),
         other => Err(format!("Unbekannter Befehl '{other}'. Hilfe mit `velt --help`.")),
     };
     match res {
@@ -104,7 +110,10 @@ BEFEHLE:
                                         Signiertes Delta-Release (bsdiff + Ed25519) bauen
   velt doctor [--json]                  Prüft Rust, C-Toolchain, Bibliotheken, GPU & Umgebung
                                         (Exit-Code ≠ 0, wenn etwas das Bauen/Starten blockiert)
-  velt self-update [--check]            velt auf die neueste Version bringen"#
+  velt self-update [--check]            velt auf die neueste Version bringen
+  velt devtools <befehl>                Laufende App sehen & steuern: tree, screenshot, click, type,
+                                        logs … (Details: `velt devtools --help`)
+  velt mcp                              MCP-Server für KI-Agents (bauen, starten, sehen, klicken)"#
     );
 }
 
@@ -138,6 +147,8 @@ Prüfen: spctl -a -vv "dist/<Titel>.app""#,
         "docs" => docs::print_help(),
         "new" => new::print_help(),
         "self-update" => selfupdate::print_help(),
+        "devtools" => devtools_cli::print_help(),
+        "mcp" => mcp::print_help(),
         _ => print_help(),
     }
 }

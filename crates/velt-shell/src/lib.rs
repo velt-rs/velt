@@ -32,6 +32,8 @@ use winit::window::{CursorIcon, Window, WindowId};
 #[cfg(feature = "a11y")]
 mod a11y;
 pub mod cloud;
+mod devtools;
+mod devtools_exec;
 mod headless;
 mod locale;
 #[cfg(target_os = "macos")]
@@ -51,6 +53,8 @@ pub use updater::{
 #[derive(Debug, Clone, Copy)]
 enum UserEvent {
     Wake,
+    /// Devtools-Anfrage wartet (wird in `about_to_wait` ausgeführt).
+    Devtools,
 }
 
 static PROXY: OnceLock<Mutex<Option<EventLoopProxy<UserEvent>>>> = OnceLock::new();
@@ -196,13 +200,13 @@ impl App {
         if let Some(t) = self.theme {
             velt_ui::set_theme_instant(t);
         }
-        let headless_opts = if self.cli_flags { headless::Options::from_args() } else { None };
+        let headless_opts = if self.cli_flags { headless::Options::from_args() } else { headless::Options::from_env() };
         // Sprache: fest (App::locale / --locale) oder vom System – letzteres fragt das OS
         // (macOS ~15 ms beim ersten Zugriff), darum im Fenster-Modus parallel zum Start.
         let fixed_locale = headless_opts.as_ref().and_then(|o| o.locale.clone()).or(self.locale);
         if let Some(opts) = headless_opts {
             velt_ui::i18n::set_locale(&fixed_locale.unwrap_or_else(locale::system_locale));
-            headless::run(self.view, opts);
+            headless::run(self.view, opts, &self.title, self.size);
             return;
         }
         let locale_probe: Option<JoinHandle<String>> = match fixed_locale {
@@ -253,6 +257,7 @@ impl App {
         if let Ok(mut g) = slot.lock() {
             *g = Some(proxy);
         }
+        devtools::start_windowed(&self.title);
         // Hot-Patching (`velt dev`) nur in Debug-Builds – ausgelieferte Apps lassen sich so nicht umbiegen.
         if cfg!(debug_assertions)
             && let Ok(patch_file) = std::env::var("VELT_HOT_PATCH")
@@ -329,6 +334,7 @@ impl App {
             runner.attach_window(window, t_mark);
         }
         event_loop.run_app(&mut runner).expect("Event-Loop lief nicht");
+        devtools::shutdown();
     }
 }
 
@@ -876,7 +882,10 @@ fn map_key(ev: &winit::event::KeyEvent, modifiers: Modifiers) -> KeyEvent {
 }
 
 impl ApplicationHandler<UserEvent> for Runner {
-    fn user_event(&mut self, _el: &ActiveEventLoop, _event: UserEvent) {
+    fn user_event(&mut self, _el: &ActiveEventLoop, event: UserEvent) {
+        if matches!(event, UserEvent::Devtools) {
+            return; // about_to_wait führt den Auftrag aus
+        }
         velt_core::mark_dirty();
         if let Some(w) = &self.window {
             w.request_redraw();
@@ -1070,6 +1079,7 @@ impl ApplicationHandler<UserEvent> for Runner {
         if self.last_live_resize {
             self.sync_live_resize();
         }
+        let devtools_wake = devtools::pump_windowed(self, el);
         let (Some(ui), Some(window)) = (&mut self.ui, &self.window) else { return };
         for a in ui.take_actions() {
             match a {
@@ -1122,7 +1132,7 @@ impl ApplicationHandler<UserEvent> for Runner {
             velt_ui::request_frame();
         }
         let now = Instant::now();
-        let wake = ui.next_wakeup();
+        let wake = [ui.next_wakeup(), devtools_wake].into_iter().flatten().min();
         if ui.needs_frame() || wake.is_some_and(|t| t <= now) {
             window.request_redraw();
             el.set_control_flow(ControlFlow::Wait);

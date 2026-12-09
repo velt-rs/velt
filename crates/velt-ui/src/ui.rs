@@ -23,6 +23,9 @@ use crate::state::StateStore;
 use crate::style::{Cursor, TextProps};
 use crate::theme::{self, Theme};
 
+#[path = "devtools/ui_impl.rs"]
+mod devtools_impl;
+
 const ROOT_ID: u64 = 0x5645_4c54; // "VELT"
 const OVERLAY_ID: u64 = 0x494e_5350; // "INSP"
 
@@ -162,7 +165,9 @@ fn install_panic_hook() {
             {
                 *g = Some(format!("{}:{}", loc.file(), loc.line()));
             }
-            prev(info);
+            if devtools_impl::on_panic(info) {
+                prev(info);
+            }
         }));
     });
 }
@@ -171,7 +176,11 @@ fn install_panic_hook() {
 /// zu beenden, erscheint unten ein Fehlerhinweis und das Fenster bleibt bedienbar.
 /// Wirkt mit `panic = "unwind"` (Velt-Standard); mit `panic = "abort"` beendet Rust sofort.
 pub(crate) fn guard<R>(what: &str, f: impl FnOnce() -> R) -> Option<R> {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+    let target = crate::devtools::take_target(what);
+    crate::devtools::enter_guard();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    crate::devtools::leave_guard();
+    match result {
         Ok(r) => Some(r),
         Err(payload) => {
             let msg = payload
@@ -180,11 +189,11 @@ pub(crate) fn guard<R>(what: &str, f: impl FnOnce() -> R) -> Option<R> {
                 .or_else(|| payload.downcast_ref::<String>().cloned())
                 .unwrap_or_else(|| "unbekannter Fehler".into());
             let at = LAST_PANIC_AT.lock().ok().and_then(|mut g| g.take());
-            let text = match at {
+            let text = match &at {
                 Some(at) => format!("{what}: {msg} ({at})"),
                 None => format!("{what}: {msg}"),
             };
-            report_error(&text);
+            devtools_impl::caught(what, msg, at, text, target);
             None
         }
     }
@@ -192,6 +201,7 @@ pub(crate) fn guard<R>(what: &str, f: impl FnOnce() -> R) -> Option<R> {
 
 /// Fehler melden: erscheint als Hinweis im Fenster und geht an den eigenen Fehler-Hook.
 pub fn report_error(msg: &str) {
+    crate::devtools::log::log(crate::devtools::Level::Error, "error", msg);
     ERRORS.with(|e| {
         let mut e = e.borrow_mut();
         e.push((msg.to_string(), Instant::now()));
@@ -444,6 +454,7 @@ impl Ui {
         };
         self.last_frame = Some(now);
         self.needs_paint = false;
+        devtools_impl::before_frame(self);
         WANT_FRAME.with(|w| w.set(false));
         if TOGGLE_INSPECTOR.with(|t| t.replace(false)) {
             self.inspector = !self.inspector;
@@ -777,6 +788,7 @@ impl Ui {
         self.stats.fps = self.stamps.len() as f32;
         self.stats.frame += 1;
         self.stats.idle = false;
+        crate::devtools::count_frame(rebuild, run_layout);
     }
 
     /// Von der Shell nach dem GPU-Submit gemeldet.
@@ -942,6 +954,7 @@ impl Ui {
         phase: DragPhase,
         clicks: u32,
     ) -> EventCx {
+        crate::devtools::note_target(region.id);
         EventCx {
             pos,
             local: Point::new(pos.x - region.rect.x, pos.y - region.rect.y),
@@ -1513,6 +1526,7 @@ impl Ui {
     /// Screenreader an/aus (von der Shell gemeldet). Solange aktiv, merkt sich der Painter
     /// das Bildschirm-Rechteck jedes Elements für den Semantik-Baum.
     pub fn set_a11y_active(&mut self, on: bool) {
+        let on = on || crate::devtools::capture();
         if on != self.a11y_active {
             self.a11y_active = on;
             self.needs_paint = true;
