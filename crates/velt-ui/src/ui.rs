@@ -483,6 +483,9 @@ impl Ui {
         self.store.frame += 1;
         let run_layout = rebuild || self.resized || virtual_scroll_anim || self.needs_layout;
         self.needs_layout = false;
+        if run_layout {
+            self.store.layout_frame = self.store.frame;
+        }
         let mut lcx = LayoutCx::new(&mut self.text, &mut self.store);
         if run_layout {
             if let Some(root) = &mut self.root {

@@ -537,7 +537,7 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
 }
 
 fn paint_scrollbar(cx: &mut PaintCx, id: u64, screen: Rect, opacity: f32, clip: Clip) {
-    let Some(st) = cx.store.peek(id).and_then(|e| e.scroll.as_ref()) else { return };
+    let Some(st) = cx.store.touch(id).and_then(|e| e.scroll.as_ref()) else { return };
     let a = st.bar.value();
     if a <= 0.01 || st.max <= 0.5 {
         return;
