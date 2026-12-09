@@ -6,6 +6,7 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use velt::prelude::*;
 
+mod controls_page;
 mod data_page;
 mod kit_page;
 
@@ -19,10 +20,11 @@ enum Page {
     Glass,
     Kit,
     Data,
+    Controls,
 }
 
 impl Page {
-    const ALL: [Page; 8] = [
+    const ALL: [Page; 9] = [
         Page::Overview,
         Page::Components,
         Page::Motion,
@@ -31,6 +33,7 @@ impl Page {
         Page::Glass,
         Page::Kit,
         Page::Data,
+        Page::Controls,
     ];
 
     fn title(self) -> String {
@@ -43,6 +46,7 @@ impl Page {
             Page::Glass => t!("nav.glass"),
             Page::Kit => t!("nav.kit"),
             Page::Data => t!("nav.data"),
+            Page::Controls => t!("nav.controls"),
         }
     }
 
@@ -56,6 +60,7 @@ impl Page {
             Page::Glass => t!("nav.glass_sub"),
             Page::Kit => t!("nav.kit_sub"),
             Page::Data => t!("nav.data_sub"),
+            Page::Controls => t!("nav.controls_sub"),
         }
     }
 
@@ -69,6 +74,7 @@ impl Page {
             Page::Glass => Icon::Sparkles,
             Page::Kit => Icon::Palette,
             Page::Data => Icon::Sliders,
+            Page::Controls => Icon::Command,
         }
     }
 
@@ -511,6 +517,7 @@ fn content(s: S, cx: &mut Cx) -> Element {
         Page::Typography => typography(),
         Page::Glass => glass_page(s),
         Page::Kit => kit_page::kit_page(),
+        Page::Controls => controls_page::controls_page(),
         Page::Lists | Page::Data => unreachable!(),
     };
     scroll()
@@ -1254,7 +1261,8 @@ fn command_dialog(s: S) -> Element {
                 4 => "⌘5",
                 5 => "⌘6",
                 6 => "⌘7",
-                _ => "⌘8",
+                7 => "⌘8",
+                _ => "⌘9",
             };
             list = list.child(menu_item(Some(p.icon()), &lbl, Some(sc)).on_click(move |_| {
                 s.page.set(p);
