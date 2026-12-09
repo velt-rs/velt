@@ -1,0 +1,338 @@
+# Layout and styling
+
+> Rows, columns, stacks and grids; sizing, spacing and alignment; colors, borders, shadows and typography — with builder methods or Tailwind classes via `.tw()`, including the complete class table.
+
+All sizes are in points (pt). Every method below exists on every `Element`, so containers,
+text and widgets are styled the same way.
+
+## Containers
+
+| Function | Lays out children | Notes |
+|---|---|---|
+| `col()` | top to bottom | default cross alignment: stretch |
+| `row()` | left to right | default cross alignment: center |
+| `stack()` | on top of each other (z-stack) | later children are drawn on top |
+| `grid(n)` | `n` equal columns, then wraps | `.col_span(k)` on a child spans `k` columns |
+| `scroll()` | top to bottom, scrolls vertically | needs a bounded height (`.grow(1.0)`, `.h(..)`) |
+| `virtual_list(count, row_h, \|i\| ..)` | only the visible rows | fixed row height, millions of rows |
+| `div()` | same as `col()` | |
+| `spacer()` | — | takes all free space along the parent's main axis |
+
+```rust
+use velt::prelude::*;
+
+let page = col()
+    .full()                       // fill the window
+    .child(row().h(48.0).px(16.0).child(heading("Inbox")).child(spacer()).child(button("New")))
+    .child(divider())
+    .child(
+        scroll().grow(1.0).w_full().child(
+            col().p(16.0).gap(8.0).children((1..=50).map(|i| text(format!("Message {i}")))),
+        ),
+    );
+# let _ = page;
+```
+
+The macros `vstack![a, b, c]`, `hstack![..]`, `zstack![..]` and `card_box![..]` are shorthands
+for `col()`, `row()`, `stack()` and `card()` with those children:
+
+```rust
+use velt::prelude::*;
+
+let el = vstack![heading("Title"), muted("Subtitle"), hstack![button("Cancel"), button_primary("OK")].gap(8.0)].gap(4.0);
+# let _ = el;
+```
+
+Children: `.child(el)` (also accepts `&str`, `String` and `Signal<T>` as text),
+`.children(iter)` (alias `.kids(iter)`), `.child_if(cond, || el)`, `.child_opt(Option<el>)`.
+Conditional building: `.when(cond, |e| e.bg(..))` and `.map(|e| ..)`.
+
+## Sizing
+
+| Method | Meaning |
+|---|---|
+| `.w(v)` / `.h(v)` / `.size(w, h)` / `.square(v)` | fixed size in pt |
+| `.w_full()` / `.h_full()` / `.full()` | fill the available space (along the parent's main axis it acts like `grow(1.0)`) |
+| `.w_pct(f)` / `.h_pct(f)` | fraction of the parent's content box — `0.5` is half (not `50`) |
+| `.width(Length)` / `.height(Length)` | `Length::Auto`, `Px(v)`, `Fill`, `Percent(f)` |
+| `.min_w(v)` `.max_w(v)` `.min_h(v)` `.max_h(v)` | clamp |
+| `.aspect(r)` | width / height ratio (`1.0` square, `16.0 / 9.0` video) |
+| `.grow(g)` / `.flex_1()` | share of free space along the parent's main axis |
+| `.hidden(true)` | not laid out, not drawn, keeps its slot (stable positions for siblings) |
+
+Without a size, an element is as big as its content. Text wraps at the available width.
+
+```rust
+use velt::prelude::*;
+
+let layout = row()
+    .full()
+    .child(col().w(240.0).h_full().bg(theme().sidebar))   // fixed sidebar
+    .child(col().grow(1.0).h_full().p(24.0).child(        // the rest
+        col().w_full().max_w(720.0).mx_auto().child(title("Centered column, max 720 pt")),
+    ));
+# let _ = layout;
+```
+
+## Spacing
+
+| Method | Meaning |
+|---|---|
+| `.p(v)` `.px(v)` `.py(v)` `.pt(v)` `.pr(v)` `.pb(v)` `.pl(v)` | padding (inside) |
+| `.padding(Edges::new(top, right, bottom, left))` | padding per side (`Edges::all`, `Edges::xy(x, y)`) |
+| `.m(v)` `.mx(v)` `.my(v)` `.mt(v)` `.mr(v)` `.mb(v)` `.ml(v)` | margin (outside) |
+| `.ml_auto()` `.mr_auto()` `.mt_auto()` `.mb_auto()` `.mx_auto()` | auto margins: push to the end / center |
+| `.gap(v)` | space between children (both axes in grids and wrapped rows) |
+| `.row_gap(v)` | space between wrapped lines / grid rows only |
+| `.safe_area()` / `.safe_area_top()` | add the OS safe area (title bar, notch) to the padding |
+
+## Alignment
+
+| Method | Meaning |
+|---|---|
+| `.items_start()` `.items_center()` `.items_end()` `.items_stretch()` | children on the cross axis (`.align(Align::..)`) |
+| `.justify_center()` `.justify_end()` `.justify_between()` `.justify_around()` `.justify_evenly()` | children on the main axis (`.justify(Justify::..)`, default `Start`) |
+| `.center()` | both axes centered |
+| `.self_align(Align::..)` | override for one child |
+
+`Align::Auto` (the default) means stretch in a column and center in a row.
+
+## Grid and wrapping
+
+```rust
+use velt::prelude::*;
+
+let gallery = grid(3).gap(12.0).children((0..9).map(|i| {
+    card().h(80.0).center().child(text(format!("Tile {i}"))).when(i == 0, |c| c.col_span(2))
+}));
+let tags = row().wrap().gap(6.0).row_gap(6.0).children(["rust", "gpu", "ui", "desktop"].map(badge_secondary));
+# let _ = (gallery, tags);
+```
+
+## Overlap and absolute positioning
+
+`stack()` puts children on top of each other. `.absolute()` takes a child out of the flow and
+positions it relative to its parent with `.top(v)`, `.right(v)`, `.bottom(v)`, `.left(v)`;
+`.inset(v)` sets all four.
+
+```rust
+use velt::prelude::*;
+
+let avatar_with_dot = stack()
+    .square(40.0)
+    .child(avatar("AL", 250.0, 40.0))
+    .child(div().absolute().right(0.0).bottom(0.0).square(10.0).rounded_full().bg(theme().success));
+# let _ = avatar_with_dot;
+```
+
+Menus, popovers and dialogs are not positioned with `absolute()` but with portals, which draw
+above everything: `portal(el)`, `anchored_portal(Placement::BottomStart, 6.0, el)`,
+`point_portal(Point::new(x, y), el)` and `viewport_portal(el)` (full window, modal).
+
+## Visual properties
+
+| Method | Meaning |
+|---|---|
+| `.bg(color)` | background (`Color` or `Background`) |
+| `.gradient(angle, from, to)` | linear gradient in OKLab (CSS angles: 90 = to the right, 180 = down) |
+| `.radius(r)` / `.radii(Corners::new(tl, tr, br, bl))` | circular corners |
+| `.squircle(r)` | continuous (Apple-style) corners — what the widgets use |
+| `.rounded_full()` | pill / circle |
+| `.border(w, color)` / `.border_t/_r/_b/_l(w, color)` / `.border_sides(w, color, sides::TOP \| sides::BOTTOM)` | borders (partial borders are drawn square) |
+| `.hairline(color)` | exactly one physical pixel, also on Retina (`HAIRLINE` as width does the same) |
+| `.ring(w, color)` | ring outside the border (focus, selection) |
+| `.shadow(Shadow::new(color, x, y, blur, spread))` / `.shadows(theme().shadow_md())` | up to two shadows |
+| `.opacity(o)` / `.scale(s)` / `.offset(x, y)` | transform-like, animatable |
+| `.glass(tint)` | frosted glass: blurs what is behind the element |
+| `.clip()` | clip children to the rounded bounds |
+| `.color(c)` | text color, inherited by all text inside |
+| `.cursor(Cursor::Pointer)` | mouse cursor over the element |
+
+## Typography
+
+Text properties are **inherited** like in CSS: set them on a container and every text inside
+uses them. Defaults: 14 pt, weight 400, system sans-serif, color inherited (root:
+`theme().foreground`).
+
+| Method | Meaning |
+|---|---|
+| `.font_size(pt)` | size |
+| `.text_xs()` `.text_sm()` `.text_base()` `.text_lg()` `.text_xl()` `.text_2xl()` `.text_3xl()` `.text_4xl()` | Tailwind sizes with matching line heights (12/16 … 36/40) |
+| `.light()` `.normal()` `.medium()` `.semibold()` `.bold()` `.heavy()` / `.weight(n)` | weight 300 … 800 |
+| `.mono()` `.serif()` `.rounded()` / `.family(FontFamily::..)` | font family (`.rounded()` is SF Pro Rounded, **not** corner radius) |
+| `.tabular()` | equal-width digits for counters and tables |
+| `.italic()` `.uppercase()` | style |
+| `.line_height(m)` | multiple of the font size |
+| `.tracking(em)` | letter spacing, e.g. `-0.02` for big headlines |
+| `.text_center()` `.text_right()` / `.text_align(TextAlign::..)` | alignment inside the text box |
+| `.nowrap()` / `.truncate()` | no wrapping / single line ending in "…" |
+
+Ready-made text styles: `display`, `title`, `heading`, `subheading`, `body`, `muted`,
+`caption`, `label`, `field_label`, `code_inline` (see the
+[Widgets catalog](crate::guide::widgets_catalog)).
+
+## Colors
+
+Use the theme's semantic tokens so light/dark mode and custom themes work automatically:
+
+```rust
+use velt::prelude::*;
+
+let t = theme();
+let el = col()
+    .bg(t.card)
+    .color(t.card_foreground)
+    .hairline(t.border)
+    .child(text("Danger zone").color(t.destructive))
+    .child(text("Hint").color(t.muted_foreground));
+# let _ = el;
+```
+
+Tokens (fields of `Theme`, shadcn names in snake_case): `background`, `foreground`, `card`,
+`card_foreground`, `popover`, `popover_foreground`, `primary`, `primary_foreground`,
+`secondary`, `secondary_foreground`, `muted`, `muted_foreground`, `accent`,
+`accent_foreground`, `destructive`, `destructive_foreground`, `border`, `input`, `ring`,
+`chart[0..5]`, `sidebar`, `sidebar_foreground`, `sidebar_primary`,
+`sidebar_primary_foreground`, `sidebar_accent`, `sidebar_accent_foreground`,
+`sidebar_border`, `sidebar_ring`, `success`, `success_foreground`, `warning`,
+`warning_foreground`, `info`, `info_foreground`, `shadow`, `overlay`, `glass`.
+
+Fixed colors: `Color::hex(0x7C5CFF)`, `Color::hexa(0x7C5CFF80)`, `Color::rgb(r, g, b)` and
+`Color::rgba(r, g, b, a)` (0.0–1.0), `Color::oklch(l, c, h)`, `Color::WHITE`/`BLACK`/
+`TRANSPARENT`, the Tailwind palette `palette("blue", 500)` (returns `Option<Color>`).
+Adjust with `.fade(f)` (multiply alpha), `.with_alpha(a)`, `.mix(other, t)`,
+`.lighten(x)`, `.darken(x)`.
+
+## Interaction styles
+
+| Method | Applies while |
+|---|---|
+| `.hover(\|v\| v.bg(..))` | the pointer is over the element |
+| `.active(\|v\| v.scale(0.97))` | the element is pressed |
+| `.focused(\|v\| v.ring(2.0, ..))` | it has keyboard focus |
+| `.group()` + `.group_hover(\|v\| ..)` on a descendant | the pointer is over the group |
+| `.disabled(true)` (+ `.disabled_style(\|v\| ..)`) | no clicks, no hover, half opacity by default |
+
+The closures map a `Visual` (background, border color, opacity, scale, offset, text color,
+shadows, ring) to the variant's look. Add `.transition(Spring::SNAPPY)` to animate between
+states; without it the change is instant.
+
+```rust
+use velt::prelude::*;
+
+let t = theme();
+let tile = col()
+    .p(12.0)
+    .squircle(10.0)
+    .bg(t.card)
+    .cursor(Cursor::Pointer)
+    .hover(move |v| v.bg(t.accent))
+    .active(|v| v.scale(0.98))
+    .transition(Spring::SNAPPY)
+    .on_click(|_| {})
+    .child(text("Hover me"));
+# let _ = tile;
+```
+
+## Tailwind classes: `.tw("…")`
+
+`.tw()` accepts a subset of Tailwind v4 with shadcn tokens. The string is parsed once per call
+site and cached, then applied like the equivalent builder calls — in order, so later classes
+and later builder calls win. Theme colors are resolved at build time and follow light/dark
+mode. **Unknown classes are ignored silently** — check this table when a class has no effect.
+
+```rust
+use velt::prelude::*;
+
+let el = row()
+    .tw("items-center justify-between gap-3 px-4 py-3 rounded-lg border bg-card shadow-sm hover:bg-accent transition")
+    .child(text("Settings").tw("text-sm font-medium"))
+    .child(badge_outline("New"));
+# let _ = el;
+```
+
+`.tw()` needs a `&'static str` (a literal). For classes built at runtime use
+`.tw_dyn(&format!(..))`.
+
+### Values
+
+- Spacing scale `N` = `N × 4` pt: `p-4` = 16 pt, `gap-2.5` = 10 pt; `px` = 1 pt;
+  arbitrary values `[18px]`, `[1.5rem]` (×16) or `[18]`.
+- Lengths (`w-`, `h-`, `size-`): spacing values, `auto`, `full`, `1/2`, `1/3`, `2/3`, `1/4`, `3/4`.
+- Colors (`bg-`, `text-`, `border-`, `ring-`): semantic tokens `background`, `foreground`,
+  `card`, `card-foreground`, `popover`, `popover-foreground`, `primary`, `primary-foreground`,
+  `secondary`, `secondary-foreground`, `muted`, `muted-foreground`, `accent`,
+  `accent-foreground`, `destructive`, `destructive-foreground`, `border`, `input`, `ring`,
+  `sidebar`, `sidebar-foreground`, `sidebar-primary`, `sidebar-accent`, `sidebar-border`,
+  `success`, `warning`, `info`, `chart-1` … `chart-5`; the palette `<name>-<shade>` with names
+  `slate gray zinc neutral stone taupe mauve mist olive red orange amber yellow lime green
+  emerald teal cyan sky blue indigo violet purple fuchsia pink rose` and shades `50 100 200 …
+  900 950`; `white`, `black`, `transparent`; arbitrary CSS colors `[#18181b]`,
+  `[oklch(0.7 0.1 250)]`. Any color takes an opacity suffix: `bg-primary/10`, `text-white/70`.
+
+### Variants
+
+`hover:`, `active:`, `focus:`, `focus-visible:` (same as `focus:`), `group-hover:` and
+`disabled:` prefix a class. Variants work for visual classes only: `bg-*`, `text-<color>`,
+`border-<color>`, `ring*`, `opacity-*`, `scale-*`, `translate-y-*`, `shadow-*`. There is no
+`dark:` variant — semantic tokens switch automatically.
+
+### Complete class table
+
+| Class | Effect |
+|---|---|
+| `flex`, `flex-row` | direction row |
+| `flex-col` | direction column |
+| `grid` | grid direction (combine with `grid-cols-N`) |
+| `grid-cols-N` | N equal columns |
+| `col-span-N` | span N grid columns |
+| `flex-wrap` | wrap children |
+| `flex-1`, `grow` | grow 1 |
+| `hidden` | hidden |
+| `items-start`, `items-center`, `items-end`, `items-stretch` | cross-axis alignment of children |
+| `self-start`, `self-center`, `self-end`, `self-stretch` | own cross-axis alignment |
+| `justify-start`, `justify-center`, `justify-end`, `justify-between`, `justify-around`, `justify-evenly` | main-axis distribution |
+| `absolute` | absolute positioning |
+| `inset-N`, `top-N`, `right-N`, `bottom-N`, `left-N` | offsets (spacing values) |
+| `overflow-hidden` | clip children |
+| `w-L`, `h-L`, `size-L` | width, height, both (lengths) |
+| `min-w-N`, `min-h-N`, `max-h-N` | limits (spacing values) |
+| `max-w-N`, `max-w-xs` … `max-w-6xl`, `max-w-full` | max width; `xs` 320, `sm` 384, `md` 448, `lg` 512, `xl` 576, `2xl` 672, `3xl` 768, `4xl` 896, `5xl` 1024, `6xl` 1152 |
+| `aspect-square`, `aspect-video` | aspect ratio 1 or 16/9 |
+| `p-N`, `px-N`, `py-N`, `pt-N`, `pr-N`, `pb-N`, `pl-N` | padding |
+| `m-N`, `mx-N`, `my-N`, `mt-N`, `mr-N`, `mb-N`, `ml-N` | margin |
+| `m-auto`, `mx-auto`, `my-auto`, `mt-auto`, `mr-auto`, `mb-auto`, `ml-auto` | auto margins |
+| `gap-N` | gap |
+| `gap-y-N` | gap between rows only |
+| `bg-C` | background color |
+| `text-C` | text color |
+| `text-[Npx]` | font size N pt |
+| `border` | hairline border (theme `border` color unless a border color was set before) |
+| `border-0`, `border-2` | border width 0 / 2 pt |
+| `border-t`, `border-r`, `border-b`, `border-l` | hairline on one side |
+| `border-C` | border color (also turns on a 1 pt border if there was none) |
+| `ring`, `ring-1`, `ring-2`, `ring-3`, `ring-[3px]`, `ring-0` | ring width (color: theme `ring` at 50 %) |
+| `ring-C` | ring color (2 pt if no width was set) |
+| `rounded-none`, `rounded-sm`, `rounded`, `rounded-md`, `rounded-lg`, `rounded-xl` | radius from the theme (`radius_sm/md/lg/xl`) |
+| `rounded-2xl`, `rounded-3xl`, `rounded-full`, `rounded-N` | 16 pt, 24 pt, pill, spacing value |
+| `shadow-none`, `shadow-2xs`, `shadow-xs`, `shadow`, `shadow-sm`, `shadow-md`, `shadow-lg`, `shadow-xl`, `shadow-2xl` | theme shadows |
+| `opacity-N` | opacity N % |
+| `scale-N` | scale N % (`scale-95`) |
+| `translate-y-N`, `-translate-y-N` | vertical offset |
+| `transition`, `transition-all`, `transition-colors` | animate changes with `Spring::SNAPPY` |
+| `animate-pulse`, `animate-spin` | pulsing opacity / rotation (icons, canvas) |
+| `cursor-pointer`, `cursor-default`, `cursor-text`, `cursor-not-allowed` | mouse cursor |
+| `group` | hover group for `group-hover:` |
+| `text-xs`, `text-sm`, `text-base`, `text-lg`, `text-xl`, `text-2xl`, `text-3xl`, `text-4xl` | font size + line height |
+| `font-light`, `font-normal`, `font-medium`, `font-semibold`, `font-bold`, `font-extrabold` | weight 300–800 |
+| `font-sans`, `font-serif`, `font-mono` | family |
+| `tracking-tighter`, `tracking-tight`, `tracking-normal`, `tracking-wide`, `tracking-wider`, `tracking-widest` | letter spacing −0.04 … 0.08 em |
+| `leading-none`, `leading-tight`, `leading-snug`, `leading-normal`, `leading-relaxed` | line height 1.0 … 1.625 |
+| `text-left`, `text-center`, `text-right` | text alignment |
+| `whitespace-nowrap`, `truncate` | no wrap / ellipsis |
+| `tabular-nums`, `italic`, `uppercase`, `lowercase`, `capitalize` | text style |
+
+Common Tailwind classes that do **not** exist (they are ignored): `inline-flex` (use `flex`),
+`space-x-*`/`space-y-*` (use `gap-*`), `gap-x-*`, `border-4` and other widths, `rounded-t-*`,
+`w-screen`, `h-screen`, `font-black`, `translate-x-*`, negative margins, `dark:`, `sm:`/`md:`
+breakpoints (read `cx.viewport()` in the view instead).

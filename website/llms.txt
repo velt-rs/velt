@@ -1,0 +1,36 @@
+# Velt
+
+> Velt is a GPU-native desktop UI framework in pure Rust for macOS, Windows and Linux: declarative views built from signals, shadcn/ui components and Tailwind classes, spring animations, a headless test runner (screenshots, scripted clicks, UI-tree dumps) and signed delta updates.
+
+- Start a project with `cargo install velt-cli && velt new my-app && cd my-app && velt dev`, or add the library with `cargo add velt`.
+- Everything an app needs is in `use velt::prelude::*;`. The UI is a function of signals: handlers change a `Signal`, Velt rebuilds the view.
+- Every app binary can test itself without a window: `--screenshot shot.png`, `--script "click-id save; assert-text Saved"`, `--dump-tree`.
+- Offline docs that match the installed CLI: `velt docs`, `velt docs --search "<terms>"`, `velt docs --llms`.
+
+## Guide
+
+- [Quickstart](https://docs.rs/velt/latest/velt/guide/quickstart/index.html): Install the `velt` CLI, create a project, run it with live reload and check it headless with a screenshot — in five minutes.
+- [Mental model](https://docs.rs/velt/latest/velt/guide/mental_model/index.html): One view function builds the whole UI from your state; Velt lays it out, paints it into one GPU scene, and repeats that work only when something actually changed.
+- [Layout and styling](https://docs.rs/velt/latest/velt/guide/layout_and_styling/index.html): Rows, columns, stacks and grids; sizing, spacing and alignment; colors, borders, shadows and typography — with builder methods or Tailwind classes via `.tw()`, including the complete class table.
+- [Components](https://docs.rs/velt/latest/velt/guide/components/index.html): A component is a plain function that returns an `Element`. Give it parameters for data, signals for two-way binding, closures for events, `use_state` for local state — and keys when it appears in a list.
+- [Widgets catalog](https://docs.rs/velt/latest/velt/guide/widgets_catalog/index.html): Every built-in widget and every kit component with a short example: text styles, buttons, inputs, selection controls, feedback, cards, overlays, menus, navigation, dates, charts, images and canvas.
+- [State and data](https://docs.rs/velt/latest/velt/guide/state_and_data/index.html): Signals hold state; derived values are computed in the view; side effects belong in handlers, timers and background threads that report back through a channel. Plus persistence, secrets, files and the clipboard.
+- [Routing, forms and i18n](https://docs.rs/velt/latest/velt/guide/routing_forms_i18n/index.html): Type-safe page navigation with back/forward history, validated forms with inline errors, and translations with placeholders, plurals and locale-aware number formats.
+- [Theming and motion](https://docs.rs/velt/latest/velt/guide/theming_and_motion/index.html): Themes are sets of shadcn design tokens in OKLCH; light/dark mode follows the OS and cross-fades smoothly. Every visual property can animate with springs: transitions, enter animations and layout (FLIP) animations.
+- [Text input and accessibility](https://docs.rs/velt/latest/velt/guide/text_input_and_accessibility/index.html): Text fields bound to signals, submit/change events, passwords and multi-line editing; keyboard focus, Tab order and global shortcuts; and the semantic tree that screen readers see.
+- [Testing and headless](https://docs.rs/velt/latest/velt/guide/testing_and_headless/index.html): Every Velt app binary can run without a window: render a screenshot, click through a script with assertions, and dump the UI tree as JSON. Exit codes make it a UI test runner for CI and for coding agents.
+- [The `velt` CLI](https://docs.rs/velt/latest/velt/guide/cli/index.html): One tool for the whole app lifecycle: create projects, run them with live hot-patching, add UI packages, read these docs offline, bundle and sign macOS apps, and publish signed delta updates.
+- [Packaging and updates](https://docs.rs/velt/latest/velt/guide/packaging_and_updates/index.html): Release builds, macOS `.app` bundles and disk images with Developer ID signing and notarization, and the built-in updater: Ed25519-signed delta updates with automatic rollback.
+- [Recipes](https://docs.rs/velt/latest/velt/guide/recipes/index.html): Copy-paste solutions for common app features: app shell, modal forms, tables, lists, settings, command palette, toasts, async loading, shortcuts, persistence and more. Every recipe compiles against this version of Velt.
+- [Troubleshooting](https://docs.rs/velt/latest/velt/guide/troubleshooting/index.html): The compiler errors you will meet with Velt and their fixes, runtime mistakes that compile but misbehave, and performance pitfalls.
+- [API index](https://docs.rs/velt/latest/velt/guide/api_index/index.html): Every item in `velt::prelude` with a one-line description, grouped by topic. Items marked *kit* need the default `kit` feature, *updater* the `updater` feature.
+
+## Reference
+
+- [API reference](https://docs.rs/velt/latest/velt/index.html): crate documentation on docs.rs
+- [Prelude](https://docs.rs/velt/latest/velt/prelude/index.html): every item available through `use velt::prelude::*;`
+
+## Optional
+
+- [Complete guide in one file](https://velt.edgarkessler.de/llms-full.txt): all chapters above as one Markdown document
+- [Source code](https://github.com/velt-rs/velt): repository with examples and the guide sources (`crates/velt/src/guide/`)

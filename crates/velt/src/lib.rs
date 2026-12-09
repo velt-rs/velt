@@ -1,23 +1,98 @@
 //! # Velt
 //!
-//! GPU-native Desktop-UI in reinem Rust – kein WebView, kein JavaScript, kein Electron.
-//! Eigener Renderer (SDF-Squircles, analytische Schatten, Milchglas), eigenes Layout,
-//! Feder-Animationen auf jeder Eigenschaft, 0 % CPU im Leerlauf.
+//! **GPU-native desktop UI in pure Rust.** No WebView, no JavaScript, no Electron: Velt ships its
+//! own renderer (SDF squircles, analytic shadows, frosted glass), its own flex/grid layout and
+//! spring animations on every property — and draws nothing while idle (0 % CPU).
 //!
-//! ```ignore
+//! - **One builder API.** `col()`, `row()`, `text()`, `button_primary()` … all return an
+//!   [`Element`](prelude::Element). Chain methods (`.p(16.0).gap(8.0)`) or Tailwind classes
+//!   (`.tw("p-4 gap-2 rounded-lg bg-card")`) to style it.
+//! - **Signals instead of callbacks soup.** [`Signal<T>`](prelude::Signal) is a 4-byte `Copy`
+//!   handle: move it into any click handler, change it, and the view is rebuilt in the next frame.
+//! - **shadcn/ui look out of the box.** 60+ widgets, the component kit (toasts, menus, combobox,
+//!   date picker, sheets …), design tokens in OKLCH and an animated light/dark mode.
+//! - **Made to be driven by AI agents.** Every Velt app can render itself headless, click through
+//!   a script with assertions and dump its UI tree as JSON — no test harness needed.
+//!
+//! ## Hello, Velt
+//!
+//! ```rust,no_run
 //! use velt::prelude::*;
 //!
 //! fn main() {
+//!     // App-wide state: create signals once, before the window opens.
 //!     let count = Signal::new(0);
+//!
 //!     App::new(move |_cx| {
-//!         col().p(32.0).gap(12.0)
-//!             .child(title(format!("Klicks: {}", count.get())))
-//!             .child(button_primary("+1").on_click(move |_| count.update(|n| *n += 1)))
+//!         // The view function runs again after every signal change.
+//!         col()
+//!             .full()
+//!             .center()
+//!             .gap(16.0)
+//!             .child(text(format!("Clicked {} times", count.get())).font_size(28.0).semibold())
+//!             .child(button_primary("Click me").test_id("inc").on_click(move |_| count.update(|n| *n += 1)))
 //!     })
-//!     .title("Zähler")
+//!     .title("Hello Velt")
+//!     .size(480.0, 320.0)
 //!     .run();
 //! }
 //! ```
+//!
+//! `cargo run` opens the window. The same binary also runs headless — this is how agents and CI
+//! check a UI without looking at the screen:
+//!
+//! ```text
+//! cargo run -- --screenshot shot.png --script "click-id inc; click-id inc; assert-text Clicked 2 times"
+//! ```
+//!
+//! ## The guide
+//!
+//! The [`guide`] is part of this crate, and every code sample in it is compiled as a doctest.
+//!
+//! | Chapter | What you learn |
+//! |---|---|
+//! | [Quickstart](guide::quickstart) | Install, create a project, run, screenshot |
+//! | [Mental model](guide::mental_model) | View function → element tree → layout → GPU scene; what triggers rebuilds |
+//! | [Layout and styling](guide::layout_and_styling) | Stacks, sizing, spacing, the full `.tw()` table |
+//! | [Components](guide::components) | Own components, `use_state`, keys, `memo` |
+//! | [Widgets catalog](guide::widgets_catalog) | Every built-in widget and kit component |
+//! | [State and data](guide::state_and_data) | Signals, derived values, background work, timers |
+//! | [Routing, forms, i18n](guide::routing_forms_i18n) | `Router`, `use_form`, translations |
+//! | [Theming and motion](guide::theming_and_motion) | Themes, dark mode, springs, enter animations |
+//! | [Text input and accessibility](guide::text_input_and_accessibility) | Inputs, focus, keys, screen readers |
+//! | [Testing and headless](guide::testing_and_headless) | Script language, screenshots, `--dump-tree`, CI |
+//! | [CLI](guide::cli) | Every `velt` command and flag |
+//! | [Packaging and updates](guide::packaging_and_updates) | `.app`/`.dmg`, signing, delta updates |
+//! | [Recipes](guide::recipes) | 20+ copy-paste solutions |
+//! | [Troubleshooting](guide::troubleshooting) | Compiler errors, runtime mistakes, performance |
+//! | [API index](guide::api_index) | Every prelude item in one line |
+//!
+//! ## Crate features
+//!
+//! | Feature | Default | Adds |
+//! |---|---|---|
+//! | `a11y` | yes | Screen reader support (AccessKit) |
+//! | `kit` | yes | The component kit (`velt::kit`): toasts, menus, combobox, calendar, sheets … |
+//! | `cloud` | no | `cloud::http_get`, `cloud::http_post_json`, JSON prefs (`cloud::pref_get_str` …) |
+//! | `updater` | no | Signed Ed25519 + bsdiff delta updater (`App::updater`, `update_status()` …) |
+//! | `secrets` | no | API keys and tokens in the OS keychain (`velt::secrets`) |
+//! | `full` | no | `cloud` + `updater` + `secrets` |
+//!
+//! ## Crate map
+//!
+//! `use velt::prelude::*;` is all an app needs. The building blocks are re-exported for advanced use:
+//! [`core`] (signals, springs, colors, geometry), [`ui`] (elements, layout,
+//! widgets, theme, router, forms, i18n), `kit` (extra components, feature `kit`),
+//! [`render`] (wgpu renderer), [`text_engine`] (text shaping) and
+//! `update` (delta updates, feature `updater`).
+//!
+//! ## For AI coding agents
+//!
+//! - `velt docs` prints this guide in the terminal; `velt docs --search "<words>"` finds the right
+//!   section, `velt docs --llms` prints everything at once.
+//! - The whole guide as one plain-text file: <https://velt.edgarkessler.de/llms-full.txt>
+//!   (index: <https://velt.edgarkessler.de/llms.txt>).
+//! - Projects created with `velt new` contain an `AGENTS.md` with the most important rules.
 
 pub use velt_core as core;
 #[cfg(feature = "kit")]
@@ -36,6 +111,13 @@ pub use velt_ui as ui;
 #[cfg(feature = "updater")]
 pub use velt_update as update;
 
+pub mod guide;
+
+/// Everything a Velt app needs: `use velt::prelude::*;`
+///
+/// Contains the element builders, all widgets (and the kit with the default `kit` feature),
+/// signals, hooks, theme functions, router, forms and i18n. One-line descriptions of every
+/// item: [`guide::api_index`].
 pub mod prelude {
     pub use velt_core::{Color, Corners, Edges, Point, Rect, Signal, Size, Spring};
     pub use velt_shell::{App, cloud, os, wake_ui};
@@ -74,4 +156,51 @@ pub mod prelude {
         tag_input, toast, toast_error, toast_info, toast_loading, toast_success, toast_warning, toaster, toggle_group,
         toggle_group_icons, toggle_group_multi, tree_view, update_toast,
     };
+}
+
+// Hilfsmakros für die Guide-Doctests: Beispiele, die ein optionales Feature brauchen, werden nur
+// mit diesem Feature übersetzt (`cargo test --all-features`) und sind sonst leer. In der
+// gerenderten Doku stehen die Aufrufe auf versteckten `# `-Zeilen, `scripts/build-llms.sh`
+// entfernt sie für llms-full.txt und `velt docs`.
+
+#[doc(hidden)]
+#[macro_export]
+#[cfg(feature = "cloud")]
+macro_rules! __doc_cloud {
+    ($($t:tt)*) => { $($t)* };
+}
+
+#[doc(hidden)]
+#[macro_export]
+#[cfg(not(feature = "cloud"))]
+macro_rules! __doc_cloud {
+    ($($t:tt)*) => {};
+}
+
+#[doc(hidden)]
+#[macro_export]
+#[cfg(feature = "updater")]
+macro_rules! __doc_updater {
+    ($($t:tt)*) => { $($t)* };
+}
+
+#[doc(hidden)]
+#[macro_export]
+#[cfg(not(feature = "updater"))]
+macro_rules! __doc_updater {
+    ($($t:tt)*) => {};
+}
+
+#[doc(hidden)]
+#[macro_export]
+#[cfg(feature = "secrets")]
+macro_rules! __doc_secrets {
+    ($($t:tt)*) => { $($t)* };
+}
+
+#[doc(hidden)]
+#[macro_export]
+#[cfg(not(feature = "secrets"))]
+macro_rules! __doc_secrets {
+    ($($t:tt)*) => {};
 }

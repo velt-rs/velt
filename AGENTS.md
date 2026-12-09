@@ -1,0 +1,121 @@
+# AGENTS.md — working on Velt itself
+
+This file is for coding agents (and humans) changing the Velt framework in this repository.
+Building an *app* with Velt? Read the guide instead: `velt docs`, `crates/velt/src/guide/`, or
+<https://docs.rs/velt/latest/velt/guide/index.html>. New projects get their own app-level
+`AGENTS.md` from `velt new`.
+
+Velt is a GPU-native desktop UI framework in pure Rust: a view function builds an `Element`
+tree from signals; Velt lays it out, paints it into one GPU scene (wgpu) and rebuilds only when
+state changed. It ships shadcn/ui-style widgets, a Tailwind class parser, springs, a headless
+test runner and a signed delta updater. Background and design decisions: `ARCHITECTURE.md`
+(German).
+
+## Repository map
+
+| Path | What lives there |
+|---|---|
+| `crates/velt-core` | no dependencies: `Signal` (`signal.rs`), geometry (`geom.rs`), OKLCH `Color` (`color.rs`), `Spring` (`motion.rs`), hot-patch registry for `velt dev` (`hot.rs`) |
+| `crates/velt-text` | text shaping and layout cache on cosmic-text, `FontFamily`, `TextAlign` |
+| `crates/velt-render` | wgpu renderer: scene (`scene.rs`), pipelines (`renderer.rs`), glyph atlas, WGSL shaders in `shaders/` |
+| `crates/velt-ui` | the UI runtime: `element.rs` (builder API), `layout.rs`, `paint.rs`, `ui.rs` (frame loop, input, focus, hit-testing, tree dump), `component.rs` (hooks, memo), `widgets.rs` (core widgets), `theme.rs`, `tw.rs` (Tailwind parser), `style.rs`, `overlay.rs` (portals), `charts.rs`, `form.rs`, `router.rs`, `i18n.rs`, `a11y.rs`, `inspector.rs` |
+| `crates/velt-kit` | component kit (feature `kit`, on by default): toasts, menus, pickers (combobox, date), overlays (sheet, drawer, hover card), navigation, inputs, glyphs, `Date` |
+| `crates/velt-shell` | platform layer: `App` + winit event loop (`lib.rs`), headless runner and script language (`headless.rs`), macOS specifics, AccessKit bridge, `cloud`, `os`, `secrets`, in-app updater (`updater.rs`) |
+| `crates/velt-update` | update library: manifest, Ed25519 keys, bsdiff patches, atomic bundle swap, rollback guard |
+| `crates/velt` | facade crate: re-exports, `prelude`, crate docs (`lib.rs`) and the **guide** (`src/guide/*.md`) |
+| `crates/velt-cli` | the `velt` binary: `main.rs` (new, dev, bundle, install, keygen, release, doctor), `registry.rs` (add, list, search, installable component sources, app `AGENTS.md`), `plugin.rs` (plugin template), `docs.rs` (`velt docs`), `guide/` (generated copy of the guide), `templates/project-extras/` (files for new projects) |
+| `examples/hello` | minimal app used by CI click tests |
+| `examples/showcase` | every component on pages (`--page overview|components|motion|lists|typography|glass|kit`) |
+| `examples/good-harness`, `examples/bench-app`, `examples/bench` | larger demo app and benchmarks (not published) |
+| `website/` | static website, `llms.txt`, `llms-full.txt` (generated) |
+| `scripts/build-llms.sh` | regenerates `velt-cli/guide/` and the llms files from the guide |
+
+Dependencies point downwards only: `velt-text` and `velt-render` build on `velt-core`;
+`velt-ui` on those three; `velt-kit` and `velt-shell` on `velt-ui` (the shell also on
+`velt-update`); the `velt` facade on everything. `velt-cli` uses `velt-core` and `velt-update`.
+
+## Where to change what
+
+| Task | Files to touch |
+|---|---|
+| new element builder method | `velt-ui/src/element.rs` (+ `style.rs`/`layout.rs`/`paint.rs` if it needs new data) |
+| new core widget | `velt-ui/src/widgets.rs` → it is in the prelude via `widgets::*` |
+| new kit component | `velt-kit/src/<area>.rs`, export in `velt-kit/src/lib.rs` **and** add it to the explicit kit list in `crates/velt/src/lib.rs` (`prelude`) |
+| new Tailwind class | `parse_token` in `velt-ui/src/tw.rs` + the class table in guide chapter 03 (`scripts/build-llms.sh --check` fails otherwise) |
+| new theme token | `velt-ui/src/theme.rs` (`Theme` fields, `token()`, `token_names()`, CSS parsing) |
+| new headless script step or flag | `velt-shell/src/headless.rs` (parser, validation, tests) + guide chapter 10 |
+| new CLI command or flag | `velt-cli/src/main.rs` (dispatch + `print_help`) + guide chapter 11 |
+| text shown to users | built-in strings go through `i18n` keys with English and German texts |
+
+Every public API change also updates the guide (chapters 05/15 list every widget and prelude
+item) — see "Documentation" below.
+
+## Build, test, check
+
+The CI (`.github/workflows/ci.yml`) runs on macOS, Windows and Linux with
+`RUSTFLAGS=-D warnings`. Run the same gates locally before you finish:
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked
+cargo clippy --workspace --all-targets --all-features --locked
+cargo clippy -p velt -p velt-shell --no-default-features --locked
+cargo test --workspace --all-features --locked
+scripts/build-llms.sh --check
+```
+
+Faster loops while working on one crate: `cargo test -p velt-ui`, `cargo test -p velt --doc`
+(the guide's code samples), `cargo clippy -p velt-cli --all-targets -- -D warnings`.
+Linux needs `libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev
+libdbus-1-dev pkg-config`. The toolchain is stable Rust, edition 2024, MSRV 1.88.
+
+## Visual verification (headless)
+
+Every Velt binary renders without a window. Use it after any visual change — look at the
+PNG, don't assume:
+
+```sh
+cargo run -p hello -- --screenshot /tmp/hello.png
+cargo run -p showcase -- --screenshot /tmp/kit.png --page kit --size 1320x900
+cargo run -p showcase -- --screenshot /tmp/kit-dark.png --page kit --script "theme dark; wait 30"
+cargo run -p hello -- --script "click-text +1; click-text +1; wait 10; assert-text 2" --dump-tree /tmp/tree.json
+```
+
+Script steps, flags, exit codes and the tree schema are in guide chapter 10
+(`velt docs testing`). CI renders the showcase pages and runs click tests in the
+`headless-screens` job; keep those scripts passing. Screenshots in `docs/screenshots/` are
+committed on purpose; other `*.png` files are git-ignored.
+
+## Conventions
+
+- **Language:** code comments, doc comments in the engine crates, commit messages and CLI
+  output are **German**. Public documentation for app developers is **English**: the guide
+  (`crates/velt/src/guide/`), the `velt` crate front page, `llms.txt`. Built-in UI strings
+  exist in German and English via `i18n` keys.
+- **Formatting:** `rustfmt.toml` (max width 120, `use_small_heuristics = "Max"`); run
+  `cargo fmt --all`.
+- **Lints:** no warnings; clippy must pass in all three feature configurations above.
+- **Tests:** logic gets unit tests next to the code (`#[cfg(test)] mod tests`); UI behavior gets
+  a test through `Ui` (see the tests at the end of `velt-ui/src/ui.rs`) or a headless script.
+- **API style:** builder methods take `f32` in logical points; widget labels take `&str`, text
+  helpers take `impl IntoText`; two-way bound widgets take a `Signal`; handlers are
+  `Fn(..) + 'static`. Prefer extending existing builders over new parallel APIs.
+- **Performance:** idle apps render no frames; don't add per-frame work to the idle path, and
+  keep `velt-core` dependency-free.
+- **Commits:** the orchestrating human/agent commits; keep changes focused and describe them in
+  German.
+
+## Documentation
+
+- The guide in `crates/velt/src/guide/NN-*.md` is the single source for app-developer docs. It
+  is compiled into rustdoc as `velt::guide::*` and every Rust code block is a doctest
+  (`no_run` for code that opens a window; hidden `# ` lines for setup). Feature-gated samples
+  wrap their code in `# velt::__doc_cloud! {` … `# }` (also `__doc_updater!`, `__doc_secrets!`).
+- After editing the guide: `cargo test -p velt --doc`, `cargo test -p velt --doc --features full`,
+  then `scripts/build-llms.sh` (regenerates `crates/velt-cli/guide/`, `website/llms.txt`,
+  `website/llms-full.txt`) and commit the generated files. A new chapter also needs an entry in
+  `crates/velt/src/guide/mod.rs` and `crates/velt-cli/src/docs.rs`.
+- Chapter format: line 1 `# Title`, line 2 empty, line 3 `> one-line summary`; link chapters
+  as `[Text](crate::guide::module_name)`.
+- Item docs (`///`) in the engine crates stay short and German; the `velt` crate front page is
+  English.

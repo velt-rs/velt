@@ -24,6 +24,7 @@ use velt_update::{
     rfc3339, scan_bundle, sha256_hex,
 };
 
+mod docs;
 mod plugin;
 mod registry;
 
@@ -47,7 +48,7 @@ fn main() -> ExitCode {
         "add" => registry::cmd_add(&args[1..]),
         "list" => registry::cmd_list(),
         "search" => registry::cmd_search(&args[1..]),
-        "docs" => registry::cmd_docs(&args[1..]),
+        "docs" => docs::cmd_docs(&args[1..]),
         "dev" => cmd_dev(&args[1..]),
         "bundle" => cmd_bundle(&args[1..], false),
         "install" => cmd_bundle(&args[1..], true),
@@ -80,7 +81,8 @@ BEFEHLE:
   velt search <begriff>                 Velt-Plugins auf crates.io suchen
   velt add --crate <crate…>             Beliebige Cargo-Crates hinzufügen (cargo add)
   velt list                             Alle installierbaren Velt-Pakete & Templates
-  velt docs [thema]                     Kompakte API-Referenz (auch für KI-Agents)
+  velt docs [kapitel|--search <begriffe>|--llms]
+                                        Velt-Guide offline (Englisch): Kapitel, Suche, alles für KI-Agents
   velt dev [--bin <name>]               Starten & bei Dateiänderungen automatisch neu bauen
   velt bundle [--bin <name>] [--name <Titel>] [--version <0.1.0>] [--id <bundle.id>] [--dmg]
               [--sign <Identität>] [--entitlements <datei>] [--notarize <profil>]
@@ -123,6 +125,7 @@ Gatekeeper die App. Notar-Profil einmalig anlegen:
 Prüfen: spctl -a -vv "dist/<Titel>.app""#,
             install = if cmd == "install" { " und nach /Applications (bzw. ~/Applications) installieren" } else { "" },
         ),
+        "docs" => docs::print_help(),
         _ => print_help(),
     }
 }
