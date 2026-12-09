@@ -5,7 +5,7 @@ Ein Release ist ein Tag `v<version>`. Alles Weitere erledigt `.github/workflows/
 | Job | Was passiert |
 |---|---|
 | **Prüfen** | Tag = `version` in `Cargo.toml`? `scripts/release.sh check --tag`: Repo-Slug und MSRV in Cargo.toml, install.sh und install.ps1 gleich, interne Versionen passen, CHANGELOG-Abschnitt fertig, alle Vorlagen im velt-cli-Paket |
-| **velt (5×)** | `cargo build --release -p velt-cli` für `aarch64-apple-darwin`, `x86_64-apple-darwin` (beide auf `macos-latest`), `x86_64-unknown-linux-musl` (`ubuntu-latest`), `aarch64-unknown-linux-musl` (`ubuntu-24.04-arm`), `x86_64-pc-windows-msvc` (`windows-latest`, CRT statisch). Prüft `velt --version` und dass Linux statisch gelinkt ist, packt mit `scripts/release-package.sh` |
+| **velt (5×)** | `cargo build --release -p velt-cli` für `aarch64-apple-darwin`, `x86_64-apple-darwin` (beide auf `macos-latest`), `x86_64-unknown-linux-musl` (`ubuntu-latest`), `aarch64-unknown-linux-musl` (`ubuntu-24.04-arm`), `x86_64-pc-windows-msvc` (`windows-latest`, CRT statisch). Prüft `velt --version` und dass Linux statisch gelinkt ist, packt mit `scripts/release-package.sh`. **Installer-Probe:** der Einzeiler läuft auf dem Runner gegen das frische Archiv (lokaler Server, SHA-256 inklusive) – `curl … \| sh` auf macOS (arm64) und Linux, `irm … \| iex` mit Windows PowerShell 5.1 auf Windows |
 | **crates.io-Pakete prüfen** | `cargo package` aller Crates – jedes baut aus seinem Paket |
 | **crates.io** | `scripts/release.sh publish` in der geschützten Umgebung `crates-io`: alle Crates in Abhängigkeitsreihenfolge, schon Veröffentlichtes wird übersprungen |
 | **GitHub-Release** | Archive, `SHA256SUMS`, `install.sh`, `install.ps1`, `VERSION`; Text = CHANGELOG-Abschnitt + Installationsbefehle |
@@ -83,7 +83,8 @@ Der Webserver hört nur auf 127.0.0.1; ist Port 8765 belegt, nimmt `start` einen
 Die Warnung „patch `velt-update …` was not used in the crate graph“ ist dabei normal: das Template
 nutzt das Feature `updater` nicht, der Patch steht nur für alle Fälle da.
 
-Rechenzeit: der kalte `cargo build` des Demo-Projekts kompiliert rund 360 Crates; `velt bundle`
+Rechenzeit: der kalte `cargo build` des Demo-Projekts lädt und kompiliert auf dem Mac rund 140 Crates
+(Linux ~230; im Cargo.lock stehen 357, viele nur für andere Plattformen); `velt bundle`
 baut danach noch einmal alles im Release-Profil. Mit `--no-bundle` / `--no-dev` lassen sich Schritte
 weglassen, `--install-only` hört nach `velt new` auf (gut für `--no-rust`).
 
@@ -91,8 +92,11 @@ weglassen, `--install-only` hört nach `velt new` auf (gut für `--no-rust`).
 
 Actions → Release → „Run workflow“ (auf `main` oder einem Branch). Baut alle fünf Binaries, prüft die
 Crates mit `cargo package`, setzt das Release zusammen und hängt es als Artefakt `release-dry-run` an
-– veröffentlicht nichts (veröffentlicht wird nur bei einem gepushten Tag). Damit lassen sich auch
-Linux und Windows testen: Artefakt laden, Ordner mit `python3 -m http.server` bereitstellen und
+– veröffentlicht nichts (veröffentlicht wird nur bei einem gepushten Tag). Die Installer-Probe im
+Build-Job führt dabei beide Einzeiler auf macOS, Linux und Windows aus; **vor dem ersten Release
+einmal so laufen lassen** – sie ist bisher nur lokal (macOS, Linux-Container, PowerShell 7 im
+Container) erprobt, nicht auf einem echten Windows. Von Hand auf einem eigenen Rechner: Artefakt laden,
+Ordner mit `python3 -m http.server` bereitstellen und
 
 ```sh
 curl -fsSL http://<rechner>:8000/install.sh | VELT_INSTALL_BASE=http://<rechner>:8000 sh

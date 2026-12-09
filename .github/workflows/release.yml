@@ -115,6 +115,46 @@ jobs:
       - name: Packen
         shell: bash
         run: scripts/release-package.sh archive "$TARGET" "$EXE" dist
+      # Installer-Probe: der Einzeiler wie beim Nutzer, gegen dieses Archiv auf einem lokalen Server.
+      # x86_64-apple-darwin entsteht auf einem arm64-Runner – der Installer holte dort das arm64-Archiv.
+      - name: Installer-Probe (install.sh)
+        if: runner.os != 'Windows' && matrix.target != 'x86_64-apple-darwin'
+        shell: bash
+        run: |
+          www="$RUNNER_TEMP/www"
+          mkdir -p "$www"
+          cp dist/* install.sh install.ps1 "$www/"
+          scripts/release-package.sh sums "$www"
+          echo "$VERSION" > "$www/VERSION"
+          (cd "$www" && exec python3 -m http.server 8765 --bind 127.0.0.1) >"$RUNNER_TEMP/www.log" 2>&1 &
+          for _ in $(seq 50); do curl -fsS http://127.0.0.1:8765/VERSION >/dev/null 2>&1 && break; sleep 0.2; done
+          export VELT_INSTALL_BASE=http://127.0.0.1:8765 VELT_INSTALL_DIR="$RUNNER_TEMP/velt-bin"
+          curl -fsSL "$VELT_INSTALL_BASE/install.sh" | sh -s -- -y
+          got=$("$VELT_INSTALL_DIR/velt" --version)
+          [ "$got" = "velt $VERSION" ] || { echo "::error::Installer-Probe: erwartet velt $VERSION, erhalten: $got"; exit 1; }
+          echo "Installer-Probe ok: $got"
+      - name: Installer-Probe (install.ps1, Windows PowerShell 5.1, irm | iex)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $www = Join-Path $env:RUNNER_TEMP 'www'
+          New-Item -ItemType Directory -Force -Path $www | Out-Null
+          Copy-Item -Path dist\*, install.sh, install.ps1 -Destination $www
+          $sums = Get-ChildItem -Path $www -Filter 'velt-*.zip' | ForEach-Object {
+            '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 -Path $_.FullName).Hash.ToLower(), $_.Name
+          }
+          Set-Content -Path (Join-Path $www 'SHA256SUMS') -Value $sums -Encoding Ascii
+          Set-Content -Path (Join-Path $www 'VERSION') -Value $env:VERSION -Encoding Ascii
+          Start-Process -FilePath python -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1' -WorkingDirectory $www -WindowStyle Hidden
+          for ($i = 0; $i -lt 50; $i++) {
+            try { $null = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8765/VERSION'; break } catch { Start-Sleep -Milliseconds 200 }
+          }
+          $env:VELT_INSTALL_BASE = 'http://127.0.0.1:8765'
+          $env:VELT_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'velt-bin'
+          irm http://127.0.0.1:8765/install.ps1 | iex
+          $got = & (Join-Path $env:VELT_INSTALL_DIR 'velt.exe') --version
+          if ($got -ne "velt $env:VERSION") { throw "Installer-Probe: erwartet velt $env:VERSION, erhalten: $got" }
+          Write-Host "Installer-Probe ok: $got"
       - uses: actions/upload-artifact@v4
         with:
           name: velt-${{ matrix.target }}
