@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Velt – GPU-native desktop UI in pure Rust</title>
+  <meta name="description" content="Velt is a UI framework for native desktop apps in Rust: its own renderer on the GPU, shadcn/ui by default, an optional component kit, and packages that install like npm.">
+  <meta name="theme-color" content="#09090b">
+  <link rel="canonical" href="https://velt.edgarkessler.de/">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Velt">
+  <meta property="og:title" content="Velt – GPU-native desktop UI in pure Rust">
+  <meta property="og:description" content="No WebView, no JavaScript, no Electron. Own renderer, shadcn/ui by default, packages like npm.">
+  <meta property="og:url" content="https://velt.edgarkessler.de/">
+  <meta property="og:image" content="https://velt.edgarkessler.de/assets/img/overview-dark.webp">
+  <meta name="twitter:card" content="summary_large_image">
+  <script>try { if (localStorage.getItem('velt-theme') === 'light') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}</script>
+  <link rel="stylesheet" href="/assets/site.css">
+  <script src="/assets/site.js" defer></script>
+</head>
+<body data-rails>
+  <a class="skip" href="#inhalt">Skip to content</a>
+
+  <header class="nav nav--float">
+    <div class="wrap">
+      <a class="brand" href="/" aria-label="Velt – Home">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#fafafb"/><path d="M6.5 6.5h3.1L12 14.1l2.4-7.6h3.1L13.2 18h-2.4z" fill="#09090b"/></svg>
+        Velt <small>v0.1</small>
+      </a>
+      <nav class="nav__links" aria-label="Main navigation">
+        <a href="/packages">Packages</a>
+        <a href="/docs">Docs</a>
+        <a href="/components">Components</a>
+        <a href="/docs#roadmap">Roadmap</a>
+      </nav>
+      <div class="nav__actions">
+        <button class="icon-btn theme-toggle" type="button" data-theme-toggle aria-label="Switch to light theme">
+          <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
+        <a class="btn btn--ghost" href="/docs#schnellstart">Quickstart</a>
+        <a class="btn btn--primary" href="/packages">Packages</a>
+        <details class="menu">
+          <summary class="icon-btn menu__icon" aria-label="Menu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </summary>
+          <nav class="menu__panel" aria-label="Mobile navigation">
+            <a href="/packages">Packages</a>
+            <a href="/docs">Docs</a>
+            <a href="/components">Components</a>
+            <a href="/docs#roadmap">Roadmap</a>
+            <a href="/docs#schnellstart">Quickstart</a>
+          </nav>
+        </details>
+      </div>
+    </div>
+  </header>
+
+  <main id="inhalt">
+    <!-- Hero -->
+    <section class="hero hero--center fx-stage">
+      <div class="wrap">
+        <div class="hero__text">
+          <a class="pill" href="/packages"><span class="dot" aria-hidden="true"></span>v0.1 · Packages like npm</a>
+          <h1>Desktop UI in pure Rust. <span class="dim">No WebView. Straight to the GPU.</span></h1>
+          <p class="lead">Velt is the UI framework for native desktop apps: its own renderer, its own layout, shadcn/ui by default. Add a component kit if you want one — and install packages the way you do with npm.</p>
+          <div class="actions">
+            <div class="cmd cmd--fit"><code>cargo install velt-cli</code><button type="button" data-copy="cargo install velt-cli" aria-label="Copy command">Copy</button></div>
+            <a class="btn btn--primary btn--lg" href="/docs#schnellstart">Quickstart <span class="arrow" aria-hidden="true">→</span></a>
+            <a class="btn btn--ghost btn--lg" href="/packages">Browse packages</a>
+          </div>
+          <p class="hero__note">macOS, Windows, Linux · MIT or Apache-2.0 · the crates are not published on crates.io yet</p>
+        </div>
+        <div class="hero__media">
+          <div class="scene scene--bleed">
+            <div class="window">
+              <div class="window__bar"><span>Velt UI – Overview</span></div>
+              <picture>
+                <source media="(max-width: 640px)" srcset="/assets/img/overview-dark-phone.webp">
+                <img class="only-dark" src="/assets/img/overview-dark.webp" width="2560" height="1640" fetchpriority="high" alt="Velt dashboard with metrics for frame time, GPU instances, UI elements and cold start, next to settings and a team list">
+              </picture>
+              <picture>
+                <source media="(max-width: 640px)" srcset="/assets/img/overview-light-phone.webp">
+                <img class="only-light" src="/assets/img/overview-light.webp" width="2560" height="1640" alt="Velt dashboard in the light theme with metrics for frame time, GPU instances, UI elements and cold start">
+              </picture>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Facts -->
+    <section class="section section--tight">
+      <div class="wrap">
+        <dl class="facts">
+          <div><dt>CPU per frame</dt><dd>0.48 ms at 1M rows</dd></div>
+          <div><dt>Idle</dt><dd>0% CPU – no event, no frame</dd></div>
+          <div><dt>Lists</dt><dd>1,000,000 rows, virtualized</dd></div>
+          <div><dt>Platforms</dt><dd>macOS, Windows, Linux</dd></div>
+        </dl>
+        <p class="note" style="margin-top: var(--s-4)">Own measurement on a MacBook Air M1 (Retina, release build), median in a real window. The budget at 120 Hz is 8.33 ms per frame.</p>
+      </div>
+    </section>
+
+    <!-- Code -->
+    <section class="section" id="code">
+      <div class="wrap">
+        <div class="head head--split">
+          <h2>One signal, one button, done.</h2>
+          <p class="lead">Velt elements are Rust values, not templates. <code>Signal&lt;T&gt;</code> is a 4-byte handle you move into closures — the view only rebuilds when a signal changes.</p>
+        </div>
+        <div class="split split--top split--flip">
+          <div class="code">
+            <div class="code__bar">src/main.rs</div>
+            <pre><code data-lang="rust">use velt::prelude::*;
+
+fn main() {
+    let count = Signal::new(0); // Copy handle, moves freely into closures
+
+    App::new(move |_cx| {
+        col().full().center().gap(16.0)
+            .child(text(count.get().to_string())
+                .font_size(72.0).bold().tabular())
+            .child(button_primary("+1")
+                .on_click(move |_| count.update(|n| *n += 1)))
+    })
+    .title("Hello Velt")
+    .run();
+}</code></pre>
+          </div>
+          <ul class="stack">
+            <li>
+              <h3>State without ceremony</h3>
+              <p><code>Signal::new</code>, <code>use_state</code> and <code>with_key</code> cover local state and memoization. No lifecycle, no borrow fights.</p>
+            </li>
+            <li>
+              <h3>0% CPU when idle</h3>
+              <p>No event, no frame: Velt only draws when something changes. Animations run on springs that behave the same at every frame rate.</p>
+            </li>
+            <li>
+              <h3>One view, the whole app</h3>
+              <p><code>App::new(|_cx| …)</code> returns an <code>Element</code>. Nest it, extract it into functions, reuse it — like any other Rust struct.</p>
+            </li>
+          </ul>
+        </div>
+        <a class="more" href="/docs#zustand">More on state and layout <span class="arrow" aria-hidden="true">→</span></a>
+      </div>
+    </section>
+
+    <!-- Renderer -->
+    <section class="section" id="renderer">
+      <div class="wrap">
+        <div class="head head--split">
+          <h2>Everything a native app is made of — <span class="dim">on the GPU.</span></h2>
+          <p class="lead">Velt doesn't draw through a browser engine. It uses its own shaders: SDF surfaces, hairlines, shadows and frosted glass in a fraction of the 120 Hz budget.</p>
+        </div>
+        <div class="scene">
+          <div class="window">
+            <div class="window__bar"><span>Velt UI – Glass</span></div>
+            <img class="only-dark" src="/assets/img/glass-dark.webp" width="2560" height="1640" loading="lazy" alt="Two frosted-glass cards over colored shapes: a notice and a music player">
+          </div>
+        </div>
+        <ul class="points">
+          <li>
+            <h3>Squircles &amp; hairlines</h3>
+            <p>SDF surfaces with Apple's continuous corners, 1 px edges and clipping with rounded corners — crisp at any size.</p>
+          </li>
+          <li>
+            <h3>Shadows in O(1)</h3>
+            <p>Analytic Gaussian shadows without a blur pass. Every shadow costs the same, no matter how large it is.</p>
+          </li>
+          <li>
+            <h3>Frosted glass</h3>
+            <p>Scissor-bounded Dual-Kawase blur. Non-overlapping glass surfaces share a single pass.</p>
+          </li>
+          <li>
+            <h3>Text like the system</h3>
+            <p>Shaping, kerning, ligatures, bidi, emoji and variable weights from 100 to 900. Tabular figures for columns of numbers.</p>
+          </li>
+          <li>
+            <h3>Lists without limits</h3>
+            <p>Virtual lists with f64-exact scroll positions: one million rows in 0.48 ms per frame.</p>
+          </li>
+          <li>
+            <h3>Motion that feels right</h3>
+            <p>Analytic springs, exact at every frame rate and interruptible mid-flight. Layout animations (FLIP) via <code>.key()</code>.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Design system -->
+    <section class="section" id="design">
+      <div class="wrap">
+        <div class="head head--split">
+          <h2>shadcn/ui is the default. <span class="dim">Your design system stays yours.</span></h2>
+          <p class="lead">Four themes (Zinc, Neutral, Slate, Stone), semantic tokens, light/dark and accent colors. Write Tailwind classes with <code>.tw("…")</code>, import shadcn CSS 1:1.</p>
+        </div>
+        <div class="split split--even split--top">
+          <div class="code">
+            <div class="code__bar">src/main.rs</div>
+            <pre><code data-lang="rust">use velt::prelude::*;
+
+fn main() {
+    // import shadcn CSS 1:1
+    let theme = Theme::from_css(include_str!("theme.css"), true)
+        .expect("theme.css is a valid shadcn theme");
+
+    App::new(move |_cx| {
+        card().tw("flex flex-col gap-3 rounded-xl bg-card p-5")
+            .child(text("Hello").tw("text-2xl font-semibold"))
+            .child(caption("Tailwind classes, parsed once."))
+    })
+    .theme(theme)
+    .run();
+}</code></pre>
+          </div>
+          <div class="scene scene--bare">
+            <div class="window">
+              <div class="window__bar"><span>Velt UI – Components</span></div>
+              <img class="only-dark" src="/assets/img/components-dark.webp" width="2560" height="1640" loading="lazy" alt="Components page with buttons in six variants, form fields, badges, progress bars and skeleton placeholders">
+              <img class="only-light" src="/assets/img/components-light.webp" width="2560" height="1640" loading="lazy" alt="Components page in the light theme with buttons, form fields, badges and skeleton placeholders">
+            </div>
+          </div>
+        </div>
+        <ul class="points">
+          <li>
+            <h3>Tailwind without a build step</h3>
+            <p>Class strings are parsed once and cached per pointer address. No Node, no bundler, no PostCSS.</p>
+          </li>
+          <li>
+            <h3>Light/dark in OKLab</h3>
+            <p>Switching themes cross-fades colors in OKLab instead of flipping them. <code>theme_switcher()</code> is a ready-made control.</p>
+          </li>
+          <li>
+            <h3>30+ vector icons</h3>
+            <p>Font-independent icons, rasterized straight on the GPU. No icon font, no SVG files.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Kit -->
+    <section class="section" id="kit">
+      <div class="wrap">
+        <div class="head head--split">
+          <h2>A kit you don't need. <span class="dim">But you'll want it.</span></h2>
+          <p class="lead">Toasts, menus, combobox, date picker, sheets and tree view live in <code>velt-kit</code> — a package of its own. New projects ship with it; drop it with <code>default-features = false</code>.</p>
+        </div>
+        <div class="scene">
+          <div class="window">
+            <div class="window__bar"><span>Velt UI – Kit</span></div>
+            <img class="only-dark" src="/assets/img/kit-dark.webp" width="2560" height="1640" loading="lazy" alt="Kit page with toasts, context menu, combobox, date picker, calendar, tree view and radio group">
+            <img class="only-light" src="/assets/img/kit-light.webp" width="2560" height="1640" loading="lazy" alt="Kit page in the light theme with toasts, context menu, combobox, date picker, calendar, tree view and radio group">
+          </div>
+        </div>
+        <ul class="points">
+          <li>
+            <h3>Keyboard &amp; screen reader included</h3>
+            <p>Arrow keys, Enter, Esc, focus traps in overlays — plus roles, names and states for VoiceOver, Narrator and Orca.</p>
+          </li>
+          <li>
+            <h3>Theme tokens only</h3>
+            <p>The kit is built exclusively from Velt primitives and semantic colors. It adapts to any theme, including your own.</p>
+          </li>
+          <li>
+            <h3>A package, not copy-paste</h3>
+            <p>The kit is a crate like any other: versioned, tested in CI, installed with <code>velt add kit</code>.</p>
+          </li>
+        </ul>
+        <a class="more" href="/components">See all components <span class="arrow" aria-hidden="true">→</span></a>
+      </div>
+    </section>
+
+    <!-- Packages -->
+    <section class="section" id="pakete">
+      <div class="wrap">
+        <div class="head head--split">
+          <h2>Packages like npm. <span class="dim">Source code like shadcn.</span></h2>
+          <p class="lead">Three ways to extend your app — and all three end in Cargo. You decide what lives in your project.</p>
+        </div>
+        <ul class="kinds">
+          <li>
+            <h3>Crates from crates.io <span class="badge">velt add</span></h3>
+            <p><code>velt add charts</code> installs <code>velt-charts</code> via <code>cargo add</code>. <code>velt search &lt;term&gt;</code> finds packages with the keyword <code>velt-plugin</code>.</p>
+          </li>
+          <li>
+            <h3>Templates in your project <span class="badge">Source</span></h3>
+            <p><code>velt add command-palette</code> writes the component as a file in <code>src/components/</code>. You change it — Velt never overwrites what you've touched.</p>
+          </li>
+          <li>
+            <h3>Your own package <span class="badge">Plugin</span></h3>
+            <p><code>velt new kpi --template plugin</code> creates <code>velt-kpi</code> with component, demo, test and README. After <code>cargo publish</code>, anyone installs it with <code>velt add kpi</code>.</p>
+          </li>
+        </ul>
+        <div class="code code--plain" style="margin-top: var(--s-7)">
+          <pre><code data-lang="bash">velt search charts            # find Velt packages on crates.io
+velt add kit                  # the component kit
+velt add command-palette      # template: source code in your project
+velt new kpi --template plugin && cd kpi && cargo publish</code></pre>
+        </div>
+        <a class="more" href="/packages">See all packages <span class="arrow" aria-hidden="true">→</span></a>
+      </div>
+    </section>
+
+    <!-- Headless -->
+    <section class="section" id="tests">
+      <div class="wrap">
+        <div class="head head--split">
+          <h2>Tests that actually see your UI.</h2>
+          <p class="lead">Every Velt app renders to a PNG without a window — and replays input: clicks, keys, waits, assertions. The exit codes belong in CI.</p>
+        </div>
+        <div class="split split--even split--top">
+          <div class="code code--plain">
+            <pre><code data-lang="bash"># click "+1", wait 10 frames, assert that "1" is there
+hello --screenshot flow.png \
+      --script "click-text +1; wait 10; assert-text 1"
+
+echo $?
+# 0 = passed · 1 = assertion failed · 2 = script error</code></pre>
+          </div>
+          <div class="scene scene--bare">
+            <div class="window">
+              <div class="window__bar"><span>flow.png</span></div>
+              <img src="/assets/img/hello.webp" width="1120" height="800" loading="lazy" alt="Result of the test run: the counter app shows the value 3">
+            </div>
+          </div>
+        </div>
+        <ul class="points">
+          <li>
+            <h3>Scripts with real input</h3>
+            <p><code>click-text</code>, <code>type</code>, <code>key cmd+shift+i</code>, <code>wait 400ms</code>, <code>resize</code>, <code>theme light</code>, <code>assert-id</code>. Typos in the script are reported before the first frame.</p>
+          </li>
+          <li>
+            <h3>The UI tree as JSON</h3>
+            <p><code>--dump-tree tree.json</code> writes the complete tree with roles, names and states — for tests and for AI agents that operate your app.</p>
+          </li>
+          <li>
+            <h3>Pin language and size</h3>
+            <p><code>--locale de-DE</code> and <code>--size 1320x840 --scale 2</code> make screenshots reproducible — regardless of the machine that produces them.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Production -->
+    <section class="section" id="produktion">
+      <div class="wrap">
+        <div class="head head--split">
+          <h2>Built to ship.</h2>
+          <p class="lead">The things that hurt in desktop apps are part of the framework — not your weekend.</p>
+        </div>
+        <ul class="grid">
+          <li>
+            <h3>Crashes stay inside</h3>
+            <p>A <code>panic!</code> in a click handler, timer or view doesn't end the app. Velt catches it, shows an error notice and continues with the last good state. <code>set_error_hook</code> plugs in your crash reporting.</p>
+          </li>
+          <li>
+            <h3>Secrets in the keychain</h3>
+            <p><code>velt::secrets</code> stores API keys and tokens in Keychain, Credential Manager or Secret Service — not in files that end up in a backup.</p>
+          </li>
+          <li>
+            <h3>Signed updates</h3>
+            <p>Ed25519-signed bsdiff delta updates with automatic rollback. The signature is verified before every write; path traversal and downgrades are rejected.</p>
+          </li>
+          <li>
+            <h3>Sign &amp; notarize</h3>
+            <p><code>velt bundle --dmg --sign … --notarize …</code> builds the app, signs it with your Developer ID and submits it to Apple.</p>
+          </li>
+          <li>
+            <h3>Screen readers from the start</h3>
+            <p>AccessKit is on by default: VoiceOver, Narrator and Orca. Velt derives roles, names and states from the widgets; set your own with <code>.role()</code> and <code>.aria_label()</code>.</p>
+          </li>
+          <li>
+            <h3>Inspector</h3>
+            <p><kbd class="key">⌘⇧I</kbd> shows FPS, frame times, instances and draw calls in the running window. <kbd class="key">⌘⇧B</kbd> toggles layout outlines.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Comparison -->
+    <section class="section" id="vergleich">
+      <div class="wrap">
+        <div class="head head--split">
+          <h2>Why not Tauri or Electron?</h2>
+          <p class="lead">Velt isn't a web frontend in a window, it's its own UI layer in Rust. What that means for you is in the table.</p>
+        </div>
+        <div class="table-wrap">
+          <table class="compare compare--fixed">
+            <thead>
+              <tr><th scope="col"></th><th scope="col">Velt</th><th scope="col">Tauri</th><th scope="col">Electron</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">UI stack</th><td class="velt">Own renderer (wgpu: Metal, DX12, Vulkan)</td><td>The operating system's WebView</td><td>Chromium</td></tr>
+              <tr><th scope="row">UI language</th><td class="velt">Rust</td><td>HTML/CSS/JS or a Rust web framework</td><td>HTML/CSS/JS</td></tr>
+              <tr><th scope="row">JavaScript required</th><td class="velt">no</td><td>yes, for the UI</td><td>yes</td></tr>
+              <tr><th scope="row">Browser engine</th><td class="velt">none</td><td>the system's</td><td>ships Chromium</td></tr>
+              <tr><th scope="row">Component kit</th><td class="velt">Component kit (optional)</td><td>Web ecosystem</td><td>Web ecosystem</td></tr>
+              <tr><th scope="row">Rust in the backend</th><td class="velt">direct</td><td>yes</td><td>via bindings</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="callout" style="margin-top: var(--s-6)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+          <b>Velt is young.</b>
+          <p>macOS runs in daily use. Windows and Linux build without warnings in CI, but have seen little testing on real hardware. If your product has to run on Windows or Linux today, Tauri is the safer choice.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Roadmap -->
+    <section class="section" id="roadmap">
+      <div class="wrap">
+        <div class="head head--split">
+          <h2>What's still missing.</h2>
+          <p class="lead">Velt is v0.1. These are on the list — before you wonder.</p>
+        </div>
+        <ul class="roadmap">
+          <li>Multiple windows, tray icon, system notifications, native menus</li>
+          <li>SVG and large images (currently up to 1000 px per edge)</li>
+          <li>Finer reactivity: rebuild only the affected subtrees</li>
+          <li>Test Windows and Linux on real hardware</li>
+          <li>Cold start under 100 ms</li>
+          <li>Popover content measures against the window width instead of the trigger</li>
+          <li>Scroll-into-view for lists, dashed borders</li>
+          <li>Test VoiceOver and Narrator with real users</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section" id="faq">
+      <div class="wrap">
+        <div class="faq">
+          <div class="head" style="margin-bottom: 0">
+            <h2>Frequently asked questions</h2>
+            <p class="lead">Answered briefly and honestly.</p>
+          </div>
+          <div>
+            <details>
+              <summary>Is Velt production-ready?</summary>
+              <p>v0.1. macOS runs in daily use; Windows and Linux build in CI. For a product that has to ship on Windows or Linux today, it's too early. The known gaps are in the roadmap above.</p>
+            </details>
+            <details>
+              <summary>Why not just Tauri?</summary>
+              <p>Tauri is a good choice when your UI lives on the web and you want to bring HTML, CSS and JavaScript. Velt is the other direction: the UI is Rust, the renderer belongs to Velt, and there's no browser engine between you and the GPU. The price: a younger ecosystem and fewer platforms that are proven today.</p>
+            </details>
+            <details>
+              <summary>Do I need the component kit?</summary>
+              <p>No. With <code>default-features = false</code> you get only the primitives — column, row, text, layout, events, theme — and build your own design system on top. The kit is a crate like any other.</p>
+            </details>
+            <details>
+              <summary>How do I publish my own UI package?</summary>
+              <p><code>velt new kpi --template plugin</code> creates a crate named <code>velt-kpi</code> with component, demo, test and README. After <code>cargo publish</code>, others find it with <code>velt search kpi</code> and install it with <code>velt add kpi</code>.</p>
+            </details>
+            <details>
+              <summary>What does Velt cost?</summary>
+              <p>Nothing. MIT or Apache-2.0, no runtime fees, no cloud requirement. This website uses no cookies and no tracking.</p>
+            </details>
+            <details>
+              <summary>How good is accessibility?</summary>
+              <p>The accessibility tree is validated against AccessKit in tests, and roles, names and states come from the widgets. It hasn't been tested with real screen reader users yet — that's on the roadmap.</p>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA -->
+    <section class="section">
+      <div class="wrap">
+        <div class="cta">
+          <p class="display">Build your next desktop app in Rust.</p>
+          <p class="lead">A few lines to the first window. The rest is your product.</p>
+          <div class="actions">
+            <div class="cmd cmd--fit"><code>cargo install velt-cli</code><button type="button" data-copy="cargo install velt-cli" aria-label="Copy command">Copy</button></div>
+            <a class="btn btn--primary btn--lg" href="/docs#schnellstart">Quickstart <span class="arrow" aria-hidden="true">→</span></a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap">
+      <div class="footer__grid" style="--cols: 3">
+        <div class="footer__about">
+          <a class="brand" href="/">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#fafafb"/><path d="M6.5 6.5h3.1L12 14.1l2.4-7.6h3.1L13.2 18h-2.4z" fill="#09090b"/></svg>
+            Velt
+          </a>
+          <p>GPU-native desktop UI in pure Rust. A project by Edgar Kessler.</p>
+        </div>
+        <div>
+          <h4>Product</h4>
+          <ul>
+            <li><a href="/docs">Documentation</a></li>
+            <li><a href="/packages">Packages</a></li>
+            <li><a href="/components">Components</a></li>
+            <li><a href="/docs#roadmap">Roadmap</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Build</h4>
+          <ul>
+            <li><a href="/docs#schnellstart">Quickstart</a></li>
+            <li><a href="/docs#headless">Headless tests</a></li>
+            <li><a href="/docs#plugins">Publish plugins</a></li>
+            <li><a href="/docs#features">Feature flags</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Legal</h4>
+          <ul>
+            <li><a href="https://edgarkessler.de/impressum" title="Imprint (German)">Impressum</a></li>
+            <li><a href="https://edgarkessler.de/datenschutz" title="Privacy policy (German)">Datenschutz</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer__base">
+        <span>© 2026 Velt · MIT or Apache-2.0</span>
+        <span>No cookies, no tracking</span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

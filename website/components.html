@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Components – Velt</title>
+  <meta name="description" content="All Velt components with screenshots: buttons, forms, overlays, typography, charts and the optional component kit.">
+  <meta name="theme-color" content="#09090b">
+  <link rel="canonical" href="https://velt.edgarkessler.de/components">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script>try { if (localStorage.getItem('velt-theme') === 'light') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}</script>
+  <link rel="stylesheet" href="/assets/site.css">
+  <script src="/assets/site.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#inhalt">Skip to content</a>
+
+  <header class="nav nav--float">
+    <div class="wrap">
+      <a class="brand" href="/" aria-label="Velt – Home">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#fafafb"/><path d="M6.5 6.5h3.1L12 14.1l2.4-7.6h3.1L13.2 18h-2.4z" fill="#09090b"/></svg>
+        Velt <small>v0.1</small>
+      </a>
+      <nav class="nav__links" aria-label="Main navigation">
+        <a href="/packages">Packages</a>
+        <a href="/docs">Docs</a>
+        <a href="/components" aria-current="page">Components</a>
+        <a href="/docs#roadmap">Roadmap</a>
+      </nav>
+      <div class="nav__actions">
+        <button class="icon-btn theme-toggle" type="button" data-theme-toggle aria-label="Switch to light theme">
+          <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
+        <a class="btn btn--ghost" href="/docs#schnellstart">Quickstart</a>
+        <a class="btn btn--primary" href="/packages">Packages</a>
+        <details class="menu">
+          <summary class="icon-btn menu__icon" aria-label="Menu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </summary>
+          <nav class="menu__panel" aria-label="Mobile navigation">
+            <a href="/packages">Packages</a>
+            <a href="/docs">Docs</a>
+            <a href="/components">Components</a>
+            <a href="/docs#roadmap">Roadmap</a>
+            <a href="/docs#schnellstart">Quickstart</a>
+          </nav>
+        </details>
+      </div>
+    </div>
+  </header>
+
+  <main id="inhalt">
+    <div class="wrap">
+      <div class="page-head">
+        <h1>Components.</h1>
+        <p class="lead">Everything Velt ships — rendered headless by Velt itself. The primitives live in <code>velt</code>, the kit in <code>velt-kit</code>.</p>
+      </div>
+    </div>
+
+    <!-- Primitives -->
+    <section class="section section--flush-top" id="grundbausteine">
+      <div class="wrap">
+        <div class="head head--split">
+          <h2>What <code>velt</code> contains.</h2>
+          <p class="lead">Buttons in six variants, forms, overlays, charts, typography. All built from semantic tokens, so they feel at home in every theme.</p>
+        </div>
+        <div class="gallery">
+          <figure class="wide">
+            <div class="frame">
+              <img class="only-dark" src="/assets/img/components-dark.webp" width="2560" height="1640" alt="Components page with buttons, checkbox, tabs, input fields, badges, progress bars, skeleton and alert">
+              <img class="only-light" src="/assets/img/components-light.webp" width="2560" height="1640" loading="lazy" alt="Components page in the light theme">
+            </div>
+            <figcaption><b>Buttons, forms, badges</b><span>Six shadcn variants with focus ring and spring feedback, plus switch, checkbox, tabs, input, progress, skeleton, spinner and alert.</span></figcaption>
+          </figure>
+          <figure class="wide">
+            <div class="frame">
+              <img class="only-dark" src="/assets/img/typography-dark.webp" width="2560" height="1640" loading="lazy" alt="Typography page with font sizes, weights from light to heavy, tabular figures, font families and emoji">
+            </div>
+            <figcaption><b>Typography</b><span>Variable weights from 100 to 900, tabular figures, SF Pro, Rounded, New York and SF Mono, color emoji.</span></figcaption>
+          </figure>
+          <figure class="wide">
+            <div class="frame">
+              <img class="only-dark" src="/assets/img/cmd-dark.webp" width="2560" height="1640" loading="lazy" alt="Command palette over the dashboard with search field, commands and keyboard shortcuts">
+            </div>
+            <figcaption><b>Command palette</b><span>⌘K opens a portal with live filter, keyboard shortcuts and frosted-glass backdrop. Available as a template with <code>velt add command-palette</code>.</span></figcaption>
+          </figure>
+          <figure class="wide">
+            <div class="frame">
+              <img class="only-dark" src="/assets/img/lists-dark.webp" width="2560" height="1640" loading="lazy" alt="Table with one million virtual rows, columns for number, customer, status and amount">
+            </div>
+            <figcaption><b>Lists</b><span>Virtual table with 1,000,000 rows, f64-exact scroll position and 0.48 ms CPU per frame.</span></figcaption>
+          </figure>
+          <figure class="wide">
+            <div class="frame">
+              <img class="only-dark" src="/assets/img/motion-mid.webp" width="2560" height="1640" loading="lazy" alt="Motion page with four springs compared, FLIP layout animation and stress test">
+            </div>
+            <figcaption><b>Motion</b><span>Analytic springs, FLIP layout animations via <code>.key()</code> and a stress test with 2,000 elements per frame.</span></figcaption>
+          </figure>
+          <figure class="wide">
+            <div class="frame">
+              <img class="only-dark" src="/assets/img/glass-dark.webp" width="2560" height="1640" loading="lazy" alt="Two frosted-glass cards over colored shapes">
+            </div>
+            <figcaption><b>Frosted glass</b><span>Scissor-bounded Dual-Kawase blur straight on the GPU. Non-overlapping glass surfaces share a single pass.</span></figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- Kit -->
+    <section class="section" id="kit">
+      <div class="wrap">
+        <div class="head head--action">
+          <div class="stack">
+            <h2>What <code>velt-kit</code> adds.</h2>
+            <p class="lead">16 components, all with keyboard support and screen reader roles. Installed with <code>velt add kit</code>, dropped with <code>default-features = false</code>.</p>
+          </div>
+          <a class="btn btn--ghost" href="/packages#offiziell">View package</a>
+        </div>
+        <div class="gallery">
+          <figure>
+            <div class="frame"><img src="/assets/img/k-toasts.webp" width="784" height="352" loading="lazy" alt="Toast with delete action"></div>
+            <figcaption><b>Toasts</b><span>Stacks like Sonner, pauses on hover.</span><code>toast_success("Saved")</code></figcaption>
+          </figure>
+          <figure>
+            <div class="frame"><img src="/assets/img/k-context.webp" width="768" height="800" loading="lazy" alt="Context menu at the mouse position"></div>
+            <figcaption><b>Context menu</b><span>Icons, shortcuts, checkmarks, disabled and destructive entries.</span><code>context_menu(trigger, items)</code></figcaption>
+          </figure>
+          <figure>
+            <div class="frame"><img src="/assets/img/k-dropdown.webp" width="668" height="680" loading="lazy" alt="Dropdown menu with entries and keyboard shortcuts"></div>
+            <figcaption><b>Dropdown menu</b><span>Opens at the trigger, closes with Esc or a click outside.</span><code>dropdown_menu(trigger, items)</code></figcaption>
+          </figure>
+          <figure>
+            <div class="frame"><img src="/assets/img/k-combo.webp" width="668" height="660" loading="lazy" alt="Combobox with filter and suggestion list"></div>
+            <figcaption><b>Combobox</b><span>Typing filters instantly, ↑↓ and Enter select.</span><code>combobox(options, selected, "Framework")</code></figcaption>
+          </figure>
+          <figure>
+            <div class="frame"><img src="/assets/img/k-date.webp" width="668" height="1010" loading="lazy" alt="Date picker with open calendar"></div>
+            <figcaption><b>Date picker</b><span>Calendar in a popover, month navigation by click.</span><code>date_picker(selected, "Pick a date …")</code></figcaption>
+          </figure>
+          <figure>
+            <div class="frame"><img src="/assets/img/k-calendar.webp" width="668" height="958" loading="lazy" alt="Calendar for December 2026 with a marked day"></div>
+            <figcaption><b>Calendar</b><span>Month grid without chrono, arrow keys and Page↑/↓ for the month.</span><code>calendar(selected)</code></figcaption>
+          </figure>
+          <figure>
+            <div class="frame"><img src="/assets/img/k-sheet.webp" width="1000" height="1414" loading="lazy" alt="Side panel with a form sliding in from the right"></div>
+            <figcaption><b>Sheet</b><span>Modal side panel from the left, right, top or bottom.</span><code>sheet(open, SheetSide::Right, …)</code></figcaption>
+          </figure>
+          <figure>
+            <div class="frame"><img src="/assets/img/k-overlays.webp" width="668" height="620" loading="lazy" alt="Buttons for sheet right, sheet left and drawer"></div>
+            <figcaption><b>Drawer &amp; hover card</b><span>Bottom drawer in the vaul style and cards that hang off the trigger.</span><code>drawer(open, …) · hover_card(trigger, content)</code></figcaption>
+          </figure>
+          <figure>
+            <div class="frame"><img src="/assets/img/k-tree.webp" width="668" height="958" loading="lazy" alt="Tree view with folders and files"></div>
+            <figcaption><b>Tree view</b><span>Expand and collapse, indent lines, selection by mouse and keyboard.</span><code>tree_view(nodes, selected)</code></figcaption>
+          </figure>
+          <figure>
+            <div class="frame"><img src="/assets/img/k-nav.webp" width="1000" height="463" loading="lazy" alt="Breadcrumb, step indicator and pagination"></div>
+            <figcaption><b>Breadcrumb, steps, pagination</b><span>Navigation with truncated paths and a step indicator.</span><code>breadcrumb(items, on_select)</code></figcaption>
+          </figure>
+          <figure>
+            <div class="frame"><img src="/assets/img/k-radio.webp" width="668" height="958" loading="lazy" alt="Radio group as a list and as cards"></div>
+            <figcaption><b>Radio group</b><span>Single selection as a list or as cards.</span><code>radio_group(options, selected)</code></figcaption>
+          </figure>
+          <figure>
+            <div class="frame"><img src="/assets/img/k-toggle.webp" width="668" height="628" loading="lazy" alt="Toggle group with alignment, view and format"></div>
+            <figcaption><b>Toggle group</b><span>Single and multiple selection, as text or icons.</span><code>toggle_group(options, selected)</code></figcaption>
+          </figure>
+          <figure>
+            <div class="frame"><img src="/assets/img/k-tags.webp" width="668" height="628" loading="lazy" alt="Tag input with chips"></div>
+            <figcaption><b>Tags &amp; chips</b><span>Enter adds, × removes, Backspace moves back.</span><code>tag_input(tags, "Add tag …")</code></figcaption>
+          </figure>
+          <figure>
+            <div class="frame"><img src="/assets/img/k-stepper.webp" width="668" height="628" loading="lazy" alt="Number field, stepper and star rating"></div>
+            <figcaption><b>Number input, stepper, rating</b><span>With limits and step size, stars with preview.</span><code>number_input(value, 0.0, 100.0, 1.0)</code></figcaption>
+          </figure>
+          <figure>
+            <div class="frame"><img src="/assets/img/k-form.webp" width="668" height="820" loading="lazy" alt="Form with language switcher and fields for name, email and age"></div>
+            <figcaption><b>Form</b><span>Validation while typing, errors only after editing or submitting.</span><code>form.field("Email", mail, "…", RULES)</code></figcaption>
+          </figure>
+          <figure>
+            <div class="frame"><img src="/assets/img/k-empty.webp" width="920" height="440" loading="lazy" alt="Empty state with icon, title, text and two buttons"></div>
+            <figcaption><b>Empty state</b><span>Icon, title, description and actions.</span><code>empty_state(Icon::Layers, "No projects yet", "…")</code></figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <div class="cta">
+          <p class="display">Take the kit — or leave it out.</p>
+          <p class="lead">Either way it's one line in <code>Cargo.toml</code>.</p>
+          <div class="actions">
+            <div class="cmd cmd--fit"><code>velt add kit</code><button type="button" data-copy="velt add kit" aria-label="Copy command">Copy</button></div>
+            <a class="btn btn--primary btn--lg" href="/docs#plugins">Packages &amp; plugins <span class="arrow" aria-hidden="true">→</span></a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap">
+      <div class="footer__grid" style="--cols: 3">
+        <div class="footer__about">
+          <a class="brand" href="/">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#fafafb"/><path d="M6.5 6.5h3.1L12 14.1l2.4-7.6h3.1L13.2 18h-2.4z" fill="#09090b"/></svg>
+            Velt
+          </a>
+          <p>GPU-native desktop UI in pure Rust. A project by Edgar Kessler.</p>
+        </div>
+        <div>
+          <h4>Product</h4>
+          <ul>
+            <li><a href="/docs">Documentation</a></li>
+            <li><a href="/packages">Packages</a></li>
+            <li><a href="/components">Components</a></li>
+            <li><a href="/docs#roadmap">Roadmap</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Build</h4>
+          <ul>
+            <li><a href="/docs#schnellstart">Quickstart</a></li>
+            <li><a href="/docs#headless">Headless tests</a></li>
+            <li><a href="/docs#plugins">Publish plugins</a></li>
+            <li><a href="/docs#features">Feature flags</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Legal</h4>
+          <ul>
+            <li><a href="https://edgarkessler.de/impressum" title="Imprint (German)">Impressum</a></li>
+            <li><a href="https://edgarkessler.de/datenschutz" title="Privacy policy (German)">Datenschutz</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer__base">
+        <span>© 2026 Velt · MIT or Apache-2.0</span>
+        <span>No cookies, no tracking</span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
