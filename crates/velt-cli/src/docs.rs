@@ -37,6 +37,7 @@ const CHAPTERS: &[Chapter] = chapters![
     "13-recipes.md",
     "14-troubleshooting.md",
     "15-api-index.md",
+    "16-desktop-integration.md",
 ];
 
 /// Kopf von `llms-full.txt` (Einleitung + Kapitelliste), ebenfalls vom Skript erzeugt.

@@ -275,9 +275,11 @@ let pasted: Option<String> = velt::ui::clipboard::get();
 # let _ = (open_button, save_button, reveal, pasted);
 ```
 
-`os::pick_file`, `os::pick_folder` and `os::save_file` show native dialogs on macOS and return
-`None` on other platforms for now. `os::open_path` opens files, folders and URLs with the
-default app; `os::haptic()` gives trackpad feedback on macOS.
+`os::pick_file`, `os::pick_files`, `os::pick_folder` and `os::save_file` show native dialogs on
+macOS, Windows and Linux (default feature `dialogs`); `os::FileDialog` adds filters and a start
+folder, `os::message`, `os::confirm` and `os::ask` show message boxes — see
+[Desktop integration](crate::guide::desktop_integration). `os::open_path` opens files, folders
+and URLs with the default app; `os::haptic()` gives trackpad feedback on macOS.
 
 ## Errors
 

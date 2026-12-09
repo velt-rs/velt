@@ -66,6 +66,7 @@
 //! | [Recipes](guide::recipes) | 20+ copy-paste solutions |
 //! | [Troubleshooting](guide::troubleshooting) | Compiler errors, runtime mistakes, performance |
 //! | [API index](guide::api_index) | Every prelude item in one line |
+//! | [Desktop integration](guide::desktop_integration) | Tray, notifications, single instance, deep links, global shortcuts, autostart, window state, dialogs |
 //!
 //! ## Crate features
 //!

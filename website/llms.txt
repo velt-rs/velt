@@ -24,6 +24,7 @@
 - [Recipes](https://docs.rs/velt/latest/velt/guide/recipes/index.html): Copy-paste solutions for common app features: app shell, modal forms, tables, lists, settings, command palette, toasts, async loading, shortcuts, persistence and more. Every recipe compiles against this version of Velt.
 - [Troubleshooting](https://docs.rs/velt/latest/velt/guide/troubleshooting/index.html): The compiler errors you will meet with Velt and their fixes, runtime mistakes that compile but misbehave, and performance pitfalls.
 - [API index](https://docs.rs/velt/latest/velt/guide/api_index/index.html): Every item in `velt::prelude` with a one-line description, grouped by topic. Items marked *kit* need the default `kit` feature, *updater* the `updater` feature.
+- [Desktop integration](https://docs.rs/velt/latest/velt/guide/desktop_integration/index.html): Tray icons, native notifications, single instance, deep links, global shortcuts, launch at login, remembered window state and native dialogs on macOS, Windows and Linux — each an optional feature with a small API on `App` and in `velt::os`.
 
 ## Reference
 

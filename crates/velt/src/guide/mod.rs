@@ -1,6 +1,6 @@
 //! # The Velt guide
 //!
-//! Everything you need to build desktop apps with Velt, in fifteen chapters. Every Rust sample is
+//! Everything you need to build desktop apps with Velt, in sixteen chapters. Every Rust sample is
 //! compiled as a doctest, so the code you see here works with this exact version of Velt.
 //!
 //! New to Velt? Read [Quickstart](crate::guide::quickstart) and
@@ -24,6 +24,7 @@
 //! | 13 | [Recipes](crate::guide::recipes) | Copy-paste solutions for common app features |
 //! | 14 | [Troubleshooting](crate::guide::troubleshooting) | Compiler errors, runtime mistakes, performance pitfalls |
 //! | 15 | [API index](crate::guide::api_index) | Every item of `velt::prelude` with a one-line description |
+//! | 16 | [Desktop integration](crate::guide::desktop_integration) | Tray, notifications, single instance, deep links, global shortcuts, launch at login, window state, dialogs |
 //!
 //! The same text is available offline with `velt docs`, and as one file for language models at
 //! <https://velt.edgarkessler.de/llms-full.txt>.
@@ -61,3 +62,4 @@ chapter!(packaging_and_updates, "12-packaging-and-updates.md");
 chapter!(recipes, "13-recipes.md");
 chapter!(troubleshooting, "14-troubleshooting.md");
 chapter!(api_index, "15-api-index.md");
+chapter!(desktop_integration, "16-desktop-integration.md");
