@@ -1,7 +1,7 @@
 //! Schriftwahl je Betriebssystem: welche installierte Familie für Sans, Rounded, Serif, Mono und
 //! Emoji steht – und die eingebaute Ersatzschrift für Systeme ganz ohne passende Schrift.
 
-use cosmic_text::fontdb::{Database, FaceInfo, ID, Source, Style};
+use cosmic_text::fontdb::{Database, FaceInfo, Family, ID, Source, Style};
 use cosmic_text::skrifa::{FontRef, MetadataProvider};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -75,21 +75,29 @@ impl Families {
         Self::resolve_with(db, &KNOWN)
     }
 
-    /// Reihenfolge je Rolle: macOS-Datei → bekannte Familie → irgendeine brauchbare Textschrift
-    /// (nur Sans/Mono) → wie Sans. Sans selbst fällt zuletzt auf die eingebaute Ersatzschrift.
+    /// Reihenfolge je Rolle: macOS-Datei → bekannte Familie → generische Familie der Datenbank →
+    /// irgendeine brauchbare Textschrift (nur Sans/Mono) → wie Sans. Sans selbst fällt zuletzt auf
+    /// die eingebaute Ersatzschrift.
     pub(crate) fn resolve_with(db: &Database, known: &Known) -> Self {
-        let (sans, text) =
-            match by_file(db, MAC_FILES[0]).or_else(|| by_name(db, known.sans)).or_else(|| any_text_face(db, false)) {
-                Some(name) => (name, TextFont::System),
-                None => match builtin_family(db) {
-                    Some(name) => (name, TextFont::Builtin),
-                    None => ("sans-serif".to_string(), TextFont::Missing),
-                },
-            };
+        let sans = by_file(db, MAC_FILES[0])
+            .or_else(|| by_name(db, known.sans))
+            .or_else(|| by_generic(db, Family::SansSerif))
+            .or_else(|| any_text_face(db, false));
+        let (sans, text) = match sans {
+            Some(name) => (name, TextFont::System),
+            None => match builtin_family(db) {
+                Some(name) => (name, TextFont::Builtin),
+                None => ("sans-serif".to_string(), TextFont::Missing),
+            },
+        };
         let rounded = by_file(db, MAC_FILES[1]).or_else(|| by_name(db, known.rounded)).unwrap_or_else(|| sans.clone());
-        let serif = by_file(db, MAC_FILES[2]).or_else(|| by_name(db, known.serif)).unwrap_or_else(|| sans.clone());
+        let serif = by_file(db, MAC_FILES[2])
+            .or_else(|| by_name(db, known.serif))
+            .or_else(|| by_generic(db, Family::Serif))
+            .unwrap_or_else(|| sans.clone());
         let mono = by_file(db, MAC_FILES[3])
             .or_else(|| by_name(db, known.mono))
+            .or_else(|| by_generic(db, Family::Monospace))
             .or_else(|| any_text_face(db, true))
             .unwrap_or_else(|| sans.clone());
         let emoji = known
@@ -125,6 +133,13 @@ fn by_file(db: &Database, file: &str) -> Option<String> {
 
 fn by_name(db: &Database, names: &[&str]) -> Option<String> {
     names.iter().find(|n| system_faces(db).any(|f| has_family(f, n))).map(|n| n.to_string())
+}
+
+/// Die generische Familie der Datenbank (`set_sans_serif_family` …), falls es Schriften dazu gibt –
+/// so gilt ein eigener Schriftbestand (z. B. ein Testordner) für die ganze UI.
+fn by_generic(db: &Database, generic: Family) -> Option<String> {
+    let name = db.family_name(&generic);
+    system_faces(db).any(|f| has_family(f, name)).then(|| name.to_string())
 }
 
 pub(crate) fn is_emoji_face(face: &FaceInfo) -> bool {
@@ -256,6 +271,22 @@ mod tests {
         // Eine einfarbige Emoji-Schrift ist keine Emoji-Schrift für Velt.
         let mono_emoji = db_of(&[("Noto Sans", false), ("Noto Emoji", false)]);
         assert_eq!(Families::resolve(&mono_emoji).emoji, None);
+    }
+
+    #[test]
+    fn generic_families_of_the_database_win_over_any_face() {
+        let mut db = db_of(&[("Alpha Sans", false), ("Zeta Sans", false), ("Zeta Mono", true)]);
+        // Ohne eigene generische Familien (Vorgabe Arial …) gibt es hier keine Textschrift.
+        assert_eq!(Families::resolve(&db).text, TextFont::Missing);
+        db.set_sans_serif_family("Zeta Sans");
+        db.set_serif_family("Zeta Sans");
+        db.set_monospace_family("Zeta Mono");
+        let f = Families::resolve(&db);
+        assert_eq!(f.names, ["Zeta Sans", "Zeta Sans", "Zeta Sans", "Zeta Mono"]);
+        assert_eq!(f.text, TextFont::System);
+        // Bekannte Familien bleiben vorn.
+        face(&mut db, "Noto Sans", 400, false);
+        assert_eq!(Families::resolve(&db).names[0], "Noto Sans");
     }
 
     #[test]
