@@ -23,7 +23,7 @@ Then create and run your first app:
 ```sh
 velt new my-app
 cd my-app
-cargo run        # the first build downloads and compiles ~300 crates: a few minutes
+cargo run        # the first build downloads and compiles 150-250 crates: a few minutes
 ```
 
 `velt dev` runs the app with live updates for spacing, colors and texts while you edit.
@@ -129,7 +129,7 @@ checkout and it installs the latest release, or builds the checkout if there is 
 ### macOS
 
 - macOS 11 or newer, Apple Silicon or Intel.
-- Rust 1.88 or newer (`rustup update stable` to update).
+- A current stable Rust (`rustup update stable`; `velt doctor` checks the minimum version).
 - Xcode Command Line Tools: `xcode-select --install`.
 - `velt bundle` builds `.app` and `.dmg` bundles with the tools that come with them; signing and
   notarization need an Apple Developer ID.
@@ -138,7 +138,7 @@ checkout and it installs the latest release, or builds the checkout if there is 
 
 - Windows 10 or 11, x86_64. On Windows 11 ARM, `velt` runs through x64 emulation and Rust builds your
   apps natively.
-- Rust 1.88 or newer: `winget install Rustlang.Rustup` (or the installer above).
+- A current stable Rust: `winget install Rustlang.Rustup` (or the installer above).
 - Microsoft C++ Build Tools, which Rust needs for linking:
 
   ```powershell
@@ -151,7 +151,7 @@ checkout and it installs the latest release, or builds the checkout if there is 
 ### Linux
 
 - x86_64 or aarch64, any distribution (the `velt` binary is statically linked).
-- Rust 1.88 or newer and a C linker.
+- A current stable Rust and a C linker.
 - The libraries Velt apps load at run time: xkbcommon, Wayland and/or X11, Vulkan or EGL, plus a GPU
   driver (Mesa is fine). D-Bus is used for screen readers and the keychain.
 
@@ -214,7 +214,8 @@ with cargo instead; that needs Rust and takes a few minutes.
 **Corporate proxy.** `curl`, `cargo` and `rustup` honor `HTTPS_PROXY`; PowerShell uses the system proxy.
 
 **The first `cargo run` takes long.** It compiles the whole framework and its dependencies once
-(roughly 300 crates). Later builds only recompile your code. `velt dev` avoids most rebuilds.
+(about 140 crates on macOS and Windows, 230 on Linux). Later builds only recompile your code.
+`velt dev` avoids most rebuilds.
 
 **Linux: `linker 'cc' not found`.** Install the build tools: `build-essential` (Debian/Ubuntu), `gcc`
 (Fedora) or `base-devel` (Arch).

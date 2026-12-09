@@ -267,10 +267,10 @@ place_binary() { # <quelle>
     fi
     # Neue Datei + mv statt Überschreiben: macOS hält die Code-Signatur je Inode fest.
     tmp_bin="$INSTALL_DIR/.velt.new.$$"
-    cp "$1" "$tmp_bin" && chmod 755 "$tmp_bin" && mv -f "$tmp_bin" "$INSTALL_DIR/velt" || {
+    if ! { cp "$1" "$tmp_bin" && chmod 755 "$tmp_bin" && mv -f "$tmp_bin" "$INSTALL_DIR/velt"; }; then
         rm -f "$tmp_bin"
         die "Kann $INSTALL_DIR/velt nicht schreiben (--dir <ordner> wählen?)"
-    }
+    fi
     INSTALLED=$("$INSTALL_DIR/velt" --version 2>/dev/null || echo "velt ?")
 }
 
@@ -367,6 +367,7 @@ path_contains() {
 }
 
 # $HOME/… statt /Users/name/… – die Zeile bleibt lesbar und portabel.
+# shellcheck disable=SC2016 # $HOME soll wörtlich in der Profilzeile stehen
 pretty_path() {
     case "$1" in
         "$HOME"/*) printf '$HOME/%s' "${1#"$HOME"/}" ;;
@@ -380,6 +381,7 @@ add_line() { # <datei> <zeile>
     fi
     mkdir -p "$(dirname "$1")" 2>/dev/null || return 0
     printf '\n# velt (Installer)\n%s\n' "$2" >>"$1" 2>/dev/null || return 0
+    # shellcheck disable=SC2016 # sed-Muster, keine Shell-Variable
     CHANGED="$CHANGED $(pretty_path "$1" | sed 's/^\$HOME/~/')"
 }
 
@@ -498,7 +500,7 @@ main() {
     say "Los geht's:"
     say "  velt new meine-app"
     say "  cd meine-app"
-    say "  cargo run      # der erste Build lädt und kompiliert ~300 Crates (ein paar Minuten)"
+    say "  cargo run      # der erste Build lädt und kompiliert 150–250 Crates (ein paar Minuten)"
 }
 
 main "$@"

@@ -288,7 +288,7 @@ function Install-Velt {
         Write-VeltLine "Los geht's:"
         Write-VeltLine '  velt new meine-app'
         Write-VeltLine '  cd meine-app'
-        Write-VeltLine '  cargo run      # der erste Build laedt und kompiliert ~300 Crates (ein paar Minuten)'
+        Write-VeltLine '  cargo run      # der erste Build laedt und kompiliert rund 150 Crates (ein paar Minuten)'
     } finally {
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     }
