@@ -316,7 +316,9 @@ as it is published — upload their new packages before the manifest.
 - **Small** — unchanged files are cloned locally; changed files come as bsdiff patches when
   that is much smaller than the full file.
 - **Atomic** — the new bundle is assembled next to the old one and swapped in one step; the
-  old version stays as a backup.
+  old version stays as a backup. On a file system that cannot swap atomically (exFAT, some
+  network drives) the swap takes three renames with a journal: a failed step is undone, and an
+  interrupted swap is repaired at the next start.
 - **Rollback** — a new version is on probation until its first frame renders. If it fails to
   start twice, the backup is restored automatically.
 

@@ -111,6 +111,10 @@ First public release.
 - `velt add` never overwrites local changes (lock file; `--force` keeps a `.bak` copy).
 - Generated `Cargo.toml` files are valid on Windows (paths), and projects created inside another Cargo
   workspace build on their own.
+- `velt-update` swaps the app bundle atomically where the file system can (APFS/HFS+, and
+  `renameat2(RENAME_EXCHANGE)` on Linux). Elsewhere (exFAT, some network drives) it renames in three
+  journaled steps, undoes them on an error and repairs an interrupted swap at the next start, so the
+  installed app is never left missing and the rollback copy is never stranded.
 
 ### Security
 

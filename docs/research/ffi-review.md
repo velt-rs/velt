@@ -36,9 +36,15 @@ upgrade (dependency hygiene); tick each item with the commit.
 - [ ] 8. **Robustness** – `single_instance.rs:196`: the single Unix reader only has a per-read timeout; a
   slow peer can monopolize it until later launches time out and open on their own. Enforce an absolute
   per-connection deadline.
-- [ ] 9. **Robustness** – `crates/velt-update/src/bundle.rs:309`: the rename fallback can leave the
+- [x] 9. **Robustness** – `crates/velt-update/src/bundle.rs:309`: the rename fallback can leave the
   installed path missing after an interruption, or strand the rollback bundle after a failed final rename.
   Use an atomic exchange where supported and a recoverable, journaled fallback elsewhere.
+  — done (`91e599b`, `f4a9b89`): atomic `renamex_np(RENAME_SWAP)` on macOS and
+  `renameat2(RENAME_EXCHANGE)` on Linux; only `EINVAL`/`ENOSYS`/`ENOTSUP` fall back. The fallback writes
+  a synced journal `<App>.app.velt-swap.json` before its three renames, undoes finished steps on any
+  error, and `recover_swap` repairs an interrupted swap at the next swap, in `startup_guard` and before
+  the next `Staged::install`. `install` moves the new version to `.velt-old` first and then swaps, so
+  the backup needs no extra step. Tests for every failed and every interrupted step.
 - [ ] 10. **Robustness** – `macos.rs:525`: public `os::haptic()` can call AppKit's drawing-synchronized
   performer from a worker. Require a `MainThreadMarker` or dispatch to the UI thread.
 - [ ] 11. **Robustness** – `crates/velt-shell/src/os.rs:141`: `ShellExecuteW` runs on a fresh worker

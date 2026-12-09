@@ -75,21 +75,26 @@ appends a bullet under its area: what changed, the migration in one line, and th
 - The `data-table` template uses the new `DataTable` (`data_table(rows, search)`). (components)
 - `velt bundle` / `velt install` work on Windows and Linux too (they used to stop with an error):
   Windows `.zip` + Inno Setup installer, Linux `.tar.gz` + `.deb` + AppImage, always for the host
-  OS. `--dmg`, `--sign`, `--entitlements` and `--notarize` are rejected off macOS. (packaging)
+  OS. `--dmg`, `--sign`, `--entitlements` and `--notarize` are rejected off macOS. (packaging, `f7663d6`)
 - `velt bundle` picks up a project icon (`assets/icon.png`, `brand/app-icon-1024.png`, … or
-  `--icon`) instead of always using the Velt icon. Migration: none, or `--icon` to choose. (packaging)
+  `--icon`) instead of always using the Velt icon. Migration: none, or `--icon` to choose. (packaging, `f7663d6`)
 - `velt bundle --bin` accepts a package or a binary name and finds the binary through
-  `cargo metadata`, so it works from workspace members and with a custom `build-dir`. (packaging)
+  `cargo metadata`, so it works from workspace members and with a custom `build-dir`. (packaging, `f7663d6`)
 - `velt new` adds `build.rs` and `[build-dependencies] velt-build` (icon and version info in the
-  Windows `.exe`). Migration for existing apps: optional, copy both from a new project. (packaging)
+  Windows `.exe`). Migration for existing apps: optional, copy both from a new project. (packaging, `f7663d6`)
 
 ## Packaging and updates
-- New crate `velt-build` (build-script helper, no dependencies). (packaging)
+- New crate `velt-build` (build-script helper, no dependencies). (packaging, `42bcf76`)
 - New `velt bundle` flags `--icon`, `--update-url` + `--update-key`, `--url-scheme`. With the update
   flags, an app with the `updater` feature and no `App::updater(..)` configures itself: from
   `Info.plist` on macOS, else from values built into the binary (`velt_update::Config::embedded`,
-  new). (packaging)
+  new). (packaging, `13d7ce2`, `f7663d6`)
 - In-app installation (download, swap, rollback) stays macOS-only in 0.2; on Windows and Linux the
   updater only reports new versions. `Updater::download` / `install_update()` now fail there with a
   message that says so, and `auto_download_updates(true)` keeps the status at `Available` instead of
-  ending in `Error`. The README no longer claims Windows/Linux installs. (packaging)
+  ending in `Error`. The README no longer claims Windows/Linux installs. (packaging, `13d7ce2`)
+- The bundle swap of `velt-update` is atomic where the file system can do it (macOS
+  `renamex_np(RENAME_SWAP)`, Linux `renameat2(RENAME_EXCHANGE)`); elsewhere it uses three renames
+  with a journal `<App>.app.velt-swap.json` that `startup_guard` and the next install repair after an
+  interruption. Errors other than "not supported" from the atomic call no longer fall back. Migration:
+  none. (packaging, `91e599b`, `f4a9b89`)
