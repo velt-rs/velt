@@ -272,6 +272,7 @@ impl Runner {
     /// Ein weiteres Fenster öffnen: unsichtbar anlegen, ersten Frame zeichnen, dann zeigen (wie
     /// das Hauptfenster – kein weißes Aufblitzen).
     fn open_window(&mut self, el: &ActiveEventLoop, handle: WindowHandle, spec: &velt_ui::Window, view: View) {
+        let t0 = std::time::Instant::now();
         let p = spec.parts();
         let key = p.id.map(str::to_string);
         let min = p.min_size.unwrap_or((120.0, 80.0));
@@ -355,6 +356,14 @@ impl Runner {
         self.last_focused = handle;
         self.devtools_window = None;
         desktop::extra_window_shown(self.windows[i].key.as_deref(), &window);
+        if self.trace {
+            eprintln!(
+                "velt trace: Fenster #{} „{}“ offen nach {:.1} ms",
+                handle.index(),
+                p.title,
+                t0.elapsed().as_secs_f32() * 1000.0
+            );
+        }
     }
 
     // ------------------------------------------------------------------ Devtools

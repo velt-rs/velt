@@ -249,6 +249,7 @@ assert!(!app.has_window("settings"));
 The GPU device, the render pipelines, the glyph atlas and the fonts exist once and serve all
 windows. Each extra window adds its own surface (the swapchain images, which grow with the
 window's size in pixels), its element tree and layout, and a copy of the font lookup. On a Mac
-with a Retina display a 380 × 300 pt note window adds about 5.5 MB, of which about 3.6 MB are
-the swapchain images. Windows that have nothing to redraw cost no CPU time, and an app that
-never calls `open_window` starts and runs exactly as before.
+with a Retina display a 380 × 300 pt note window adds about 7 MB: about 5 MB are its three
+swapchain images (760 × 600 px each), the rest are its GPU buffers, element tree and font
+lookup. Closing the window gives it back. Windows that have nothing to redraw cost no CPU time,
+and an app that never calls `open_window` starts and runs exactly as before.
