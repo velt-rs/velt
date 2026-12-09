@@ -7,6 +7,7 @@ Ein Release ist ein Tag `v<version>`. Alles Weitere erledigt `.github/workflows/
 | **Prüfen** | Tag = `version` in `Cargo.toml`? `scripts/release.sh check --tag`: Repo-Slug in Cargo.toml, install.sh und install.ps1 gleich, MSRV dazu auch in Cloud-Setup und Guide, interne Versionen passen, CHANGELOG-Abschnitt fertig, Guide-Kopien für `velt docs` und `llms.txt` aktuell, alle Vorlagen im velt-cli-Paket |
 | **velt (5×)** | `cargo build --release -p velt-cli` für `aarch64-apple-darwin`, `x86_64-apple-darwin` (beide auf `macos-latest`), `x86_64-unknown-linux-musl` (`ubuntu-latest`), `aarch64-unknown-linux-musl` (`ubuntu-24.04-arm`), `x86_64-pc-windows-msvc` (`windows-latest`, CRT statisch). Prüft `velt --version` und dass Linux statisch gelinkt ist, packt mit `scripts/release-package.sh`. **Installer-Probe:** der Einzeiler läuft auf dem Runner gegen das frische Archiv (lokaler Server, SHA-256 inklusive) – `curl … \| sh` auf macOS (arm64) und Linux, `irm … \| iex` mit Windows PowerShell 5.1 auf Windows; danach muss `velt self-update --check` gegen denselben Server „ist aktuell“ melden |
 | **crates.io-Pakete prüfen** | `cargo package` aller Crates – jedes baut aus seinem Paket |
+| **velt bundle (3×)** | Rauchtest auf `macos-latest`, `windows-latest`, `ubuntu-latest`: `velt new smoke` (Velt aus dem Checkout) + `velt add updater-ui`, dann `velt bundle --id rs.velt.smoke --url-scheme velt-smoke --update-url … --update-key …` (Release-Profil ohne LTO). Prüft je System die Dateien, das URL-Schema und die eingebettete Update-URL; macOS Info.plist + Signatur + Headless-Screenshot, Linux `.deb` (`desktop-file-validate`, installieren, Screenshot mit lavapipe), Windows Versionsinfo der `.exe` (velt-build) und einen stillen Installer-Durchlauf mit Registry-Prüfung und Deinstallation (Inno Setup per `choco`). Ein Headless-Start unter Windows läuft nur als Hinweis. Pakete, Log und Screenshots als Artefakt `bundle-smoke-<OS>` |
 | **crates.io** | `scripts/release.sh publish` in der geschützten Umgebung `crates-io`: alle Crates in Abhängigkeitsreihenfolge, schon Veröffentlichtes wird übersprungen |
 | **GitHub-Release** | Archive, `SHA256SUMS`, `install.sh`, `install.ps1`, `VERSION`; Text = CHANGELOG-Abschnitt + Installationsbefehle |
 
@@ -99,7 +100,9 @@ scripts/release-cross-clippy.sh     # cargo clippy -p velt-cli für x86_64-pc-wi
 C-Compiler für das Ziel verlangt – auf dem Mac fehlt der für Windows und Linux. Clippy linkt aber
 nicht: Das Skript setzt `CC_<ziel>`/`AR_<ziel>` auf Attrappen, die nur leere Objekt- und
 Archivdateien anlegen. Fehlende Rust-Ziele holt es mit `rustup target add`. Echte Binaries für die
-Ziele baut nur die CI (Job „velt (5×)“).
+Ziele baut nur die CI (Job „velt (5×)“). Dasselbe gilt für `velt bundle`: verpackt wird immer für
+das laufende System, Windows-Installer und `.deb` entstehen also nur im Job „velt bundle (3×)“ (oder
+auf einem Windows-PC bzw. im Dev-Container `docker/dev`).
 
 ### In GitHub Actions: Probelauf ohne Veröffentlichung
 

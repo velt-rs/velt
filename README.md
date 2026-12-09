@@ -46,7 +46,8 @@ velt doctor                              # prüft Rust & Werkzeuge (Exit-Code �
 velt new meine-app --template dashboard  # minimal | dashboard | ai-chat | plugin
 cd meine-app && velt dev                 # Hot-Reload: Abstände, Farben, Texte ohne Neustart
 velt add command-palette auth-modal      # fertige Bausteine; eigene Änderungen werden nie überschrieben
-velt bundle --dmg --sign "Developer ID Application: …" --notarize mein-profil
+velt bundle                              # für dieses System: .app/.dmg · .zip/Installer · .tar.gz/.deb/AppImage
+velt bundle --dmg --sign "Developer ID Application: …" --notarize mein-profil   # macOS signiert
 ```
 
 ## Pakete – wie npm, nur für Velt
@@ -91,7 +92,7 @@ cargo publish                    # ab jetzt: `velt add kpi` für alle
 | **Widgets & Icons** | shadcn-Buttons (6 Varianten), Card, Stat-Card, Alert, Switch, Checkbox, Slider, Tabs, Input/Search/Textarea, Progress, Skeleton, Spinner, Badges (5 Varianten), Avatar, Kbd, Separator, Dialog, Popover/Menü, ⌘K Command-Palette, Sparkline, Canvas & 30+ scharfe GPU-Vektor-Icons |
 | **Komponenten-Kit** (`velt-kit`, optional) | Toasts (Erfolg/Fehler/Laden/Update) · Kontext- & Dropdown-Menüs · Combobox · Datepicker & Kalender · Sheet/Drawer · Hover-Card · Baumansicht · Breadcrumb · Pagination · Stepper · Radio-Gruppe & Radio-Karten · Toggle-Gruppe · Tag-Eingabe & Chips · Zahlenfeld · Bewertung · Empty-State – alle mit Tastatur & Screenreader-Rollen |
 | **Apps bauen** | **Router** mit Verlauf (`Router::new(Seite::Start)`, `push`/`back`/`forward`, ⌘[ ⌘] bzw. Alt+←/→) · **Formulare** mit Prüfregeln (`Rule::Required`, `MinLen`, `Email`, `Number`, `Range`, eigene) – Fehler erst nach Bearbeiten oder Absenden, rot markiert & für Screenreader angesagt · **i18n**: Kataloge (`schlüssel = Text`), `t!("hallo", name = …)`, Plural (`tr_n`), Zahlen im Landesformat (`1.234,50` / `1,234.50`), Systemsprache, Sprachwechsel zur Laufzeit |
-| **Dev & Ops** | Inspector-Overlay (`⌘⇧I`) · `--screenshot` headless mit `--script` und Exit-Codes (für CI) · `--dump-tree` (UI-Baum als JSON für KI-Agents) · `VELT_BENCH` · `VELT_TRACE` · `velt-update` (Ed25519-signierte bsdiff-Delta-Updates mit Auto-Rollback, macOS/Windows/Linux) · `velt bundle` mit Developer-ID-Signatur & Notarisierung |
+| **Dev & Ops** | Inspector-Overlay (`⌘⇧I`) · `--screenshot` headless mit `--script` und Exit-Codes (für CI) · `--dump-tree` (UI-Baum als JSON für KI-Agents) · `VELT_BENCH` · `VELT_TRACE` · `velt-update` (Ed25519-signierte bsdiff-Delta-Updates mit Auto-Rollback – installiert in 0.2 nur in macOS-`.app`-Bundles, unter Windows/Linux nur Update-Prüfung) · `velt bundle` je System: macOS `.app`/`.dmg` mit Developer-ID-Signatur & Notarisierung, Windows `.zip` + Installer (Inno Setup), Linux `.tar.gz`/`.deb`/AppImage |
 | **Plattformen** | macOS (Metal) im täglichen Einsatz · Windows (DX12) & Linux (Vulkan) bauen in der CI ohne Warnungen – auf echten Windows-/Linux-Rechnern noch wenig erprobt |
 
 ## Gemessen (MacBook Air M1, Retina 2640×1680, Release)
@@ -154,9 +155,10 @@ crates/
                 Router, Formulare, i18n
   velt-kit      Komponenten-Kit (Toasts, Menüs, Combobox, Datepicker …) – optional
   velt-shell    Fenster & Event-Loop (winit), Frame-Pacing, Headless, Bench
-  velt-update   Signierte Delta-Updates (Ed25519 + bsdiff) mit Auto-Rollback
+  velt-update   Signierte Delta-Updates (Ed25519 + bsdiff) mit Auto-Rollback (Installieren: macOS)
   velt          Fassade: `use velt::prelude::*;`
   velt-cli      `velt` – new, dev, add, search, bundle, install, keygen, release, doctor
+  velt-build    build.rs-Helfer: Icon und Versionsinfo in die Windows-.exe
 examples/
   showcase      Die Demo-App
   hello         Minimal-Beispiel

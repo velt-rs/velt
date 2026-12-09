@@ -21,9 +21,10 @@ test runner and a signed delta updater. Background and design decisions: `ARCHIT
 | `crates/velt-ui` | the UI runtime: `element.rs` (builder API), `layout.rs`, `paint.rs`, `ui.rs` (frame loop, input, focus, hit-testing, tree dump), `component.rs` (hooks, memo), `widgets.rs` (core widgets), `theme.rs`, `tw.rs` (Tailwind parser), `style.rs`, `overlay.rs` (portals), `charts.rs`, `form.rs`, `router.rs`, `i18n.rs`, `a11y.rs`, `inspector.rs`, `devtools.rs` (selectors, tree text/JSON, logs for the devtools) |
 | `crates/velt-kit` | component kit (feature `kit`, on by default): toasts, menus, pickers (combobox, date), overlays (sheet, drawer, hover card), navigation, inputs, glyphs, `Date` |
 | `crates/velt-shell` | platform layer: `App` + winit event loop (`lib.rs`), headless runner and server (`headless.rs`), one command executor for script steps and live devtools commands (`devtools_exec.rs`), the devtools endpoint (`devtools.rs`), macOS specifics, AccessKit bridge, `cloud`, `os`, `secrets`, in-app updater (`updater.rs`) |
-| `crates/velt-update` | update library: manifest, Ed25519 keys, bsdiff patches, atomic bundle swap, rollback guard |
+| `crates/velt-update` | update library: manifest, Ed25519 keys, bsdiff patches, atomic bundle swap, rollback guard (installs into macOS `.app` bundles only; Windows/Linux check only), `build.rs` embeds the config `velt bundle --update-url/--update-key` passes in (`Config::embedded`) |
+| `crates/velt-build` | build-script helper for apps (`velt new` adds it): icon and version info into the Windows `.exe` as a pure-Rust `.res`; no-op elsewhere |
 | `crates/velt` | facade crate: re-exports, `prelude`, crate docs (`lib.rs`) and the **guide** (`src/guide/*.md`) |
-| `crates/velt-cli` | the `velt` binary: `main.rs` (dispatch, `velt --help`, bundle, install, keygen, release), `new.rs` + `extras.rs` (`velt new`, project extras), `templates/project-extras/` (AGENTS.md, CLAUDE.md, .mcp.json, CI, devcontainer for new projects), `registry.rs` (add, list, search, installable component sources), `plugin.rs` (plugin template), `dev.rs` (`velt dev`), `docs.rs` + `guide/` (`velt docs`, generated copy of the guide), `doctor.rs`, `selfupdate.rs`, `devtools_cli.rs` (`velt devtools`), `mcp.rs` + `mcp/` (`velt mcp`) |
+| `crates/velt-cli` | the `velt` binary: `main.rs` (dispatch, `velt --help`, keygen, release), `bundle/` (`velt bundle`/`install` per host OS: `macos.rs` .app/.dmg/signing, `windows.rs` .zip/Inno Setup, `linux.rs` .tar.gz/.deb/AppImage, `icon.rs`, `archive.rs`), `new.rs` + `extras.rs` (`velt new`, project extras), `templates/project-extras/` (AGENTS.md, CLAUDE.md, .mcp.json, CI, devcontainer for new projects), `registry.rs` (add, list, search, installable component sources), `plugin.rs` (plugin template), `dev.rs` (`velt dev`), `docs.rs` + `guide/` (`velt docs`, generated copy of the guide), `doctor.rs`, `selfupdate.rs`, `devtools_cli.rs` (`velt devtools`), `mcp.rs` + `mcp/` (`velt mcp`) |
 | `examples/hello` | minimal app used by CI click tests |
 | `examples/showcase` | every component on pages (`--page overview|components|motion|lists|typography|glass|kit`) |
 | `examples/good-harness`, `examples/bench-app`, `examples/bench` | larger demo app and benchmarks (not published) |
@@ -36,7 +37,9 @@ test runner and a signed delta updater. Background and design decisions: `ARCHIT
 
 Dependencies point downwards only: `velt-text` and `velt-render` build on `velt-core`;
 `velt-ui` on those three; `velt-kit` and `velt-shell` on `velt-ui` (the shell also on
-`velt-update`); the `velt` facade on everything. `velt-cli` uses `velt-core` and `velt-update`.
+`velt-update`); the `velt` facade on everything. `velt-cli` uses `velt-core` and `velt-update`;
+`velt-build` has no dependencies and nothing in the workspace depends on it (apps use it in
+`[build-dependencies]`).
 
 ## Where to change what
 

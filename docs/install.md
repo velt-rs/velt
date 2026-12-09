@@ -146,7 +146,9 @@ checkout and it installs the latest release, or builds the checkout if there is 
   ```
 
 - A GPU with Direct3D 12 or Vulkan drivers.
-- `velt bundle` currently builds macOS bundles only; on Windows use `cargo build --release`.
+- `velt bundle` builds a portable `.zip` with nothing extra. For the installer (`-setup.exe`,
+  per user, no admin rights) it also needs Inno Setup 6.3 or newer:
+  `winget install JRSoftware.InnoSetup`. Without it, `velt bundle` skips the installer and says so.
 
 ### Linux
 
@@ -174,7 +176,9 @@ checkout and it installs the latest release, or builds the checkout if there is 
   ```
 
   Plus a Vulkan driver for your GPU on Arch: `vulkan-radeon`, `vulkan-intel` or `nvidia-utils`.
-- `velt bundle` currently builds macOS bundles only; on Linux use `cargo build --release`.
+- `velt bundle` builds a `.tar.gz` and a `.deb` with nothing extra (no `dpkg-deb` needed). For an
+  AppImage it also needs [`appimagetool`](https://github.com/AppImage/appimagetool/releases) on the
+  `PATH`; without it, `velt bundle` skips the AppImage and says so.
 
 ## Checking your setup
 

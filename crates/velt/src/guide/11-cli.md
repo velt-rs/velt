@@ -1,6 +1,6 @@
 # The `velt` CLI
 
-> One tool for the whole app lifecycle: create projects, run them with live hot-patching, add UI packages, read these docs offline, let you and AI agents drive the running app, bundle and sign macOS apps, and publish signed delta updates.
+> One tool for the whole app lifecycle: create projects, run them with live hot-patching, add UI packages, read these docs offline, let you and AI agents drive the running app, package it for macOS, Windows and Linux, and publish signed delta updates.
 
 Install it with the one-line installer from the GitHub release or `cargo install velt-cli` (the
 binary is called `velt`). `velt --help` lists every command with its options,
@@ -19,8 +19,8 @@ everywhere.
 | `velt devtools <command>` | see and drive a running app: tree, screenshot, click, type, logs … |
 | `velt mcp` | MCP server for AI agents (build, run, look, click, read the docs) |
 | `velt doctor` | check Rust, the C toolchain, libraries, GPU and the environment |
-| `velt bundle` | macOS `.app` (and `.dmg`), signed and notarized |
-| `velt install` | bundle and copy into `/Applications` |
+| `velt bundle` | package for this system: macOS `.app`/`.dmg` (signed, notarized), Windows `.zip` and installer, Linux `.tar.gz`, `.deb` and AppImage |
+| `velt install` | bundle and install on this machine |
 | `velt keygen` | create the Ed25519 key for update signatures |
 | `velt release` | build a signed delta-update directory |
 | `velt self-update` | update `velt` the same way it was installed |
@@ -54,6 +54,7 @@ Names of Velt's own crates and Rust's reserved crate names are rejected. The pro
 |---|---|
 | `Cargo.toml` | the `velt` dependency, a fast dev profile and `panic = "unwind"` for release |
 | `src/main.rs` | the app (plugin: `src/lib.rs` plus `examples/demo.rs`, started with `cargo run --example demo`) |
+| `build.rs` | puts the icon and version info into the Windows `.exe` (`velt-build`, a build dependency); does nothing on macOS and Linux |
 | `README.md`, `.gitignore` | how to run it; ignores `target/`, `dist/`, `keys/` and `*.key` |
 | `AGENTS.md`, `CLAUDE.md` | instructions for coding agents: commands, the rules for Velt code, how to verify UI changes |
 | `.mcp.json` | registers `velt mcp` for agents that read it (Claude Code, Cursor, …) |
@@ -134,32 +135,46 @@ velt docs --quick [topic]        # short cheat sheets: layout, theme, chart, mod
 Words that are not a chapter (`velt docs toast`) run a search. For coding agents,
 `velt docs --search` is the fastest way to find the right API and a working example.
 
-## `velt bundle` and `velt install` (macOS)
+## `velt bundle` and `velt install`
 
 ```sh
-velt bundle                                   # dist/<Name>.app, ad-hoc signed
-velt bundle --dmg                             # plus dist/<Name>-<version>.dmg
+velt bundle                                   # package for this system into dist/
+velt bundle --id com.example.notes --icon assets/icon.png --url-scheme notes
+velt bundle --update-url https://updates.example.com/notes/manifest.json --update-key <public key>
 velt bundle --dmg --id com.example.notes \
-  --sign "Developer ID Application: Example Ltd (TEAMID1234)" --notarize my-profile
-velt install                                  # bundle and copy to /Applications
+  --sign "Developer ID Application: Example Ltd (TEAMID1234)" --notarize my-profile   # macOS
+velt install                                  # bundle and install on this machine
 ```
+
+What lands in `dist/`:
+
+| System | Files |
+|---|---|
+| macOS | `<Name>.app`; with `--dmg` also `<Name>-<version>.dmg` |
+| Windows | `<Name>-<version>-windows-<arch>.zip` (portable); `<Name>-<version>-windows-<arch>-setup.exe` (per-user installer) when Inno Setup 6.3+ is installed, otherwise only its script `dist\windows\<Name>.iss` |
+| Linux | `<Name>-<version>-linux-<arch>.tar.gz` (with `install.sh`/`uninstall.sh`), `<package>_<version>_<arch>.deb`; `<Name>-<version>-<arch>.AppImage` when `appimagetool` is on the `PATH` |
 
 | Option | Default | Meaning |
 |---|---|---|
 | `--bin <name>` | package name from `./Cargo.toml` | which binary/package to build |
-| `--name <Title>` | from `--bin`, title-cased | app name (`<Title>.app`) |
-| `--version <x.y.z>` | package version | `CFBundleShortVersionString` |
-| `--id <bundle.id>` | `com.example.<bin>` | bundle identifier; required with `--sign`/`--notarize` |
-| `--dmg` | off | also build a styled disk image |
-| `--sign <identity>` | ad-hoc | sign with a Developer ID (hardened runtime, timestamp); env `VELT_SIGN_IDENTITY` |
-| `--entitlements <file>` | — | entitlements plist for codesign (only with `--sign`); env `VELT_ENTITLEMENTS` |
-| `--notarize <profile>` | — | notarize with `xcrun notarytool` and staple the ticket; needs `--sign`; env `VELT_NOTARY_PROFILE` |
+| `--name <Title>` | from `--bin`, title-cased | app name (`<Title>.app`, Start menu, `.desktop` entry) |
+| `--version <x.y.z>` | package version | version in the bundle, installer and package |
+| `--id <app.id>` | `com.example.<bin>` | app id (bundle identifier, installer `AppId`, `.desktop` name); required with `--sign`/`--notarize` |
+| `--icon <png\|icns\|ico>` | project icon (`assets/icon.png`, `brand/app-icon-1024.png` …), else the Velt icon | app icon; a 1024 × 1024 PNG gives every size |
+| `--update-url <url>` | — | feed for the built-in updater, with `--update-key`: macOS `Info.plist` (`VeltUpdateURL`) and, on every system, built into the binary |
+| `--update-key <base64>` | — | public key from `velt keygen` (`VeltUpdatePublicKey`) |
+| `--url-scheme <scheme>` | — | deep links: macOS `CFBundleURLTypes`, Windows installer registry keys, Linux `MimeType` in the `.desktop` entry |
+| `--dmg` | off | macOS only: also build a styled disk image |
+| `--sign <identity>` | ad-hoc | macOS only: sign with a Developer ID (hardened runtime, timestamp); env `VELT_SIGN_IDENTITY` |
+| `--entitlements <file>` | — | macOS only: entitlements plist for codesign (only with `--sign`); env `VELT_ENTITLEMENTS` |
+| `--notarize <profile>` | — | macOS only: notarize with `xcrun notarytool` and staple the ticket; needs `--sign`; env `VELT_NOTARY_PROFILE` |
 
-`velt install` accepts the same options and copies the app to `/Applications` (or
-`~/Applications` when that is not writable). Ad-hoc signed apps run on the machine that built
-them; other Macs need `--sign` and `--notarize`. The bundle gets a generated Velt app icon.
-Details and the one-time notarization setup are in
-[Packaging and updates](crate::guide::packaging_and_updates).
+There is no cross-bundling: each system packages its own build. `velt install` accepts the same
+options. macOS: copies the app to `/Applications` (or `~/Applications` when that is not
+writable). Windows: runs the installer silently, without Inno Setup copies the program folder to
+`%LOCALAPPDATA%\Programs\<Name>`. Linux: runs `install.sh` (into `~/.local`). Ad-hoc signed Mac
+apps run on the machine that built them; other Macs need `--sign` and `--notarize`. Details for
+every system are in [Packaging and updates](crate::guide::packaging_and_updates).
 
 ## `velt keygen`
 
@@ -174,7 +189,8 @@ velt keygen --out ~/secure/notes.key --id com.example.notes
 | `--id <bundle.id>` | `com.example.<package>` | app id stored in the key file |
 | `--force` | off | replace an existing key — shipped apps then never accept updates again |
 
-Prints the **public key** (base64) to embed in the app with `App::updater(..)`.
+Prints the **public key** (base64) to embed in the app with `App::updater(..)` or
+`velt bundle --update-key`.
 
 ## `velt release`
 
@@ -238,8 +254,9 @@ Checks what building and running Velt apps needs and prints a fix for every prob
 least the minimum supported version) and cargo, the C toolchain and linker (Xcode Command Line
 Tools, MSVC Build Tools, `cc` on Linux), the Linux window libraries, a GPU or software
 rendering, git, free disk space, whether `velt` is on `PATH`, which `velt` source `velt new`
-will use, and the macOS tools for `velt bundle` (`codesign`, `iconutil`, `hdiutil`,
-`xcrun notarytool`). `velt doctor --json` prints the report as JSON. The exit code is `1` when
+will use, and the tools for `velt bundle` on this system (macOS: `codesign`, `iconutil`,
+`hdiutil`, `xcrun notarytool`; Windows: Inno Setup for the installer; Linux: `appimagetool` for
+the AppImage). `velt doctor --json` prints the report as JSON. The exit code is `1` when
 something blocks building or running; warnings keep it at `0`.
 
 ## `velt self-update`

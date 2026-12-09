@@ -20,7 +20,7 @@
 //! | 9 | [Text input and accessibility](crate::guide::text_input_and_accessibility) | Text fields, focus, keyboard shortcuts, screen readers |
 //! | 10 | [Testing and headless](crate::guide::testing_and_headless) | UI tests with `cargo test` (`velt::testing`), screenshots, the script language, `--dump-tree`, CI |
 //! | 11 | [CLI](crate::guide::cli) | Every `velt` command and flag |
-//! | 12 | [Packaging and updates](crate::guide::packaging_and_updates) | `.app`/`.dmg`, signing, notarization, signed delta updates |
+//! | 12 | [Packaging and updates](crate::guide::packaging_and_updates) | `velt bundle` for macOS (`.app`/`.dmg`, signing, notarization), Windows (`.zip`, installer) and Linux (`.tar.gz`, `.deb`, AppImage); signed delta updates |
 //! | 13 | [Recipes](crate::guide::recipes) | Copy-paste solutions for common app features |
 //! | 14 | [Troubleshooting](crate::guide::troubleshooting) | Compiler errors, runtime mistakes, performance pitfalls |
 //! | 15 | [API index](crate::guide::api_index) | Every item of `velt::prelude` with a one-line description |
