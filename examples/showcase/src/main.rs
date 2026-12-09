@@ -6,6 +6,8 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use velt::prelude::*;
 
+mod kit_page;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Page {
     Overview,
@@ -14,10 +16,12 @@ enum Page {
     Lists,
     Typography,
     Glass,
+    Kit,
 }
 
 impl Page {
-    const ALL: [Page; 6] = [Page::Overview, Page::Components, Page::Motion, Page::Lists, Page::Typography, Page::Glass];
+    const ALL: [Page; 7] =
+        [Page::Overview, Page::Components, Page::Motion, Page::Lists, Page::Typography, Page::Glass, Page::Kit];
 
     fn title(self) -> &'static str {
         match self {
@@ -27,6 +31,7 @@ impl Page {
             Page::Lists => "Listen",
             Page::Typography => "Typografie",
             Page::Glass => "Glas",
+            Page::Kit => "Kit",
         }
     }
 
@@ -38,6 +43,7 @@ impl Page {
             Page::Lists => "Virtualisierte Tabelle: 1.000.000 Zeilen flüssig scrollbar",
             Page::Typography => "Retina-Typografie, Gewichte, Ligaturen, Emoji & Umbruch",
             Page::Glass => "Gebündelter Scissor-Backdrop-Blur direkt auf der GPU",
+            Page::Kit => "Toasts, Menüs, Picker, Navigation & Overlays",
         }
     }
 
@@ -49,6 +55,7 @@ impl Page {
             Page::Lists => Icon::List,
             Page::Typography => Icon::Type,
             Page::Glass => Icon::Sparkles,
+            Page::Kit => Icon::Palette,
         }
     }
 
@@ -273,7 +280,7 @@ fn app(s: S, cx: &mut Cx) -> Element {
             }
             if k.modifiers.primary()
                 && let Key::Char(c) = &k.key
-                && let Some(d) = c.parse::<usize>().ok().filter(|d| (1..=6).contains(d))
+                && let Some(d) = c.parse::<usize>().ok().filter(|d| (1..=Page::ALL.len()).contains(d))
             {
                 s.page.set(Page::ALL[d - 1]);
                 return true;
@@ -291,6 +298,7 @@ fn app(s: S, cx: &mut Cx) -> Element {
         .child(share_dialog(s))
         .child(command_dialog(s))
         .child(toasts(s))
+        .child(toaster())
 }
 
 fn sidebar(s: S) -> Element {
@@ -499,6 +507,7 @@ fn content(s: S, cx: &mut Cx) -> Element {
         Page::Motion => motion(s, cx),
         Page::Typography => typography(),
         Page::Glass => glass_page(s),
+        Page::Kit => kit_page::kit_page(),
         Page::Lists => unreachable!(),
     };
     scroll()
@@ -1209,7 +1218,8 @@ fn command_dialog(s: S) -> Element {
                 2 => "⌘3",
                 3 => "⌘4",
                 4 => "⌘5",
-                _ => "⌘6",
+                5 => "⌘6",
+                _ => "⌘7",
             };
             list = list.child(menu_item(Some(p.icon()), &lbl, Some(sc)).on_click(move |_| {
                 s.page.set(p);
