@@ -29,6 +29,11 @@ jobs:
       - name: Format
         if: runner.os == 'macOS'
         run: cargo fmt --all --check
+      # Guide-Kopien für `velt docs` und website/llms*.txt müssen zum Guide passen (nicht unter
+      # Windows: dort checkt Git mit CRLF aus).
+      - name: Guide-Kopien und llms.txt aktuell (scripts/build-llms.sh --check)
+        if: runner.os != 'Windows'
+        run: scripts/build-llms.sh --check
       - name: Clippy (Standard-Features)
         run: cargo clippy --workspace --all-targets --locked
       - name: Clippy (alle Features – cloud, updater, secrets)
@@ -41,67 +46,70 @@ jobs:
         if: runner.os == 'macOS'
         run: cargo package --workspace --locked --allow-dirty --exclude velt-bench-app --exclude good-harness --exclude showcase --exclude hello --exclude velt-bench
 
-  headless-screens:
-    name: Headless-Screenshots (macOS)
-    runs-on: macos-latest
+  # Die kleinste unterstützte Rust-Version (rust-version in Cargo.toml) muss alles übersetzen –
+  # sonst scheitern Nutzer mit älterem Rust an `cargo install velt-cli` oder ihrer ersten App.
+  msrv:
+    name: MSRV (rust-version aus Cargo.toml)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release -p showcase -p hello
-      - name: Seiten rendern
-        run: |
-          mkdir -p shots
-          for page in overview components motion lists typography glass kit; do
-            ./target/release/showcase --screenshot shots/$page.png --page $page
-          done
-          ./target/release/hello --screenshot shots/hello-dialog.png --open-dialog
-      - name: UI-Klicktest (Exit-Code ≠ 0 lässt die CI scheitern)
-        run: |
-          ./target/release/hello --screenshot shots/hello-flow.png --size 900x600 \
-            --script "click-text +1; click-text +1; wait 10; assert-text 2; click-text Dialog testen; wait 20; assert-text Live-Patch Testdialog; type Ada; key escape; wait 20"
-          # Kontextmenü per echtem Rechtsklick
-          ./target/release/showcase --screenshot shots/kit-context.png --page kit --size 1320x900 \
-            --script "right-click-text Rechtsklick hier; wait 300ms; assert-text Kopieren"
-          # Combobox in einem Sheet (Portal im Portal)
-          ./target/release/showcase --screenshot shots/kit-sheet-combobox.png --page kit --size 1320x900 --kit-open sheet \
-            --script "wait 20; click-id sheet-combobox; wait 300ms; type Ta; wait 200ms; assert-text Tauri"
-          # Formular-Prüfung und Sprachwechsel
-          ./target/release/showcase --screenshot shots/kit-form.png --page kit --size 1320x2300 --scale 1 \
-            --script "wait 10; click-id form-send; wait 300ms; assert-text Bitte ausfüllen.; click-text English; wait 200ms; assert-text Required."
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - name: rust-version lesen
+        id: msrv
+        run: echo "rust=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^rust-version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
         with:
-          name: screenshots
-          path: shots/
+          toolchain: ${{ steps.msrv.outputs.rust }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux-Systempakete (Fenster, Tastatur, Screenreader)
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libdbus-1-dev pkg-config
+      - name: cargo check mit Rust ${{ steps.msrv.outputs.rust }}
+        run: cargo check --workspace --all-targets --all-features --locked
 
-  # Linux ohne GPU und ohne Bildschirm: Mesa-Software-Rendering (lavapipe) wie in Cloud-Agents,
-  # Codespaces und Docker – Linux-Rendering wird hier wirklich ausgeführt, nicht nur kompiliert.
-  headless-linux:
-    name: Headless-Screenshots (Linux, Software-Rendering)
-    runs-on: ubuntu-latest
-    env:
-      VELT_GPU: software
+  # Headless rendern und klicken wie Nutzer und KI-Agents: macOS mit Metal, Linux ohne GPU und ohne
+  # Bildschirm mit Mesa-Software-Rendering (lavapipe) wie in Cloud-Agents, Codespaces und Docker –
+  # Linux-Rendering wird hier wirklich ausgeführt, nicht nur kompiliert. Sprache fest auf de-DE,
+  # damit die geprüften Texte auf jedem Runner gleich sind.
+  headless:
+    name: Headless-Screenshots (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            name: macOS
+          - os: ubuntu-latest
+            name: Linux, Software-Rendering
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Mesa, Schriften & Linux-Pakete (scripts/cloud-setup.sh)
-        run: bash scripts/cloud-setup.sh --only packages --strict
-      - run: cargo build --release -p showcase -p hello --locked
+        if: runner.os == 'Linux'
+        run: |
+          bash scripts/cloud-setup.sh --only packages --strict
+          echo "VELT_GPU=software" >> "$GITHUB_ENV"
+      - run: cargo build --release --locked -p showcase -p hello
       - name: Seiten rendern
         run: |
           mkdir -p shots
           for page in overview components motion lists typography glass kit; do
-            ./target/release/showcase --screenshot shots/$page.png --page $page --locale de-DE
+            ./target/release/showcase --screenshot "shots/$page.png" --page "$page" --locale de-DE
           done
-          ./target/release/hello --screenshot shots/hello-dialog.png --open-dialog
+          ./target/release/hello --screenshot shots/hello-dialog.png --open-dialog --locale de-DE
       - name: UI-Klicktest (Exit-Code ≠ 0 lässt die CI scheitern)
         run: |
-          ./target/release/hello --screenshot shots/hello-flow.png --size 900x600 \
+          ./target/release/hello --screenshot shots/hello-flow.png --size 900x600 --locale de-DE \
             --script "click-text +1; click-text +1; wait 10; assert-text 2; click-text Dialog testen; wait 20; assert-text Live-Patch Testdialog; type Ada; key escape; wait 20"
+          # Kontextmenü per echtem Rechtsklick
           ./target/release/showcase --screenshot shots/kit-context.png --page kit --size 1320x900 --locale de-DE \
             --script "right-click-text Rechtsklick hier; wait 300ms; assert-text Kopieren"
+          # Combobox in einem Sheet (Portal im Portal)
+          ./target/release/showcase --screenshot shots/kit-sheet-combobox.png --page kit --size 1320x900 --kit-open sheet --locale de-DE \
+            --script "wait 20; click-id sheet-combobox; wait 300ms; type Ta; wait 200ms; assert-text Tauri"
+          # Formular-Prüfung und Sprachwechsel
+          ./target/release/showcase --screenshot shots/kit-form.png --page kit --size 1320x2300 --scale 1 --locale de-DE \
+            --script "wait 10; click-id form-send; wait 300ms; assert-text Bitte ausfüllen.; click-text English; wait 200ms; assert-text Please fill in this field."
       # Schwarze/leere Bilder fallen auf: ein Bild nur aus Hintergrund hat kaum verschiedene Zeilen.
       - name: Screenshots sind nicht leer
         run: |
@@ -127,5 +135,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screenshots-linux
+          name: screenshots-${{ runner.os }}
           path: shots/
