@@ -136,12 +136,90 @@ pub fn order_columns() -> Vec<Column<Order>> {
     ]
 }
 
+fn menus(state: TableState, inspector: Signal<bool>, loading: Signal<bool>) -> Vec<(String, Vec<MenuEntry>)> {
+    vec![
+        (
+            t!("data.menu_file"),
+            vec![
+                MenuEntry::item(t!("data.new_order")).shortcut("⌘N").on_select(|| {
+                    toast(t!("data.new_order"));
+                }),
+                MenuEntry::item(t!("data.export")).glyph(Glyph::Download).shortcut("⌘E").on_select(|| {
+                    toast_success(t!("data.exported"));
+                }),
+                MenuEntry::separator(),
+                MenuEntry::item(t!("data.print")).shortcut("⌘P").disabled(true),
+            ],
+        ),
+        (
+            t!("data.menu_edit"),
+            vec![
+                MenuEntry::item(t!("data.select_none")).shortcut("Esc").on_select(move || state.clear_selection()),
+                MenuEntry::item(t!("data.reset_columns")).on_select(move || state.reset_widths()),
+                MenuEntry::item(t!("data.clear_sort")).on_select(move || state.set_sort(None)),
+            ],
+        ),
+        (
+            t!("data.menu_view"),
+            vec![
+                MenuEntry::item(t!("data.show_inspector"))
+                    .checked(inspector.get())
+                    .shortcut("⌘I")
+                    .on_select(move || inspector.toggle()),
+                MenuEntry::item(t!("data.simulate_loading")).checked(loading.get()).on_select(move || loading.toggle()),
+                MenuEntry::separator(),
+                MenuEntry::item(t!("data.scroll_top")).on_select(move || state.scroll().scroll_to_top()),
+                MenuEntry::item(t!("data.scroll_bottom")).on_select(move || state.scroll().scroll_to_bottom()),
+            ],
+        ),
+    ]
+}
+
+fn inspector_pane(order: Option<Order>) -> Element {
+    let priority = use_state(|| 1usize);
+    let discount = use_state(|| 5.0f64);
+    let gift = use_state(|| false);
+    let label = use_state(|| Color::oklch(0.65, 0.19, 259.0));
+    let note = use_state(|| String::from("Leave at the door"));
+    let t = theme();
+    let mut grid = PropertyGrid::new().section(&t!("data.order"));
+    grid = match &order {
+        Some(o) => grid
+            .text(&t!("data.order"), format!("#{}", o.no))
+            .text(&t!("data.customer"), o.customer.clone())
+            .text(&t!("data.status"), o.status.label())
+            .text(&t!("data.date"), o.day.format_long())
+            .text(&t!("data.amount"), euro(o.cents)),
+        None => grid.text(&t!("data.order"), "–"),
+    };
+    let grid = grid
+        .section(&t!("data.fulfilment"))
+        .choice(&t!("data.priority"), &[&t!("data.low"), &t!("data.normal"), &t!("data.high")], priority)
+        .number(&t!("data.discount"), discount, 0.0, 50.0, 0.5)
+        .toggle(&t!("data.wrap"), gift)
+        .color(&t!("data.label_color"), label)
+        .string(&t!("data.note"), note);
+    col()
+        .full()
+        .bg(t.sidebar)
+        .child(
+            row()
+                .h(40.0)
+                .px(12.0)
+                .items_center()
+                .border_b(HAIRLINE, t.border)
+                .child(text(t!("data.inspector")).font_size(13.0).semibold()),
+        )
+        .child(scroll().grow(1.0).w_full().child(Element::from(grid)))
+}
+
 pub fn data_page() -> Element {
     let rows = use_state(|| orders(100_000));
     let query = use_state(String::new);
     let status = use_state(|| 0usize);
     let loading = use_state(|| false);
-    let opened = use_state(|| None::<u32>);
+    let inspector = use_state(|| true);
+    let sizes = use_state(|| vec![0.7, 0.3]);
     let state = use_table_state();
     let t = theme();
 
@@ -160,15 +238,68 @@ pub fn data_page() -> Element {
         .loading(loading.get())
         .label(&t!("data.orders"))
         .row_height(52.0)
-        .on_activate(move |i| opened.set(rows.with(|r| r.get(i).map(|o| o.no))));
+        .borderless()
+        .on_activate(move |i| {
+            if let Some(o) = rows.with(|r| r.get(i).cloned()) {
+                toast(t!("data.opened", no = o.no));
+            }
+        });
 
     let selected = state.selected_count();
     let sum: i64 = rows.with(|r| state.selected().iter().filter_map(|&i| r.get(i)).map(|o| o.cents).sum());
-    let info = if selected == 0 {
-        t!("data.hint")
+    let focus = state.active().or_else(|| state.selected().first().copied());
+    let order = focus.and_then(|i| rows.with(|r| r.get(i).cloned()));
+    let sort_info = state.sort().map(|(c, d)| {
+        let name = order_columns().get(c).map(|c| c.title().to_string()).unwrap_or_default();
+        format!("{name} {}", if d == SortDir::Asc { "↑" } else { "↓" })
+    });
+
+    let menu_list = menus(state, inspector, loading);
+    let menu_refs: Vec<(&str, Vec<MenuEntry>)> = menu_list.iter().map(|(n, e)| (n.as_str(), e.clone())).collect();
+
+    let tools = toolbar(vec![
+        search_input(query, &t!("data.search")).w(230.0),
+        toolbar_separator(),
+        segmented(&filter_refs, status),
+        spacer(),
+        toolbar_toggle(loading, Icon::Loader, &t!("data.simulate_loading")),
+        toolbar_button(Glyph::Columns, &t!("data.reset_columns")).on_click(move |_| state.reset_widths()),
+        toolbar_button(Glyph::Download, &t!("data.export")).on_click(|_| {
+            toast_success(t!("data.exported"));
+        }),
+        toolbar_separator(),
+        toolbar_toggle(inspector, Glyph::PanelLeft, &t!("data.show_inspector")),
+    ])
+    .w_full()
+    .h(48.0)
+    .px(10.0)
+    .border_b(HAIRLINE, t.border);
+
+    let body: Element = if inspector.get() {
+        resizable_h(sizes, vec![Pane::new(table).min(420.0), Pane::new(inspector_pane(order)).min(240.0).max(460.0)])
+            .with_handle()
+            .into()
     } else {
-        t!("data.selected", n = format_number(selected as f64, 0), sum = euro(sum))
+        table.into()
     };
+
+    let left = vec![
+        status_item(Some(Glyph::File.into()), t!("data.count", n = format_number(rows.with(Vec::len) as f64, 0))),
+        status_item(
+            None,
+            if selected == 0 {
+                t!("data.hint")
+            } else {
+                t!("data.selected", n = format_number(selected as f64, 0), sum = euro(sum))
+            },
+        ),
+    ];
+    let mut right = vec![];
+    if let Some(si) = sort_info {
+        right.push(status_item(Some(Glyph::ArrowUpDown.into()), si));
+    }
+    right.push(status_indicator(t.success, t!("data.synced")));
+    right.push(status_item(None, "UTF-8"));
 
     col()
         .gap(14.0)
@@ -176,33 +307,33 @@ pub fn data_page() -> Element {
         .child(
             row()
                 .w_full()
-                .gap(10.0)
-                .items_center()
-                .child(col().gap(3.0).grow(1.0).child(title(t!("data.title"))).child(muted(t!("data.desc"))))
-                .child(search_input(query, &t!("data.search")).w(240.0))
-                .child(segmented(&filter_refs, status))
+                .gap(16.0)
+                .items_end()
+                .child(col().gap(3.0).grow(1.0).child(title(t!("data.title"))).child(muted(t!("data.desc")))),
+        )
+        .child(
+            col()
+                .grow(1.0)
+                .w_full()
+                .bg(t.background)
+                .squircle(t.radius_xl())
+                .hairline(t.border)
+                .shadows(t.shadow_sm())
+                .clip()
                 .child(
                     row()
-                        .gap(8.0)
+                        .w_full()
+                        .h(48.0)
+                        .px(10.0)
+                        .gap(10.0)
                         .items_center()
-                        .child(switch(loading))
-                        .child(text(t!("data.loading")).font_size(13.0)),
-                ),
-        )
-        .child(Element::from(table).grow(1.0))
-        .child(
-            row()
-                .w_full()
-                .gap(12.0)
-                .items_center()
-                .child(text(info).font_size(12.5).color(t.muted_foreground))
-                .child(spacer())
-                .child_opt(opened.get().map(|no| badge_outline(&t!("data.opened", no = no))))
-                .child(button_outline(&t!("data.reset")).on_click(move |_| {
-                    state.clear_selection();
-                    state.set_sort(None);
-                    state.reset_widths();
-                    state.scroll().scroll_to_top();
-                })),
+                        .border_b(HAIRLINE, t.border)
+                        .child(menubar(menu_refs))
+                        .child(spacer())
+                        .child(badge_outline(&t!("data.rows_badge"))),
+                )
+                .child(tools)
+                .child(stack().grow(1.0).w_full().child(body))
+                .child(status_bar(left, right)),
         )
 }
