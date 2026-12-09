@@ -1,0 +1,39 @@
+// Dev Container für die Arbeit am Velt-Repository – GitHub Codespaces und VS Code Dev Containers.
+//
+// Baut die Stufe `base` aus docker/dev/Dockerfile: Ubuntu 24.04, Rust stable (rustfmt, clippy,
+// rust-src), Mesa-Software-Rendering (lavapipe/llvmpipe) für headless Screenshots ohne GPU,
+// Schriften und die Linux-Build-Abhängigkeiten. Die velt-CLI kommt beim Anlegen aus diesem Checkout.
+//
+//   cargo run -p hello -- --screenshot /tmp/hello.png      # rendern, dann das PNG ansehen
+//   cargo test --workspace --all-features
+//
+// Schneller Start ohne lokalen Image-Build: "build" durch das veröffentlichte Image ersetzen,
+// z. B. "image": "ghcr.io/<org>/velt-dev:main" (siehe .github/workflows/docker.yml).
+// Doku: docs/ai/cloud-agents.md
+{
+  "name": "Velt",
+  "build": {
+    "dockerfile": "../docker/dev/Dockerfile",
+    "context": "..",
+    "target": "base"
+  },
+  "remoteUser": "velt",
+  "updateRemoteUserUID": true,
+  "containerEnv": {
+    // Software-Rendering erzwingen: Screenshots sehen überall gleich aus.
+    "VELT_GPU": "software"
+  },
+  "postCreateCommand": "bash scripts/cloud-setup.sh --skip packages",
+  "customizations": {
+    "vscode": {
+      "extensions": ["rust-lang.rust-analyzer", "tamasfe.even-better-toml"],
+      "settings": {
+        "rust-analyzer.check.command": "clippy"
+      }
+    }
+  },
+  "hostRequirements": {
+    "cpus": 4,
+    "memory": "8gb"
+  }
+}
