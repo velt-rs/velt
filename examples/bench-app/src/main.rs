@@ -644,6 +644,7 @@ fn header_bar(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
     let win = cx.window();
     let left_pad = win.controls_clearance_left().max(16.0);
     let running = s.running.get();
+    let vw = cx.viewport().w;
 
     let tel = shared.telemetry.borrow();
     let fps_disp = if !running {
@@ -731,9 +732,11 @@ fn header_bar(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
                 .child(hud_pill("Start", format!("{startup:.0} ms"), Some(t.success)))
                 .child(hud_pill("FPS", if running { format!("{fps_disp:.0}") } else { "Idle".into() }, Some(fps_dot)))
                 .child(hud_pill("CPU", format!("{:.2} ms", st.cpu_ms), None))
-                .child(hud_pill("GPU", format!("{} Inst · {} Draw", fmt_k(st.instances as usize), st.draw_calls), None))
-                .child(hud_pill("RAM", format!("{rss_mb:.0} MB"), Some(t.info)))
-                .child(hud_pill("OS", format!("{os_cpu:.1}%"), None)),
+                // Schmale Fenster (bis zur Mindestgröße 980 pt): weniger wichtige Pillen ausblenden,
+                // damit Theme-Umschalter und Inspector immer sichtbar bleiben.
+                .child_if(vw >= 1320.0, || hud_pill("GPU", format!("{} Inst · {} Draw", fmt_k(st.instances as usize), st.draw_calls), None))
+                .child_if(vw >= 1120.0, || hud_pill("RAM", format!("{rss_mb:.0} MB"), Some(t.info)))
+                .child_if(vw >= 1200.0, || hud_pill("OS", format!("{os_cpu:.1}%"), None)),
         )
         .child(spacer())
         .child(run_btn)
@@ -1102,7 +1105,7 @@ fn swarm_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
                             let fi = i as f32;
                             let u = fi / nodes as f32;
                             let a = fi * 0.19 + tm * 0.55;
-                            let r = max_r * (0.28 + 0.68 * (u * 6.283 + tm * 0.6).sin().abs());
+                            let r = max_r * (0.28 + 0.68 * (u * std::f32::consts::TAU + tm * 0.6).sin().abs());
                             let px = cx0 + a.cos() * r;
                             let py = cy0 + (a * 1.15).sin() * r * 0.82;
                             let pt = Point::new(px, py);
@@ -1112,7 +1115,7 @@ fn swarm_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
                             }
                             if i % stride == 0 {
                                 let far_a = (fi + 11.0) * 0.19 + tm * 0.55;
-                                let far_r = max_r * (0.3 + 0.65 * ((u + 0.12) * 6.283 + tm * 0.6).sin().abs());
+                                let far_r = max_r * (0.3 + 0.65 * ((u + 0.12) * std::f32::consts::TAU + tm * 0.6).sin().abs());
                                 c.line(
                                     pt,
                                     Point::new(cx0 + far_a.cos() * far_r, cy0 + (far_a * 1.15).sin() * far_r * 0.82),
@@ -1201,7 +1204,7 @@ fn virtual_row(i: usize, t: Theme) -> Element {
     };
     let bar_col = if load > 0.85 {
         t.warning
-    } else if i % 2 == 0 {
+    } else if i.is_multiple_of(2) {
         t.chart[0]
     } else {
         t.chart[1]
@@ -1213,7 +1216,7 @@ fn virtual_row(i: usize, t: Theme) -> Element {
         .px(14.0)
         .gap(12.0)
         .items_center()
-        .bg(if i % 2 == 0 { Color::TRANSPARENT } else { t.muted.fade(0.22) })
+        .bg(if i.is_multiple_of(2) { Color::TRANSPARENT } else { t.muted.fade(0.22) })
         .border_b(HAIRLINE, t.border.fade(0.5))
         .hover(move |v| v.bg(hover_bg))
         .child(text(format!("#{:07}", i + 1)).mono().font_size(11.5).tabular().color(t.muted_foreground).w(82.0).nowrap())
@@ -1731,8 +1734,11 @@ fn suite_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
             r.virtual_1m_setup_us,
             r.measured_at.as_str(),
         ),
-        None => (live_startup, live_rss, 0.45, 2.8, 35.0, "Klicke „Benchmark-Suite starten“ für Live-Messung auf diesem Mac"),
+        // Vor dem ersten Lauf gibt es keine Messwerte – nichts erfinden.
+        None => (live_startup, live_rss, f32::NAN, f32::NAN, f32::NAN, "Noch nicht gemessen – „Benchmark-Suite starten“ misst live auf diesem Mac"),
     };
+    let measured = cur.is_some();
+    let or_dash = |v: f32, f: &dyn Fn(f32) -> String| if v.is_finite() { f(v) } else { "—".to_string() };
 
     let stage_labels = [
         "1/5 Kaltstart-Metrik erfassen …",
@@ -1770,12 +1776,19 @@ fn suite_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
         ))
         .child(kpi_tile(
             "10k GPU-Squircles",
-            format!("{swarm_ms:.2} ms"),
+            or_dash(swarm_ms, &|v| format!("{v:.2} ms")),
             cur.as_ref().map(|r| format!("≈ {:.0} FPS CPU-Budget · {:.0} FPS live", r.swarm_10k_proj_fps, r.live_fps)).unwrap_or_else(|| "CPU-Szenenaufbau".into()),
             t.chart[0],
         ))
-        .child(kpi_tile("500 Cards / 1M List", format!("{cards_ms:.1} ms / {vlist_us:.0} µs"), "Rust UI Build + O(1) Liste", t.chart[1]));
+        .child(kpi_tile(
+            "500 Cards / 1M List",
+            if measured { format!("{cards_ms:.1} ms / {vlist_us:.0} µs") } else { "—".into() },
+            "Rust UI Build + O(1) Liste",
+            t.chart[1],
+        ));
 
+    // Vergleich: nur Velt wird hier live gemessen. Fremde Frameworks stehen als klar
+    // gekennzeichnete Referenz daneben (typische veröffentlichte Werte, nicht auf diesem Mac gemessen).
     let compare = grid(3)
         .w_full()
         .gap(14.0)
@@ -1783,9 +1796,9 @@ fn suite_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
             card()
                 .p(16.0)
                 .gap(10.0)
-                .child(card_header("Kaltstart in ms (weniger = besser)", &format!("Velt {start_ms:.0}ms vs LoopUI 95ms vs Electron 1250ms")))
+                .child(card_header("Kaltstart (ms)", &format!("Weniger = besser · Velt live {start_ms:.0} ms")))
                 .child(bar_chart(
-                    &[("Velt (Live)", start_ms), ("LoopUI", 95.0), ("Tauri", 380.0), ("Electron", 1250.0)],
+                    &[("Velt (live)", start_ms), ("Tauri (Ref.)", 380.0), ("Electron (Ref.)", 1250.0)],
                     150.0,
                 )),
         )
@@ -1793,9 +1806,9 @@ fn suite_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
             card()
                 .p(16.0)
                 .gap(10.0)
-                .child(card_header("RAM in MB (weniger = besser)", &format!("Velt {rss_mb:.0}MB vs Tauri 145MB vs Electron 310MB")))
+                .child(card_header("RAM (MB)", &format!("Weniger = besser · Velt live {rss_mb:.0} MB")))
                 .child(bar_chart(
-                    &[("Velt (Live)", rss_mb), ("LoopUI", 45.0), ("Tauri", 145.0), ("Electron", 310.0)],
+                    &[("Velt (live)", rss_mb), ("Tauri (Ref.)", 145.0), ("Electron (Ref.)", 310.0)],
                     150.0,
                 )),
         )
@@ -1803,17 +1816,30 @@ fn suite_arena(cx: &Cx, s: AppState, shared: &Rc<Shared>) -> Element {
             card()
                 .p(16.0)
                 .gap(10.0)
-                .child(card_header("500 Cards Reflow FPS (mehr = besser)", "Velt 40.4 FPS vs LoopUI 20.0 vs Electron 14.0"))
-                .child(bar_chart(
-                    &[("Velt", 40.4), ("LoopUI", 20.0), ("Tauri", 18.0), ("Electron", 14.0)],
-                    150.0,
-                )),
+                .child(card_header(
+                    "Velt-Szenen (ms)",
+                    if measured { "Weniger = besser · CPU-Zeit je Szene, live" } else { "Nur live gemessen · startet mit der Suite" },
+                ))
+                .child(if measured {
+                    bar_chart(
+                        &[("10k Squircles ms", swarm_ms), ("500 Cards ms", cards_ms), ("1M Liste ms", vlist_us / 1000.0)],
+                        150.0,
+                    )
+                } else {
+                    col()
+                        .h(150.0)
+                        .w_full()
+                        .center()
+                        .gap(6.0)
+                        .child(icon(Icon::Sliders).icon_size(20.0).color(t.muted_foreground))
+                        .child(caption("Noch keine Messung – es werden keine Platzhalterzahlen gezeigt."))
+                }),
         );
 
     let note = alert(
         Icon::Info,
-        "Echte Live-Telemetrie vs. Referenzwerte",
-        "Alle „Velt (Live)“-Werte (Kaltstart, Frame-Timing, µs-Pipeline, Prozess-RSS via macOS ps, 10k Swarm & 500-Cards Build) werden direkt auf diesem Mac gemessen. LoopUI v0.5.3 (C++20/Metal), Tauri und Electron dienen als Vergleichsreferenzen.",
+        "Live-Messung vs. Referenzwerte",
+        "„Velt (live)“ wird direkt auf diesem Mac gemessen (Kaltstart bis Frame 1, Prozess-RSS via ps, CPU-Zeit je Szene). Werte mit „(Ref.)“ sind typische veröffentlichte Größenordnungen anderer Frameworks und wurden hier NICHT gemessen – für ein faires Ranking dieselbe App in jedem Framework auf derselben Maschine messen.",
     );
 
     scroll()

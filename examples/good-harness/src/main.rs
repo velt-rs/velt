@@ -57,6 +57,8 @@ struct AppState {
     model_menu: Signal<bool>,
     sidebar_open: Signal<bool>,
     right_open: Signal<bool>,
+    /// Schmale Fenster: Diff/Ops als Overlay-Panel von rechts.
+    right_overlay: Signal<bool>,
     right_w: Signal<f32>,
     right_tab: Signal<usize>, // 0 = Diff, 1 = Terminal, 2 = Updates
     workspace_dir: Signal<String>,
@@ -292,6 +294,7 @@ fn main() {
         model_menu: Signal::new(false),
         sidebar_open: Signal::new(true),
         right_open: Signal::new(true),
+        right_overlay: Signal::new(false),
         right_w: Signal::new(360.0),
         right_tab: Signal::new(right_tab_arg),
         workspace_dir: Signal::new(cwd),
@@ -313,7 +316,12 @@ fn main() {
         .title("Good Harness")
         .size(1360.0, 860.0)
         .min_size(720.0, 520.0);
-    if let (Ok(url), Ok(pk)) = (std::env::var("VELT_UPDATE_URL"), std::env::var("VELT_UPDATE_PUBKEY")) {
+    // Der öffentliche Schlüssel ist der Vertrauensanker: im Release fest einkompiliert
+    // (`VELT_UPDATE_PUBKEY=… cargo build --release`); nur Debug-Builds lesen ihn zur Laufzeit.
+    let pubkey = option_env!("VELT_UPDATE_PUBKEY")
+        .map(String::from)
+        .or_else(|| if cfg!(debug_assertions) { std::env::var("VELT_UPDATE_PUBKEY").ok() } else { None });
+    if let (Ok(url), Some(pk)) = (std::env::var("VELT_UPDATE_URL"), pubkey) {
         app = app
             .updater("dev.velt.good-harness", "0.1.0", url, pk)
             .auto_download_updates(false);
@@ -352,7 +360,9 @@ fn view(s: AppState, cx: &mut Cx) -> Element {
     // Responsiv: unter 880 pt klappt die Sidebar automatisch ein, damit genug Platz für Chat bleibt.
     let compact = cx.viewport().w < 880.0;
     let show_sidebar = s.sidebar_open.get() && !compact;
-    let show_right = s.right_open.get() && cx.viewport().w >= 1060.0;
+    let wide = cx.viewport().w >= 1060.0;
+    let show_right = s.right_open.get() && wide;
+    let overlay_right = s.right_overlay.get() && !wide;
     let t = theme();
 
     stack()
@@ -360,6 +370,10 @@ fn view(s: AppState, cx: &mut Cx) -> Element {
         .bg(t.background)
         .on_key(move |k| {
             if k.key == Key::Escape {
+                if s.right_overlay.get() {
+                    s.right_overlay.set(false);
+                    return true;
+                }
                 if s.update_modal.get() {
                     s.update_modal.set(false);
                     return true;
@@ -407,6 +421,27 @@ fn view(s: AppState, cx: &mut Cx) -> Element {
                     main_pane(s, cx, show_sidebar, show_right)
                 }),
         )
+        .child_if(overlay_right, || {
+            // Gleicher Inhalt wie die rechte Spalte, als modales Panel über dem Chat.
+            viewport_portal(
+                row()
+                    .full()
+                    .glass(t.overlay)
+                    .opaque()
+                    .on_click(move |_| s.right_overlay.set(false))
+                    .enter(Enter::FADE)
+                    .child(spacer())
+                    .child(
+                        right_pane(s, win)
+                            .w((cx.viewport().w * 0.86).min(420.0))
+                            .h_full()
+                            .opaque()
+                            .on_click(|_| {})
+                            .shadows(t.shadow_2xl())
+                            .enter(Enter { opacity: 0.0, scale: 1.0, offset: Point::new(40.0, 0.0) }),
+                    ),
+            )
+        })
         .child(command_palette(s))
         .child(update_modal_view(s))
         .child(toast_layer(s))
@@ -565,6 +600,7 @@ fn sidebar(s: AppState, win: WindowMetrics) -> Element {
 // ====================================================================== Main Chat Pane
 
 fn main_pane(s: AppState, cx: &Cx, show_sidebar: bool, show_right: bool) -> Element {
+    let wide = cx.viewport().w >= 1060.0;
     let t = theme();
     let win = cx.window();
     let threads = s.threads.get();
@@ -640,7 +676,11 @@ fn main_pane(s: AppState, cx: &Cx, show_sidebar: bool, show_right: bool) -> Elem
             button_outline(if show_right { "Pane aus" } else { "Diff / Ops" })
                 .h(30.0)
                 .px(10.0)
-                .on_click(move |_| s.right_open.toggle()),
+                .test_id("toggle-right")
+                .on_click(move |_| {
+                    // Breit: Spalte ein/aus. Schmal: Spalte passt nicht → als Overlay öffnen.
+                    if wide { s.right_open.toggle() } else { s.right_overlay.toggle() }
+                }),
         )
         .child(
             icon_button_outline(Icon::Terminal)

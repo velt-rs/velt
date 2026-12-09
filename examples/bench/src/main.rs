@@ -92,7 +92,7 @@ fn loopui_card(idx: u32, depth: u32, t: Theme) -> Element {
                 .items_center()
                 .child(icon(Icon::Sparkles).icon_size(14.0).color(t.muted_foreground))
                 .child(text(format!("Card {idx}")).font_size(13.0).bold())
-                .child(if idx % 3 != 0 { badge("Open", t.info) } else { badge_secondary("Closed") })
+                .child(if !idx.is_multiple_of(3) { badge("Open", t.info) } else { badge_secondary("Closed") })
                 .child(spacer())
                 .child(button_outline("Open").h(26.0).px(8.0))
                 .child(button_ghost("Share").h(26.0).px(8.0)),
