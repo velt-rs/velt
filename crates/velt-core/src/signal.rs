@@ -96,6 +96,33 @@ impl<T: 'static> fmt::Debug for Signal<T> {
     }
 }
 
+/// Meldung, wenn ein Signal nach `dispose` (oder mit falschem Typ) benutzt wird.
+const FREED_MSG: &str = "Signal: falscher Typ oder bereits freigegeben. Hinweis: Signals aus use_state gehören \
+                         ihrer Komponente und werden freigegeben, sobald sie nicht mehr gebaut wird – für \
+                         langlebigen Zustand Signal::new außerhalb der View-Funktion anlegen";
+
+/// Ruft `f` für jedes lebende Signal mit Index und Wert auf (Devtools-Zustandsabbild, nur UI-Thread).
+/// Gerade ausgeliehene Werte werden übersprungen.
+#[doc(hidden)]
+pub fn debug_each_signal(f: &mut dyn FnMut(u32, &dyn Any)) {
+    let slots: Vec<Slot> = SLOTS.with(|s| s.borrow().clone());
+    for (i, slot) in slots.iter().enumerate() {
+        if let Ok(b) = slot.try_borrow()
+            && !b.is::<Freed>()
+        {
+            f(i as u32, &**b);
+        }
+    }
+}
+
+impl<T: 'static> Signal<T> {
+    /// Index im Arena-Speicher (stabil, solange das Signal lebt) – für Devtools.
+    #[doc(hidden)]
+    pub fn debug_index(&self) -> u32 {
+        self.idx
+    }
+}
+
 impl<T: 'static> Signal<T> {
     pub fn new(value: T) -> Self {
         let boxed: Box<dyn Any> = Box::new(value);
@@ -151,8 +178,14 @@ impl<T: 'static> Signal<T> {
     pub fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
         record_read(self.idx);
         let slot = self.slot();
-        let b = slot.borrow();
-        f(b.downcast_ref::<T>().expect("Signal: falscher Typ oder bereits freigegeben"))
+        let Ok(b) = slot.try_borrow() else {
+            panic!(
+                "Signal#{} wird gerade geändert. Hinweis: innerhalb von signal.update(..) dasselbe Signal nicht \
+                 lesen – den neuen Wert über die Closure-Variable nehmen",
+                self.idx
+            );
+        };
+        f(b.downcast_ref::<T>().expect(FREED_MSG))
     }
 
     #[inline]
@@ -181,8 +214,14 @@ impl<T: 'static> Signal<T> {
     pub fn update(&self, f: impl FnOnce(&mut T)) {
         let slot = self.slot();
         {
-            let mut b = slot.borrow_mut();
-            f(b.downcast_mut::<T>().expect("Signal: falscher Typ oder bereits freigegeben"));
+            let Ok(mut b) = slot.try_borrow_mut() else {
+                panic!(
+                    "Signal#{} wird gerade gelesen oder geändert. Hinweis: innerhalb von signal.with(..)/update(..) \
+                     dasselbe Signal nicht erneut setzen – erst den Wert lesen, dann außerhalb der Closure ändern",
+                    self.idx
+                );
+            };
+            f(b.downcast_mut::<T>().expect(FREED_MSG));
         }
         VERSIONS.with(|vs| {
             if let Some(v) = vs.borrow_mut().get_mut(self.idx as usize) {

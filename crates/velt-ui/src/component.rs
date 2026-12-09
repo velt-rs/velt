@@ -126,6 +126,9 @@ pub fn use_state<T: 'static>(init: impl FnOnce() -> T) -> Signal<T> {
             (old.dispose)(old.value.as_ref());
         }
     });
+    if crate::devtools::enabled() {
+        crate::devtools::state::note_hook::<T>(key, Location::caller(), state_count());
+    }
     s
 }
 
@@ -306,6 +309,20 @@ pub(crate) fn begin_build() {
 /// Anzahl gehaltener Komponenten-Zustände (Inspector).
 pub fn state_count() -> usize {
     HOOKS.with(|h| h.borrow().slots.len())
+}
+
+/// Devtools: alle gehaltenen Hook-Werte (Schlüssel, Wert) – nur lesen.
+pub(crate) fn for_each_hook(f: &mut dyn FnMut(u64, &dyn Any)) {
+    HOOKS.with(|h| {
+        for (k, slot) in &h.borrow().slots {
+            f(*k, slot.value.as_ref());
+        }
+    });
+}
+
+/// Devtools: Schlüssel aller lebenden Hooks.
+pub(crate) fn live_hook_keys() -> std::collections::HashSet<u64> {
+    HOOKS.with(|h| h.borrow().slots.keys().copied().collect())
 }
 
 #[cfg(test)]

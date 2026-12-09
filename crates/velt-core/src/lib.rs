@@ -4,6 +4,7 @@
 //! Geometrie, OKLCH-Farben, reaktive Signals und Feder-Physik.
 
 pub mod color;
+pub mod devtools;
 pub mod geom;
 pub mod hash;
 pub mod hot;
