@@ -458,6 +458,8 @@ fn gpu_power_preference() -> wgpu::PowerPreference {
 /// Start unmöglich: verständliche Meldung statt Panic-Backtrace, Exit-Code 1.
 fn fatal(msg: &str) -> ! {
     eprintln!("velt: {msg}");
+    // Aus dem Explorer gestartete GUI-Programme können den Fehler in einem nativen Dialog anzeigen.
+    let _ = std::panic::catch_unwind(|| velt_ui::notify_error_hook(msg));
     std::process::exit(1);
 }
 

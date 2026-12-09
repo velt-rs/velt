@@ -306,15 +306,21 @@ pub fn report_error(msg: &str) {
             e.drain(..n - 3);
         }
     });
-    if let Some(h) = ERROR_HOOK.with(|h| h.borrow().clone()) {
-        h(msg);
-    }
+    notify_error_hook(msg);
     request_frame();
 }
 
-/// Eigene Fehlerbehandlung (Logging, Crash-Reporter, Telemetrie) für abgefangene Panics.
+/// Eigene Fehlerbehandlung für gemeldete Fehler, abgefangene Panics und fatale Startfehler.
 pub fn set_error_hook(f: impl Fn(&str) + 'static) {
     ERROR_HOOK.with(|h| *h.borrow_mut() = Some(Rc::new(f)));
+}
+
+/// Shell: Startfehler an die App melden, auch wenn noch kein Fenster gezeichnet werden kann.
+#[doc(hidden)]
+pub fn notify_error_hook(msg: &str) {
+    if let Some(h) = ERROR_HOOK.with(|h| h.borrow().clone()) {
+        h(msg);
+    }
 }
 
 const ERROR_SHOW: Duration = Duration::from_secs(8);

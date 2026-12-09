@@ -91,6 +91,8 @@ pub use theme::{
 };
 #[doc(hidden)]
 pub use ui::next_timer;
+#[doc(hidden)]
+pub use ui::notify_error_hook;
 pub use ui::{
     Cx, FrameStats, Ui, add_root_layer, focus, report_error, request_frame, request_rebuild, set_error_hook,
     set_timeout, toggle_inspector, window_action, window_metrics,

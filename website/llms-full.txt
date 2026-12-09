@@ -2470,7 +2470,8 @@ and URLs with the default app; `os::haptic()` gives trackpad feedback on macOS.
 
 A panic in the view or in a handler is caught: the last good UI stays, and a small error
 banner appears for a few seconds. Report your own errors the same way and route everything to
-your logging:
+your logging. The hook also receives fatal startup errors (such as GPU initialization failures)
+before Velt exits, even when it could not open a window.
 
 ```rust
 use velt::prelude::*;
@@ -5343,7 +5344,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `current_window()` | the window whose view, handler or timer is running: `current_window().close()` |
 | `FrameStats` | timings of the last frame (build, layout, paint, fps) |
 | `report_error(msg)` | show an error banner and pass the message to the error hook |
-| `set_error_hook(f)` | receive every caught panic and reported error (logging) |
+| `set_error_hook(f)` | receive caught panics, reported errors and fatal startup errors |
 | `cloud` | module: `spawn_bg` (same as above), and with feature `cloud`: `http_get`, `http_get_bytes`, `http_post_json`, `image_url`, `pref_*`, `prefs_*` |
 | `os` | module: native dialogs, window control, `open_path`, dropped files, `haptic` and the desktop integration below |
 | `clipboard` | module: `set(text)`, `get()` → `Option<String>`; plain text, `None` without a display |
