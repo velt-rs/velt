@@ -55,6 +55,11 @@
 //! PNG und GPU-Zugang nutzt Velt ohnehin). Als Feature in `velt-shell` würde jedes `cargo test` nach
 //! `cargo build` den ganzen Stapel ab `velt-shell` neu bauen.
 
+#![doc(
+    html_logo_url = "https://velt.edgarkessler.de/assets/brand/mark.svg",
+    html_favicon_url = "https://velt.edgarkessler.de/favicon.svg"
+)]
+
 mod app;
 mod gpu;
 mod image;

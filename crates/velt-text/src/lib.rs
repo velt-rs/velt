@@ -4,6 +4,11 @@
 //! über cosmic-text, plus ein Layout-Cache, damit Text pro Frame praktisch gratis ist.
 //! Glyphen werden einmal gerastert und landen im GPU-Atlas des Renderers.
 
+#![doc(
+    html_logo_url = "https://velt.edgarkessler.de/assets/brand/mark.svg",
+    html_favicon_url = "https://velt.edgarkessler.de/favicon.svg"
+)]
+
 use cosmic_text::{
     Align, Attrs, Buffer, CacheKey, Family, FeatureTag, FontFeatures, FontSystem, LayoutGlyph, Metrics, Shaping, Style,
     SwashCache, SwashContent, Weight, Wrap, fontdb,

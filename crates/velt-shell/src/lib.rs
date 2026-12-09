@@ -6,6 +6,11 @@
 //! - Kein Event, keine Animation → kein Frame (0 % CPU im Leerlauf).
 //! - Headless-Modus für Screenshots & visuelle Tests: `--screenshot out.png`.
 
+#![doc(
+    html_logo_url = "https://velt.edgarkessler.de/assets/brand/mark.svg",
+    html_favicon_url = "https://velt.edgarkessler.de/favicon.svg"
+)]
+
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
