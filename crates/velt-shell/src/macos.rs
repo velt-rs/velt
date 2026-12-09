@@ -476,6 +476,8 @@ unsafe fn add_item(
 // ====================================================================== Native OS-Dialoge & Haptik
 
 /// Nativer macOS-Öffnen-Dialog (`NSOpenPanel`) für Dateien oder Ordner.
+/// (Mit Feature `dialogs` übernimmt `dialogs.rs` samt Filtern und Mehrfachauswahl.)
+#[cfg_attr(feature = "dialogs", allow(dead_code))]
 pub(crate) fn open_panel(choose_dirs: bool, title: Option<&str>) -> Option<std::path::PathBuf> {
     let mtm = MainThreadMarker::new()?;
     unsafe {
@@ -498,6 +500,7 @@ pub(crate) fn open_panel(choose_dirs: bool, title: Option<&str>) -> Option<std::
 }
 
 /// Nativer macOS-Speichern-Dialog (`NSSavePanel`).
+#[cfg_attr(feature = "dialogs", allow(dead_code))]
 pub(crate) fn save_panel(title: Option<&str>, default_name: Option<&str>) -> Option<std::path::PathBuf> {
     let mtm = MainThreadMarker::new()?;
     unsafe {

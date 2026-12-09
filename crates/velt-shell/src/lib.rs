@@ -31,16 +31,33 @@ use winit::window::{CursorIcon, Window, WindowId};
 
 #[cfg(feature = "a11y")]
 mod a11y;
+#[cfg(feature = "autostart")]
+mod autostart;
 pub mod cloud;
+#[cfg(feature = "deep-link")]
+mod deep_link;
+mod desktop;
+#[cfg(feature = "dialogs")]
+mod dialogs;
 mod headless;
 mod locale;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(feature = "notifications")]
+mod notify;
 pub mod os;
 #[cfg(feature = "secrets")]
 pub mod secrets;
+#[cfg(feature = "global-shortcut")]
+mod shortcut;
+#[cfg(feature = "single-instance")]
+mod single_instance;
+#[cfg(feature = "tray")]
+mod tray;
 #[cfg(feature = "updater")]
 pub mod updater;
+#[cfg(feature = "window-state")]
+mod window_state;
 
 #[cfg(feature = "updater")]
 pub use updater::{
@@ -84,6 +101,8 @@ pub struct App {
     cli_flags: bool,
     #[cfg(feature = "updater")]
     updater_cfg: Option<updater::UpdaterConfig>,
+    /// Desktop-Integration (Tray, Single-Instance, Deep Links …), siehe `desktop.rs`.
+    desktop: desktop::Config,
     view: View,
 }
 
@@ -98,6 +117,7 @@ impl App {
             cli_flags: true,
             #[cfg(feature = "updater")]
             updater_cfg: None,
+            desktop: desktop::Config::default(),
             view: Box::new(view),
         }
     }
@@ -177,7 +197,7 @@ impl App {
     }
 
     /// Startet die App. Mit `--screenshot <datei.png>` läuft sie headless (ohne Fenster).
-    pub fn run(self) {
+    pub fn run(mut self) {
         let start = Instant::now();
         let trace = std::env::var_os("VELT_TRACE").is_some();
         let mut t_mark = start;
@@ -199,12 +219,15 @@ impl App {
         let headless_opts = if self.cli_flags { headless::Options::from_args() } else { None };
         // Sprache: fest (App::locale / --locale) oder vom System – letzteres fragt das OS
         // (macOS ~15 ms beim ersten Zugriff), darum im Fenster-Modus parallel zum Start.
-        let fixed_locale = headless_opts.as_ref().and_then(|o| o.locale.clone()).or(self.locale);
+        let fixed_locale = headless_opts.as_ref().and_then(|o| o.locale.clone()).or(self.locale.take());
         if let Some(opts) = headless_opts {
+            desktop::start_headless(&self);
             velt_ui::i18n::set_locale(&fixed_locale.unwrap_or_else(locale::system_locale));
             headless::run(self.view, opts);
             return;
         }
+        // Single-Instance (ein zweiter Start endet hier), Fensterzustand, Desktop-Handler.
+        desktop::launch(&mut self);
         let locale_probe: Option<JoinHandle<String>> = match fixed_locale {
             Some(tag) => {
                 velt_ui::i18n::set_locale(&tag);
@@ -240,6 +263,8 @@ impl App {
         {
             use winit::platform::macos::EventLoopBuilderExtMacOS;
             builder.with_default_menu(false);
+            // Versteckt gestartet (z. B. beim Anmelden): nicht vor andere Apps drängeln.
+            builder.with_activate_ignoring_other_apps(desktop::show_at_start());
         }
         let event_loop = builder.build().unwrap_or_else(|e| {
             fatal(&format!(
@@ -253,6 +278,7 @@ impl App {
         if let Ok(mut g) = slot.lock() {
             *g = Some(proxy);
         }
+        desktop::event_loop_built();
         // Hot-Patching (`velt dev`) nur in Debug-Builds – ausgelieferte Apps lassen sich so nicht umbiegen.
         if cfg!(debug_assertions)
             && let Ok(patch_file) = std::env::var("VELT_HOT_PATCH")
@@ -670,6 +696,7 @@ impl Runner {
         self.ui = Some(Ui::new(text));
         self.gpu = Some(gpu);
         self.window = Some(window.clone());
+        desktop::window_created(&window);
         #[cfg(target_os = "macos")]
         macos::sync_metal_layer_resize(&window, false);
         self.sync_appearance();
@@ -701,7 +728,9 @@ impl Runner {
             self.a11y = a11y::A11y::new(&window);
             step("a11y adapter");
         }
-        window.set_visible(true);
+        if desktop::show_at_start() {
+            window.set_visible(true);
+        }
         step("window.set_visible");
         let ms = self.start.elapsed().as_secs_f32() * 1000.0;
         if let Some(ui) = &mut self.ui {
@@ -876,6 +905,10 @@ fn map_key(ev: &winit::event::KeyEvent, modifiers: Modifiers) -> KeyEvent {
 }
 
 impl ApplicationHandler<UserEvent> for Runner {
+    fn exiting(&mut self, _el: &ActiveEventLoop) {
+        desktop::exiting();
+    }
+
     fn user_event(&mut self, _el: &ActiveEventLoop, _event: UserEvent) {
         velt_core::mark_dirty();
         if let Some(w) = &self.window {
@@ -931,8 +964,9 @@ impl ApplicationHandler<UserEvent> for Runner {
         if let (Some(a), Some(w)) = (&mut self.a11y, &self.window) {
             a.window_event(w, &event);
         }
+        desktop::window_event(&event);
         match event {
-            WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::CloseRequested => desktop::close(el),
             WindowEvent::Resized(size) => {
                 self.sync_live_resize();
                 if let Some(gpu) = &mut self.gpu {
@@ -1013,7 +1047,11 @@ impl ApplicationHandler<UserEvent> for Runner {
             WindowEvent::KeyboardInput { event, is_synthetic: false, .. } if event.state == ElementState::Pressed => {
                 let ke = map_key(&event, self.modifiers);
                 if self.modifiers.primary() && (ke.is_char("q") || ke.is_char("w")) {
-                    el.exit();
+                    if ke.is_char("w") {
+                        desktop::close(el)
+                    } else {
+                        el.exit()
+                    }
                     return;
                 }
                 if self.modifiers.cmd && self.modifiers.ctrl && ke.is_char("f") {
@@ -1057,6 +1095,7 @@ impl ApplicationHandler<UserEvent> for Runner {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        desktop::pump(el);
         if let (Some(rx), Some(ui)) = (&self.full_fonts, &mut self.ui)
             && let Ok(db) = rx.try_recv()
         {
@@ -1088,7 +1127,7 @@ impl ApplicationHandler<UserEvent> for Runner {
                     });
                 }
                 WindowAction::Minimize => window.set_minimized(true),
-                WindowAction::Close => el.exit(),
+                WindowAction::Close => desktop::close(el),
             }
         }
         // IME nur bei fokussiertem Textfeld; Kandidatenfenster folgt dem Cursor.

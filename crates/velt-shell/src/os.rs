@@ -1,11 +1,30 @@
 //! Native Betriebssystem-Funktionen (`velt::os`):
-//! - Datei- & Ordner-Dialoge (`pick_file`, `pick_folder`, `save_file`)
+//! - Datei- & Ordner-Dialoge (`pick_file`, `pick_files`, `pick_folder`, `save_file`, `FileDialog`)
+//!   und Meldungen (`message`, `confirm`, `ask`, `MessageDialog`) – Feature `dialogs`
+//! - Fenster: `show_window`, `hide_window`, `quit`, `app_id`
+//! - Je nach Feature: Tray (`Tray`, `set_tray_*`), Benachrichtigungen (`notify`, `Notification`),
+//!   globale Tastenkürzel (`global_shortcut`), Autostart (`set_autostart`), URL-Schemata
+//!   (`register_url_scheme`)
 //! - Taktiles Trackpad-Feedback (`haptic`)
 //! - Datei/URL im System öffnen (`open_path`)
 //! - Drag & Drop vom Finder (`dropped_files`, `hovered_file`)
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+
+#[cfg(feature = "autostart")]
+pub use crate::autostart::{autostart_enabled, autostarted, set_autostart};
+#[cfg(feature = "deep-link")]
+pub use crate::deep_link::{register_url_scheme, unregister_url_scheme};
+pub use crate::desktop::{app_id, hide_window, quit, show_window};
+#[cfg(feature = "dialogs")]
+pub use crate::dialogs::{FileDialog, MessageDialog, MessageKind, ask, confirm, message};
+#[cfg(feature = "notifications")]
+pub use crate::notify::{Notification, notify};
+#[cfg(feature = "global-shortcut")]
+pub use crate::shortcut::{global_shortcut, remove_global_shortcut};
+#[cfg(feature = "tray")]
+pub use crate::tray::{Tray, TrayMenu, remove_tray, set_tray, set_tray_icon, set_tray_title, set_tray_tooltip};
 
 thread_local! {
     static DROPPED: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
@@ -32,43 +51,66 @@ pub fn hovered_file() -> Option<PathBuf> {
     HOVERED_FILE.with(|h| h.borrow().clone())
 }
 
-/// Nativer macOS-Dateiauswahl-Dialog (`NSOpenPanel`).
+/// Nativer Dateiauswahl-Dialog; `None` bei Abbruch. Mehr Optionen: [`FileDialog`] (Feature `dialogs`).
 pub fn pick_file(title: &str) -> Option<PathBuf> {
-    #[cfg(target_os = "macos")]
+    #[cfg(feature = "dialogs")]
+    {
+        FileDialog::new().title(title).pick_file()
+    }
+    #[cfg(all(not(feature = "dialogs"), target_os = "macos"))]
     {
         crate::macos::open_panel(false, Some(title))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(not(feature = "dialogs"), not(target_os = "macos")))]
     {
-        let _ = title;
-        None
+        dialogs_missing(title)
     }
 }
 
-/// Nativer macOS-Ordnerauswahl-Dialog (`NSOpenPanel`).
+/// Mehrere Dateien wählen; leer bei Abbruch.
+#[cfg(feature = "dialogs")]
+pub fn pick_files(title: &str) -> Vec<PathBuf> {
+    FileDialog::new().title(title).pick_files()
+}
+
+/// Nativer Ordnerauswahl-Dialog; `None` bei Abbruch.
 pub fn pick_folder(title: &str) -> Option<PathBuf> {
-    #[cfg(target_os = "macos")]
+    #[cfg(feature = "dialogs")]
+    {
+        FileDialog::new().title(title).pick_folder()
+    }
+    #[cfg(all(not(feature = "dialogs"), target_os = "macos"))]
     {
         crate::macos::open_panel(true, Some(title))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(not(feature = "dialogs"), not(target_os = "macos")))]
     {
-        let _ = title;
-        None
+        dialogs_missing(title)
     }
 }
 
-/// Nativer macOS-Speichern-Dialog (`NSSavePanel`).
+/// Nativer Speichern-Dialog mit vorgeschlagenem Dateinamen; `None` bei Abbruch.
 pub fn save_file(title: &str, default_name: &str) -> Option<PathBuf> {
-    #[cfg(target_os = "macos")]
+    #[cfg(feature = "dialogs")]
+    {
+        FileDialog::new().title(title).file_name(default_name).save_file()
+    }
+    #[cfg(all(not(feature = "dialogs"), target_os = "macos"))]
     {
         crate::macos::save_panel(Some(title), Some(default_name))
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(not(feature = "dialogs"), not(target_os = "macos")))]
     {
-        let _ = (title, default_name);
-        None
+        let _ = default_name;
+        dialogs_missing(title)
     }
+}
+
+/// Ohne Feature `dialogs` gibt es auf Windows/Linux keine Dialoge – laut sagen statt still `None`.
+#[cfg(all(not(feature = "dialogs"), not(target_os = "macos")))]
+fn dialogs_missing(title: &str) -> Option<PathBuf> {
+    eprintln!("velt: Dateidialog „{title}“ braucht unter Windows/Linux das Feature `dialogs` (Standard in `velt`)");
+    None
 }
 
 /// Subtiles taktiles Trackpad-Feedback (MacBook Force-Touch).

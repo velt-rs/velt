@@ -13,8 +13,30 @@ categories.workspace = true
 
 [features]
 # Barrierefreiheit ist Standard: VoiceOver / Narrator / Orca über AccessKit.
-default = ["a11y"]
+# Dazu die beiden kleinen Desktop-Funktionen, die fast jede App braucht: native Dialoge
+# (macOS ohne neue Abhängigkeit, Windows/Linux über `rfd`) und den gemerkten Fensterzustand
+# (reine Standardbibliothek).
+default = ["a11y", "dialogs", "window-state"]
 a11y = ["dep:accesskit", "dep:accesskit_macos", "dep:accesskit_winit"]
+# ---- Desktop-Integration (Stand der offiziellen Tauri-Plugins), einzeln zuschaltbar ----
+# Symbol im Infobereich / in der Menüleiste mit Menü (`App::tray`, `os::Tray`).
+tray = ["dep:tray-icon", "dep:ksni"]
+# Native Benachrichtigungen (`os::notify`, `os::Notification`).
+notifications = ["dep:objc2-user-notifications", "dep:block2", "dep:windows", "dep:zbus"]
+# Zweiter Start reicht seine Argumente an die laufende Instanz weiter (`App::single_instance`).
+single-instance = ["dep:libc"]
+# Eigene URL-Schemata `myapp://…` (`App::on_open_url`); Windows/Linux leiten über Single-Instance weiter.
+deep-link = ["single-instance"]
+# Systemweite Tastenkürzel (`App::global_shortcut`, `os::global_shortcut`).
+global-shortcut = ["dep:global-hotkey"]
+# Beim Anmelden starten (`os::set_autostart`).
+autostart = []
+# Fenstergröße, -position und Maximiert-Zustand merken (`App::remember_window_state`).
+window-state = []
+# Datei-, Ordner- und Meldungsdialoge auf allen drei Systemen (`os::FileDialog`, `os::confirm` …).
+dialogs = ["dep:rfd"]
+# Alles aus der Desktop-Integration.
+desktop = ["tray", "notifications", "single-instance", "deep-link", "global-shortcut", "autostart", "window-state", "dialogs"]
 # HTTP-Client (ureq + rustls) & JSON-Preferences (`cloud::http_*`, `cloud::prefs_*`).
 cloud = ["dep:ureq", "dep:rustls", "dep:serde_json"]
 # Eingebauter Ed25519 + bsdiff Delta-Updater (`App::updater`, `update_status`, …).
@@ -36,15 +58,48 @@ serde_json = { version = "1", optional = true }
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier"], optional = true }
 keyring = { version = "3.6", optional = true, default-features = false, features = ["apple-native", "windows-native", "async-secret-service", "async-io", "crypto-rust"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+# Globale Tastenkürzel: Carbon-Hotkeys (macOS), RegisterHotKey (Windows), XGrabKey (X11).
+global-hotkey = { version = "0.11", optional = true }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 accesskit_winit = { version = "0.34", optional = true, default-features = false, features = ["rwh_06", "accesskit_unix", "async-io"] }
+# Dateidialoge: Common Item Dialog (Windows), XDG-Portal über libdbus per dlopen (Linux, kein GTK).
+rfd = { version = "0.17", optional = true, default-features = false, features = ["xdg-portal", "wayland"] }
+
+[target.'cfg(unix)'.dependencies]
+# flock() für die Single-Instance-Sperre.
+libc = { version = "0.2", optional = true }
+
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+# Tray auf macOS (NSStatusItem) und Windows (Shell_NotifyIcon); Linux nimmt ksni (ohne GTK).
+tray-icon = { version = "0.24", optional = true, default-features = false }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+# Linux-Tray über StatusNotifierItem/D-Bus (KDE, GNOME mit AppIndicator, XFCE …) – reines Rust.
+ksni = { version = "0.3", optional = true, default-features = false, features = ["async-io", "blocking"] }
+# Benachrichtigungen über org.freedesktop.Notifications (dieselbe zbus-Version wie AccessKit).
+zbus = { version = "5.19", optional = true, default-features = false, features = ["async-io", "blocking-api"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 accesskit_macos = { version = "0.27", optional = true }
 objc2 = "0.5"
 objc2-foundation = { version = "0.2", features = ["NSArray", "NSGeometry", "NSLocale", "NSObjCRuntime", "NSString", "NSURL"] }
+# UNUserNotificationCenter (braucht ein App-Bundle) – gleiche objc2-Generation wie AppKit oben.
+objc2-user-notifications = { version = "0.2", optional = true, features = [
+    "UNNotification",
+    "UNNotificationAction",
+    "UNNotificationCategory",
+    "UNNotificationContent",
+    "UNNotificationRequest",
+    "UNNotificationResponse",
+    "UNNotificationSound",
+    "UNNotificationTrigger",
+    "UNUserNotificationCenter",
+    "block2",
+] }
+block2 = { version = "0.5", optional = true }
 objc2-app-kit = { version = "0.2", features = [
+    "NSAlert",
     "NSAppearance",
     "NSApplication",
     "NSButton",
@@ -67,4 +122,16 @@ objc2-app-kit = { version = "0.2", features = [
 accesskit_consumer = "0.39"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Globalization", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.52", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_Security",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+# Toast-Benachrichtigungen (WinRT) – dieselbe `windows`-Version wie AccessKit und wgpu.
+windows = { version = "0.62", optional = true, features = ["Data_Xml_Dom", "Foundation", "UI_Notifications"] }
