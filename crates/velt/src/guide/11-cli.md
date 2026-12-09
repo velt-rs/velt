@@ -75,7 +75,7 @@ Built-in packages (`velt list` shows them with a description):
 |---|---|---|
 | `analytics` | KPI grid, area chart, donut and gauge: `components::analytics::analytics_overview()` | |
 | `command-palette` | ⌘K palette with live filter: `components::command_palette::command_palette_modal(open, query, &items)` | |
-| `data-table` | sortable, filterable table with search and badges: `components::data_table::data_table(&rows, search)` | |
+| `data-table` | virtualized, sortable, filterable table (kit `DataTable`) with search, resizable columns, multi-select and badges: `components::data_table::data_table(rows, search)` | `kit` |
 | `kanban` | three-column board: `components::kanban::kanban_board(tasks)` | |
 | `settings-panel` | settings panel with theme switcher and base color | |
 | `ai-chat` | chat bubbles, markdown, streaming HTTP worker | `cloud` |
