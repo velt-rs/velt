@@ -138,8 +138,7 @@ Feature-gated as well: `svg`, `icons` and `vector`, or all media features at onc
 | `.w_pct(50.0)` is huge | percent helpers take fractions | `.w_pct(0.5)` |
 | `.rounded()` didn't round the corners | `rounded()` selects SF Pro Rounded | `.radius(8.0)`, `.squircle(12.0)`, `.rounded_full()` |
 | A Tailwind class has no effect | unsupported classes are ignored silently | check the class table in [Layout and styling](crate::guide::layout_and_styling) (`space-y-2` → `gap-2`; `dark:` does not exist — use theme tokens) |
-| `App::new(..).theme(my_theme)` is replaced by the default | the windowed app re-applies the system appearance | `set_theme_recipe(\|dark\| ..)` before `run()` |
-| Custom theme lost after switching light/dark | `set_theme(t)` is one fixed theme | use `set_theme_recipe` |
+| Custom theme lost after switching light/dark | `App::theme(t)` and `set_theme(t)` are one fixed theme for one mode | `App::theme_recipe(\|dark\| ..)` or `set_theme_recipe` |
 | Translated text stays in the old language inside `memo` | memo key doesn't change with the locale | add `i18n::locale_rev()` to the key |
 | Popover stays open on outside click | `popover` only shows/hides | close it yourself, or use `dropdown_menu` / `dialog` |
 | `on_submit` / `on_change` never fire | attached to a wrapper (`search_input`, `form.field`) | attach to `input`/`textarea`, or watch the signal |

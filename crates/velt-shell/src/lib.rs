@@ -96,7 +96,7 @@ pub struct App {
     title: String,
     size: (f32, f32),
     min_size: (f32, f32),
-    theme: Option<Theme>,
+    theme: Option<test_support::StartTheme>,
     locale: Option<String>,
     cli_flags: bool,
     #[cfg(feature = "updater")]
@@ -173,8 +173,23 @@ impl App {
         self
     }
 
+    /// Startet mit genau diesem Theme. Sein `dark` legt hell/dunkel fest – das
+    /// System-Erscheinungsbild schaltet nicht mehr um. Schaltet die App selbst um (`set_dark`,
+    /// `set_theme_mode`), gilt im anderen Modus das Standard-Theme; ein eigenes Theme für beide
+    /// Modi gibt [`App::theme_recipe`].
     pub fn theme(mut self, t: Theme) -> Self {
-        self.theme = Some(t);
+        self.theme = Some(test_support::StartTheme::fixed(t));
+        self
+    }
+
+    /// Theme für hell **und** dunkel aus einer Funktion: folgt dem System-Erscheinungsbild und
+    /// `set_dark`/`set_theme_mode` (wie [`velt_ui::set_theme_recipe`], nur schon vor Frame 1).
+    ///
+    /// ```ignore
+    /// App::new(view).theme_recipe(|dark| Theme::zinc(dark).with_primary("blue")).run();
+    /// ```
+    pub fn theme_recipe(mut self, f: impl Fn(bool) -> Theme + 'static) -> Self {
+        self.theme = Some(test_support::StartTheme::recipe(f));
         self
     }
 
@@ -216,10 +231,7 @@ impl App {
         };
         // Dieser Thread ist der UI-Thread: Ziel von `wake_ui()` (Fenster und headless).
         velt_core::wake::set_main_thread();
-        let explicit_theme = self.theme.is_some();
-        if let Some(t) = self.theme {
-            velt_ui::set_theme_instant(t);
-        }
+        test_support::apply_start_theme(self.theme.as_ref());
         let headless_opts = if self.cli_flags { headless::Options::from_args() } else { headless::Options::from_env() };
         // Sprache: fest (App::locale / --locale) oder vom System – letzteres fragt das OS
         // (macOS ~15 ms beim ersten Zugriff), darum im Fenster-Modus parallel zum Start.
@@ -306,14 +318,9 @@ impl App {
         #[cfg(not(target_os = "macos"))]
         let system_dark = true;
         t_step("system_is_dark");
-        if !explicit_theme {
-            velt_ui::set_system_dark_instant(system_dark);
-        } else {
-            let explicit_dark = velt_ui::is_dark();
-            velt_ui::set_system_dark_instant(system_dark);
-            velt_ui::set_dark(explicit_dark);
-            velt_ui::set_theme_instant(velt_ui::target_theme());
-        }
+        // Ein festes `App::theme` hat den Modus schon festgelegt; Rezepte und das
+        // Standard-Theme folgen hier dem System.
+        velt_ui::set_system_dark_instant(system_dark);
         let mut runner = Runner {
             title: self.title,
             size: self.size,

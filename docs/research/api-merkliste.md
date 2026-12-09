@@ -5,7 +5,7 @@ Agents that fix an item mark it `[x]` and add the commit or a short note. Items 
 **owner:** belong to a specific agent and should not be touched by others.
 
 **Theme**
-- [ ] 1. `App::theme(t)` is overwritten in windowed mode (it works headless) → have it install a recipe, or add `App::theme_recipe`.
+- [x] 1. `App::theme(t)` is overwritten in windowed mode (it works headless) → have it install a recipe, or add `App::theme_recipe`. — done (api-1): `App::theme(t)` installs `t` as a recipe and pins its mode (also fixed in `velt::testing`, which had the same bug); new `App::theme_recipe(|dark| ..)`.
 - [ ] 2. `token_names()` returns snake_case but `token()` expects kebab-case → accept both.
 - [ ] 3. `ThemeMode::label()` returns German only → go through i18n keys.
 

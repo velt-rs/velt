@@ -13,6 +13,12 @@ appends a bullet under its area: what changed, the migration in one line, and th
   bytes (was 4). (state)
 - `Signal::live_count()` is deprecated; use `velt::core::signal_count()`. (state)
 
+## Theme
+- `App::theme(t)` now really keeps `t` in windowed mode (before, the start-up light/dark sync
+  replaced it with the default theme) and pins the mode to `t.dark`, so the OS appearance no longer
+  switches it. For a custom theme that follows light/dark use the new
+  `App::theme_recipe(|dark| ..)`. (api-1)
+
 ## Images and icons
 - `image_rgba(id, w, h, Arc<Vec<u8>>)` is now `image_rgba(w, h, impl Into<Arc<[u8]>>)`: the content
   is the cache key, no ids. (media)

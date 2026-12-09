@@ -9,7 +9,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 
 | Item | Description |
 |---|---|
-| `App` | the application: `App::new(view).title(..).size(w, h).min_size(w, h).locale(..).run()` |
+| `App` | the application: `App::new(view).title(..).size(w, h).min_size(w, h).locale(..).theme_recipe(f).run()`; `.theme(t)` pins one fixed theme |
 | `Cx` | context passed to the view: `viewport()`, `window()`, `time()`, `theme()`, `stats()` |
 | `wake_ui()` | wake the UI thread and rebuild; callable from any thread, windowed and headless |
 | `request_rebuild()` | rebuild the view on the next frame |
