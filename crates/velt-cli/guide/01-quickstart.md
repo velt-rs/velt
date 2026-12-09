@@ -4,7 +4,7 @@
 
 ## Requirements
 
-- Rust 1.88 or newer (`rustup update stable`).
+- Rust 1.89 or newer (`rustup update stable`).
 - macOS, Windows or Linux with a GPU driver for Metal, DirectX 12 or Vulkan.
 - Linux only: the windowing development packages. On Debian/Ubuntu:
 

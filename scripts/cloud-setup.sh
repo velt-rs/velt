@@ -25,6 +25,8 @@ set -uo pipefail
 # Quelle der velt-CLI, wenn kein Repo-Checkout da ist (Platzhalter bis zur Veröffentlichung –
 # derselbe Wert wie `repository` in der Workspace-Cargo.toml).
 VELT_GIT_URL="${VELT_GIT_URL:-https://github.com/velt-rs/velt}"
+# ↓ rust-version aus Cargo.toml – scripts/release.sh check prüft, dass beide gleich sind.
+MSRV="1.89"
 
 # Systempakete (Ubuntu 22.04+/Debian 12+). Eine Liste für Cloud-Setup, CI und docker/dev/Dockerfile.
 PKGS_BUILD=(ca-certificates curl git jq build-essential pkg-config)
@@ -156,16 +158,18 @@ step_packages() {
 }
 
 # --------------------------------------------------------------------------------------- 2. rust
-# Kleinere Version als die MSRV des Workspaces (rust-version = 1.88) zählt als „zu alt“.
+# Kleinere Version als die MSRV des Workspaces ($MSRV) zählt als „zu alt“.
 rust_minor() { rustc --version 2>/dev/null | sed -n 's/^rustc 1\.\([0-9]*\).*/\1/p'; }
+MSRV_MINOR="${MSRV#1.}"
+MSRV_MINOR="${MSRV_MINOR%%.*}"
 
 step_rust() {
     local minor
     minor="$(rust_minor)"
     if command -v rustup >/dev/null 2>&1; then
-        if [ -z "$minor" ] || [ "$minor" -lt 88 ]; then
+        if [ -z "$minor" ] || [ "$minor" -lt "$MSRV_MINOR" ]; then
             if [ "$CHECK" -eq 1 ]; then
-                warn "Rust fehlt oder ist älter als 1.88 ($(rustc --version 2>/dev/null || echo 'kein rustc'))"
+                warn "Rust fehlt oder ist älter als $MSRV ($(rustc --version 2>/dev/null || echo 'kein rustc'))"
                 return
             fi
             say "Rust-Toolchain zu alt oder fehlt – installiere stable über rustup"
@@ -180,7 +184,7 @@ step_rust() {
         done_ "Rust: $(rustc --version) · $(cargo --version | cut -d' ' -f1-2) (rustup, rustfmt + clippy)"
         return
     fi
-    if [ -n "$minor" ] && [ "$minor" -ge 88 ]; then
+    if [ -n "$minor" ] && [ "$minor" -ge "$MSRV_MINOR" ]; then
         local absent=()
         cargo clippy --version >/dev/null 2>&1 || absent+=(clippy)
         rustfmt --version >/dev/null 2>&1 || absent+=(rustfmt)
@@ -192,7 +196,7 @@ step_rust() {
         return
     fi
     if [ "$CHECK" -eq 1 ]; then
-        warn "Rust fehlt (oder < 1.88 ohne rustup)"
+        warn "Rust fehlt (oder < $MSRV ohne rustup)"
         return
     fi
     # rustup-init direkt von static.rust-lang.org (wie docker/dev/Dockerfile): diese Domain steht

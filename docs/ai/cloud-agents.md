@@ -35,7 +35,7 @@ cargo run -- --screenshot /tmp/flow.png \
 | Building (windowing, keyboard, screen reader, keychain crates) | `build-essential pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libdbus-1-dev` |
 | Software rendering | `mesa-vulkan-drivers libvulkan1 libegl1 libegl-mesa0 libgl1-mesa-dri` (+ `vulkan-tools` for `vulkaninfo`) |
 | Fonts | `fonts-inter fonts-noto-core fonts-noto-color-emoji fonts-noto-cjk fonts-dejavu-core` |
-| Rust | stable ≥ 1.88 with `rustfmt` and `clippy` |
+| Rust | stable ≥ 1.89 with `rustfmt` and `clippy` |
 
 On Linux Velt's text engine uses **Inter** for the sans family (then Noto Sans, then DejaVu Sans),
 Noto Serif / DejaVu Serif for serif, DejaVu Sans Mono for monospace, and Noto for symbols, colour

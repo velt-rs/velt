@@ -36,7 +36,7 @@ function Install-Velt {
     # Muss zu `repository` in Cargo.toml passen - scripts/release.sh prueft das vor jedem Release.
     $defaultRepo = 'velt-rs/velt'
     # rust-version aus Cargo.toml
-    $msrv = '1.88'
+    $msrv = '1.89'
 
     # Nur in dieser Funktion - bei `irm | iex` nicht in die Sitzung des Nutzers durchschlagen.
     $ErrorActionPreference = 'Stop'

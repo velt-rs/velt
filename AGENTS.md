@@ -67,7 +67,7 @@ scripts/build-llms.sh --check
 Faster loops while working on one crate: `cargo test -p velt-ui`, `cargo test -p velt --doc`
 (the guide's code samples), `cargo clippy -p velt-cli --all-targets -- -D warnings`.
 Linux needs `libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev
-libdbus-1-dev pkg-config`. The toolchain is stable Rust, edition 2024, MSRV 1.88.
+libdbus-1-dev pkg-config`. The toolchain is stable Rust, edition 2024, MSRV 1.89.
 
 ## Visual verification (headless)
 
