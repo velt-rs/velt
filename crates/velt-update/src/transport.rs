@@ -86,13 +86,19 @@ fn copy_limited(r: &mut dyn Read, w: &mut dyn Write, limit: u64, url: &str, prog
     Ok(total)
 }
 
-/// `file:///pfad/mit%20leer` → `/pfad/mit leer`
+/// `file:///pfad/mit%20leer` → `/pfad/mit leer` (Windows: `file:///C:/x` → `C:/x`)
 pub(crate) fn file_url_to_path(url: &str) -> Result<PathBuf> {
     let rest = url.strip_prefix("file://").unwrap_or(url);
     let rest = rest.strip_prefix("localhost").unwrap_or(rest);
     if !rest.starts_with('/') {
         return Err(Error::Config(format!("file-URL braucht einen absoluten Pfad: {url}")));
     }
+    // Windows: `/C:/pfad` → `C:/pfad` (Laufwerksbuchstabe nach dem führenden `/`).
+    #[cfg(windows)]
+    let rest = match rest.as_bytes() {
+        [b'/', d, b':', ..] if d.is_ascii_alphabetic() => &rest[1..],
+        _ => rest,
+    };
     let bytes = rest.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -108,8 +114,21 @@ pub(crate) fn file_url_to_path(url: &str) -> Result<PathBuf> {
             i += 1;
         }
     }
+    bytes_to_path(out, url)
+}
+
+#[cfg(unix)]
+fn bytes_to_path(bytes: Vec<u8>, _url: &str) -> Result<PathBuf> {
     use std::os::unix::ffi::OsStringExt;
-    Ok(PathBuf::from(std::ffi::OsString::from_vec(out)))
+    Ok(PathBuf::from(std::ffi::OsString::from_vec(bytes)))
+}
+
+/// Ohne Unix-Bytepfade: der dekodierte Pfad muss UTF-8 sein.
+#[cfg(not(unix))]
+fn bytes_to_path(bytes: Vec<u8>, url: &str) -> Result<PathBuf> {
+    String::from_utf8(bytes)
+        .map(PathBuf::from)
+        .map_err(|_| Error::Config(format!("file-URL ist nach dem Dekodieren kein UTF-8: {url}")))
 }
 
 /// Löst einen Manifest-relativen Pfad auf: `https://x/app/manifest.json` + `files/ab` →

@@ -21,6 +21,8 @@
 //! }
 //! ```
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
@@ -154,12 +156,25 @@ impl Manifest {
         if self.app_id.trim().is_empty() || self.version.trim().is_empty() {
             return Err(Error::Manifest("app_id oder version fehlt".into()));
         }
-        let mut seen = std::collections::HashSet::new();
+        // Pfad → Art aller bisher gesehenen Einträge (Eltern stehen immer vor ihren Kindern).
+        let mut seen: HashMap<&str, EntryKind> = HashMap::new();
         for e in &self.files {
             check_rel_path(&e.path)?;
-            if !seen.insert(e.path.as_str()) {
+            if seen.contains_key(e.path.as_str()) {
                 return Err(Error::Manifest(format!("Pfad doppelt: {}", e.path)));
             }
+            // Jeder Elternordner muss vorher als echter Ordner im Manifest stehen – so kann kein
+            // Eintrag *durch* einen Symlink hindurch geschrieben werden.
+            if let Some((parent, _)) = e.path.rsplit_once('/') {
+                match seen.get(parent) {
+                    Some(EntryKind::Dir) => {}
+                    Some(_) => {
+                        return Err(Error::Manifest(format!("{} liegt unter einem Symlink oder einer Datei ({parent})", e.path)));
+                    }
+                    None => return Err(Error::Manifest(format!("Elternordner fehlt oder steht zu spät: {}", e.path))),
+                }
+            }
+            seen.insert(e.path.as_str(), e.kind);
             if e.mode > 0o7777 {
                 return Err(Error::Manifest(format!("ungültige Rechte bei {}", e.path)));
             }
@@ -184,7 +199,7 @@ impl Manifest {
                 }
             }
         }
-        Ok(())
+        check_symlink_chains(&self.files)
     }
 
     /// Summe aller Dateigrößen (= Voll-Download des Bundles).
@@ -193,21 +208,50 @@ impl Manifest {
     }
 }
 
-/// Relativer Pfad ohne `..`, `.`, leere Teile oder absolute Anteile.
+/// Relativer Pfad, nur mit `/` getrennt, aus lauter gewöhnlichen Namen. Abgelehnt werden:
+/// leere Pfade/Teile, `.`, `..` (und Namen nur aus Punkten/Leerzeichen, die Windows zu `..`
+/// kürzt), absolute Pfade, `\` (Windows-Trenner), `:` (Laufwerk `C:`, NTFS-Streams),
+/// Steuerzeichen, zu lange Pfade – unter Windows zusätzlich reservierte Gerätenamen
+/// (`CON`, `NUL`, `COM1` …) und Namen mit Punkt/Leerzeichen am Ende.
 pub(crate) fn check_rel_path(p: &str) -> Result<()> {
     let bad = p.is_empty()
         || p.len() > 1024
         || p.starts_with('/')
-        || p.contains('\0')
-        || p.split('/').any(|c| c.is_empty() || c == "." || c == "..");
+        || p.chars().any(|c| c.is_control() || c == '\\' || c == ':')
+        || p.split('/').any(|c| !is_plain_name(c));
     if bad { Err(Error::Manifest(format!("unsicherer Pfad im Manifest: {p:?}"))) } else { Ok(()) }
+}
+
+/// Ein einzelner, harmloser Datei-/Ordnername.
+fn is_plain_name(c: &str) -> bool {
+    if c.is_empty() || c.len() > 255 || c.chars().all(|ch| ch == '.' || ch == ' ') {
+        return false;
+    }
+    if cfg!(windows) {
+        if c.ends_with('.') || c.ends_with(' ') {
+            return false;
+        }
+        let stem = c.split('.').next().unwrap_or(c).trim_end().to_ascii_uppercase();
+        let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+            || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+                && stem.len() == 4
+                && stem.as_bytes()[3].is_ascii_digit());
+        if reserved {
+            return false;
+        }
+    }
+    true
 }
 
 /// Symlink-Ziel muss relativ sein und darf das Bundle nicht verlassen
 /// (Apple-Codesignatur verlangt das ohnehin).
 pub(crate) fn check_symlink_target(link: &str, target: &str) -> Result<()> {
     let err = || Error::Manifest(format!("Symlink {link:?} zeigt aus dem Bundle heraus: {target:?}"));
-    if target.is_empty() || target.starts_with('/') || target.contains('\0') {
+    if target.is_empty()
+        || target.len() > 1024
+        || target.starts_with('/')
+        || target.chars().any(|c| c.is_control() || c == '\\' || c == ':')
+    {
         return Err(err());
     }
     // Lexikalisch auflösen: Start im Ordner des Links.
@@ -222,6 +266,62 @@ pub(crate) fn check_symlink_target(link: &str, target: &str) -> Result<()> {
                 }
             }
             _ => depth += 1,
+        }
+    }
+    Ok(())
+}
+
+/// Löst jedes Symlink-Ziel so auf, wie es das Dateisystem täte – *einschließlich* anderer
+/// Symlinks aus demselben Manifest – und prüft, dass keine Kette das Bundle verlässt.
+/// Rein lexikalisch reicht nicht: `A/B/tief → ../..` ist harmlos, `x → A/B/tief/../..`
+/// aber landet über den ersten Link außerhalb.
+fn check_symlink_chains(files: &[FileEntry]) -> Result<()> {
+    let links: HashMap<&str, &str> = files
+        .iter()
+        .filter(|e| e.kind == EntryKind::Symlink)
+        .map(|e| (e.path.as_str(), e.target.as_deref().unwrap_or("")))
+        .collect();
+    for (&link, &target) in &links {
+        resolve_in_bundle(&links, link, target)?;
+    }
+    Ok(())
+}
+
+/// Höchstzahl aufgelöster Symlinks je Pfad (wie `MAXSYMLINKS`) – fängt Schleifen ab.
+const MAX_SYMLINK_HOPS: usize = 32;
+
+fn resolve_in_bundle(links: &HashMap<&str, &str>, link: &str, target: &str) -> Result<()> {
+    let escape = || Error::Manifest(format!("Symlink {link:?} → {target:?} führt (über andere Symlinks) aus dem Bundle heraus"));
+    // Start im Ordner des Links (Pfad relativ zum Bundle, leer = Bundle-Wurzel).
+    let mut cur: Vec<&str> = link.split('/').collect();
+    cur.pop();
+    let mut todo: std::collections::VecDeque<&str> = target.split('/').collect();
+    let mut hops = 0;
+    while let Some(c) = todo.pop_front() {
+        match c {
+            "" | "." => {}
+            ".." => {
+                if cur.pop().is_none() {
+                    return Err(escape());
+                }
+            }
+            name => {
+                cur.push(name);
+                if let Some(next) = links.get(cur.join("/").as_str()) {
+                    hops += 1;
+                    if hops > MAX_SYMLINK_HOPS {
+                        return Err(Error::Manifest(format!("Symlink-Schleife bei {link:?}")));
+                    }
+                    if next.starts_with('/') {
+                        return Err(escape());
+                    }
+                    // Den Link durch sein Ziel ersetzen (relativ zu *seinem* Ordner).
+                    cur.pop();
+                    for part in next.split('/').rev() {
+                        todo.push_front(part);
+                    }
+                }
+            }
         }
     }
     Ok(())
@@ -277,6 +377,95 @@ mod tests {
         assert!(check_symlink_target("Contents/x", "../Info.plist").is_ok());
         assert!(check_symlink_target("Contents/x", "../../outside").is_err());
         assert!(check_symlink_target("x", "/abs").is_err());
+    }
+
+    #[test]
+    fn rejects_traversal_and_platform_tricks() {
+        for p in [
+            "..",
+            "a/..",
+            "Contents/../../../etc/passwd",
+            "/abs",
+            "//server/share/x",
+            "\\\\server\\share\\x",
+            "..\\..\\evil",
+            "Contents\\..\\..\\x",
+            "C:\\Windows\\evil.dll",
+            "C:/Windows/evil.dll",
+            "C:evil",
+            "Contents/file:stream",
+            "...",
+            ". .",
+            ".. ",
+            "Contents/a\nb",
+            "Contents/a\u{0}b",
+            "a/",
+            "/",
+        ] {
+            assert!(check_rel_path(p).is_err(), "{p:?} hätte abgelehnt werden müssen");
+        }
+        let long = "a".repeat(256);
+        assert!(check_rel_path(&long).is_err());
+        for p in ["Contents/MacOS/demo", "Contents/Resources/de.lproj/Localizable.strings", "x/.hidden", "a..b"] {
+            assert!(check_rel_path(p).is_ok(), "{p:?}");
+        }
+    }
+
+    #[test]
+    fn rejects_symlink_targets_with_platform_tricks() {
+        for t in ["..\\..\\x", "C:\\x", "C:x", "/etc", "a\u{0}b", ""] {
+            assert!(check_symlink_target("Contents/x", t).is_err(), "{t:?}");
+        }
+    }
+
+    #[test]
+    fn rejects_symlink_chain_escape() {
+        // Jeder Link einzeln lexikalisch harmlos – zusammen landen sie außerhalb des Bundles.
+        let mut m = sample();
+        m.files.push(FileEntry::dir("Contents/A", 0o755));
+        m.files.push(FileEntry::dir("Contents/A/B", 0o755));
+        m.files.push(FileEntry::symlink("Contents/A/B/tief", "../.."));
+        m.files.push(FileEntry::symlink("Contents/raus", "A/B/tief/../.."));
+        m.files.sort_by(|a, b| a.path.cmp(&b.path));
+        assert!(check_symlink_target("Contents/raus", "A/B/tief/../..").is_ok(), "lexikalisch unauffällig");
+        let err = m.validate().unwrap_err().to_string();
+        assert!(err.contains("Bundle"), "{err}");
+
+        // Schleifen werden erkannt statt endlos aufgelöst.
+        let mut m = sample();
+        m.files.push(FileEntry::symlink("Contents/p", "q"));
+        m.files.push(FileEntry::symlink("Contents/q", "p"));
+        m.files.sort_by(|a, b| a.path.cmp(&b.path));
+        assert!(m.validate().is_err());
+
+        // Harmlose Framework-Struktur bleibt erlaubt.
+        let mut m = sample();
+        for d in ["Contents/Frameworks", "Contents/Frameworks/X.framework", "Contents/Frameworks/X.framework/Versions"] {
+            m.files.push(FileEntry::dir(d, 0o755));
+        }
+        m.files.push(FileEntry::dir("Contents/Frameworks/X.framework/Versions/A", 0o755));
+        m.files.push(FileEntry::symlink("Contents/Frameworks/X.framework/Versions/Current", "A"));
+        m.files.push(FileEntry::symlink("Contents/Frameworks/X.framework/X", "Versions/Current/X"));
+        m.files.sort_by(|a, b| a.path.cmp(&b.path));
+        m.validate().unwrap();
+    }
+
+    #[test]
+    fn rejects_entries_below_symlinks_or_without_parent() {
+        // Datei *durch* einen Symlink-Ordner hindurch → abgelehnt.
+        let mut m = sample();
+        m.files.push(FileEntry::symlink("Contents/Lnk", "MacOS"));
+        let sha = crate::util::sha256_hex(b"y");
+        let mut f = FileEntry::file("Contents/Lnk/evil", 0o644, 1, sha.clone());
+        f.url = Some(format!("files/{sha}"));
+        m.files.push(f);
+        m.files.sort_by(|a, b| a.path.cmp(&b.path));
+        assert!(m.validate().unwrap_err().to_string().contains("Symlink"));
+
+        // Elternordner fehlt.
+        let mut m = sample();
+        m.files.remove(1); // "Contents/MacOS"
+        assert!(m.validate().is_err());
     }
 
     #[test]

@@ -74,7 +74,7 @@ pub use manifest::{EntryKind, FORMAT, FileEntry, Manifest, PatchEntry};
 pub use patch::{apply as apply_patch_bytes, diff as diff_patch_bytes};
 pub use util::{compare_versions, format_bytes, is_newer, plist_string, rfc3339, sha256_hex};
 
-use bundle::{clone_file, join, remove_tree, set_mode, sibling, swap};
+use bundle::{check_no_symlink_parents, clone_file, create_new_file, join, join_checked, mode_of, remove_tree, set_mode, sibling, swap};
 use error::IoContext;
 use health::save_state;
 use transport::{Transport, resolve, sig_url};
@@ -105,10 +105,16 @@ pub struct Config {
     pub state_dir: Option<PathBuf>,
     /// Starts ohne [`mark_healthy`], nach denen zurückgerollt wird (Vorgabe 2).
     pub max_unhealthy_boots: u32,
-    /// Nach einem Rollback die alte Version sofort per `exec` starten (Vorgabe `true`).
+    /// Nach einem Rollback die alte Version sofort neu starten (Vorgabe `true`; Unix per
+    /// `exec`, Windows durch Starten des Programms und Beenden dieses Prozesses).
     pub relaunch: bool,
-    /// Vor dem Tausch `codesign --verify --deep --strict` auf das neue Bundle (Vorgabe `true`).
+    /// Vor dem Tausch `codesign --verify --deep --strict` auf das neue Bundle (Vorgabe `true`,
+    /// nur macOS – andere Systeme haben kein `codesign`).
     pub verify_codesign: bool,
+    /// Auch *ältere* Versionen als die laufende annehmen (Vorgabe `false`). Nur für einen
+    /// bewussten Rückruf einschalten – sonst könnte ein abgefangenes, altes (aber gültig
+    /// signiertes) Manifest eine bekannte Lücke wieder einspielen.
+    pub allow_downgrade: bool,
 }
 
 impl Config {
@@ -128,6 +134,7 @@ impl Config {
             max_unhealthy_boots: 2,
             relaunch: true,
             verify_codesign: true,
+            allow_downgrade: false,
         }
     }
 
@@ -169,27 +176,43 @@ impl Config {
         })
     }
 
-    /// Ordner mit dem Update-Zustand dieser App.
+    /// Ordner mit dem Update-Zustand dieser App: macOS `~/Library/Application Support/<id>`,
+    /// Windows `%APPDATA%\<id>`, sonst `$XDG_STATE_HOME/<id>` bzw. `~/.local/state/<id>`.
     pub fn state_dir(&self) -> Result<PathBuf> {
         if let Some(d) = &self.state_dir {
             return Ok(d.clone());
         }
+        // Die Bundle-ID wird ein Ordnername – sie darf nirgendwohin sonst zeigen.
+        if manifest::check_rel_path(&self.app_id).is_err() || self.app_id.contains('/') {
+            return Err(Error::Config(format!("Bundle-ID {:?} taugt nicht als Ordnername", self.app_id)));
+        }
         if let Some(base) = std::env::var_os("VELT_UPDATE_STATE_DIR") {
             return Ok(PathBuf::from(base).join(&self.app_id));
         }
-        let home = std::env::var_os("HOME").ok_or_else(|| Error::Config("HOME ist nicht gesetzt".into()))?;
-        Ok(PathBuf::from(home).join("Library/Application Support").join(&self.app_id))
+        let env_dir = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let base = if cfg!(target_os = "macos") {
+            env_dir("HOME").map(|h| h.join("Library/Application Support"))
+        } else if cfg!(windows) {
+            env_dir("APPDATA")
+        } else {
+            env_dir("XDG_STATE_HOME").or_else(|| env_dir("HOME").map(|h| h.join(".local/state")))
+        };
+        let base = base.ok_or_else(|| Error::Config("kein Benutzerordner für den Update-Zustand (HOME/APPDATA fehlt)".into()))?;
+        Ok(base.join(&self.app_id))
     }
 }
 
-/// Ein verfügbares, signaturgeprüftes Update.
+/// Ein verfügbares, signaturgeprüftes Update. Entsteht nur über [`Updater::check`].
 #[derive(Clone, Debug)]
 pub struct UpdateInfo {
     pub version: String,
     pub notes: String,
     pub pub_date: String,
-    /// Das vollständige (geprüfte) Manifest.
+    /// Das vollständige (geprüfte) Manifest – zum Anzeigen. [`Updater::download`] arbeitet
+    /// nur mit dem unveränderten, signierten Stand und lehnt Änderungen daran ab.
     pub manifest: Manifest,
+    /// Genau das Manifest, dessen Signatur geprüft wurde (nicht von außen änderbar).
+    signed: Manifest,
     manifest_url: String,
 }
 
@@ -261,13 +284,8 @@ impl Updater {
         // Erst die Signatur über die exakten Bytes, dann parsen.
         self.cfg.public_key.verify(&bytes, &sig)?;
         let manifest = Manifest::parse(&bytes)?;
-        if manifest.app_id != self.cfg.app_id {
-            return Err(Error::Manifest(format!(
-                "gehört zu „{}“, diese App ist „{}“",
-                manifest.app_id, self.cfg.app_id
-            )));
-        }
-        if !is_newer(&manifest.version, &self.cfg.current_version) {
+        self.check_manifest_for_us(&manifest)?;
+        if !self.version_acceptable(&manifest.version) {
             return Ok(None);
         }
         if load_state(&self.cfg).skipped_versions.contains(&manifest.version) {
@@ -277,15 +295,49 @@ impl Updater {
             version: manifest.version.clone(),
             notes: manifest.notes.clone(),
             pub_date: manifest.pub_date.clone(),
+            signed: manifest.clone(),
             manifest,
             manifest_url: url.clone(),
         }))
+    }
+
+    fn check_manifest_for_us(&self, manifest: &Manifest) -> Result<()> {
+        if manifest.app_id != self.cfg.app_id {
+            return Err(Error::Manifest(format!(
+                "gehört zu „{}“, diese App ist „{}“",
+                manifest.app_id, self.cfg.app_id
+            )));
+        }
+        Ok(())
+    }
+
+    /// Downgrade-Schutz: nur echt neuere Versionen – ältere nur mit [`Config::allow_downgrade`].
+    fn version_acceptable(&self, version: &str) -> bool {
+        match compare_versions(version, &self.cfg.current_version) {
+            std::cmp::Ordering::Greater => true,
+            std::cmp::Ordering::Less => self.cfg.allow_downgrade,
+            std::cmp::Ordering::Equal => false,
+        }
     }
 
     /// Baut das neue Bundle neben dem installierten auf (`<App>.app.velt-new`): unveränderte
     /// Dateien werden geklont, geänderte per Patch rekonstruiert oder ganz geladen. Jede Datei
     /// wird per SHA-256 geprüft. `progress` meldet die Netzwerk-Bytes.
     pub fn download(&self, info: &UpdateInfo, mut progress: impl FnMut(Progress)) -> Result<Staged> {
+        // Alle Prüfungen, *bevor* irgendetwas geschrieben wird: unverändert seit der
+        // Signaturprüfung, passende App, kein Downgrade, Struktur (Pfade, Symlinks) gültig.
+        if info.manifest != info.signed || info.version != info.signed.version {
+            return Err(Error::Manifest("wurde nach der Signaturprüfung verändert – Update abgebrochen".into()));
+        }
+        let manifest = &info.signed;
+        self.check_manifest_for_us(manifest)?;
+        if !self.version_acceptable(&manifest.version) {
+            return Err(Error::Manifest(format!(
+                "Version {} ist nicht neuer als die laufende {} – Downgrade abgelehnt",
+                manifest.version, self.cfg.current_version
+            )));
+        }
+        manifest.validate()?;
         let bundle = self.cfg.bundle()?;
         check_writable(&bundle)?;
         let installed = scan_bundle(&bundle)?;
@@ -295,8 +347,8 @@ impl Updater {
         }
 
         let mut stats = DownloadStats::default();
-        let mut plan = Vec::with_capacity(info.manifest.files.len());
-        for e in &info.manifest.files {
+        let mut plan = Vec::with_capacity(manifest.files.len());
+        for e in &manifest.files {
             let step = match e.kind {
                 EntryKind::Dir => Step::Dir,
                 EntryKind::Symlink => Step::Symlink,
@@ -341,8 +393,8 @@ impl Updater {
             let _ = remove_tree(&staging);
             return Err(e);
         }
-        let root_mode = fs::metadata(&bundle).map(|m| std::os::unix::fs::PermissionsExt::mode(&m.permissions())).unwrap_or(0o755);
-        set_mode(&staging, root_mode & 0o7777)?;
+        let root_mode = fs::metadata(&bundle).map(|m| mode_of(&m)).unwrap_or(0o755);
+        set_mode(&staging, root_mode & 0o777)?;
         Ok(Staged {
             cfg: self.cfg.clone(),
             bundle,
@@ -362,12 +414,13 @@ impl Updater {
         tick: &mut dyn FnMut(u64),
     ) -> Result<()> {
         for (e, step) in plan {
-            let dst = join(staging, &e.path);
+            // Pfad nochmals prüfen und sicherstellen, dass kein Symlink im Weg liegt: geschrieben
+            // wird nur in frisch angelegte, echte Ordner unterhalb von `staging`.
+            let dst = join_checked(staging, &e.path)?;
+            check_no_symlink_parents(staging, &dst)?;
             match step {
-                Step::Dir => fs::create_dir_all(&dst).ctx("Ordner anlegen", &dst)?,
-                Step::Symlink => {
-                    std::os::unix::fs::symlink(e.target.as_deref().unwrap_or_default(), &dst).ctx("Symlink anlegen", &dst)?
-                }
+                Step::Dir => fs::create_dir(&dst).ctx("Ordner anlegen", &dst)?,
+                Step::Symlink => bundle::symlink(e.target.as_deref().unwrap_or_default(), &dst).ctx("Symlink anlegen", &dst)?,
                 Step::Reuse(src) => {
                     clone_file(src, &dst).ctx("Datei klonen", &dst)?;
                     verify_file(&dst, e)?;
@@ -393,12 +446,12 @@ impl Updater {
                 }
             }
             if e.kind == EntryKind::File {
-                set_mode(&dst, e.mode)?;
+                set_mode(&dst, safe_mode(e.mode))?;
             }
         }
         // Ordner-Rechte zuletzt (von innen nach außen), damit nichts schreibgeschützt im Weg ist.
         for (e, _) in plan.iter().rev().filter(|(e, _)| e.kind == EntryKind::Dir) {
-            set_mode(&join(staging, &e.path), e.mode)?;
+            set_mode(&join(staging, &e.path), safe_mode(e.mode))?;
         }
         Ok(())
     }
@@ -424,14 +477,14 @@ impl Updater {
         if new.len() as u64 != e.size || sha256_hex(&new) != e.sha256 {
             return Err(Error::Integrity(format!("{} nach dem Patchen falsch", e.path)));
         }
-        fs::write(dst, &new).ctx("Datei schreiben", dst)?;
+        create_new_file(dst).and_then(|mut f| f.write_all(&new)).ctx("Datei schreiben", dst)?;
         Ok(patch.len() as u64)
     }
 
     /// Ganze Datei streamen und dabei hashen.
     fn fetch_full(&self, info: &UpdateInfo, e: &FileEntry, dst: &Path, tick: &mut dyn FnMut(u64)) -> Result<u64> {
         let url = resolve(&info.manifest_url, e.url.as_deref().unwrap_or_default());
-        let file = fs::File::create(dst).ctx("Datei anlegen", dst)?;
+        let file = create_new_file(dst).ctx("Datei anlegen", dst)?;
         let mut w = HashingWriter { inner: std::io::BufWriter::new(file), hasher: <sha2::Sha256 as sha2::Digest>::new() };
         let n = self.transport.fetch(&url, e.size, &mut w, tick)?;
         w.inner.flush().ctx("Datei schreiben", dst)?;
@@ -459,6 +512,11 @@ impl<W: Write> Write for HashingWriter<W> {
     }
 }
 
+/// Rechte aus dem Manifest ohne setuid/setgid/sticky – ein App-Bundle braucht die nie.
+fn safe_mode(mode: u32) -> u32 {
+    mode & 0o777
+}
+
 fn verify_file(path: &Path, e: &FileEntry) -> Result<()> {
     let (sha, size) = util::sha256_file(path).ctx("Prüfsumme bilden", path)?;
     if sha != e.sha256 || size != e.size {
@@ -476,12 +534,31 @@ fn check_writable(bundle: &Path) -> Result<()> {
         ));
     }
     let parent = bundle.parent().ok_or_else(|| Error::Config("Bundle hat keinen Eltern-Ordner".into()))?;
-    let c = std::ffi::CString::new(parent.as_os_str().as_encoded_bytes()).map_err(|_| Error::Config("Pfad mit NUL".into()))?;
-    // SAFETY: gültiger C-String.
-    if unsafe { libc::access(c.as_ptr(), libc::W_OK) } != 0 {
+    if !dir_writable(parent)? {
         return Err(Error::Install(format!("keine Schreibrechte in {}", parent.display())));
     }
     Ok(())
+}
+
+#[cfg(unix)]
+fn dir_writable(dir: &Path) -> Result<bool> {
+    let c = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()).map_err(|_| Error::Config("Pfad mit NUL".into()))?;
+    // SAFETY: gültiger C-String.
+    Ok(unsafe { libc::access(c.as_ptr(), libc::W_OK) } == 0)
+}
+
+/// Ohne `access(2)`: eine Probedatei anlegen und gleich wieder löschen.
+#[cfg(not(unix))]
+fn dir_writable(dir: &Path) -> Result<bool> {
+    let probe = dir.join(format!(".velt-update-probe-{}", std::process::id()));
+    match create_new_file(&probe) {
+        Ok(f) => {
+            drop(f);
+            let _ = fs::remove_file(&probe);
+            Ok(true)
+        }
+        Err(_) => Ok(false),
+    }
 }
 
 /// Ein fertig aufgebautes, geprüftes neues Bundle – bereit zum Tausch.
@@ -556,25 +633,62 @@ impl Staged {
     }
 }
 
-/// Startet `bundle` neu, sobald dieser Prozess beendet ist (über LaunchServices / `open`).
-/// Danach sollte die App sich selbst beenden.
+/// Startet `bundle` neu, sobald dieser Prozess beendet ist (macOS über LaunchServices /
+/// `open`, andere Unix-Systeme direkt über das Programm im Bundle). Danach sollte die App
+/// sich selbst beenden. Unter Windows wird das neue Programm sofort gestartet.
 pub fn relaunch_after_exit(bundle: &Path) -> Result<()> {
-    let script = r#"while /bin/kill -0 "$1" 2>/dev/null; do /bin/sleep 0.2; done; exec /usr/bin/open "$2""#;
-    Command::new("/bin/sh")
-        .arg("-c")
-        .arg(script)
-        .arg("velt-relaunch")
-        .arg(std::process::id().to_string())
-        .arg(bundle)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| Error::Install(format!("Neustart-Helfer startet nicht: {e}")))?;
+    #[cfg(unix)]
+    {
+        // `$2` = Bundle (macOS: `open`) bzw. Programm (sonst: direkt starten).
+        let (script, target) = if cfg!(target_os = "macos") {
+            (r#"while /bin/kill -0 "$1" 2>/dev/null; do /bin/sleep 0.2; done; exec /usr/bin/open "$2""#, bundle.to_path_buf())
+        } else {
+            let exe = bundle::bundle_executable(bundle)
+                .ok_or_else(|| Error::Install(format!("Programm in {} nicht gefunden", bundle.display())))?;
+            (r#"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; exec "$2""#, exe)
+        };
+        Command::new("/bin/sh")
+            .arg("-c")
+            .arg(script)
+            .arg("velt-relaunch")
+            .arg(std::process::id().to_string())
+            .arg(target)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| Error::Install(format!("Neustart-Helfer startet nicht: {e}")))?;
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        // Kein `exec` und kein Warte-Skript nötig: das neue Programm liegt schon an seinem
+        // Platz, der aufrufende Prozess beendet sich direkt danach.
+        let exe = bundle::bundle_executable(bundle)
+            .ok_or_else(|| Error::Install(format!("Programm in {} nicht gefunden", bundle.display())))?;
+        let mut cmd = Command::new(&exe);
+        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const DETACHED_PROCESS: u32 = 0x0000_0008;
+            const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+            cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+        }
+        cmd.spawn().map_err(|e| Error::Install(format!("Neustart von {} fehlgeschlagen: {e}", exe.display())))?;
+        Ok(())
+    }
+}
+
+/// `codesign --verify --deep --strict` – das neue Bundle muss gültig signiert sein.
+/// Nur macOS; auf anderen Systemen gibt es keine Bundle-Signatur zu prüfen.
+#[cfg(not(target_os = "macos"))]
+pub fn verify_codesign(_bundle: &Path) -> Result<()> {
     Ok(())
 }
 
 /// `codesign --verify --deep --strict` – das neue Bundle muss gültig signiert sein.
+#[cfg(target_os = "macos")]
 pub fn verify_codesign(bundle: &Path) -> Result<()> {
     let out = Command::new("/usr/bin/codesign")
         .args(["--verify", "--deep", "--strict"])
@@ -591,9 +705,228 @@ pub fn verify_codesign(bundle: &Path) -> Result<()> {
 }
 
 /// Änderungszeit auffrischen, damit Finder/LaunchServices die neue Version bemerken.
+#[cfg(unix)]
 fn touch(path: &Path) {
     if let Ok(c) = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()) {
         // SAFETY: gültiger C-String; NULL = „jetzt“.
         unsafe { libc::utimes(c.as_ptr(), std::ptr::null()) };
+    }
+}
+
+/// Ohne Finder/LaunchServices nicht nötig.
+#[cfg(not(unix))]
+fn touch(_path: &Path) {}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// Frischer Testordner mit altem Bundle (v1.0.0), Release-Ordner und Zustandsordner.
+    struct Fixture {
+        root: PathBuf,
+        bundle: PathBuf,
+        release: PathBuf,
+        key: SigningKey,
+    }
+
+    impl Fixture {
+        fn new(name: &str) -> Fixture {
+            let root = std::env::temp_dir().join(format!("velt-update-e2e-{name}-{}", std::process::id()));
+            let _ = remove_tree(&root);
+            let bundle = root.join("Apps/Demo.app");
+            fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+            fs::write(bundle.join("Contents/MacOS/demo"), b"programm v1").unwrap();
+            fs::write(bundle.join("Contents/Info.plist"), b"<plist>v1</plist>").unwrap();
+            let release = root.join("release");
+            fs::create_dir_all(release.join("files")).unwrap();
+            Fixture { root, bundle, release, key: SigningKey::from_seed([7; 32]) }
+        }
+
+        fn cfg(&self, current: &str) -> Config {
+            let url = format!("file://{}/manifest.json", self.release.display());
+            let mut cfg = Config::new("com.example.demo", current, url, self.key.public_key());
+            cfg.bundle_path = Some(self.bundle.clone());
+            cfg.state_dir = Some(self.root.join("state"));
+            cfg.verify_codesign = false;
+            cfg.relaunch = false;
+            cfg
+        }
+
+        /// Manifest mit den gegebenen Dateien (Pfad, Inhalt) – alle Elternordner davor.
+        fn manifest(&self, version: &str, files: &[(&str, &[u8])]) -> Manifest {
+            let mut entries: Vec<FileEntry> = Vec::new();
+            for (path, body) in files {
+                let mut parent = String::new();
+                for part in path.split('/').collect::<Vec<_>>().split_last().unwrap().1 {
+                    parent = if parent.is_empty() { part.to_string() } else { format!("{parent}/{part}") };
+                    if !entries.iter().any(|e| e.path == parent) {
+                        entries.push(FileEntry::dir(parent.clone(), 0o755));
+                    }
+                }
+                let sha = sha256_hex(body);
+                fs::write(self.release.join("files").join(&sha), body).unwrap();
+                let mut f = FileEntry::file(*path, 0o755, body.len() as u64, sha.clone());
+                f.url = Some(format!("files/{sha}"));
+                entries.push(f);
+            }
+            entries.sort_by(|a, b| a.path.cmp(&b.path));
+            Manifest {
+                format: FORMAT,
+                app_id: "com.example.demo".into(),
+                version: version.into(),
+                pub_date: rfc3339(0),
+                notes: String::new(),
+                bundle: "Demo.app".into(),
+                files: entries,
+            }
+        }
+
+        /// Schreibt `manifest.json` + Signatur – auch für absichtlich bösartige Manifeste
+        /// (Fall „Signierschlüssel kompromittiert“: dann muss die Strukturprüfung greifen).
+        fn publish(&self, m: &Manifest) {
+            let json = serde_json::to_vec_pretty(m).unwrap();
+            fs::write(self.release.join("manifest.json"), &json).unwrap();
+            fs::write(self.release.join("manifest.json.sig"), self.key.sign_to_file_contents(&json)).unwrap();
+        }
+
+        fn staging(&self) -> PathBuf {
+            sibling(&self.bundle, ".velt-new")
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = remove_tree(&self.root);
+        }
+    }
+
+    #[test]
+    fn update_happy_path() {
+        let fx = Fixture::new("ok");
+        fx.publish(&fx.manifest("1.1.0", &[("Contents/MacOS/demo", b"programm v2"), ("Contents/Info.plist", b"<plist>v2</plist>")]));
+        let up = Updater::new(fx.cfg("1.0.0"));
+        let info = up.check().unwrap().expect("Update erwartet");
+        assert_eq!(info.version, "1.1.0");
+        let staged = up.download(&info, |_| {}).unwrap();
+        assert_eq!(staged.stats.files, 2);
+        staged.install().unwrap();
+        assert_eq!(fs::read(fx.bundle.join("Contents/MacOS/demo")).unwrap(), b"programm v2");
+        assert!(sibling(&fx.bundle, ".velt-old").join("Contents").is_dir(), "Backup fehlt");
+    }
+
+    #[test]
+    fn tampered_manifest_is_rejected_before_anything_is_written() {
+        let fx = Fixture::new("sig");
+        fx.publish(&fx.manifest("1.1.0", &[("Contents/MacOS/demo", b"programm v2")]));
+        let path = fx.release.join("manifest.json");
+        let mut json = fs::read(&path).unwrap();
+        let at = json.windows(5).position(|w| w == b"1.1.0").unwrap();
+        json[at] = b'9';
+        fs::write(&path, &json).unwrap();
+        let up = Updater::new(fx.cfg("1.0.0"));
+        assert!(matches!(up.check(), Err(Error::Signature(_))));
+        assert!(!fx.staging().exists(), "vor der Signaturprüfung darf nichts geschrieben werden");
+    }
+
+    #[test]
+    fn traversal_paths_are_rejected_even_when_signed() {
+        let fx = Fixture::new("trav");
+        let outside = fx.root.join("Apps/pwned");
+        let up = Updater::new(fx.cfg("1.0.0"));
+        for evil in ["../pwned", "Contents/../../pwned", "/tmp/velt-pwned", "..\\pwned", "C:\\pwned", "Contents/x:stream"] {
+            let mut m = fx.manifest("1.1.0", &[("Contents/MacOS/demo", b"v2")]);
+            let sha = sha256_hex(b"boese");
+            let mut f = FileEntry::file(evil, 0o755, 5, sha.clone());
+            f.url = Some(format!("files/{sha}"));
+            m.files.push(f);
+            fx.publish(&m);
+            assert!(matches!(up.check(), Err(Error::Manifest(_))), "{evil:?} wurde nicht abgelehnt");
+        }
+        // Symlink, der aus dem Bundle zeigt.
+        let mut m = fx.manifest("1.1.0", &[("Contents/MacOS/demo", b"v2")]);
+        m.files.push(FileEntry::symlink("Contents/raus", "../../.."));
+        fx.publish(&m);
+        assert!(matches!(up.check(), Err(Error::Manifest(_))));
+        assert!(!outside.exists());
+        assert!(!fx.staging().exists());
+    }
+
+    #[test]
+    fn downgrade_needs_explicit_opt_in() {
+        let fx = Fixture::new("down");
+        fx.publish(&fx.manifest("0.9.0", &[("Contents/MacOS/demo", b"alt")]));
+        assert!(Updater::new(fx.cfg("1.0.0")).check().unwrap().is_none());
+        fx.publish(&fx.manifest("1.0.0", &[("Contents/MacOS/demo", b"gleich")]));
+        assert!(Updater::new(fx.cfg("1.0.0")).check().unwrap().is_none(), "gleiche Version ist kein Update");
+
+        fx.publish(&fx.manifest("0.9.0", &[("Contents/MacOS/demo", b"alt")]));
+        let mut cfg = fx.cfg("1.0.0");
+        cfg.allow_downgrade = true;
+        let up = Updater::new(cfg);
+        let info = up.check().unwrap().expect("Downgrade ausdrücklich erlaubt");
+        assert_eq!(info.version, "0.9.0");
+
+        // Ein so gefundenes Downgrade darf ein Updater ohne Erlaubnis nicht laden.
+        let strict = Updater::new(fx.cfg("1.0.0"));
+        assert!(matches!(strict.download(&info, |_| {}), Err(Error::Manifest(_))));
+        assert!(!fx.staging().exists());
+    }
+
+    #[test]
+    fn manifest_changed_after_check_is_rejected() {
+        let fx = Fixture::new("mut");
+        fx.publish(&fx.manifest("1.1.0", &[("Contents/MacOS/demo", b"v2")]));
+        let up = Updater::new(fx.cfg("1.0.0"));
+        let mut info = up.check().unwrap().unwrap();
+        info.manifest.files.push(FileEntry::symlink("Contents/raus", "../../../.."));
+        assert!(matches!(up.download(&info, |_| {}), Err(Error::Manifest(_))));
+        let mut info = up.check().unwrap().unwrap();
+        info.manifest.files[2].sha256 = sha256_hex(b"anders");
+        assert!(matches!(up.download(&info, |_| {}), Err(Error::Manifest(_))));
+        assert!(!fx.staging().exists());
+    }
+
+    #[test]
+    fn hash_mismatch_aborts_and_cleans_up() {
+        let fx = Fixture::new("hash");
+        let m = fx.manifest("1.1.0", &[("Contents/MacOS/demo", b"programm v2")]);
+        fx.publish(&m);
+        // Datei auf dem Server nachträglich vertauscht.
+        let f = m.files.iter().find(|e| e.kind == EntryKind::File).unwrap();
+        fs::write(fx.release.join("files").join(&f.sha256), b"programm vX").unwrap();
+        let up = Updater::new(fx.cfg("1.0.0"));
+        let info = up.check().unwrap().unwrap();
+        assert!(matches!(up.download(&info, |_| {}), Err(Error::Integrity(_))));
+        assert!(!fx.staging().exists(), "halbfertiges Update muss weg");
+        assert_eq!(fs::read(fx.bundle.join("Contents/MacOS/demo")).unwrap(), b"programm v1");
+    }
+
+    #[test]
+    fn never_writes_through_symlinks() {
+        let fx = Fixture::new("link");
+        let root = fx.root.join("stage");
+        let outside = fx.root.join("draussen");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("x")).unwrap();
+        assert!(bundle::check_no_symlink_parents(&root, &root.join("x/datei")).is_err());
+        assert!(bundle::check_no_symlink_parents(&root, &root.join("datei")).is_ok());
+        // Ein Symlink an der Zielstelle wird nicht verfolgt (O_EXCL).
+        std::os::unix::fs::symlink(outside.join("ziel"), root.join("y")).unwrap();
+        assert!(create_new_file(&root.join("y")).is_err());
+        assert!(clone_file(&fx.bundle.join("Contents/Info.plist"), &root.join("y")).is_err());
+        assert!(!outside.join("ziel").exists());
+        // Manifest-Pfade werden beim Auflösen nochmals geprüft.
+        assert!(join_checked(&root, "a/../../b").is_err());
+        assert!(join_checked(&root, "a\\..\\b").is_err());
+        assert_eq!(join_checked(&root, "a/b").unwrap(), root.join("a").join("b"));
+    }
+
+    #[test]
+    fn app_id_cannot_escape_state_dir() {
+        let key = SigningKey::from_seed([1; 32]).public_key();
+        for id in ["../evil", "a/b", "..", "", "C:\\x"] {
+            assert!(Config::new(id, "1.0.0", "file:///x", key).state_dir().is_err(), "{id:?}");
+        }
     }
 }

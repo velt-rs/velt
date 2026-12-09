@@ -1,8 +1,7 @@
 //! Dateisystem rund um App-Bundles: einlesen (mit Prüfsummen), klonen, atomar tauschen.
 
 use std::fs;
-use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::error::{Error, IoContext, Result};
 use crate::manifest::{EntryKind, FileEntry};
@@ -27,7 +26,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<FileEntry>) -> Result<()> {
         let path = item.path();
         let meta = fs::symlink_metadata(&path).ctx("Datei lesen", &path)?;
         let rel = rel_string(root, &path)?;
-        let mode = meta.permissions().mode() & 0o7777;
+        let mode = mode_of(&meta);
         let ft = meta.file_type();
         if ft.is_symlink() {
             let target = fs::read_link(&path).ctx("Symlink lesen", &path)?;
@@ -56,11 +55,87 @@ fn rel_string(root: &Path, path: &Path) -> Result<String> {
         .ok_or_else(|| Error::Config(format!("Dateiname ist kein UTF-8: {}", path.display())))
 }
 
-/// Manifest-Pfad (`a/b/c`) unter `root` auflösen.
+/// Manifest-Pfad (`a/b/c`) unter `root` auflösen. Nur für Pfade aus einem *lokalen* Scan –
+/// Pfade aus einem Manifest gehen über [`join_checked`].
 pub(crate) fn join(root: &Path, rel: &str) -> PathBuf {
     let mut p = root.to_path_buf();
     p.extend(rel.split('/'));
     p
+}
+
+/// Manifest-Pfad sicher unter `root` auflösen. Prüft (zusätzlich zu `Manifest::validate`),
+/// dass jeder Teil ein ganz normaler Name ist: kein `..`, kein absoluter Pfad, kein
+/// Laufwerks-/UNC-Präfix, kein `\` als versteckter Trenner unter Windows.
+pub(crate) fn join_checked(root: &Path, rel: &str) -> Result<PathBuf> {
+    crate::manifest::check_rel_path(rel)?;
+    let mut p = root.to_path_buf();
+    for part in rel.split('/') {
+        let mut comps = Path::new(part).components();
+        match (comps.next(), comps.next()) {
+            (Some(Component::Normal(n)), None) if n == std::ffi::OsStr::new(part) => p.push(n),
+            _ => return Err(Error::Manifest(format!("unsicherer Pfad im Manifest: {rel:?}"))),
+        }
+    }
+    Ok(p)
+}
+
+/// Stellt sicher, dass zwischen `root` und `path` nur echte Ordner liegen – kein Symlink,
+/// über den ein Schreibzugriff aus dem Bundle heraus umgeleitet werden könnte.
+pub(crate) fn check_no_symlink_parents(root: &Path, path: &Path) -> Result<()> {
+    let Ok(rel) = path.strip_prefix(root) else {
+        return Err(Error::Install(format!("{} liegt nicht unter {}", path.display(), root.display())));
+    };
+    let mut cur = root.to_path_buf();
+    let parts: Vec<_> = rel.components().collect();
+    for c in parts.iter().take(parts.len().saturating_sub(1)) {
+        cur.push(c.as_os_str());
+        let ft = fs::symlink_metadata(&cur).ctx("Ordner prüfen", &cur)?.file_type();
+        if !ft.is_dir() {
+            return Err(Error::Install(format!("{} ist kein echter Ordner – Schreiben verweigert", cur.display())));
+        }
+    }
+    Ok(())
+}
+
+/// Neue Datei anlegen, die es noch nicht geben darf (`O_CREAT | O_EXCL`). Folgt keinem
+/// Symlink am Ziel und überschreibt nie etwas Vorhandenes.
+pub(crate) fn create_new_file(path: &Path) -> std::io::Result<fs::File> {
+    fs::OpenOptions::new().write(true).create_new(true).open(path)
+}
+
+/// Unix-Rechte eines Eintrags (`0o7777`-Anteil). Windows kennt keine Unix-Rechte: Ordner
+/// gelten als `755`, Dateien als `644` (ohne Schreibrecht, wenn schreibgeschützt).
+pub(crate) fn mode_of(meta: &fs::Metadata) -> u32 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o7777
+    }
+    #[cfg(not(unix))]
+    {
+        let base = if meta.is_dir() { 0o755 } else { 0o644 };
+        if meta.permissions().readonly() { base & !0o222 } else { base }
+    }
+}
+
+/// Symlink anlegen (Ziel relativ, mit `/` getrennt). Unter Windows braucht das
+/// Entwicklermodus oder Admin-Rechte; Ordner- und Datei-Links werden unterschieden.
+pub(crate) fn symlink(target: &str, link: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, link)
+    }
+    #[cfg(windows)]
+    {
+        let native = target.replace('/', "\\");
+        let is_dir = link.parent().is_some_and(|p| p.join(&native).is_dir());
+        if is_dir { std::os::windows::fs::symlink_dir(&native, link) } else { std::os::windows::fs::symlink_file(&native, link) }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = (target, link);
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "Symlinks werden auf diesem System nicht unterstützt"))
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -69,17 +144,24 @@ fn cstr(p: &Path) -> std::io::Result<std::ffi::CString> {
     std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| std::io::Error::other("Pfad enthält NUL"))
 }
 
-/// Datei kopieren – auf APFS als Copy-on-Write-Klon (sofort, kein Extra-Platz).
+/// Datei kopieren – auf APFS als Copy-on-Write-Klon (sofort, kein Extra-Platz). `dst` darf
+/// noch nicht existieren; ein Symlink an seiner Stelle wird nie verfolgt.
 pub(crate) fn clone_file(src: &Path, dst: &Path) -> std::io::Result<()> {
     #[cfg(target_os = "macos")]
     {
         let (s, d) = (cstr(src)?, cstr(dst)?);
-        // SAFETY: zwei gültige, NUL-terminierte Pfade; Flags 0 = Symlinks folgen ist hier egal (nur Dateien).
-        if unsafe { libc::clonefile(s.as_ptr(), d.as_ptr(), 0) } == 0 {
+        // SAFETY: zwei gültige, NUL-terminierte Pfade. CLONE_NOFOLLOW: ist `src` ein Symlink,
+        // wird der Link selbst geklont; `dst` darf laut clonefile(2) ohnehin nicht existieren.
+        const CLONE_NOFOLLOW: u32 = 0x0001; // <sys/clonefile.h>, fehlt im libc-Crate
+        if unsafe { libc::clonefile(s.as_ptr(), d.as_ptr(), CLONE_NOFOLLOW) } == 0 {
             return Ok(());
         }
     }
-    fs::copy(src, dst).map(|_| ())
+    // Kein `fs::copy`: das öffnet das Ziel mit O_TRUNC und folgt dort einem Symlink.
+    let mut r = fs::File::open(src)?;
+    let mut w = create_new_file(dst)?;
+    std::io::copy(&mut r, &mut w)?;
+    Ok(())
 }
 
 /// Ganzen Baum kopieren (Ordner, Dateien als Klon, Symlinks, Rechte).
@@ -97,12 +179,12 @@ pub fn copy_tree(src: &Path, dst: &Path) -> Result<()> {
     // Rechte am Schluss, damit schreibgeschützte Ordner das Befüllen nicht blockieren.
     for (rel, kind, _) in entries.iter().rev() {
         if *kind != EntryKind::Symlink {
-            let mode = fs::metadata(join(src, rel)).ctx("Datei lesen", &join(src, rel))?.permissions().mode();
-            set_mode(&join(dst, rel), mode & 0o7777)?;
+            let mode = mode_of(&fs::metadata(join(src, rel)).ctx("Datei lesen", &join(src, rel))?);
+            set_mode(&join(dst, rel), mode)?;
         }
     }
-    let mode = fs::metadata(src).ctx("Ordner lesen", src)?.permissions().mode();
-    set_mode(dst, mode & 0o7777)
+    let mode = mode_of(&fs::metadata(src).ctx("Ordner lesen", src)?);
+    set_mode(dst, mode)
 }
 
 /// Wie `scan_bundle`, aber ohne Prüfsummen (schnell, nur Struktur).
@@ -130,8 +212,18 @@ fn scan_shallow(root: &Path) -> Result<Vec<(String, EntryKind, Option<String>)>>
     Ok(out)
 }
 
+/// Unix-Rechte setzen. Unter Windows bewusst ohne Wirkung (keine Unix-Rechte).
 pub(crate) fn set_mode(path: &Path, mode: u32) -> Result<()> {
-    fs::set_permissions(path, fs::Permissions::from_mode(mode)).ctx("Rechte setzen", path)
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).ctx("Rechte setzen", path)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (path, mode);
+        Ok(())
+    }
 }
 
 /// Ordner rekursiv löschen; „gibt es nicht“ ist kein Fehler. Schreibgeschützte Ordner
@@ -150,15 +242,28 @@ pub(crate) fn remove_tree(path: &Path) -> Result<()> {
     fs::remove_dir_all(path).ctx("Löschen", path)
 }
 
-fn make_writable(dir: &Path) {
-    if let Ok(m) = fs::symlink_metadata(dir)
-        && m.is_dir()
+fn make_writable(path: &Path) {
+    let Ok(m) = fs::symlink_metadata(path) else { return };
+    if m.file_type().is_symlink() {
+        return;
+    }
+    #[cfg(unix)]
+    if m.is_dir() {
+        let _ = set_mode(path, (mode_of(&m) | 0o700) & 0o7777);
+    }
+    #[cfg(not(unix))]
     {
-        let _ = fs::set_permissions(dir, fs::Permissions::from_mode((m.permissions().mode() | 0o700) & 0o7777));
-        if let Ok(rd) = fs::read_dir(dir) {
-            for e in rd.flatten() {
-                make_writable(&e.path());
-            }
+        // Windows: schreibgeschützte Dateien lassen sich nicht löschen.
+        let mut p = m.permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        p.set_readonly(false);
+        let _ = fs::set_permissions(path, p);
+    }
+    if m.is_dir()
+        && let Ok(rd) = fs::read_dir(path)
+    {
+        for e in rd.flatten() {
+            make_writable(&e.path());
         }
     }
 }
@@ -177,12 +282,28 @@ pub(crate) fn swap(a: &Path, b: &Path) -> Result<()> {
         }
         Ok(())
     }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| std::io::Error::other("Pfad enthält NUL"));
+        let (ca, cb) = (c(a).ctx("Tauschen", a)?, c(b).ctx("Tauschen", b)?);
+        // SAFETY: gültige C-Strings; renameat2(RENAME_EXCHANGE) tauscht atomar (ab Linux 3.15).
+        let r = unsafe { libc::renameat2(libc::AT_FDCWD, ca.as_ptr(), libc::AT_FDCWD, cb.as_ptr(), libc::RENAME_EXCHANGE) };
+        if r == 0 {
+            return Ok(());
+        }
+        // Dateisystem/Kernel ohne RENAME_EXCHANGE → nicht-atomarer Weg unten.
+    }
     #[cfg(not(target_os = "macos"))]
     {
         // Nicht atomar (Fallback für andere Systeme): über einen Zwischennamen.
         let tmp = sibling(b, ".velt-swap");
         fs::rename(b, &tmp).ctx("Umbenennen", b)?;
-        fs::rename(a, b).ctx("Umbenennen", a)?;
+        if let Err(e) = fs::rename(a, b) {
+            // Ursprungszustand wiederherstellen, damit `b` nicht verschwindet.
+            let _ = fs::rename(&tmp, b);
+            return Err(Error::Io { context: format!("Umbenennen: {}", a.display()), source: e });
+        }
         fs::rename(&tmp, a).ctx("Umbenennen", &tmp)
     }
 }

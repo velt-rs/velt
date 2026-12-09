@@ -2,7 +2,8 @@
 //!
 //! - `velt new <name>`            Neues Velt + shadcn/ui Projekt anlegen
 //! - `velt dev [--bin <name>]`    Live-Watch & Auto-Rebuild beim Speichern
-//! - `velt bundle [Optionen]`     Release bauen, macOS `.app`-Bundle + Icon + Signatur (+ `--dmg`)
+//! - `velt bundle [Optionen]`     Release bauen, macOS `.app`-Bundle + Icon + Signatur
+//!   (+ `--dmg`, `--sign "Developer ID Application: …"`, `--notarize <profil>`)
 //! - `velt install [Optionen]`    Bauen & direkt in `/Applications` (bzw. `~/Applications`) installieren
 //! - `velt keygen [--out <pfad>]` Ed25519-Signierschlüssel für Delta-Updates erzeugen
 //! - `velt release [Optionen]`    Signiertes Update-Verzeichnis (`manifest.json`, `.sig`, `bsdiff`-Patches) bauen
@@ -10,6 +11,7 @@
 
 use std::collections::HashMap;
 use std::env;
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode};
@@ -28,6 +30,11 @@ fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help" | "help") {
         print_help();
+        return ExitCode::SUCCESS;
+    }
+    // `velt <befehl> --help` zeigt nur Hilfe – und startet nie einen Build o. Ä.
+    if args[1..].iter().any(|a| a == "-h" || a == "--help") {
+        print_command_help(&args[0]);
         return ExitCode::SUCCESS;
     }
     let res = match args[0].as_str() {
@@ -59,12 +66,16 @@ fn print_help() {
 BEFEHLE:
   velt new <name> [--template minimal|dashboard|ai-chat]
                                         Neues Velt-Projekt + AGENTS.md anlegen
-  velt add <paket…> [--crate <crate>]   Fertige UI-Pakete oder Crates installieren
+  velt add <paket…> [--force]           Fertige UI-Pakete installieren/aktualisieren (eigene Änderungen
+                                        bleiben erhalten; --force sichert sie als .bak und überschreibt)
+  velt add --crate <crate…>             Beliebige Cargo-Crates hinzufügen (cargo add)
   velt list                             Alle installierbaren Velt-Pakete & Templates
   velt docs [thema]                     Kompakte API-Referenz (auch für KI-Agents)
   velt dev [--bin <name>]               Starten & bei Dateiänderungen automatisch neu bauen
   velt bundle [--bin <name>] [--name <Titel>] [--version <0.1.0>] [--id <bundle.id>] [--dmg]
-                                        Release-Binary als macOS .app-Bundle (+ optional .dmg) bauen
+              [--sign <Identität>] [--entitlements <datei>] [--notarize <profil>]
+                                        Release-Binary als macOS .app-Bundle (+ optional .dmg) bauen,
+                                        signieren & notarisieren (Details: `velt bundle --help`)
   velt install [--bin <name>] [--name <Titel>]
                                         Als macOS .app-Bundle bauen & direkt installieren
   velt keygen [--out <pfad>]            Ed25519-Schlüsselpaar für signierte Updates erzeugen
@@ -72,6 +83,36 @@ BEFEHLE:
                                         Signiertes Delta-Release (bsdiff + Ed25519) bauen
   velt doctor                           Prüft Rust, codesign, iconutil, hdiutil & Umgebung"#
     );
+}
+
+fn print_command_help(cmd: &str) {
+    match cmd {
+        "bundle" | "install" => println!(
+            r#"velt {cmd} – Release bauen und als macOS .app-Bundle verpacken{install}
+
+OPTIONEN:
+  --bin <name>             Binary/Paket (Vorgabe: good-harness)
+  --name <Titel>           App-Name (Vorgabe: aus --bin)
+  --version <0.1.0>        CFBundleShortVersionString
+  --id <bundle.id>         CFBundleIdentifier (Vorgabe: dev.velt.<bin>)
+  --dmg                    Zusätzlich ein gestyltes .dmg bauen
+  --sign <Identität>       Mit echter Identität signieren (Hardened Runtime + Zeitstempel),
+                           z. B. "Developer ID Application: Firma GmbH (TEAMID1234)"
+                           Umgebung: {SIGN_ENV}
+  --entitlements <datei>   Entitlements-Plist für codesign (nur mit --sign)
+                           Umgebung: {ENT_ENV}
+  --notarize <profil>      Bei Apple notarisieren (xcrun notarytool, Profil aus dem
+                           Schlüsselbund) und Ticket anheften (stapler) – braucht --sign
+                           Umgebung: {NOTARY_ENV}
+
+Ohne --sign wird nur ad-hoc signiert: Das läuft auf diesem Mac, auf anderen Macs blockiert
+Gatekeeper die App. Notar-Profil einmalig anlegen:
+  xcrun notarytool store-credentials <profil> --apple-id <mail> --team-id <TEAMID>
+Prüfen: spctl -a -vv "dist/<Titel>.app""#,
+            install = if cmd == "install" { " und nach /Applications (bzw. ~/Applications) installieren" } else { "" },
+        ),
+        _ => print_help(),
+    }
 }
 
 fn flag_val(args: &[String], name: &str) -> Option<String> {
@@ -342,7 +383,156 @@ fn collect_watch_stamps(watch_root: &Path) -> HashMap<PathBuf, SystemTime> {
 
 // ====================================================================== bundle & install
 
+// ====================================================================== Signieren & Notarisieren
+
+/// Umgebungsvariablen als Alternative zu `--sign`, `--notarize`, `--entitlements` (z. B. in CI).
+const SIGN_ENV: &str = "VELT_SIGN_IDENTITY";
+const NOTARY_ENV: &str = "VELT_NOTARY_PROFILE";
+const ENT_ENV: &str = "VELT_ENTITLEMENTS";
+
+/// Wie `velt bundle` signiert: ad-hoc (Vorgabe) oder mit echter Identität, optional notarisiert.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SignPlan {
+    /// `None` = ad-hoc (`codesign --sign -`).
+    identity: Option<String>,
+    entitlements: Option<PathBuf>,
+    /// Schlüsselbund-Profil für `xcrun notarytool --keychain-profile`.
+    notary_profile: Option<String>,
+}
+
+impl SignPlan {
+    /// Aus Kommandozeile (hat Vorrang) und Umgebung. Leere Werte zählen als „nicht gesetzt“.
+    fn resolve(args: &[String], env: impl Fn(&str) -> Option<String>) -> Result<SignPlan, String> {
+        let pick = |flag: &str, var: &str| -> Result<Option<String>, String> {
+            if has_flag(args, flag) {
+                let v = flag_val(args, flag).filter(|v| !v.starts_with("--") && !v.trim().is_empty());
+                return v.map(Some).ok_or_else(|| format!("`{flag}` braucht einen Wert"));
+            }
+            Ok(env(var).filter(|v| !v.trim().is_empty()))
+        };
+        let identity = pick("--sign", SIGN_ENV)?;
+        let notary_profile = pick("--notarize", NOTARY_ENV)?;
+        let entitlements = pick("--entitlements", ENT_ENV)?.map(PathBuf::from);
+        if identity.as_deref() == Some("-") {
+            return Err("`--sign -` ist ad-hoc – dafür einfach --sign weglassen".into());
+        }
+        if notary_profile.is_some() && identity.is_none() {
+            return Err(format!(
+                "Notarisieren braucht eine echte Signatur: `--sign \"Developer ID Application: …\"` (oder {SIGN_ENV}) angeben"
+            ));
+        }
+        if let Some(ent) = &entitlements {
+            if identity.is_none() {
+                return Err("`--entitlements` wirkt nur zusammen mit --sign".into());
+            }
+            if !ent.is_file() {
+                return Err(format!("Entitlements-Datei nicht gefunden: {}", ent.display()));
+            }
+        }
+        Ok(SignPlan { identity, entitlements, notary_profile })
+    }
+
+    /// Argumente für `codesign` auf das `.app`-Bundle.
+    fn codesign_app_args(&self, app: &Path) -> Vec<OsString> {
+        let mut a: Vec<OsString> = Vec::new();
+        match &self.identity {
+            None => a.extend(["--force", "--deep", "--sign", "-"].map(OsString::from)),
+            Some(id) => {
+                // Hardened Runtime + sicherer Zeitstempel: Pflicht für die Notarisierung.
+                a.extend(["--force", "--options", "runtime", "--timestamp", "--sign"].map(OsString::from));
+                a.push(id.into());
+                if let Some(ent) = &self.entitlements {
+                    a.push("--entitlements".into());
+                    a.push(ent.into());
+                }
+            }
+        }
+        a.push(app.into());
+        a
+    }
+
+    /// Argumente für `codesign` auf das `.dmg` (nur mit echter Identität).
+    fn codesign_dmg_args(&self, dmg: &Path) -> Option<Vec<OsString>> {
+        let id = self.identity.as_ref()?;
+        Some(vec!["--force".into(), "--timestamp".into(), "--sign".into(), id.into(), dmg.into()])
+    }
+
+    /// Argumente für `xcrun notarytool submit … --wait`.
+    fn notarize_args(&self, file: &Path) -> Option<Vec<OsString>> {
+        let profile = self.notary_profile.as_ref()?;
+        Some(vec![
+            "notarytool".into(),
+            "submit".into(),
+            file.into(),
+            "--keychain-profile".into(),
+            profile.into(),
+            "--wait".into(),
+        ])
+    }
+}
+
+fn ditto_zip_args(app: &Path, zip: &Path) -> Vec<OsString> {
+    vec!["-c".into(), "-k".into(), "--keepParent".into(), app.into(), zip.into()]
+}
+
+fn staple_args(file: &Path) -> Vec<OsString> {
+    vec!["stapler".into(), "staple".into(), file.into()]
+}
+
+/// Führt ein Werkzeug aus; Fehler mit dessen Ausgabe als Klartext.
+fn run_tool(tool: &str, args: &[OsString], what: &str) -> Result<(), String> {
+    let status = Command::new(tool).args(args).status().map_err(|e| format!("{what}: `{tool}` nicht startbar ({e})"))?;
+    if status.success() { Ok(()) } else { Err(format!("{what} fehlgeschlagen (`{tool}` beendet mit {status})")) }
+}
+
+/// Notarisieren (`notarytool submit --wait`) und das Ticket anheften (`stapler staple`).
+/// `.app`-Bundles werden dafür als ZIP hochgeladen (`ditto -c -k --keepParent`).
+fn notarize_and_staple(plan: &SignPlan, target: &Path) -> Result<(), String> {
+    if plan.notary_profile.is_none() {
+        return Ok(());
+    }
+    let is_app = target.extension().is_some_and(|e| e == "app");
+    let upload = if is_app {
+        let zip = target.with_extension("notarize.zip");
+        let _ = fs::remove_file(&zip);
+        run_tool("ditto", &ditto_zip_args(target, &zip), "ZIP für die Notarisierung")?;
+        zip
+    } else {
+        target.to_path_buf()
+    };
+    println!("  Notarisierung bei Apple läuft (kann einige Minuten dauern) – {} …", target.display());
+    let res = run_tool("xcrun", &plan.notarize_args(&upload).expect("Profil gesetzt"), "Notarisierung");
+    if is_app {
+        let _ = fs::remove_file(&upload);
+    }
+    res.map_err(|e| format!("{e} – Details: `xcrun notarytool log <submission-id> --keychain-profile <profil>`"))?;
+    run_tool("xcrun", &staple_args(target), "Ticket anheften (stapler)")?;
+    println!("  ✓ Notarisiert & Ticket angeheftet: {}", target.display());
+    Ok(())
+}
+
+/// Bekannte Optionen von `velt bundle`/`velt install` – Tippfehler wie `--sing` sollen nicht
+/// still zu einer unsignierten App führen.
+fn check_bundle_flags(args: &[String]) -> Result<(), String> {
+    const WITH_VALUE: &[&str] = &["--bin", "--name", "--version", "--id", "--sign", "--notarize", "--entitlements"];
+    const SWITCHES: &[&str] = &["--dmg"];
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if WITH_VALUE.contains(&a) {
+            i += 2;
+        } else if SWITCHES.contains(&a) {
+            i += 1;
+        } else {
+            return Err(format!("Unbekannte Option '{a}' – Hilfe mit `velt bundle --help`"));
+        }
+    }
+    Ok(())
+}
+
 fn cmd_bundle(args: &[String], install: bool) -> Result<(), String> {
+    check_bundle_flags(args)?;
+    let sign = SignPlan::resolve(args, |k| env::var(k).ok())?;
     let bin = flag_val(args, "--bin").unwrap_or_else(|| "good-harness".to_string());
     let app_name = flag_val(args, "--name").unwrap_or_else(|| title_case(&bin));
     let version = flag_val(args, "--version").unwrap_or_else(|| "0.1.0".to_string());
@@ -418,15 +608,37 @@ fn cmd_bundle(args: &[String], install: bool) -> Result<(), String> {
     );
     fs::write(app_dir.join("Contents/Info.plist"), plist).map_err(|e| e.to_string())?;
 
-    println!("3/4 Ad-hoc Signatur (codesign) …");
-    let sign_ok = Command::new("codesign")
-        .args(["--force", "--deep", "--sign", "-"])
-        .arg(&app_dir)
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if !sign_ok {
-        eprintln!("  Hinweis: codesign nicht verfügbar oder übersprungen");
+    match &sign.identity {
+        None => {
+            println!("3/4 Ad-hoc Signatur (codesign) …");
+            let sign_ok = Command::new("codesign")
+                .args(sign.codesign_app_args(&app_dir))
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            if !sign_ok {
+                eprintln!("  Hinweis: codesign nicht verfügbar oder übersprungen");
+            }
+            eprintln!("  ⚠ Nur ad-hoc signiert: Auf diesem Mac läuft die App, auf anderen Macs blockiert Gatekeeper sie");
+            eprintln!("    („… kann nicht geöffnet werden, da der Entwickler nicht verifiziert werden kann“).");
+            eprintln!("    Zum Weitergeben mit Developer-ID signieren und notarisieren:");
+            eprintln!("      velt bundle --sign \"Developer ID Application: Name (TEAMID)\" --notarize <profil>");
+            eprintln!("    (oder {SIGN_ENV} / {NOTARY_ENV} setzen; Profil einmalig mit");
+            eprintln!("     `xcrun notarytool store-credentials <profil> --apple-id … --team-id …` anlegen)");
+        }
+        Some(id) => {
+            println!("3/4 Signieren mit „{id}“ (Hardened Runtime, Zeitstempel) …");
+            run_tool("codesign", &sign.codesign_app_args(&app_dir), "Signieren")?;
+            let verify: Vec<OsString> =
+                vec!["--verify".into(), "--deep".into(), "--strict".into(), "--verbose=2".into(), app_dir.clone().into()];
+            run_tool("codesign", &verify, "Signatur prüfen")?;
+            if sign.notary_profile.is_some() {
+                notarize_and_staple(&sign, &app_dir)?;
+            } else {
+                eprintln!("  ⚠ Signiert, aber nicht notarisiert – Gatekeeper lässt die App auf anderen Macs erst");
+                eprintln!("    nach `--notarize <profil>` (oder {NOTARY_ENV}) ohne Warnung starten.");
+            }
+        }
     }
 
     let size_bytes = dir_size(&app_dir);
@@ -522,6 +734,10 @@ end tell"#
         let _ = fs::remove_file(&rw_dmg);
         if !hdi_conv.success() {
             return Err("hdiutil UDZO-Komprimierung fehlgeschlagen".into());
+        }
+        if let Some(dmg_args) = sign.codesign_dmg_args(&dmg_path) {
+            run_tool("codesign", &dmg_args, "DMG signieren")?;
+            notarize_and_staple(&sign, &dmg_path)?;
         }
         let dmg_size = fs::metadata(&dmg_path).map(|m| m.len()).unwrap_or(0);
         println!("✓ Gestyltes DMG fertig: {} ({})", dmg_path.display(), format_bytes(dmg_size));
@@ -905,31 +1121,163 @@ fn cmd_release(args: &[String]) -> Result<(), String> {
 
 fn cmd_doctor() -> Result<(), String> {
     println!("velt doctor – Systemprüfung\n");
-    check_tool("rustc", &["--version"]);
-    check_tool("cargo", &["--version"]);
+    // (Werkzeug, Argumente, wofür es gebraucht wird, Pflicht?)
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut checks: Vec<(&str, &[&str], &str, bool)> = vec![
+        ("rustc", &["--version"], "alles", true),
+        ("cargo", &["--version"], "alles", true),
+    ];
     #[cfg(target_os = "macos")]
-    {
-        check_tool("sw_vers", &["-productVersion"]);
-        check_tool("codesign", &["--version"]);
-        check_tool("iconutil", &["--help"]);
-        check_tool("hdiutil", &["info"]);
+    checks.extend([
+        ("sw_vers", &["-productVersion"][..], "Systeminfo", false),
+        // codesign/iconutil kennen kein `--version`: hier zählt nur, dass sie starten.
+        ("codesign", &[][..], "velt bundle / velt install", false),
+        ("iconutil", &[][..], "App-Icon in velt bundle", false),
+        ("hdiutil", &["info"][..], "velt bundle --dmg", false),
+        ("xcrun", &["--find", "notarytool"][..], "velt bundle --notarize", false),
+    ]);
+    let mut missing_required = Vec::new();
+    let mut missing_optional = Vec::new();
+    for (name, args, used_for, required) in checks {
+        if !check_tool(name, args) {
+            if required {
+                missing_required.push(name);
+            } else {
+                missing_optional.push((name, used_for));
+            }
+        }
     }
-    println!("\nAlles bereit für `velt new`, `velt bundle --dmg`, `velt install` und `velt release`.");
+    println!();
+    if !missing_required.is_empty() {
+        return Err(format!(
+            "Nicht bereit: {} {}. Rust installieren: https://rustup.rs",
+            missing_required.join(" und "),
+            if missing_required.len() == 1 { "fehlt" } else { "fehlen" }
+        ));
+    }
+    if missing_optional.is_empty() {
+        println!("Alles bereit für `velt new`, `velt dev`, `velt bundle --dmg`, `velt install` und `velt release`.");
+    } else {
+        println!("Bereit für `velt new`, `velt dev` und `velt release` – aber eingeschränkt:");
+        for (name, used_for) in &missing_optional {
+            println!("  ✗ {name} fehlt → {used_for} geht nicht");
+        }
+        #[cfg(target_os = "macos")]
+        println!("  Tipp: `xcode-select --install` installiert die Apple-Werkzeuge.");
+    }
     Ok(())
 }
 
-fn check_tool(name: &str, args: &[&str]) {
+/// `true`, wenn das Werkzeug startet und – falls Argumente angegeben sind – erfolgreich endet.
+fn check_tool(name: &str, args: &[&str]) -> bool {
     match Command::new(name).args(args).output() {
-        Ok(out) => {
-            let line = String::from_utf8_lossy(&out.stdout)
-                .lines()
-                .next()
-                .unwrap_or("ok")
-                .trim()
-                .to_string();
-            let detail = if line.is_empty() { "verfügbar".to_string() } else { line };
+        Ok(out) if args.is_empty() || out.status.success() => {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let line = stdout.lines().next().unwrap_or("").trim().to_string();
+            let detail = if line.is_empty() || line.len() > 60 { "verfügbar".to_string() } else { line };
             println!("  ✓ {name:<10} {detail}");
+            true
         }
-        Err(_) => println!("  ✗ {name:<10} nicht gefunden"),
+        Ok(out) => {
+            println!("  ✗ {name:<10} startet, meldet aber einen Fehler (Code {:?})", out.status.code());
+            false
+        }
+        Err(_) => {
+            println!("  ✗ {name:<10} nicht gefunden");
+            false
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn strs(v: &[OsString]) -> Vec<&str> {
+        v.iter().map(|s| s.to_str().unwrap()).collect()
+    }
+
+    const ID: &str = "Developer ID Application: Velt GmbH (ABCDE12345)";
+
+    #[test]
+    fn adhoc_is_default() {
+        let plan = SignPlan::resolve(&args(&["--bin", "demo", "--dmg"]), |_| None).unwrap();
+        assert_eq!(plan, SignPlan { identity: None, entitlements: None, notary_profile: None });
+        assert_eq!(strs(&plan.codesign_app_args(Path::new("dist/Demo.app"))), ["--force", "--deep", "--sign", "-", "dist/Demo.app"]);
+        assert!(plan.codesign_dmg_args(Path::new("x.dmg")).is_none());
+        assert!(plan.notarize_args(Path::new("x.dmg")).is_none());
+    }
+
+    #[test]
+    fn developer_id_signing_args() {
+        let plan = SignPlan::resolve(&args(&["--sign", ID, "--notarize", "velt-notary"]), |_| None).unwrap();
+        assert_eq!(
+            strs(&plan.codesign_app_args(Path::new("dist/Demo.app"))),
+            ["--force", "--options", "runtime", "--timestamp", "--sign", ID, "dist/Demo.app"]
+        );
+        assert_eq!(
+            strs(&plan.codesign_dmg_args(Path::new("dist/Demo-1.0.dmg")).unwrap()),
+            ["--force", "--timestamp", "--sign", ID, "dist/Demo-1.0.dmg"]
+        );
+        assert_eq!(
+            strs(&plan.notarize_args(Path::new("dist/Demo-1.0.dmg")).unwrap()),
+            ["notarytool", "submit", "dist/Demo-1.0.dmg", "--keychain-profile", "velt-notary", "--wait"]
+        );
+        assert_eq!(strs(&staple_args(Path::new("dist/Demo.app"))), ["stapler", "staple", "dist/Demo.app"]);
+        assert_eq!(
+            strs(&ditto_zip_args(Path::new("dist/Demo.app"), Path::new("dist/Demo.notarize.zip"))),
+            ["-c", "-k", "--keepParent", "dist/Demo.app", "dist/Demo.notarize.zip"]
+        );
+    }
+
+    #[test]
+    fn entitlements_are_passed() {
+        let ent = std::env::temp_dir().join(format!("velt-ent-{}.plist", std::process::id()));
+        fs::write(&ent, "<plist/>").unwrap();
+        let plan = SignPlan::resolve(&args(&["--sign", ID, "--entitlements", ent.to_str().unwrap()]), |_| None).unwrap();
+        let a = plan.codesign_app_args(Path::new("A.app"));
+        let s = strs(&a);
+        let i = s.iter().position(|x| *x == "--entitlements").unwrap();
+        assert_eq!(s[i + 1], ent.to_str().unwrap());
+        assert_eq!(*s.last().unwrap(), "A.app");
+        let _ = fs::remove_file(&ent);
+        assert!(SignPlan::resolve(&args(&["--sign", ID, "--entitlements", "/gibt/es/nicht.plist"]), |_| None).is_err());
+    }
+
+    #[test]
+    fn env_vars_and_precedence() {
+        let env = |k: &str| match k {
+            SIGN_ENV => Some(ID.to_string()),
+            NOTARY_ENV => Some("aus-env".to_string()),
+            _ => None,
+        };
+        let plan = SignPlan::resolve(&args(&[]), env).unwrap();
+        assert_eq!(plan.identity.as_deref(), Some(ID));
+        assert_eq!(plan.notary_profile.as_deref(), Some("aus-env"));
+        let plan = SignPlan::resolve(&args(&["--notarize", "cli"]), env).unwrap();
+        assert_eq!(plan.notary_profile.as_deref(), Some("cli"), "Kommandozeile vor Umgebung");
+        // Leere Variablen zählen nicht.
+        let plan = SignPlan::resolve(&args(&[]), |_| Some("  ".into())).unwrap();
+        assert_eq!(plan.identity, None);
+    }
+
+    #[test]
+    fn invalid_combinations() {
+        assert!(SignPlan::resolve(&args(&["--notarize", "p"]), |_| None).is_err(), "Notarisieren ohne Identität");
+        assert!(SignPlan::resolve(&args(&["--sign"]), |_| None).is_err());
+        assert!(SignPlan::resolve(&args(&["--sign", "--dmg"]), |_| None).is_err());
+        assert!(SignPlan::resolve(&args(&["--sign", "-"]), |_| None).is_err());
+        assert!(SignPlan::resolve(&args(&["--entitlements", "x.plist"]), |_| None).is_err());
+    }
+
+    #[test]
+    fn bundle_flags_are_checked() {
+        assert!(check_bundle_flags(&args(&["--bin", "demo", "--dmg", "--sign", ID, "--notarize", "p"])).is_ok());
+        assert!(check_bundle_flags(&args(&["--sing", ID])).is_err(), "Tippfehler darf nicht still unsigniert bauen");
+        assert!(check_bundle_flags(&args(&["demo"])).is_err());
     }
 }

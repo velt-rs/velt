@@ -134,10 +134,19 @@ pub(crate) fn configure(mut cfg: UpdaterConfig) {
     {
         cfg.manifest_url = url;
     }
+    // Den Vertrauensanker (öffentlicher Schlüssel) per Umgebung zu tauschen, geht nur in
+    // Debug-Builds: sonst könnte jeder, der die Umgebung der App setzen kann (z. B. per
+    // `launchctl setenv`), eigene „Updates“ signieren. Die URL darf weiter überschrieben
+    // werden – das Manifest muss ja trotzdem mit dem eingebauten Schlüssel signiert sein.
     if let Ok(pk) = std::env::var("VELT_UPDATE_PUBKEY")
         && !pk.trim().is_empty()
+        && pk.trim() != cfg.public_key.trim()
     {
-        cfg.public_key = pk;
+        if cfg!(debug_assertions) {
+            cfg.public_key = pk;
+        } else {
+            eprintln!("velt-update: VELT_UPDATE_PUBKEY wird in Release-Builds ignoriert (eingebauter Schlüssel gilt)");
+        }
     }
     state().auto_download.store(cfg.auto_download, Ordering::Relaxed);
     if let Ok(mut g) = state().cfg.lock() {

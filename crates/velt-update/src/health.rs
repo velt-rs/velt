@@ -179,15 +179,28 @@ fn restore_backup(p: &Pending) -> Result<()> {
     Ok(())
 }
 
-/// Ersetzt den laufenden Prozess durch das (zurückgetauschte) Programm im Bundle.
+/// Ersetzt den laufenden Prozess durch das (zurückgetauschte) Programm im Bundle
+/// (Unix: `exec`). Kehrt nur zurück, wenn das scheitert.
 fn relaunch_in_place(bundle: &Path) {
-    use std::os::unix::process::CommandExt;
     let Some(exe) = bundle_executable(bundle) else {
         eprintln!("velt-update: Programm in {} nicht gefunden – bitte neu starten", bundle.display());
         return;
     };
-    let err = std::process::Command::new(&exe).args(std::env::args_os().skip(1)).exec();
-    eprintln!("velt-update: Neustart von {} fehlgeschlagen: {err}", exe.display());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let err = std::process::Command::new(&exe).args(std::env::args_os().skip(1)).exec();
+        eprintln!("velt-update: Neustart von {} fehlgeschlagen: {err}", exe.display());
+    }
+    #[cfg(not(unix))]
+    {
+        // Kein `exec` unter Windows: neues Programm mit denselben Argumenten starten und
+        // diesen Prozess beenden.
+        match std::process::Command::new(&exe).args(std::env::args_os().skip(1)).spawn() {
+            Ok(_) => std::process::exit(0),
+            Err(err) => eprintln!("velt-update: Neustart von {} fehlgeschlagen: {err}", exe.display()),
+        }
+    }
 }
 
 /// Die laufende Version ist gesund (z. B. 5 s nach dem ersten Frame, siehe

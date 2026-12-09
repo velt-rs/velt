@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub struct PackageSpec {
@@ -437,21 +437,43 @@ pub fn settings_panel() -> Element {
     PackageSpec {
         id: "auth-modal",
         mod_name: "auth_modal",
-        summary: "Anmelde-/API-Key-Modal mit Passwort-Feld & sicherer Speicherung",
-        usage: "components::auth_modal::auth_modal(open, api_key)",
+        summary: "Anmelde-/API-Key-Modal mit Passwort-Feld; Key liegt im System-Schlüsselbund",
+        usage: "components::auth_modal::auth_modal(\"dev.firma.app\", open, api_key)",
         code: r#"#![allow(dead_code)]
 use velt::prelude::*;
 
-pub fn auth_modal(open: Signal<bool>, api_key: Signal<String>) -> Element {
-    let content = col()
+/// Name des Eintrags im Schlüsselbund (je App-ID).
+const SECRET: &str = "api-key";
+
+/// Gespeicherten Key beim Start laden: `let api_key = Signal::new(load_api_key(APP_ID));`
+pub fn load_api_key(app_id: &'static str) -> String {
+    velt::secrets::get(app_id, SECRET).ok().flatten().unwrap_or_default()
+}
+
+/// Der Key wird nie in eine Datei geschrieben: macOS-Schlüsselbund, Windows Credential Manager,
+/// Linux Secret Service. Leeres Feld + Speichern = Key entfernen.
+pub fn auth_modal(app_id: &'static str, open: Signal<bool>, api_key: Signal<String>) -> Element {
+    let error = use_state(|| None::<String>);
+    let mut content = col()
         .w_full()
         .gap(10.0)
         .child(field_label("API-Key"))
         .child(input(api_key, "sk-…").secure().w_full())
-        .child(caption("Wird lokal unter ~/Library/Application Support/ gespeichert."));
+        .child(caption("Wird im Schlüsselbund des Systems gespeichert, nicht in einer Datei."));
+    if let Some(e) = error.get() {
+        content = content.child(text(e).font_size(12.0).color(theme().destructive));
+    }
     let footer = card_footer()
         .child(button_outline("Abbrechen").on_click(move |_| open.set(false)))
-        .child(button_primary("Speichern").on_click(move |_| open.set(false)));
+        .child(button_primary("Speichern").on_click(move |_| {
+            match velt::secrets::set(app_id, SECRET, api_key.get().trim()) {
+                Ok(()) => {
+                    error.set(None);
+                    open.set(false);
+                }
+                Err(e) => error.set(Some(e)),
+            }
+        }));
     dialog_with_width(open, 420.0, "Anmelden", "Mit Workspace oder API-Schlüssel verbinden.", content, footer)
 }
 "#,
@@ -515,68 +537,546 @@ pub fn cmd_add(args: &[String]) -> Result<(), String> {
         return Ok(());
     }
 
-    let comp_dir = Path::new("src/components");
-    fs::create_dir_all(comp_dir).map_err(|e| format!("src/components anlegen: {e}"))?;
-
-    let mut installed_mods = Vec::new();
-    let mut need_cloud = false;
-    let mut need_updater = false;
-    for name in args {
-        if let Some(pkg) = PACKAGES.iter().find(|p| p.id == name.as_str() || p.mod_name == name.as_str()) {
-            let dest = comp_dir.join(format!("{}.rs", pkg.mod_name));
-            fs::write(&dest, pkg.code).map_err(|e| e.to_string())?;
-            println!("✓ Paket `{}` installiert -> {}", pkg.id, dest.display());
-            println!("  Aufruf: {}", pkg.usage);
-            installed_mods.push(pkg.mod_name.to_string());
-            if matches!(pkg.id, "ai-chat" | "cloud-sync") {
-                need_cloud = true;
+    let mut force = false;
+    let mut names = Vec::new();
+    for a in args {
+        match a.as_str() {
+            "--force" | "-f" => force = true,
+            opt if opt.starts_with('-') => {
+                return Err(format!("Unbekannte Option '{opt}' für `velt add` (erlaubt: --force, --crate <crate…>)"));
             }
-            if pkg.id == "updater-ui" {
-                need_updater = true;
-            }
-        } else {
-            return Err(format!("Unbekanntes Paket '{name}'. Alle Pakete: `velt list` oder Cargo-Crate mit `velt add --crate {name}`."));
+            name => names.push(name),
         }
     }
-    if need_cloud || need_updater {
-        ensure_velt_features(need_cloud, need_updater);
+    if names.is_empty() {
+        return Err("Bitte Paketnamen angeben, z. B. `velt add kanban` (Liste mit `velt list`)".into());
+    }
+    // Erst alle Namen prüfen – bei einem Tippfehler wird gar nichts geschrieben.
+    let mut pkgs: Vec<&'static PackageSpec> = Vec::new();
+    for name in &names {
+        let pkg = find_package(name).ok_or_else(|| {
+            format!("Unbekanntes Paket '{name}'. Alle Pakete: `velt list` oder Cargo-Crate mit `velt add --crate {name}`.")
+        })?;
+        if !pkgs.iter().any(|p| p.id == pkg.id) {
+            pkgs.push(pkg);
+        }
     }
 
-    // src/components/mod.rs aktuell halten (alle vorhandenen .rs Dateien außer mod.rs eintragen).
-    let mut mods: Vec<String> = fs::read_dir(comp_dir)
-        .map_err(|e| e.to_string())?
-        .flatten()
-        .filter_map(|e| {
-            let p = e.path();
-            if p.extension().and_then(|s| s.to_str()) == Some("rs") {
-                let stem = p.file_stem()?.to_str()?.to_string();
-                if stem != "mod" {
-                    return Some(stem);
-                }
-            }
-            None
-        })
-        .collect();
-    mods.sort();
-    mods.dedup();
-    let mod_rs = mods.into_iter().map(|m| format!("pub mod {m};")).collect::<Vec<_>>().join("\n") + "\n";
-    fs::write(comp_dir.join("mod.rs"), mod_rs).map_err(|e| e.to_string())?;
+    let root = Path::new(".");
+    let report = add_packages(root, &pkgs, force)?;
+    print_add_report(&report, &pkgs);
 
-    // Automatisch `mod components;` in src/main.rs einfügen falls fehlend.
-    let main_path = Path::new("src/main.rs");
-    if main_path.exists()
-        && let Ok(src) = fs::read_to_string(main_path)
-        && !src.contains("mod components;")
-    {
-        let updated = format!("mod components;\n{src}");
-        let _ = fs::write(main_path, updated);
+    let need_cloud = pkgs.iter().any(|p| matches!(p.id, "ai-chat" | "cloud-sync"));
+    let need_updater = pkgs.iter().any(|p| p.id == "updater-ui");
+    let need_secrets = pkgs.iter().any(|p| p.id == "auth-modal");
+    if need_cloud || need_updater || need_secrets {
+        ensure_velt_features(root, need_cloud, need_updater, need_secrets);
     }
     Ok(())
 }
 
-fn ensure_velt_features(need_cloud: bool, need_updater: bool) {
-    let cargo_path = Path::new("Cargo.toml");
-    let Ok(src) = fs::read_to_string(cargo_path) else { return };
+fn find_package(name: &str) -> Option<&'static PackageSpec> {
+    PACKAGES.iter().find(|p| p.id == name || p.mod_name == name)
+}
+
+// ---------------------------------------------------------------- Lock-Datei
+
+/// Merkt sich je installierter Datei den SHA-256 der Fassung, die `velt add` geschrieben hat.
+/// Nur so lässt sich bei einem erneuten `velt add` unterscheiden zwischen „unverändert, darf
+/// aktualisiert werden“ und „vom Nutzer bearbeitet, nicht anfassen“.
+pub const LOCK_FILE: &str = "velt-components.lock";
+
+#[derive(Default, Debug)]
+struct Lock {
+    /// Projekt-relativer Pfad (mit `/`) → SHA-256 der installierten Fassung.
+    files: std::collections::BTreeMap<String, String>,
+}
+
+impl Lock {
+    /// Format: eine Zeile je Datei, `<sha256>  <pfad>` (wie `shasum -a 256`); `#` = Kommentar.
+    fn load(root: &Path) -> Lock {
+        let mut lock = Lock::default();
+        let Ok(text) = fs::read_to_string(root.join(LOCK_FILE)) else { return lock };
+        for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+            if let Some((hash, path)) = line.split_once(char::is_whitespace)
+                && hash.len() == 64
+                && hash.bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                lock.files.insert(path.trim().to_string(), hash.to_ascii_lowercase());
+            }
+        }
+        lock
+    }
+
+    fn save(&self, root: &Path) -> Result<(), String> {
+        let mut out = String::from(
+            "# velt-components.lock – von `velt add` verwaltet, bitte mit einchecken.\n\
+             # SHA-256 der Fassung, die `velt add` installiert hat. So erkennt `velt add`, ob du eine\n\
+             # Datei seitdem geändert hast, und überschreibt sie dann nicht (außer mit --force).\n",
+        );
+        for (path, hash) in &self.files {
+            out.push_str(&format!("{hash}  {path}\n"));
+        }
+        write_file(&root.join(LOCK_FILE), out.as_bytes())
+    }
+}
+
+// ---------------------------------------------------------------- Installieren
+
+#[derive(Debug, PartialEq, Eq)]
+enum FileOutcome {
+    /// Datei gab es noch nicht.
+    Created,
+    /// Gleicher Inhalt wie die neue Fassung.
+    Unchanged,
+    /// Seit der Installation unverändert → durch die neue Fassung ersetzt.
+    Updated,
+    /// Vom Nutzer geändert (oder unbekannte Herkunft) → nicht angefasst.
+    Skipped,
+    /// Vom Nutzer geändert, mit `--force` ersetzt; alte Fassung unter `backup`.
+    Overwritten { backup: PathBuf },
+}
+
+#[derive(Debug, Default)]
+struct AddReport {
+    /// Je Paket (in Aufruf-Reihenfolge): Ziel-Datei (projekt-relativ) und Ergebnis.
+    files: Vec<(String, FileOutcome)>,
+    /// Neu in `mod.rs` eingetragene Module.
+    mods_added: Vec<String>,
+    /// `mod components;` wurde in `src/main.rs` ergänzt.
+    main_rs_patched: bool,
+}
+
+/// Installiert die Pakete unter `<root>/src/components/`, ohne Nutzerarbeit zu zerstören.
+fn add_packages(root: &Path, pkgs: &[&PackageSpec], force: bool) -> Result<AddReport, String> {
+    let comp_dir = root.join("src/components");
+    fs::create_dir_all(&comp_dir).map_err(|e| format!("src/components anlegen: {e}"))?;
+    let mut lock = Lock::load(root);
+    let mut report = AddReport::default();
+    let mut result = Ok(());
+    for pkg in pkgs {
+        let rel = format!("src/components/{}.rs", pkg.mod_name);
+        match install_file(root, &rel, pkg.code.as_bytes(), &mut lock, force) {
+            Ok(outcome) => report.files.push((rel, outcome)),
+            Err(e) => {
+                result = Err(e);
+                break;
+            }
+        }
+    }
+    // Lock auch nach einem Fehler sichern: was schon geschrieben wurde, ist darin vermerkt.
+    lock.save(root)?;
+    result?;
+
+    let mods: Vec<&str> = pkgs.iter().map(|p| p.mod_name).collect();
+    report.mods_added = ensure_mod_decls(&comp_dir, &mods)?;
+    report.main_rs_patched = ensure_components_mod(&root.join("src/main.rs"))?;
+    Ok(report)
+}
+
+fn install_file(root: &Path, rel: &str, content: &[u8], lock: &mut Lock, force: bool) -> Result<FileOutcome, String> {
+    let path = root.join(rel);
+    let new_hash = velt_update::sha256_hex(content);
+    let current = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            write_file(&path, content)?;
+            lock.files.insert(rel.to_string(), new_hash);
+            return Ok(FileOutcome::Created);
+        }
+        Err(e) => return Err(format!("{} lesen: {e}", path.display())),
+    };
+    let cur_hash = velt_update::sha256_hex(&current);
+    if cur_hash == new_hash {
+        lock.files.insert(rel.to_string(), new_hash);
+        return Ok(FileOutcome::Unchanged);
+    }
+    if lock.files.get(rel) == Some(&cur_hash) {
+        // Noch genau so, wie `velt add` sie geschrieben hat → gefahrlos aktualisieren.
+        write_file(&path, content)?;
+        lock.files.insert(rel.to_string(), new_hash);
+        return Ok(FileOutcome::Updated);
+    }
+    if !force {
+        // Geändert – oder ohne Eintrag im Lock und anders als die neue Fassung. Nicht anfassen;
+        // der Lock behält den alten Stand, damit die Änderung erkennbar bleibt.
+        return Ok(FileOutcome::Skipped);
+    }
+    let backup = backup_path(&path);
+    write_file(&backup, &current)?;
+    write_file(&path, content)?;
+    lock.files.insert(rel.to_string(), new_hash);
+    Ok(FileOutcome::Overwritten { backup })
+}
+
+/// `kanban.rs` → `kanban.rs.bak`, gibt es die schon: `kanban.rs.bak.2`, `.bak.3` …
+/// (nie auf `.rs` endend, damit Cargo/`mod.rs` sie nicht für ein Modul halten).
+fn backup_path(path: &Path) -> PathBuf {
+    let base = path.as_os_str().to_os_string();
+    let with = |suffix: &str| {
+        let mut s = base.clone();
+        s.push(suffix);
+        PathBuf::from(s)
+    };
+    let first = with(".bak");
+    if !first.exists() {
+        return first;
+    }
+    (2..).map(|n| with(&format!(".bak.{n}"))).find(|p| !p.exists()).expect("unendlich viele Namen")
+}
+
+/// Schreibt über eine temporäre Datei + `rename`: kein halb geschriebener Stand, und ein
+/// Symlink an der Zielstelle wird ersetzt statt verfolgt.
+fn write_file(path: &Path, body: &[u8]) -> Result<(), String> {
+    let mut tmp = path.as_os_str().to_os_string();
+    tmp.push(format!(".velt-tmp-{}", std::process::id()));
+    let tmp = PathBuf::from(tmp);
+    fs::write(&tmp, body).map_err(|e| format!("{} schreiben: {e}", path.display()))?;
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("{} schreiben: {e}", path.display())
+    })
+}
+
+fn print_add_report(report: &AddReport, pkgs: &[&PackageSpec]) {
+    let mut skipped = Vec::new();
+    for ((rel, outcome), pkg) in report.files.iter().zip(pkgs) {
+        match outcome {
+            FileOutcome::Created => println!("✓ Paket `{}` installiert -> {rel}", pkg.id),
+            FileOutcome::Updated => println!("✓ Paket `{}` aktualisiert -> {rel}", pkg.id),
+            FileOutcome::Unchanged => println!("✓ Paket `{}` ist schon aktuell -> {rel}", pkg.id),
+            FileOutcome::Overwritten { backup } => println!(
+                "✓ Paket `{}` neu eingespielt -> {rel} (deine Fassung gesichert: {})",
+                pkg.id,
+                backup.strip_prefix(".").unwrap_or(backup).display()
+            ),
+            FileOutcome::Skipped => {
+                skipped.push((rel.as_str(), pkg.id));
+                continue;
+            }
+        }
+        println!("  Aufruf: {}", pkg.usage);
+    }
+    for m in &report.mods_added {
+        println!("  ✓ src/components/mod.rs: `pub mod {m};` ergänzt");
+    }
+    if report.main_rs_patched {
+        println!("  ✓ src/main.rs: `mod components;` ergänzt");
+    }
+    if !skipped.is_empty() {
+        if skipped.len() < report.files.len() {
+            eprintln!();
+        }
+        eprintln!("⚠ Nicht überschrieben – diese Dateien wurden seit der Installation geändert:");
+        for (rel, _) in &skipped {
+            eprintln!("    {rel}");
+        }
+        let ids: Vec<&str> = skipped.iter().map(|(_, id)| *id).collect();
+        eprintln!("  Deine Änderungen bleiben erhalten. Neue Fassung trotzdem einspielen:");
+        eprintln!("    velt add {} --force", ids.join(" "));
+        eprintln!("  (--force sichert deine Fassung vorher als <datei>.bak)");
+    }
+}
+
+// ---------------------------------------------------------------- mod.rs & main.rs
+
+/// Namen aller Module, die `src` deklariert (`mod x;`, `pub mod x;`, `pub(crate) mod x { … }`,
+/// auch hinter Attributen wie `#[cfg(…)]`).
+fn declared_mods(src: &str) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    for line in src.lines() {
+        let mut l = line.trim();
+        while l.starts_with("#[") {
+            match l.find(']') {
+                Some(i) => l = l[i + 1..].trim_start(),
+                None => break,
+            }
+        }
+        if let Some(rest) = l.strip_prefix("pub") {
+            let rest = rest.trim_start();
+            l = match rest.strip_prefix('(') {
+                Some(r) => r.find(')').map(|i| r[i + 1..].trim_start()).unwrap_or(rest),
+                None => rest,
+            };
+        }
+        if let Some(rest) = l.strip_prefix("mod ") {
+            let rest = rest.trim_start();
+            let rest = rest.strip_prefix("r#").unwrap_or(rest);
+            let name: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+            if !name.is_empty() {
+                out.insert(name);
+            }
+        }
+    }
+    out
+}
+
+/// Trägt fehlende `pub mod x;` in `mod.rs` ein. Bestehende Zeilen (eigene Module, `pub use`,
+/// Kommentare) bleiben unangetastet – es wird nur angehängt. Liefert die neuen Module.
+fn ensure_mod_decls(comp_dir: &Path, mods: &[&str]) -> Result<Vec<String>, String> {
+    let path = comp_dir.join("mod.rs");
+    let existing = match fs::read_to_string(&path) {
+        Ok(s) => Some(s),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("{} lesen: {e}", path.display())),
+    };
+    let mut wanted: Vec<String> = mods.iter().map(|m| m.to_string()).collect();
+    if existing.is_none() {
+        // Neue mod.rs: auch schon vorhandene Komponenten-Dateien eintragen (wie bisher).
+        if let Ok(rd) = fs::read_dir(comp_dir) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.extension().and_then(|s| s.to_str()) == Some("rs")
+                    && let Some(stem) = p.file_stem().and_then(|s| s.to_str())
+                    && stem != "mod"
+                    && stem.chars().all(|c| c.is_alphanumeric() || c == '_')
+                {
+                    wanted.push(stem.to_string());
+                }
+            }
+        }
+        wanted.sort();
+    }
+    let src = existing.unwrap_or_default();
+    let declared = declared_mods(&src);
+    let mut missing: Vec<String> = Vec::new();
+    for m in wanted {
+        if !declared.contains(&m) && !missing.contains(&m) {
+            missing.push(m);
+        }
+    }
+    if missing.is_empty() {
+        return Ok(missing);
+    }
+    let nl = if src.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut out = src;
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push_str(nl);
+    }
+    for m in &missing {
+        out.push_str(&format!("pub mod {m};{nl}"));
+    }
+    write_file(&path, out.as_bytes())?;
+    Ok(missing)
+}
+
+/// Fügt `mod components;` in `src/main.rs` ein, falls es fehlt – hinter innere Attribute
+/// (`#![…]`) und Modul-Doku (`//!`), die ganz oben stehen müssen.
+fn ensure_components_mod(main_path: &Path) -> Result<bool, String> {
+    let Ok(src) = fs::read_to_string(main_path) else { return Ok(false) };
+    if declared_mods(&src).contains("components") {
+        return Ok(false);
+    }
+    let nl = if src.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut offset = 0;
+    let mut depth = 0i32; // offene Klammern eines mehrzeiligen `#![…]`
+    for line in src.split_inclusive('\n') {
+        let t = line.trim();
+        let header = depth > 0 || t.starts_with("#![") || t.starts_with("//!") || t.is_empty();
+        if !header {
+            break;
+        }
+        if depth > 0 || t.starts_with("#![") {
+            depth += t.matches('[').count() as i32 - t.matches(']').count() as i32;
+        }
+        offset += line.len();
+    }
+    // Leerzeilen am Ende des Kopfes gehören zum Code darunter.
+    let head = src[..offset].trim_end_matches(['\n', '\r', ' ', '\t']);
+    let (head, rest) = (head, src[head.len()..].trim_start_matches(['\n', '\r']));
+    let updated = if head.is_empty() {
+        format!("mod components;{nl}{rest}")
+    } else {
+        format!("{head}{nl}{nl}mod components;{nl}{rest}")
+    };
+    write_file(main_path, updated.as_bytes())?;
+    Ok(true)
+}
+
+// ---------------------------------------------------------------- Cargo-Features
+
+#[derive(Debug, PartialEq, Eq)]
+enum FeatureEdit {
+    /// Alle Features sind schon aktiv.
+    Unchanged,
+    /// Neuer Inhalt der Cargo.toml (nur die eine Zeile geändert).
+    Changed(String),
+    /// Konnte nicht sicher automatisch geändert werden – Hinweis für den Nutzer.
+    Manual(String),
+}
+
+/// Aktiviert `feats` an der `velt`-Abhängigkeit, ändert dabei nur die betroffene Zeile
+/// (Kommentare, Reihenfolge, Zeilenenden bleiben). Unterstützt `velt = "0.1"`,
+/// `velt = { … }` (mit oder ohne `features`) und `[dependencies.velt]`. Alles andere
+/// (z. B. `velt.workspace = true`, mehrzeilige Arrays) wird nicht geraten, sondern gemeldet.
+fn add_velt_features(src: &str, feats: &[&str]) -> FeatureEdit {
+    let manual = |why: &str| {
+        let list = feats.iter().map(|f| format!("\"{f}\"")).collect::<Vec<_>>().join(", ");
+        FeatureEdit::Manual(format!("{why} – bitte in Cargo.toml bei velt `features = [{list}]` ergänzen"))
+    };
+    let lines: Vec<&str> = src.split_inclusive('\n').collect();
+    let mut section = String::new();
+    for (i, line) in lines.iter().enumerate() {
+        let t = split_comment(line).0.trim();
+        if t.starts_with('[') {
+            section = t.trim_matches(['[', ']']).replace([' ', '"', '\'', '\t'], "");
+            if section == "dependencies.velt" || section.ends_with(".dependencies.velt") {
+                return edit_velt_table(&lines, i, feats).unwrap_or_else(|| manual("`[dependencies.velt]` nicht eindeutig"));
+            }
+            continue;
+        }
+        let in_deps = section == "dependencies" || section.ends_with(".dependencies");
+        if !in_deps {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else { continue };
+        let key = key.trim().trim_matches('"');
+        if key.starts_with("velt.") {
+            return manual("`velt.…`-Schreibweise wird nicht automatisch geändert");
+        }
+        if key != "velt" {
+            continue;
+        }
+        let Some(new_value) = edit_dep_value(value, feats) else {
+            return manual("Form der velt-Abhängigkeit unbekannt");
+        };
+        let Some(new_value) = new_value else { return FeatureEdit::Unchanged };
+        let eq = line.find('=').expect("enthält '='");
+        let mut out: String = lines[..i].concat();
+        out.push_str(&line[..=eq]);
+        out.push_str(&new_value);
+        out.push_str(&lines[i + 1..].concat());
+        return FeatureEdit::Changed(out);
+    }
+    manual("keine `velt`-Abhängigkeit unter [dependencies] gefunden")
+}
+
+/// Wert hinter `velt =` (inkl. Zeilenende/Kommentar). `None` = unbekannte Form,
+/// `Some(None)` = nichts zu tun, `Some(Some(neu))` = geänderter Wert.
+fn edit_dep_value(value: &str, feats: &[&str]) -> Option<Option<String>> {
+    let (body, tail) = split_comment(value);
+    let lead = &body[..body.len() - body.trim_start().len()];
+    let b = body.trim();
+    let trail = &body[lead.len() + b.len()..];
+    let quoted = |f: &str| format!("\"{f}\"");
+    if let Some(ver) = b.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+        let list = feats.iter().map(|f| quoted(f)).collect::<Vec<_>>().join(", ");
+        return Some(Some(format!("{lead}{{ version = \"{ver}\", features = [{list}] }}{trail}{tail}")));
+    }
+    let inner = b.strip_prefix('{')?.strip_suffix('}')?;
+    if let Some(edited) = edit_features_array(inner, feats) {
+        return Some(edited.map(|new_inner| format!("{lead}{{{new_inner}}}{trail}{tail}")));
+    }
+    if find_features_key(inner).is_some() {
+        return None; // `features = …` ohne einzeiliges Array – lieber nicht raten
+    }
+    let list = feats.iter().map(|f| quoted(f)).collect::<Vec<_>>().join(", ");
+    let core = inner.trim_end();
+    let new_inner = if core.trim().is_empty() {
+        format!(" features = [{list}] ")
+    } else {
+        let sep = if core.ends_with(',') { " " } else { ", " };
+        format!("{core}{sep}features = [{list}]{}", &inner[core.len()..])
+    };
+    Some(Some(format!("{lead}{{{new_inner}}}{trail}{tail}")))
+}
+
+/// Trennt einen `#`-Kommentar ab (außerhalb von Strings).
+fn split_comment(s: &str) -> (&str, &str) {
+    let mut in_str = false;
+    for (i, c) in s.char_indices() {
+        match c {
+            '"' => in_str = !in_str,
+            '#' if !in_str => return (&s[..i], &s[i..]),
+            '\n' | '\r' if !in_str => return (&s[..i], &s[i..]),
+            _ => {}
+        }
+    }
+    (s, "")
+}
+
+/// Position direkt hinter `features =` (außerhalb von Strings), falls vorhanden.
+fn find_features_key(s: &str) -> Option<usize> {
+    let mut in_str = false;
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => in_str = !in_str,
+            b'f' if !in_str && s[i..].starts_with("features") => {
+                let before_ok = i == 0 || matches!(bytes[i - 1], b' ' | b'\t' | b',' | b'{');
+                let after = s[i + "features".len()..].trim_start();
+                if before_ok && after.starts_with('=') {
+                    let eq = s.len() - after.len();
+                    return Some(eq + 1);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Ergänzt fehlende Features in einem einzeiligen `features = [ … ]` in `s`.
+/// `None` = kein solches Array; `Some(None)` = schon alles da; `Some(Some(neu))` = geändert.
+fn edit_features_array(s: &str, feats: &[&str]) -> Option<Option<String>> {
+    let after_eq = find_features_key(s)?;
+    let open = after_eq + s[after_eq..].find('[')?;
+    if !s[after_eq..open].trim().is_empty() {
+        return None;
+    }
+    let close = open + s[open..].find(']')?;
+    let inner = &s[open + 1..close];
+    let present: Vec<String> = inner
+        .split(',')
+        .map(|x| x.trim().trim_matches(['"', '\'']).to_string())
+        .filter(|x| !x.is_empty())
+        .collect();
+    if present.iter().any(|p| p == "full") {
+        return Some(None);
+    }
+    let missing: Vec<String> = feats.iter().filter(|f| !present.iter().any(|p| p == *f)).map(|f| format!("\"{f}\"")).collect();
+    if missing.is_empty() {
+        return Some(None);
+    }
+    let core = inner.trim_end();
+    let new_inner = if core.trim().is_empty() {
+        missing.join(", ")
+    } else {
+        format!("{}, {}{}", core.trim_end_matches(',').trim_end(), missing.join(", "), &inner[core.len()..])
+    };
+    Some(Some(format!("{}{}{}", &s[..=open], new_inner, &s[close..])))
+}
+
+/// `[dependencies.velt]`-Tabelle ab Zeile `header`: vorhandenes `features = [...]` ergänzen
+/// oder direkt unter der Überschrift eine neue Zeile einfügen.
+fn edit_velt_table(lines: &[&str], header: usize, feats: &[&str]) -> Option<FeatureEdit> {
+    let end = lines[header + 1..].iter().position(|l| l.trim().starts_with('[')).map_or(lines.len(), |p| header + 1 + p);
+    for i in header + 1..end {
+        let (body, _) = split_comment(lines[i]);
+        if body.trim_start().starts_with("features") {
+            let edited = edit_features_array(lines[i], feats)?;
+            return Some(match edited {
+                None => FeatureEdit::Unchanged,
+                Some(new_line) => FeatureEdit::Changed(format!("{}{}{}", lines[..i].concat(), new_line, lines[i + 1..].concat())),
+            });
+        }
+    }
+    let nl = if lines[header].ends_with("\r\n") { "\r\n" } else { "\n" };
+    let list = feats.iter().map(|f| format!("\"{f}\"")).collect::<Vec<_>>().join(", ");
+    let mut out = lines[..=header].concat();
+    if !out.ends_with('\n') {
+        out.push_str(nl);
+    }
+    out.push_str(&format!("features = [{list}]{nl}"));
+    out.push_str(&lines[header + 1..].concat());
+    Some(FeatureEdit::Changed(out))
+}
+
+fn ensure_velt_features(root: &Path, need_cloud: bool, need_updater: bool, need_secrets: bool) {
+    let cargo_path = root.join("Cargo.toml");
+    let Ok(src) = fs::read_to_string(&cargo_path) else { return };
     let mut feats: Vec<&str> = Vec::new();
     if need_cloud {
         feats.push("cloud");
@@ -584,40 +1084,16 @@ fn ensure_velt_features(need_cloud: bool, need_updater: bool) {
     if need_updater {
         feats.push("updater");
     }
-    let mut out = Vec::new();
-    let mut changed = false;
-    for line in src.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("velt =") && !trimmed.contains("full") {
-            let missing: Vec<&str> = feats.iter().copied().filter(|f| !trimmed.contains(&format!("\"{f}\""))).collect();
-            if !missing.is_empty() {
-                if let Some(idx) = line.find("features = [") {
-                    let insert_at = idx + "features = [".len();
-                    let add = missing.iter().map(|f| format!("\"{f}\"")).collect::<Vec<_>>().join(", ");
-                    let sep = if line[insert_at..].trim_start().starts_with(']') { "" } else { ", " };
-                    let new_line = format!("{}{}{}{}", &line[..insert_at], add, sep, &line[insert_at..]);
-                    out.push(new_line);
-                    changed = true;
-                    continue;
-                } else if let Some(brace) = line.rfind('}') {
-                    let add = missing.iter().map(|f| format!("\"{f}\"")).collect::<Vec<_>>().join(", ");
-                    let new_line = format!("{}, features = [{add}] }}", line[..brace].trim_end());
-                    out.push(new_line);
-                    changed = true;
-                    continue;
-                } else if let Some(ver) = trimmed.strip_prefix("velt = \"").and_then(|s| s.strip_suffix('"')) {
-                    let add = missing.iter().map(|f| format!("\"{f}\"")).collect::<Vec<_>>().join(", ");
-                    out.push(format!("velt = {{ version = \"{ver}\", features = [{add}] }}"));
-                    changed = true;
-                    continue;
-                }
-            }
-        }
-        out.push(line.to_string());
+    if need_secrets {
+        feats.push("secrets");
     }
-    if changed {
-        let _ = fs::write(cargo_path, out.join("\n") + "\n");
-        println!("  ✓ Cargo.toml: velt-Features ({}) aktiviert", feats.join(", "));
+    match add_velt_features(&src, &feats) {
+        FeatureEdit::Unchanged => {}
+        FeatureEdit::Changed(new_src) => match write_file(&cargo_path, new_src.as_bytes()) {
+            Ok(()) => println!("  ✓ Cargo.toml: velt-Features ({}) aktiviert", feats.join(", ")),
+            Err(e) => eprintln!("  ⚠ Cargo.toml nicht geändert ({e}) – bitte velt-Features ({}) selbst aktivieren", feats.join(", ")),
+        },
+        FeatureEdit::Manual(hint) => eprintln!("  ⚠ Cargo.toml: {hint}"),
     }
 }
 
@@ -650,7 +1126,7 @@ pub fn cmd_docs(args: &[String]) -> Result<(), String> {
         ),
         (
             "ai",
-            "AI-AGENT WORKFLOWS & HEADLESS TESTING:\n  app --dump-tree tree.json            // Kompletter UI-Baum als JSON inkl. Koordinaten & test_id\n  app --script \"assert-id btn; click-id btn; wait 10; assert-text Ok; resize 900 600; theme light\"\n  app --screenshot out.png --size 1360x860\n  velt add <analytics|kanban|data-table|command-palette|updater-ui|ai-chat|settings-panel|auth-modal|cloud-sync>",
+            "AI-AGENT WORKFLOWS & HEADLESS TESTING:\n  app --dump-tree tree.json            // Kompletter UI-Baum als JSON inkl. Koordinaten & test_id\n  app --script \"assert-id btn; click-id btn; wait 10; assert-text Ok; resize 900 600; theme light\"\n  app --script @ui-test.txt            // Script aus Datei (eine Zeile je Schritt, # = Kommentar)\n  app --script \"right-click-text Datei; wait 300ms; assert-text Umbenennen\"   // Kontextmenü, Echtzeit-Wartezeit\n  Exit-Codes: 0 = alles bestanden, 1 = Prüfung fehlgeschlagen, 2 = Script-Fehler (wird vorab geprüft)\n  app --screenshot out.png --size 1360x860\n  velt add <analytics|kanban|data-table|command-palette|updater-ui|ai-chat|settings-panel|auth-modal|cloud-sync>",
         ),
     ];
 
@@ -851,9 +1327,11 @@ Template: `{template}`
 - **KI-UI-Baum als JSON dumpen:** `cargo run -- --dump-tree tree.json`
 - **Headless UI-Test ausführen:**
   `cargo run -- --script "assert-id ...; click-id ...; wait 10; assert-text ...; theme light" --screenshot check.png`
+  (Exit-Code 0 = bestanden, 1 = Prüfung fehlgeschlagen, 2 = Script-Fehler wie ein unbekannter Schritt)
 - **Fertige UI-Pakete installieren (`src/components/`):**
   `velt list`
   `velt add analytics kanban data-table command-palette updater-ui ai-chat`
+  (Erneutes `velt add` aktualisiert nur unveränderte Dateien; eigene Änderungen bleiben – `velt-components.lock` mit einchecken)
 - **API-Kurzreferenz:** `velt docs [chart|theme|modal|cloud|updater|ai]`
 - **macOS Bundle + gestyltes DMG:** `velt bundle --bin {name} --name "{name}" --dmg`
 
@@ -863,4 +1341,213 @@ Template: `{template}`
 - Blockierende Cloud-/HTTP-Calls immer über `cloud::spawn_bg(|| {{ ... }})` starten (ruft automatisch `wake_ui()` auf).
 "#
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Leeres Test-Projekt mit `src/main.rs`; wird am Ende gelöscht.
+    struct Project(PathBuf);
+
+    impl Project {
+        fn new(name: &str) -> Project {
+            let root = std::env::temp_dir().join(format!("velt-add-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&root);
+            fs::create_dir_all(root.join("src")).unwrap();
+            fs::write(root.join("src/main.rs"), "use velt::prelude::*;\n\nfn main() {}\n").unwrap();
+            Project(root)
+        }
+        fn path(&self, rel: &str) -> PathBuf {
+            self.0.join(rel)
+        }
+        fn read(&self, rel: &str) -> String {
+            fs::read_to_string(self.path(rel)).unwrap()
+        }
+        fn add(&self, ids: &[&str], force: bool) -> AddReport {
+            let pkgs: Vec<&PackageSpec> = ids.iter().map(|id| find_package(id).unwrap()).collect();
+            add_packages(&self.0, &pkgs, force).unwrap()
+        }
+    }
+
+    impl Drop for Project {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    const KANBAN: &str = "src/components/kanban.rs";
+
+    fn kanban_code() -> &'static str {
+        find_package("kanban").unwrap().code
+    }
+
+    #[test]
+    fn fresh_install_writes_file_lock_and_mod() {
+        let p = Project::new("fresh");
+        let r = p.add(&["kanban"], false);
+        assert_eq!(r.files, vec![(KANBAN.to_string(), FileOutcome::Created)]);
+        assert_eq!(p.read(KANBAN), kanban_code());
+        assert_eq!(p.read("src/components/mod.rs"), "pub mod kanban;\n");
+        assert!(p.read("src/main.rs").starts_with("mod components;\n"));
+        let lock = p.read(LOCK_FILE);
+        assert!(lock.contains(&format!("{}  {KANBAN}", velt_update::sha256_hex(kanban_code().as_bytes()))), "{lock}");
+        // Zweimal hintereinander: nichts ändert sich, nichts doppelt.
+        let r = p.add(&["kanban"], false);
+        assert_eq!(r.files[0].1, FileOutcome::Unchanged);
+        assert!(r.mods_added.is_empty() && !r.main_rs_patched);
+        assert_eq!(p.read("src/components/mod.rs"), "pub mod kanban;\n");
+    }
+
+    #[test]
+    fn user_edits_are_preserved_on_re_add() {
+        // Repro aus dem Review: installieren, Datei + mod.rs ändern, erneut `velt add kanban`.
+        let p = Project::new("keep");
+        p.add(&["kanban"], false);
+        let edited = format!("{}\n// meine Anpassung\npub fn extra() {{}}\n", kanban_code());
+        fs::write(p.path(KANBAN), &edited).unwrap();
+        let mod_rs = "pub mod kanban;\npub use kanban::kanban_board;\n";
+        fs::write(p.path("src/components/mod.rs"), mod_rs).unwrap();
+
+        let r = p.add(&["kanban"], false);
+        assert_eq!(r.files[0].1, FileOutcome::Skipped);
+        assert_eq!(p.read(KANBAN), edited, "eigene Änderung überschrieben");
+        assert_eq!(p.read("src/components/mod.rs"), mod_rs, "eigene mod.rs-Zeile überschrieben");
+        assert!(!p.path("src/components/kanban.rs.bak").exists());
+    }
+
+    #[test]
+    fn force_backs_up_then_overwrites() {
+        let p = Project::new("force");
+        p.add(&["kanban"], false);
+        fs::write(p.path(KANBAN), "// komplett eigene Fassung\n").unwrap();
+        let r = p.add(&["kanban"], true);
+        let backup = p.path("src/components/kanban.rs.bak");
+        assert_eq!(r.files[0].1, FileOutcome::Overwritten { backup: backup.clone() });
+        assert_eq!(fs::read_to_string(&backup).unwrap(), "// komplett eigene Fassung\n");
+        assert_eq!(p.read(KANBAN), kanban_code());
+        // Zweite Sicherung überschreibt die erste nicht.
+        fs::write(p.path(KANBAN), "// zweite Fassung\n").unwrap();
+        p.add(&["kanban"], true);
+        assert_eq!(fs::read_to_string(&backup).unwrap(), "// komplett eigene Fassung\n");
+        assert_eq!(p.read("src/components/kanban.rs.bak.2"), "// zweite Fassung\n");
+        // Sicherungen enden nicht auf `.rs` → kein Modul in mod.rs.
+        assert_eq!(p.read("src/components/mod.rs"), "pub mod kanban;\n");
+    }
+
+    #[test]
+    fn untouched_old_version_is_updated_silently() {
+        let p = Project::new("upd");
+        p.add(&["kanban"], false);
+        // So tun, als hätte eine ältere velt-Version „alt“ installiert (Lock passt dazu).
+        fs::write(p.path(KANBAN), "// alte Paketfassung\n").unwrap();
+        let mut lock = Lock::load(&p.0);
+        lock.files.insert(KANBAN.into(), velt_update::sha256_hex(b"// alte Paketfassung\n"));
+        lock.save(&p.0).unwrap();
+        let r = p.add(&["kanban"], false);
+        assert_eq!(r.files[0].1, FileOutcome::Updated);
+        assert_eq!(p.read(KANBAN), kanban_code());
+    }
+
+    #[test]
+    fn unknown_origin_is_not_overwritten() {
+        // Datei schon da (z. B. von einer velt-Version ohne Lock), aber anders → überspringen.
+        let p = Project::new("legacy");
+        fs::create_dir_all(p.path("src/components")).unwrap();
+        fs::write(p.path(KANBAN), "// irgendwas\n").unwrap();
+        assert_eq!(p.add(&["kanban"], false).files[0].1, FileOutcome::Skipped);
+        assert_eq!(p.read(KANBAN), "// irgendwas\n");
+    }
+
+    #[test]
+    fn mod_rs_only_gets_appended() {
+        let p = Project::new("modrs");
+        fs::create_dir_all(p.path("src/components")).unwrap();
+        let custom = "// Eigene Module\npub mod mine;\npub use mine::Foo;\n#[cfg(test)] mod testhilfe;\npub(crate) mod intern;";
+        fs::write(p.path("src/components/mod.rs"), custom).unwrap();
+        fs::write(p.path("src/components/helper.rs"), "// nicht deklariert, soll es auch bleiben\n").unwrap();
+        let r = p.add(&["analytics", "kanban"], false);
+        assert_eq!(r.mods_added, vec!["analytics".to_string(), "kanban".to_string()]);
+        assert_eq!(p.read("src/components/mod.rs"), format!("{custom}\npub mod analytics;\npub mod kanban;\n"));
+        p.add(&["kanban", "analytics"], false);
+        assert_eq!(p.read("src/components/mod.rs"), format!("{custom}\npub mod analytics;\npub mod kanban;\n"));
+        let decl = declared_mods("#[path = \"x.rs\"] pub(in crate::a) mod r#type;\nmod  b {\npub mod c;");
+        assert_eq!(decl.into_iter().collect::<Vec<_>>(), vec!["b", "c", "type"]);
+    }
+
+    #[test]
+    fn components_mod_goes_after_inner_attributes() {
+        let p = Project::new("mainrs");
+        let main = "//! Meine App\n#![allow(\n    dead_code\n)]\n\nuse velt::prelude::*;\nfn main() {}\n";
+        fs::write(p.path("src/main.rs"), main).unwrap();
+        assert!(ensure_components_mod(&p.path("src/main.rs")).unwrap());
+        assert_eq!(
+            p.read("src/main.rs"),
+            "//! Meine App\n#![allow(\n    dead_code\n)]\n\nmod components;\nuse velt::prelude::*;\nfn main() {}\n"
+        );
+        assert!(!ensure_components_mod(&p.path("src/main.rs")).unwrap(), "nicht doppelt");
+        fs::write(p.path("src/main.rs"), "pub mod components;\nfn main() {}\n").unwrap();
+        assert!(!ensure_components_mod(&p.path("src/main.rs")).unwrap());
+    }
+
+    fn changed(src: &str, feats: &[&str]) -> String {
+        match add_velt_features(src, feats) {
+            FeatureEdit::Changed(s) => s,
+            other => panic!("erwartet Änderung, bekommen {other:?}"),
+        }
+    }
+
+    #[test]
+    fn cargo_features_touch_only_the_velt_line() {
+        let head = "[package]\nname = \"demo\" # Name\n\n[dependencies]\nserde = \"1\"\n";
+        let tail = "\n[profile.release]\nlto = \"thin\"\n";
+        assert_eq!(
+            changed(&format!("{head}velt = \"0.1\"{tail}"), &["cloud"]),
+            format!("{head}velt = {{ version = \"0.1\", features = [\"cloud\"] }}{tail}")
+        );
+        assert_eq!(
+            changed(&format!("{head}velt = {{ path = \"../velt\" }} # lokal{tail}"), &["cloud", "updater"]),
+            format!("{head}velt = {{ path = \"../velt\", features = [\"cloud\", \"updater\"] }} # lokal{tail}")
+        );
+        assert_eq!(
+            changed(&format!("{head}velt={{path=\"x\",features=[\"updater\"]}}{tail}"), &["cloud", "updater"]),
+            format!("{head}velt={{path=\"x\",features=[\"updater\", \"cloud\"]}}{tail}")
+        );
+        assert_eq!(
+            changed(&format!("{head}velt = {{ version = \"0.1\", default-features = false, features = [] }}{tail}"), &["cloud"]),
+            format!("{head}velt = {{ version = \"0.1\", default-features = false, features = [\"cloud\"] }}{tail}")
+        );
+        // CRLF bleibt CRLF, Rest der Datei byte-gleich.
+        let crlf = "[dependencies]\r\nvelt = { workspace = true }\r\nserde = \"1\"\r\n";
+        assert_eq!(changed(crlf, &["cloud"]), "[dependencies]\r\nvelt = { workspace = true, features = [\"cloud\"] }\r\nserde = \"1\"\r\n");
+        // Tabellen-Form.
+        assert_eq!(
+            changed("[dependencies.velt]\npath = \"../velt\"\n", &["cloud"]),
+            "[dependencies.velt]\nfeatures = [\"cloud\"]\npath = \"../velt\"\n"
+        );
+        assert_eq!(
+            changed("[dependencies.velt]\npath = \"../velt\"\nfeatures = [\"updater\"]\n[x]\n", &["cloud"]),
+            "[dependencies.velt]\npath = \"../velt\"\nfeatures = [\"updater\", \"cloud\"]\n[x]\n"
+        );
+    }
+
+    #[test]
+    fn cargo_features_unchanged_or_manual() {
+        let full = "[dependencies]\nvelt = { path = \"../velt\", features = [\"full\"] }\n";
+        assert_eq!(add_velt_features(full, &["cloud", "updater"]), FeatureEdit::Unchanged);
+        let has = "[dependencies]\nvelt = { path = \"x\", features = [\"cloud\"] }\n";
+        assert_eq!(add_velt_features(has, &["cloud"]), FeatureEdit::Unchanged);
+        assert!(matches!(add_velt_features("[dependencies]\nvelt.workspace = true\n", &["cloud"]), FeatureEdit::Manual(_)));
+        assert!(matches!(add_velt_features("[dependencies]\nserde = \"1\"\n", &["cloud"]), FeatureEdit::Manual(_)));
+        assert!(matches!(
+            add_velt_features("[dependencies]\nvelt = { path = \"x\", features = [\n] }\n", &["cloud"]),
+            FeatureEdit::Manual(_)
+        ));
+        // Nur echte Abhängigkeiten, nicht etwa [package.metadata] mit gleichem Schlüssel.
+        let meta = "[package.metadata.x]\nvelt = \"egal\"\n[dependencies]\nvelt = \"0.1\"\n";
+        assert_eq!(
+            changed(meta, &["cloud"]),
+            "[package.metadata.x]\nvelt = \"egal\"\n[dependencies]\nvelt = { version = \"0.1\", features = [\"cloud\"] }\n"
+        );
+    }
 }
