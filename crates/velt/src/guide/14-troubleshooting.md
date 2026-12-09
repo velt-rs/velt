@@ -130,7 +130,7 @@ dependency.
 | Background result never shows | UI not woken | use `cloud::spawn_bg` (wakes automatically) or call `wake_ui()` after sending |
 | `set_timeout` callback seems to do nothing | timers don't rebuild by themselves | set a signal or call `request_rebuild()` inside |
 | `.w_pct(50.0)` is huge | percent helpers take fractions | `.w_pct(0.5)` |
-| `.rounded()` didn't round the corners | `rounded()` selects SF Pro Rounded | `.radius(8.0)`, `.squircle(12.0)`, `.rounded_full()` |
+| `.rounded()` didn't round the corners | `rounded()` selects the rounded font family | `.radius(8.0)`, `.squircle(12.0)`, `.rounded_full()` |
 | A Tailwind class has no effect | unsupported classes are ignored silently | check the class table in [Layout and styling](crate::guide::layout_and_styling) (`space-y-2` → `gap-2`; `dark:` does not exist — use theme tokens) |
 | `App::new(..).theme(my_theme)` is replaced by the default | the windowed app re-applies the system appearance | `set_theme_recipe(\|dark\| ..)` before `run()` |
 | Custom theme lost after switching light/dark | `set_theme(t)` is one fixed theme | use `set_theme_recipe` |

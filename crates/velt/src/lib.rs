@@ -73,6 +73,7 @@
 //! |---|---|---|
 //! | `a11y` | yes | Screen reader support (AccessKit) |
 //! | `kit` | yes | The component kit (`velt::kit`): toasts, menus, combobox, calendar, sheets … |
+//! | `fallback-font` | yes | Built-in Inter (~300 KB, OFL) used only when the system has no usable font |
 //! | `cloud` | no | `cloud::http_get`, `cloud::http_post_json`, JSON prefs (`cloud::pref_get_str` …) |
 //! | `updater` | no | Signed Ed25519 + bsdiff delta updater (`App::updater`, `update_status()` …) |
 //! | `secrets` | no | API keys and tokens in the OS keychain (`velt::secrets`) |

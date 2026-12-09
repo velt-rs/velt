@@ -3663,6 +3663,7 @@ name = "velt-text"
 version = "0.1.0"
 dependencies = [
  "cosmic-text",
+ "unicode-segmentation",
  "velt-core",
 ]
 

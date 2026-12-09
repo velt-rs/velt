@@ -3,7 +3,8 @@ name = "velt-text"
 description = "Velt text: shaping, layout cache, glyph rasterization"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+# Code wie das ganze Projekt; die eingebaute Ersatzschrift (fonts/Inter-Regular.ttf) steht unter OFL-1.1.
+license = "(MIT OR Apache-2.0) AND OFL-1.1"
 rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
@@ -11,6 +12,15 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[features]
+# Eingebaute Ersatzschrift (Inter Regular, ~300 KB im Programm): Text bleibt lesbar, auch wenn das
+# System keine passende Schrift hat (z. B. Linux-Container ohne Fonts). Gewählt wird sie nur, wenn
+# keine Systemschrift passt.
+default = ["fallback-font"]
+fallback-font = []
+
 [dependencies]
 velt-core.workspace = true
 cosmic-text.workspace = true
+# Graphem-Grenzen für Emoji-Läufe (ohnehin über cosmic-text im Baum).
+unicode-segmentation = "1.12"

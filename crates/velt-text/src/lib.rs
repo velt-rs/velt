@@ -3,11 +3,19 @@
 //! Text-Engine von Velt: Shaping (Ligaturen, Kerning, Emoji, Fallback-Ketten, Bidi)
 //! über cosmic-text, plus ein Layout-Cache, damit Text pro Frame praktisch gratis ist.
 //! Glyphen werden einmal gerastert und landen im GPU-Atlas des Renderers.
+//!
+//! Schriften kommen vom System (Wahl je Betriebssystem in `families`); Emoji werden nach Unicode
+//! mit der farbigen Emoji-Schrift gesetzt (`emoji`). Feature `fallback-font` (Standard) bringt
+//! eine eingebaute Ersatzschrift für Systeme ohne passende Schrift mit.
+
+mod emoji;
+mod families;
 
 use cosmic_text::{
     Align, Attrs, Buffer, CacheKey, Family, FeatureTag, FontFeatures, FontSystem, LayoutGlyph, Metrics, Shaping, Style,
     SwashCache, SwashContent, Weight, Wrap, fontdb,
 };
+use families::Families;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::time::Instant;
@@ -16,16 +24,18 @@ use velt_core::{FxHashMap, Size};
 
 pub use cosmic_text;
 
+/// Schriftfamilie. Welche installierte Schrift dahintersteht, hängt vom System ab; fehlt eine,
+/// springt `Sans` ein.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum FontFamily {
-    /// Systemschrift (macOS: SF Pro).
+    /// Systemschrift: macOS SF Pro, Windows Segoe UI, Linux Inter/Noto Sans/DejaVu Sans.
     #[default]
     Sans,
-    /// Abgerundete Systemschrift (macOS: SF Pro Rounded).
+    /// Abgerundet: macOS SF Pro Rounded, sonst Nunito (falls installiert).
     Rounded,
-    /// Serifen (macOS: New York).
+    /// Serifen: macOS New York, Windows Georgia, Linux Noto Serif/DejaVu Serif.
     Serif,
-    /// Monospace (macOS: SF Mono).
+    /// Monospace: macOS SF Mono, Windows Cascadia Mono/Consolas, Linux DejaVu Sans Mono/Noto Sans Mono.
     Mono,
 }
 
@@ -235,7 +245,7 @@ pub struct TextSystem {
     frame: u64,
     /// Ab dieser Größe räumt `end_frame` sofort auf (statt nur alle 240 Frames).
     trim_at: usize,
-    names: [String; 4],
+    families: Families,
     pub stats: TextStats,
     pub load_ms: f32,
     full: bool,
@@ -247,31 +257,6 @@ fn system_locale() -> String {
         .and_then(|l| l.split('.').next().map(|s| s.replace('_', "-")))
         .filter(|l| !l.is_empty() && l != "C")
         .unwrap_or_else(|| "en-US".to_string())
-}
-
-fn family_for_file(db: &fontdb::Database, file: &str) -> Option<String> {
-    db.faces()
-        .find(|f| match &f.source {
-            fontdb::Source::File(p) | fontdb::Source::SharedFile(p, _) => {
-                p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(file))
-            }
-            _ => false,
-        })
-        .and_then(|f| f.families.first().map(|(n, _)| n.clone()))
-}
-
-fn first_family(db: &fontdb::Database, files: &[&str], names: &[&str], fallback: &str) -> String {
-    for f in files {
-        if let Some(n) = family_for_file(db, f) {
-            return n;
-        }
-    }
-    for n in names {
-        if db.faces().any(|f| f.families.iter().any(|(fam, _)| fam == n)) {
-            return n.to_string();
-        }
-    }
-    fallback.to_string()
 }
 
 impl Default for TextSystem {
@@ -333,6 +318,9 @@ impl TextSystem {
                 added += 1;
             }
         }
+        if added > 0 {
+            self.families = Families::resolve(self.fonts.db());
+        }
         self.cache.clear();
         self.full = true;
         added
@@ -343,27 +331,24 @@ impl TextSystem {
         self.full
     }
 
-    fn from_font_system(fonts: FontSystem, t: Instant) -> Self {
-        let db = fonts.db();
-        let full = db.len() > 32;
-        let names = [
-            first_family(db, &["SFNS.ttf"], &["Segoe UI", "Inter", "Noto Sans", "DejaVu Sans"], "sans-serif"),
-            first_family(db, &["SFNSRounded.ttf"], &["Segoe UI", "Nunito", "Noto Sans"], "sans-serif"),
-            first_family(db, &["NewYork.ttf"], &["Georgia", "Noto Serif", "DejaVu Serif"], "serif"),
-            first_family(
-                db,
-                &["SFNSMono.ttf"],
-                &["Menlo", "Cascadia Mono", "Consolas", "DejaVu Sans Mono"],
-                "monospace",
-            ),
-        ];
+    #[cfg_attr(not(feature = "fallback-font"), allow(unused_mut))]
+    fn from_font_system(mut fonts: FontSystem, t: Instant) -> Self {
+        let full = fonts.db().len() > 32;
+        #[cfg(feature = "fallback-font")]
+        families::add_builtin(fonts.db_mut());
+        let families = Families::resolve(fonts.db());
+        families::warn_once(families.text);
+        Self::from_parts(fonts, families, full, t)
+    }
+
+    fn from_parts(fonts: FontSystem, families: Families, full: bool, t: Instant) -> Self {
         Self {
             fonts,
             swash: SwashCache::new(),
             cache: FxHashMap::default(),
             frame: 0,
             trim_at: CACHE_TRIM_MIN,
-            names,
+            families,
             stats: TextStats::default(),
             load_ms: t.elapsed().as_secs_f32() * 1000.0,
             full,
@@ -371,7 +356,12 @@ impl TextSystem {
     }
 
     pub fn family_name(&self, f: FontFamily) -> &str {
-        &self.names[f as usize]
+        &self.families.names[f as usize]
+    }
+
+    /// Farbige Emoji-Schrift, mit der Emoji gesetzt werden (`None`: keine installiert).
+    pub fn emoji_family(&self) -> Option<&str> {
+        self.families.emoji.as_ref().map(|(name, _)| name.as_str())
     }
 
     pub fn font_count(&self) -> usize {
@@ -396,11 +386,23 @@ impl TextSystem {
         let t = Instant::now();
 
         let line_h = (style.size * style.line_height).round().max(1.0);
+        if self.fonts.db().is_empty() {
+            // Ganz ohne Schrift bricht cosmic-text ab („no default font found“): lieber leerer Text
+            // (gemeldet in `families::warn_once`) als ein Absturz.
+            let layout = Arc::new(TextLayout {
+                size: Size::new(0.0, line_h),
+                glyphs: Vec::new(),
+                lines: Vec::new(),
+                text_len: text.len(),
+            });
+            self.cache.insert(key, (layout.clone(), self.frame));
+            return layout;
+        }
         let mut buffer = Buffer::new_empty(Metrics::new(style.size, line_h));
         buffer.set_size(max_width, None);
         buffer.set_wrap(if max_width.is_some() { Wrap::WordOrGlyph } else { Wrap::None });
         let mut attrs =
-            Attrs::new().family(Family::Name(&self.names[style.family as usize])).weight(Weight(style.weight));
+            Attrs::new().family(Family::Name(&self.families.names[style.family as usize])).weight(Weight(style.weight));
         if style.italic {
             attrs = attrs.style(Style::Italic);
         }
@@ -417,7 +419,30 @@ impl TextSystem {
             TextAlign::Center => Some(Align::Center),
             TextAlign::End => Some(Align::End),
         };
-        buffer.set_text(text, &attrs, Shaping::Advanced, align);
+        let emoji_runs = emoji::emoji_runs(text);
+        match &self.families.emoji {
+            Some((family, weight)) if !emoji_runs.is_empty() => {
+                // Emoji ausdrücklich mit der Farbschrift setzen, im Gewicht der Schrift (sonst gilt
+                // sie bei Fett nicht als Treffer) und aufrecht – sonst gewinnt eine Textschrift mit
+                // einfarbiger Glyphe (Linux: DejaVu Sans für `⚡`).
+                let emoji_attrs =
+                    attrs.clone().family(Family::Name(family)).weight(Weight(*weight)).style(Style::Normal);
+                let mut spans = Vec::with_capacity(emoji_runs.len() * 2 + 1);
+                let mut at = 0;
+                for run in emoji_runs {
+                    if run.start > at {
+                        spans.push((&text[at..run.start], attrs.clone()));
+                    }
+                    at = run.end;
+                    spans.push((&text[run], emoji_attrs.clone()));
+                }
+                if at < text.len() {
+                    spans.push((&text[at..], attrs.clone()));
+                }
+                buffer.set_rich_text(spans, &attrs, Shaping::Advanced, align);
+            }
+            _ => buffer.set_text(text, &attrs, Shaping::Advanced, align),
+        }
         buffer.shape_until_scroll(&mut self.fonts, false);
 
         // Absatz-Anfänge (cosmic-text zählt Glyphen-Bytes je Absatz ab 0).
@@ -526,14 +551,12 @@ mod tests {
         let fast = TextSystem::new_fast();
         eprintln!("Schnellstart: {} Schriften in {:.1} ms", fast.font_count(), fast.load_ms);
         let mut ts = TextSystem::new();
+        let [sans, rounded, serif, mono] = &ts.families.names;
         eprintln!(
-            "Schriften: {} in {:.0} ms | Sans={} Rounded={} Serif={} Mono={}",
+            "Schriften: {} in {:.0} ms | Sans={sans} Rounded={rounded} Serif={serif} Mono={mono} Emoji={:?}",
             ts.font_count(),
             ts.load_ms,
-            ts.names[0],
-            ts.names[1],
-            ts.names[2],
-            ts.names[3]
+            ts.emoji_family(),
         );
         let style = TextStyle { size: 16.0, ..Default::default() };
         let a = ts.layout("Velt – 120 FPS 🚀", &style, None);
@@ -590,5 +613,100 @@ mod tests {
     fn text_system_is_send() {
         fn assert_send<T: Send>() {}
         assert_send::<TextSystem>();
+    }
+
+    /// Familie der Schrift, mit der die Glyphe ab Byte `at` gesetzt wurde.
+    fn font_at(ts: &TextSystem, layout: &TextLayout, at: usize) -> String {
+        let g = layout.glyphs.iter().find(|g| g.glyph.start == at).expect("Glyphe an dieser Stelle");
+        let face = ts.fonts.db().face(g.glyph.font_id).expect("Schrift");
+        face.families[0].0.clone()
+    }
+
+    fn system_with(db: fontdb::Database, families: Families) -> TextSystem {
+        let fonts = FontSystem::new_with_locale_and_db("en-US".into(), db);
+        TextSystem::from_parts(fonts, families, true, Instant::now())
+    }
+
+    #[test]
+    fn emoji_presentation_uses_the_colour_font() {
+        let mut ts = TextSystem::new();
+        let Some(emoji) = ts.emoji_family().map(str::to_string) else {
+            eprintln!("übersprungen: keine farbige Emoji-Schrift installiert");
+            return;
+        };
+        let src = "Strom ⚡ an, Start 🚀, © bleibt Text";
+        let (bolt, rocket, copy) = (src.find('⚡').unwrap(), src.find('🚀').unwrap(), src.find('©').unwrap());
+        for style in [
+            TextStyle::default(),
+            TextStyle { weight: 700, ..Default::default() },
+            TextStyle { weight: 600, italic: true, family: FontFamily::Mono, ..Default::default() },
+        ] {
+            let l = ts.layout(src, &style, None);
+            assert_eq!(font_at(&ts, &l, bolt), emoji, "⚡ in {style:?}");
+            assert_eq!(font_at(&ts, &l, rocket), emoji, "🚀 in {style:?}");
+            assert_ne!(font_at(&ts, &l, copy), emoji, "© ist Text-Standard");
+            let g = l.glyphs.iter().find(|g| g.glyph.start == bolt).unwrap();
+            let (key, _, _) = g.physical((0.0, 0.0), 2.0);
+            assert!(ts.rasterize(key).is_some_and(|r| r.color), "⚡ farbig gerastert");
+        }
+    }
+
+    /// Der Linux-Fehler nachgestellt: Die Textschrift hat selbst ein einfarbiges `⚡` (DejaVu Sans).
+    /// Früher gewann sie; jetzt geht das Emoji an die Farbschrift.
+    #[test]
+    fn monochrome_symbols_in_the_text_font_do_not_steal_emoji() {
+        let all = TextSystem::load_system_db();
+        let Some((emoji, _)) = Families::resolve(&all).emoji else {
+            eprintln!("übersprungen: keine farbige Emoji-Schrift installiert");
+            return;
+        };
+        let path = |f: &fontdb::FaceInfo| match &f.source {
+            fontdb::Source::File(p) | fontdb::Source::SharedFile(p, _) => Some(p.clone()),
+            fontdb::Source::Binary(_) => None,
+        };
+        let Some((text_font, text_path)) = all
+            .faces()
+            .filter(|f| f.weight.0 == 400 && f.style == fontdb::Style::Normal && !families::is_emoji_face(f))
+            .filter(|f| families::face_maps(&all, f.id, '⚡') && families::face_maps(&all, f.id, 'a'))
+            .find_map(|f| Some((f.families.first()?.0.clone(), path(f)?)))
+        else {
+            eprintln!("übersprungen: keine Textschrift mit eigenem ⚡ installiert");
+            return;
+        };
+        eprintln!("Textschrift mit eigenem ⚡: {text_font} ({})", text_path.display());
+        let emoji_path = all.faces().find(|f| f.families.iter().any(|(n, _)| *n == emoji)).and_then(path).unwrap();
+        let mut db = fontdb::Database::new();
+        db.load_font_file(&text_path).unwrap();
+        db.load_font_file(&emoji_path).unwrap();
+        let known = families::Known { sans: &[text_font.as_str()], ..families::KNOWN };
+        let fam = Families::resolve_with(&db, &known);
+        assert_eq!(fam.names[0], text_font);
+        let mut ts = system_with(db, fam);
+        let l = ts.layout("Strom ⚡ an", &TextStyle::default(), None);
+        assert_eq!(font_at(&ts, &l, 0), text_font);
+        assert_eq!(font_at(&ts, &l, "Strom ".len()), emoji, "⚡ aus {text_font} statt aus {emoji}");
+    }
+
+    #[test]
+    fn without_any_font_text_is_empty_instead_of_a_crash() {
+        let mut ts = system_with(fontdb::Database::new(), Families::resolve(&fontdb::Database::new()));
+        let l = ts.layout("Hallo ⚡", &TextStyle::default(), Some(100.0));
+        assert!(l.glyphs.is_empty() && l.size.h > 0.0);
+        assert_eq!(l.hit_point(5.0, 5.0), 0);
+    }
+
+    #[cfg(feature = "fallback-font")]
+    #[test]
+    fn builtin_font_keeps_text_visible_without_system_fonts() {
+        let mut db = fontdb::Database::new();
+        families::add_builtin(&mut db);
+        let fam = Families::resolve(&db);
+        assert_eq!(fam.text, families::TextFont::Builtin);
+        let mut ts = system_with(db, fam);
+        assert_eq!(ts.family_name(FontFamily::Mono), "Inter");
+        let l = ts.layout("Grüße, Привет, Γειά", &TextStyle { weight: 700, ..Default::default() }, None);
+        assert!(l.size.w > 100.0);
+        let (key, _, _) = l.glyphs[0].physical((0.0, 0.0), 2.0);
+        assert!(ts.rasterize(key).is_some_and(|r| r.width > 0 && !r.color));
     }
 }

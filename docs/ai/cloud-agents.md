@@ -39,7 +39,8 @@ cargo run -- --screenshot /tmp/flow.png \
 
 On Linux Velt's text engine uses **Inter** for the sans family (then Noto Sans, then DejaVu Sans),
 Noto Serif / DejaVu Serif for serif, DejaVu Sans Mono for monospace, and Noto for symbols, colour
-emoji and CJK fallback. Without fonts, screenshots show boxes instead of glyphs.
+emoji and CJK fallback. Emoji always come from Noto Color Emoji. Without any fonts, Velt falls
+back to its built-in Inter (Latin, Greek, Cyrillic only), so other scripts show boxes.
 
 [`scripts/cloud-setup.sh`](../../scripts/cloud-setup.sh) installs all of this. It is idempotent
 (a second run takes seconds), prints what it did, and is the single package list used by the dev
@@ -268,9 +269,7 @@ app --dump-tree tree.json                   # no image, just the UI tree
   test machine, the glass page 35 s, while `--size 860x580 --scale 1 --frames 30` took 1 s. Fewer
   frames can catch entrance animations mid-way. `VELT_BENCH` GPU numbers are meaningless here.
 - **Fonts differ from macOS.** Inter instead of SF Pro, Noto Serif instead of New York, DejaVu Sans
-  Mono instead of SF Mono – text widths and line breaks can differ slightly. A few symbols that
-  also exist as emoji (e.g. ⚡️) may come out monochrome from a symbol font instead of Noto Color
-  Emoji.
+  Mono instead of SF Mono – text widths and line breaks can differ slightly.
 - **No screen reader or keychain service.** AccessKit has no Orca/AT-SPI bus to talk to, and the
   `secrets` feature needs a Secret Service on D-Bus, which containers do not run.
 - **Pre-compiled dependencies are tied to the image.** Different crate versions, `RUSTFLAGS`,
