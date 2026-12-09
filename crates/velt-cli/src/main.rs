@@ -33,6 +33,10 @@ fn main() -> ExitCode {
         print_help();
         return ExitCode::SUCCESS;
     }
+    if matches!(args[0].as_str(), "-V" | "--version" | "version") {
+        println!("velt {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
     // `velt <befehl> --help` zeigt nur Hilfe – und startet nie einen Build o. Ä.
     if args[1..].iter().any(|a| a == "-h" || a == "--help") {
         print_command_help(&args[0]);
@@ -84,7 +88,8 @@ BEFEHLE:
                                         signieren & notarisieren (Details: `velt bundle --help`)
   velt install [--bin <name>] [--name <Titel>]
                                         Als macOS .app-Bundle bauen & direkt installieren
-  velt keygen [--out <pfad>]            Ed25519-Schlüsselpaar für signierte Updates erzeugen
+  velt keygen [--out <pfad>] [--force]  Ed25519-Schlüsselpaar für signierte Updates erzeugen
+                                        (überschreibt einen vorhandenen nur mit --force)
   velt release --app <Neu.app> --version <v> --key <key> --out <dir> [--prev <Alt.app>]
                                         Signiertes Delta-Release (bsdiff + Ed25519) bauen
   velt doctor                           Prüft Rust, codesign, iconutil, hdiutil & Umgebung"#
@@ -100,7 +105,8 @@ OPTIONEN:
   --bin <name>             Binary/Paket (Vorgabe: `[package] name` aus ./Cargo.toml)
   --name <Titel>           App-Name (Vorgabe: aus --bin)
   --version <0.1.0>        CFBundleShortVersionString
-  --id <bundle.id>         CFBundleIdentifier (Vorgabe: dev.velt.<bin>)
+  --id <bundle.id>         CFBundleIdentifier, z. B. com.deinefirma.app (Pflicht mit --sign/--notarize;
+                           sonst Vorgabe com.example.<bin>)
   --dmg                    Zusätzlich ein gestyltes .dmg bauen
   --sign <Identität>       Mit echter Identität signieren (Hardened Runtime + Zeitstempel),
                            z. B. "Developer ID Application: Firma GmbH (TEAMID1234)"
@@ -160,6 +166,29 @@ fn cmd_new(args: &[String]) -> Result<(), String> {
             if hint.is_empty() { String::new() } else { format!(" – z. B. `velt new {hint}`") }
         ));
     }
+    // Namen, die mit Velt selbst kollidieren (Paket hinge von sich selbst ab) oder die Rust reserviert.
+    const RESERVED: [&str; 14] = [
+        "velt",
+        "velt-core",
+        "velt-ui",
+        "velt-kit",
+        "velt-shell",
+        "velt-render",
+        "velt-text",
+        "velt-update",
+        "velt-cli",
+        "std",
+        "core",
+        "alloc",
+        "test",
+        "proc_macro",
+    ];
+    let effective = if template == "plugin" { plugin::crate_name(proj_name) } else { proj_name.to_string() };
+    if RESERVED.contains(&effective.as_str()) || RESERVED.contains(&proj_name) {
+        return Err(format!(
+            "Der Name '{effective}' ist reserviert (Velt selbst bzw. Rust) – bitte einen anderen wählen"
+        ));
+    }
     let velt_path = find_velt_crate_dir();
     if template == "plugin" {
         let krate = plugin::create(&dir, proj_name, velt_path)?;
@@ -205,7 +234,8 @@ panic = "unwind"
     fs::write(dir.join("Cargo.toml"), cargo).map_err(|e| e.to_string())?;
     fs::write(dir.join("src/main.rs"), main_rs).map_err(|e| e.to_string())?;
     fs::write(dir.join("AGENTS.md"), agents).map_err(|e| e.to_string())?;
-    fs::write(dir.join(".gitignore"), "/target\n/dist\n").map_err(|e| e.to_string())?;
+    // keys/ enthält den geheimen Update-Signierschlüssel (`velt keygen`) – nie einchecken.
+    fs::write(dir.join(".gitignore"), "/target\n/dist\n/keys\n*.key\n").map_err(|e| e.to_string())?;
     println!("✓ Projekt '{proj_name}' (Template: {template}) erstellt in {}", dir.display());
     println!("  ✓ AGENTS.md für KI-Agents erzeugt");
     println!("  cd {name} && velt dev        # starten, Änderungen erscheinen live");
@@ -612,7 +642,19 @@ fn cmd_bundle(args: &[String], install: bool) -> Result<(), String> {
     let version = flag_val(args, "--version")
         .or_else(|| pkg.as_ref().and_then(|p| p.1.clone()))
         .unwrap_or_else(|| "0.1.0".to_string());
-    let bundle_id = flag_val(args, "--id").unwrap_or_else(|| format!("dev.velt.{}", bin.replace('_', "-")));
+    let bundle_id = match flag_val(args, "--id") {
+        Some(id) => id,
+        None if has_flag(args, "--sign") || has_flag(args, "--notarize") => {
+            return Err(
+                "Zum Signieren/Notarisieren braucht die App eine eigene Kennung: `--id com.deinefirma.app`".into()
+            );
+        }
+        None => {
+            let id = format!("com.example.{}", bin.replace('_', "-"));
+            eprintln!("Hinweis: keine `--id` angegeben – nutze {id} (vor der Veröffentlichung eigene Kennung setzen)");
+            id
+        }
+    };
     let make_dmg = has_flag(args, "--dmg");
 
     println!("1/4 Release bauen (`{bin}`) …");
@@ -1055,7 +1097,17 @@ fn write_dmg_background_png(path: &Path, w: u32, h: u32) -> Result<(), String> {
 
 fn cmd_keygen(args: &[String]) -> Result<(), String> {
     let out = PathBuf::from(flag_val(args, "--out").unwrap_or_else(|| "keys/velt-signing.key".into()));
-    let app_id = flag_val(args, "--id").unwrap_or_else(|| "dev.velt.app".into());
+    let app_id = flag_val(args, "--id")
+        .or_else(|| project_package().map(|p| format!("com.example.{}", p.0.replace('_', "-"))))
+        .unwrap_or_else(|| "com.example.app".into());
+    // Ein überschriebener Schlüssel heißt: keine ausgelieferte App bekommt je wieder ein Update.
+    if out.exists() && !has_flag(args, "--force") {
+        return Err(format!(
+            "{} existiert schon. Ein neuer Schlüssel macht Updates für alle bereits ausgelieferten Versionen \
+             unmöglich (sie vertrauen dem alten Public Key). Wirklich ersetzen: `velt keygen --force`",
+            out.display()
+        ));
+    }
     if let Some(p) = out.parent()
         && !p.as_os_str().is_empty()
     {
@@ -1069,7 +1121,7 @@ fn cmd_keygen(args: &[String]) -> Result<(), String> {
         use std::os::unix::fs::PermissionsExt;
         let _ = fs::set_permissions(&out, fs::Permissions::from_mode(0o600));
     }
-    println!("✓ Ed25519-Schlüssel gespeichert: {} (geheim halten!)", out.display());
+    println!("✓ Ed25519-Schlüssel gespeichert: {} (geheim halten, nie einchecken – sicher sichern!)", out.display());
     println!("  Public Key (in die App einbetten): {}", pk.to_base64());
     Ok(())
 }
@@ -1085,7 +1137,7 @@ fn cmd_release(args: &[String]) -> Result<(), String> {
     let plist_xml = fs::read_to_string(app.join("Contents/Info.plist")).unwrap_or_default();
     let app_id = flag_val(args, "--id")
         .or_else(|| plist_string(&plist_xml, "CFBundleIdentifier"))
-        .unwrap_or_else(|| "dev.velt.app".into());
+        .ok_or("Keine App-Kennung: `--id <bundle.id>` angeben oder eine App mit CFBundleIdentifier wählen")?;
     let bundle_name = app.file_name().and_then(|n| n.to_str()).unwrap_or("App.app").to_string();
 
     let prev_version = prev

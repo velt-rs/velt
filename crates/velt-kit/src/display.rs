@@ -77,7 +77,7 @@ pub fn chip_removable(label_text: &str, on_remove: impl Fn() + 'static) -> Eleme
         .transition(Spring::SNAPPY)
         .hover(move |v| v.bg(hover).color(fg))
         .active(|v| v.scale(0.88))
-        .tooltip("Entfernen")
+        .tooltip(crate::tr("kit.remove"))
         .on_click(move |_| on_remove())
         .child(icon(Icon::X).icon_size(11.0).icon_stroke(2.2));
     chip_base(t).name("Chip").pr(4.0).child(text(label_text).font_size(12.0).medium().nowrap()).child(focus_ring(x, t))

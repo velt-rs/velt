@@ -40,7 +40,7 @@ mod overlays;
 mod pickers;
 mod toast;
 
-pub use date::{Date, month_name, weekday_short};
+pub use date::{Date, month_label, month_name, weekday_label, weekday_short};
 pub use display::{chip, chip_list, chip_removable, empty_state, tag_input};
 pub use glyphs::{Glyph, glyph, star};
 pub use inputs::{
@@ -58,6 +58,28 @@ pub use toast::{
 
 /// Rückruf ohne Argumente (Menüpunkt, Toast-Aktion …).
 pub(crate) type Action = Rc<dyn Fn()>;
+
+// ------------------------------------------------------------------ Eingebaute Texte (i18n)
+
+thread_local! {
+    /// Die Kataloge des Kits sind in diesem Thread geladen.
+    static LOCALES: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Eingebauter Text des Kits in der Sprache der Oberfläche (`kit.*`, `date.*`).
+///
+/// Die Kataloge liegen in `locales/` und werden beim ersten Aufruf geladen. Texte, die eine App
+/// schon selbst übersetzt hat, bleiben dabei stehen; fehlt ein Text in der aktiven Sprache,
+/// gilt Englisch. Die Sprache wechselt zur Laufzeit mit `set_locale(..)`.
+pub(crate) fn tr(key: &str) -> String {
+    LOCALES.with(|loaded| {
+        if !loaded.replace(true) {
+            let _ = velt_ui::i18n::load_default_translations("en", include_str!("../locales/en.txt"));
+            let _ = velt_ui::i18n::load_default_translations("de", include_str!("../locales/de.txt"));
+        }
+    });
+    velt_ui::i18n::tr(key)
+}
 
 // ------------------------------------------------------------------ Tastatur-Besitz
 

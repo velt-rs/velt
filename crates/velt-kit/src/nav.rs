@@ -121,7 +121,7 @@ pub fn pagination(page: Signal<usize>, total: usize) -> Element {
             .gap(4.0)
             .items_center()
             .child(icon(Icon::ChevronLeft).icon_size(14.0))
-            .child(text("Zurück").font_size(13.0).medium()),
+            .child(text(crate::tr("kit.back")).font_size(13.0).medium()),
         false,
         cur > 1,
         t,
@@ -133,7 +133,7 @@ pub fn pagination(page: Signal<usize>, total: usize) -> Element {
         row()
             .gap(4.0)
             .items_center()
-            .child(text("Weiter").font_size(13.0).medium())
+            .child(text(crate::tr("kit.next")).font_size(13.0).medium())
             .child(icon(Icon::ChevronRight).icon_size(14.0)),
         false,
         cur < total,

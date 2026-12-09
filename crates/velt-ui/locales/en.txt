@@ -1,0 +1,39 @@
+# Englische Texte der eingebauten Widgets. Die deutschen stehen als Standardtext in `tr_or`.
+# Schlüssel, die eine App selbst übersetzt, haben Vorrang.
+validate.required = Please fill in this field.
+validate.min_len = At least {n} characters.
+validate.max_len = At most {n} characters.
+validate.email = Please enter a valid email address.
+validate.number = Please enter a number.
+validate.range = Please enter a number from {min} to {max}.
+widget.close = Close
+widget.theme_to_light = Switch to light mode
+widget.theme_to_dark = Switch to dark mode
+widget.theme_auto = Auto
+widget.theme_light = Light
+widget.theme_dark = Dark
+chart.value = Value
+error.caught = Error caught – the app keeps running
+inspector.fps_possible = ≈ {n} fps possible
+inspector.cpu_caption = CPU per frame · line = 120 Hz budget ({ms} ms)
+inspector.build = Build (view rebuilt)
+inspector.cached = – (cached)
+inspector.layout = Layout
+inspector.paint = Paint
+inspector.gpu_submit = GPU submit
+inspector.elements = Elements
+inspector.gpu_instances = GPU instances
+inspector.draw_calls = Draw calls / passes
+inspector.glyphs = Glyphs in atlas
+inspector.text_cache = Text cache
+inspector.fonts = Fonts
+inspector.cold_start = Cold start to first frame
+inspector.traffic_lights = Traffic lights (controls)
+inspector.hidden = hidden
+inspector.corner_safe = Corner radius / safe top
+inspector.window = Window
+inspector.fullscreen = Fullscreen
+inspector.windowed = Windowed
+inspector.focused = Focused
+inspector.inactive = Inactive
+inspector.hint = ⌘⇧B: layout bounds · ^⌘F: fullscreen

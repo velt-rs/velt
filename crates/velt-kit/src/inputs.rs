@@ -282,7 +282,7 @@ pub fn number_input(value: Signal<f64>, min: f64, max: f64, step: f64) -> Elemen
             }
             true
         })
-        .child(stepper_button(Icon::Minus, can_dec, t).tooltip("Weniger").on_click(move |_| {
+        .child(stepper_button(Icon::Minus, can_dec, t).tooltip(crate::tr("kit.less")).on_click(move |_| {
             claim_keys(owner);
             bump(-1);
         }))
@@ -297,7 +297,7 @@ pub fn number_input(value: Signal<f64>, min: f64, max: f64, step: f64) -> Elemen
                 .child(text(format_number(v, step)).font_size(13.0).medium().tabular().color(t.foreground).nowrap()),
         )
         .child(div().w(0.5).h_full().bg(t.input))
-        .child(stepper_button(Icon::Plus, can_inc, t).tooltip("Mehr").on_click(move |_| {
+        .child(stepper_button(Icon::Plus, can_inc, t).tooltip(crate::tr("kit.more")).on_click(move |_| {
             claim_keys(owner);
             bump(1);
         }))
@@ -351,7 +351,10 @@ pub fn rating(value: Signal<u8>, max: u8) -> Element {
                 .transition(Spring::BOUNCY)
                 .hover(|v| v.scale(1.14))
                 .active(|v| v.scale(0.9))
-                .tooltip(format!("{n} von {max}"))
+                .tooltip(velt_ui::i18n::fill(
+                    &crate::tr("kit.rating"),
+                    &[("n", n.to_string()), ("max", max.to_string())],
+                ))
                 .on_hover(move |h| {
                     if h {
                         hover.set_if_changed(Some(n));

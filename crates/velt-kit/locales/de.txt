@@ -1,0 +1,34 @@
+# Eingebaute Texte der Kit-Komponenten (Deutsch). Englisch: locales/en.txt.
+# Einzelne Schlüssel überschreibt eine App mit `i18n::add_translations("de", &[("kit.close", "Ausblenden")])`.
+kit.close = Schließen
+kit.remove = Entfernen
+kit.less = Weniger
+kit.more = Mehr
+kit.prev_month = Vorheriger Monat
+kit.next_month = Nächster Monat
+kit.back = Zurück
+kit.next = Weiter
+kit.search = Suchen …
+kit.no_results = Keine Ergebnisse.
+kit.rating = {n} von {max}
+kit.month.1 = Januar
+kit.month.2 = Februar
+kit.month.3 = März
+kit.month.4 = April
+kit.month.5 = Mai
+kit.month.6 = Juni
+kit.month.7 = Juli
+kit.month.8 = August
+kit.month.9 = September
+kit.month.10 = Oktober
+kit.month.11 = November
+kit.month.12 = Dezember
+kit.weekday.0 = Mo
+kit.weekday.1 = Di
+kit.weekday.2 = Mi
+kit.weekday.3 = Do
+kit.weekday.4 = Fr
+kit.weekday.5 = Sa
+kit.weekday.6 = So
+date.long = {day}. {month} {year}
+date.short = {day}.{month}.{year}

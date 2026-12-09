@@ -81,8 +81,10 @@ pub fn smooth_points(pts: &[Point], subdivisions: usize) -> Vec<Point> {
     out
 }
 
+/// Zahl für Achsen, Legenden und Tooltips – in der Schreibweise der App-Sprache (12,5 / 12.5).
 fn format_num(v: f32) -> String {
-    if v.abs() >= 100.0 || (v - v.round()).abs() < 0.05 { format!("{v:.0}") } else { format!("{v:.1}") }
+    let decimals = if v.abs() >= 100.0 || (v - v.round()).abs() < 0.05 { 0 } else { 1 };
+    crate::i18n::format_number(v as f64, decimals)
 }
 
 fn chart_pts(vals: &[f32], w: f32, h: f32, max_v: f32, pad_x: f32, pad_top: f32, pad_bot: f32) -> Vec<Point> {
@@ -105,7 +107,8 @@ fn chart_pts(vals: &[f32], w: f32, h: f32, max_v: f32, pad_x: f32, pad_top: f32,
 pub fn line_chart(data: &[(&str, f32)], height: f32) -> Element {
     let vals: Vec<f32> = data.iter().map(|(_, v)| *v).collect();
     let labels: Vec<String> = data.iter().map(|(l, _)| (*l).to_string()).collect();
-    let owned: Vec<(&str, &[f32])> = vec![("Wert", &vals)];
+    let series = crate::i18n::tr_or("chart.value", "Wert");
+    let owned: Vec<(&str, &[f32])> = vec![(series.as_str(), &vals)];
     let lbl_refs: Vec<&str> = labels.iter().map(|s| s.as_str()).collect();
     let mut c = theme().chart[0];
     if c.a <= 0.0 {
@@ -284,7 +287,8 @@ pub fn donut_chart(slices: &[(&str, f32)], size: f32, center_label: &str, center
                 .child_if(!center_label.is_empty(), || caption(center_label).nowrap()),
         );
 
-    let legend = col().gap(6.0).grow(1.0).children(ring_data.into_iter().map(|(lbl, val, col)| {
+    // Begrenzt, damit die Werte bei breiten Karten neben ihren Namen bleiben statt am rechten Rand.
+    let legend = col().gap(6.0).grow(1.0).max_w(260.0).children(ring_data.into_iter().map(|(lbl, val, col)| {
         let pct = (val / total * 100.0).round();
         row()
             .w_full()

@@ -84,5 +84,20 @@ pub fn open_path(target: impl AsRef<Path>) {
     #[cfg(target_os = "linux")]
     let _ = std::process::Command::new("xdg-open").arg(target.as_ref()).spawn();
     #[cfg(target_os = "windows")]
-    let _ = std::process::Command::new("cmd").args(["/C", "start"]).arg(target.as_ref()).spawn();
+    {
+        // ShellExecuteW statt `cmd /C start`: keine Shell dazwischen, also werden `&`, `|`, `^`
+        // in URLs/Pfaden nie als Befehle ausgeführt. Eigener Thread, weil der Aufruf kurz blockieren kann.
+        use std::os::windows::ffi::OsStrExt;
+        let wide = |s: &std::ffi::OsStr| s.encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let file = wide(target.as_ref().as_os_str());
+        std::thread::spawn(move || {
+            use windows_sys::Win32::UI::Shell::ShellExecuteW;
+            use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+            let verb = wide(std::ffi::OsStr::new("open"));
+            // SAFETY: beide Strings sind nullterminiertes UTF-16 und leben bis zum Ende des Aufrufs.
+            unsafe {
+                ShellExecuteW(0, verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL)
+            };
+        });
+    }
 }

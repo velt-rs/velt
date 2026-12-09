@@ -882,7 +882,7 @@ pub fn dialog_with_width(
                 .child(
                     icon_button_vec(Icon::X)
                         .size(28.0, 28.0)
-                        .aria_label("Schließen")
+                        .aria_label(crate::i18n::tr_or("widget.close", "Schließen"))
                         .on_click(move |_| open.set(false)),
                 ),
         )
@@ -936,9 +936,9 @@ pub fn theme_switcher_width(cell_w: f32) -> Element {
     let t = theme();
     let mode = theme_mode();
     let modes = [
-        (ThemeMode::System, None, "Auto"),
-        (ThemeMode::Light, Some(Icon::Sun), "Hell"),
-        (ThemeMode::Dark, Some(Icon::Moon), "Dunkel"),
+        (ThemeMode::System, None, crate::i18n::tr_or("widget.theme_auto", "Auto")),
+        (ThemeMode::Light, Some(Icon::Sun), crate::i18n::tr_or("widget.theme_light", "Hell")),
+        (ThemeMode::Dark, Some(Icon::Moon), crate::i18n::tr_or("widget.theme_dark", "Dunkel")),
     ];
     let idx = match mode {
         ThemeMode::System => 0,
@@ -987,11 +987,31 @@ pub fn theme_switcher_width(cell_w: f32) -> Element {
 pub fn theme_toggle() -> Element {
     let dark = crate::theme::is_dark();
     icon_button_vec(if dark { Icon::Sun } else { Icon::Moon })
-        .tooltip(if dark { "In den Hellmodus wechseln" } else { "In den Dunkelmodus wechseln" })
+        .tooltip(if dark {
+            crate::i18n::tr_or("widget.theme_to_light", "In den Hellmodus wechseln")
+        } else {
+            crate::i18n::tr_or("widget.theme_to_dark", "In den Dunkelmodus wechseln")
+        })
         .on_click(move |_| set_theme_mode(if dark { ThemeMode::Light } else { ThemeMode::Dark }))
 }
 
 // ------------------------------------------------------------------ Power-Widgets (Markdown, Split, Select, Accordion, Chart)
+
+/// Überschriften sind schon fett: `**`, `__` und Backticks nur entfernen statt sie wörtlich zu zeigen.
+fn strip_inline_marks(s: &str) -> String {
+    s.replace("**", "").replace("__", "").replace('`', "")
+}
+
+/// `1. Text` / `2) Text` → (Nummer, Text).
+fn ordered_item(line: &str) -> Option<(&str, &str)> {
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 || digits > 3 {
+        return None;
+    }
+    let rest = &line[digits..];
+    let item = rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") "))?;
+    Some((&line[..digits], item))
+}
 
 fn rich_inline(line: &str, size: f32) -> Element {
     let t = theme();
@@ -1119,11 +1139,11 @@ pub fn markdown(src: &str) -> Element {
         if trimmed == "---" || trimmed == "***" {
             root = root.child(separator().my(2.0));
         } else if let Some(h) = trimmed.strip_prefix("### ") {
-            root = root.child(subheading(h).pt(2.0));
+            root = root.child(subheading(strip_inline_marks(h)).pt(2.0));
         } else if let Some(h) = trimmed.strip_prefix("## ") {
-            root = root.child(heading(h).pt(4.0));
+            root = root.child(heading(strip_inline_marks(h)).pt(4.0));
         } else if let Some(h) = trimmed.strip_prefix("# ") {
-            root = root.child(title(h).pt(4.0));
+            root = root.child(title(strip_inline_marks(h)).pt(4.0));
         } else if let Some(q) = trimmed.strip_prefix("> ") {
             root = root.child(
                 row()
@@ -1140,6 +1160,17 @@ pub fn markdown(src: &str) -> Element {
                     .gap(8.0)
                     .items_start()
                     .child(div().pt(7.0).child(div().size(4.5, 4.5).rounded_full().bg(t.muted_foreground)))
+                    .child(rich_inline(item, 13.5).grow(1.0)),
+            );
+        } else if let Some((num, item)) = ordered_item(trimmed) {
+            root = root.child(
+                row()
+                    .w_full()
+                    .gap(8.0)
+                    .items_start()
+                    .child(
+                        text(format!("{num}.")).font_size(13.5).line_height(1.55).tabular().color(t.muted_foreground),
+                    )
                     .child(rich_inline(item, 13.5).grow(1.0)),
             );
         } else {
@@ -1281,3 +1312,17 @@ pub fn accordion(title_text: &str, content: Element) -> Element {
 }
 
 pub use crate::charts::{area_chart, bar_chart, donut_chart, line_chart, ring_gauge, sparkline_curve};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn markdown_helpers() {
+        assert_eq!(strip_inline_marks("Willkommen in **meine-app** mit `code`"), "Willkommen in meine-app mit code");
+        assert_eq!(ordered_item("1. Erstens"), Some(("1", "Erstens")));
+        assert_eq!(ordered_item("12) Zwölf"), Some(("12", "Zwölf")));
+        assert_eq!(ordered_item("2024 war gut"), None);
+        assert_eq!(ordered_item("1.5 Liter"), None);
+    }
+}

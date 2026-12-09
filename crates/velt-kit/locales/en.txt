@@ -1,0 +1,34 @@
+# Built-in texts of the kit components (English). German: locales/de.txt.
+# Apps override single keys with `i18n::add_translations("en", &[("kit.close", "Dismiss")])`.
+kit.close = Close
+kit.remove = Remove
+kit.less = Less
+kit.more = More
+kit.prev_month = Previous month
+kit.next_month = Next month
+kit.back = Back
+kit.next = Next
+kit.search = Search …
+kit.no_results = No results.
+kit.rating = {n} of {max}
+kit.month.1 = January
+kit.month.2 = February
+kit.month.3 = March
+kit.month.4 = April
+kit.month.5 = May
+kit.month.6 = June
+kit.month.7 = July
+kit.month.8 = August
+kit.month.9 = September
+kit.month.10 = October
+kit.month.11 = November
+kit.month.12 = December
+kit.weekday.0 = Mon
+kit.weekday.1 = Tue
+kit.weekday.2 = Wed
+kit.weekday.3 = Thu
+kit.weekday.4 = Fri
+kit.weekday.5 = Sat
+kit.weekday.6 = Sun
+date.long = {month} {day}, {year}
+date.short = {month}/{day}/{year}

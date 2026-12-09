@@ -188,6 +188,7 @@ mod tests {
 
     #[test]
     fn rules() {
+        crate::i18n::set_locale("de");
         let r = [Rule::Required, Rule::MinLen(2), Rule::MaxLen(5)];
         assert!(validate("", &r).unwrap_err().contains("ausfüllen"));
         assert!(validate("   ", &r).is_err());
@@ -208,6 +209,10 @@ mod tests {
         let even: fn(&str) -> Result<(), String> =
             |s| if s.len() % 2 == 0 { Ok(()) } else { Err("gerade Länge".into()) };
         assert_eq!(validate("abc", &[Rule::Custom(even)]).unwrap_err(), "gerade Länge");
+        // Englische Oberfläche: die eingebauten Texte kommen aus dem englischen Katalog.
+        crate::i18n::set_locale("en-US");
+        assert_eq!(validate("", &r).unwrap_err(), "Please fill in this field.");
+        assert_eq!(validate("A", &r).unwrap_err(), "At least 2 characters.");
     }
 
     #[test]

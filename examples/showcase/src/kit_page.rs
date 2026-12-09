@@ -22,6 +22,11 @@ fn demo_card(title_text: &str, description: &str) -> Element {
     card().child(card_header(title_text, description))
 }
 
+/// Stunden ohne unnötige Nachkommastelle: 8 → "8", 7.5 → "7,5" (de) bzw. "7.5" (en).
+fn hours(h: f64) -> String {
+    format_number(h, if h.fract() == 0.0 { 0 } else { 1 })
+}
+
 fn field(label_text: &str, control: Element) -> Element {
     col().gap(6.0).items_start().child(field_label(label_text)).child(control)
 }
@@ -65,61 +70,70 @@ pub fn kit_page() -> Element {
                 .child(toasts_card())
                 .child(menus_card(ctx_at, last_action, show_grid))
                 .child(pickers_card(fw, due))
-                .child(
-                    demo_card("Kalender", "Monatsraster ohne chrono – ←→↑↓ nach Klick, Bild↑/↓ Monat.")
-                        .child(calendar(cal))
-                        .child(caption(match cal.get() {
-                            Some(d) => format!("Gewählt: {}", d.format_long()),
-                            None => "Kein Datum gewählt".into(),
-                        })),
-                )
+                .child(demo_card(&t!("kit.calendar"), &t!("kit.calendar_desc")).child(calendar(cal)).child(caption(
+                    match cal.get() {
+                        Some(d) => t!("kit.selected_date", date = d.format_long()),
+                        None => t!("kit.no_date"),
+                    },
+                )))
                 .child(tree_card(tree_sel))
                 .child(
-                    demo_card("Radio Group", "Einfach-Auswahl als Liste oder als Karten.")
-                        .child(radio_group(&["Standardversand", "Express (1–2 Tage)", "Abholung im Laden"], ship))
+                    demo_card(&t!("kit.radio"), &t!("kit.radio_desc"))
+                        .child(radio_group(
+                            &[&t!("kit.ship_standard"), &t!("kit.ship_express"), &t!("kit.ship_pickup")],
+                            ship,
+                        ))
                         .child(separator())
                         .child(radio_cards(
-                            &[("Monatlich", "9 € pro Monat, jederzeit kündbar."), ("Jährlich", "90 € pro Jahr – zwei Monate geschenkt.")],
+                            &[
+                                (&t!("kit.plan_monthly"), &t!("kit.plan_monthly_desc")),
+                                (&t!("kit.plan_yearly"), &t!("kit.plan_yearly_desc")),
+                            ],
                             plan,
                         )),
                 )
                 .child(
-                    demo_card("Toggle Group", "Einfach- und Mehrfachauswahl, Text oder Icons.")
-                        .child(field("Ausrichtung", toggle_group(&["Links", "Mitte", "Rechts"], align)))
-                        .child(field("Ansicht", toggle_group_icons(&[Icon::List, Icon::LayoutDashboard, Icon::Layers], view)))
-                        .child(field("Format", toggle_group_multi(&["Fett", "Kursiv", "Unterstr."], fmt))),
+                    demo_card(&t!("kit.toggle"), &t!("kit.toggle_desc"))
+                        .child(field(
+                            &t!("kit.alignment"),
+                            toggle_group(&[&t!("kit.left"), &t!("kit.center"), &t!("kit.right")], align),
+                        ))
+                        .child(field(
+                            &t!("kit.view"),
+                            toggle_group_icons(&[Icon::List, Icon::LayoutDashboard, Icon::Layers], view),
+                        ))
+                        .child(field(
+                            &t!("kit.format"),
+                            toggle_group_multi(&[&t!("kit.bold"), &t!("kit.italic"), &t!("kit.underline")], fmt),
+                        )),
                 )
                 .child(
-                    demo_card("Stepper & Rating", "−/+ mit Grenzen und Schrittweite, Sterne mit Vorschau.")
+                    demo_card(&t!("kit.stepper"), &t!("kit.stepper_desc"))
                         .child(
                             row()
                                 .gap(16.0)
-                                .child(field("Gäste", number_input(guests, 1.0, 12.0, 1.0)))
-                                .child(field("Menge (kg)", stepper(qty, 0.0, 5.0, 0.5))),
+                                .child(field(&t!("kit.guests"), number_input(guests, 1.0, 12.0, 1.0)))
+                                .child(field(&t!("kit.quantity"), stepper(qty, 0.0, 5.0, 0.5))),
                         )
                         .child(separator())
-                        .child(
-                            field(
-                                "Deine Bewertung",
-                                row()
-                                    .gap(10.0)
-                                    .items_center()
-                                    .child(rating(stars, 5))
-                                    .child(caption(format!("{} von 5", stars.get()))),
-                            ),
-                        )
-                        .child(
-                            row()
-                                .gap(8.0)
-                                .items_center()
-                                .child(rating_display(4.5, 5))
-                                .child(caption("4,5 · 128 Bewertungen")),
-                        ),
+                        .child(field(
+                            &t!("kit.your_rating"),
+                            row().gap(10.0).items_center().child(rating(stars, 5)).child(caption(t!(
+                                "kit.rating_of",
+                                n = stars.get(),
+                                max = 5
+                            ))),
+                        ))
+                        .child(row().gap(8.0).items_center().child(rating_display(4.5, 5)).child(caption(format!(
+                            "{} · {}",
+                            format_number(4.5, 1),
+                            tr_n("kit.reviews", 128)
+                        )))),
                 )
                 .child(
-                    demo_card("Tags & Chips", "Enter fügt hinzu, × entfernt – Chips rutschen weich nach.")
-                        .child(tag_input(tags, "Tag hinzufügen …"))
-                        .child(caption(format!("{} Tags", tags.with(|v| v.len()))))
+                    demo_card(&t!("kit.tags_title"), &t!("kit.tags_desc"))
+                        .child(tag_input(tags, &t!("kit.add_tag")))
+                        .child(caption(tr_n("kit.tags", tags.with(|v| v.len()) as i64)))
                         .child(separator())
                         .child(
                             row()
@@ -136,20 +150,14 @@ pub fn kit_page() -> Element {
                 .child(overlays_card(sheet_open, left_open, drawer_open))
                 .child(form_card())
                 .child(
-                    empty_state(
-                        Icon::Layers,
-                        "Noch keine Projekte",
-                        "Lege dein erstes Projekt an oder importiere ein bestehendes – alles bleibt lokal auf deinem Rechner.",
-                    )
-                    .col_span(2)
-                    .child(
+                    empty_state(Icon::Layers, &t!("kit.empty_title"), &t!("kit.empty_desc")).col_span(2).child(
                         row()
                             .gap(8.0)
-                            .child(button_outline("Importieren").on_click(|_| {
-                                toast_info("Import folgt in Kürze");
+                            .child(button_outline(&t!("kit.import")).on_click(|_| {
+                                toast_info(t!("kit.import_soon"));
                             }))
-                            .child(button_icon(Icon::Plus, "Neues Projekt").on_click(|_| {
-                                toast_success("Projekt angelegt");
+                            .child(button_icon(Icon::Plus, &t!("kit.new_project")).on_click(|_| {
+                                toast_success(t!("kit.project_created"));
                             })),
                     ),
                 ),
@@ -158,53 +166,59 @@ pub fn kit_page() -> Element {
         .child(sheet(
             sheet_open,
             SheetSide::Right,
-            "Projekt bearbeiten",
-            "Änderungen werden erst mit „Speichern“ übernommen.",
+            &t!("kit.edit_project"),
+            &t!("kit.edit_project_desc"),
             col()
                 .gap(14.0)
                 .child(field("Name", input(name, "Projektname").w_full()))
-                .child(field("Kontakt", input(mail, "name@firma.de").w_full()))
+                .child(field(&t!("kit.contact"), input(mail, "name@firma.de").w_full()))
                 // Portal im Portal: die Liste der Combobox liegt über dem Sheet.
-                .child(field("Framework", combobox(&FRAMEWORKS, fw, "Framework wählen …").test_id("sheet-combobox")))
-                .child(field("Sichtbarkeit", radio_group(&["Privat", "Team", "Öffentlich"], visibility)))
-                .child(checkbox(public, "In der Suche anzeigen")),
-            card_footer()
-                .child(button_outline("Abbrechen").on_click(move |_| sheet_open.set(false)))
-                .child(button_primary("Speichern").on_click(move |_| {
+                .child(field(
+                    "Framework",
+                    combobox(&FRAMEWORKS, fw, &t!("kit.choose_framework")).test_id("sheet-combobox"),
+                ))
+                .child(field(
+                    &t!("kit.visibility"),
+                    radio_group(&[&t!("kit.private"), &t!("kit.team"), &t!("kit.public")], visibility),
+                ))
+                .child(checkbox(public, &t!("kit.show_in_search"))),
+            card_footer().child(button_outline("Abbrechen").on_click(move |_| sheet_open.set(false))).child(
+                button_primary("Speichern").on_click(move |_| {
                     sheet_open.set(false);
-                    toast_success("Projekt gespeichert");
-                })),
+                    toast_success(t!("kit.project_saved"));
+                }),
+            ),
         ))
         .child(sheet_with_size(
             left_open,
             SheetSide::Left,
             320.0,
-            "Filter",
-            "Schränke die Liste ein.",
-            col()
-                .gap(12.0)
-                .child(checkbox(show_grid, "Nur aktive Projekte"))
-                .child(field("Sortierung", toggle_group(&["Name", "Datum", "Größe"], align))),
-            card_footer().child(button_primary("Anwenden").on_click(move |_| left_open.set(false))),
+            &t!("kit.filter"),
+            &t!("kit.filter_desc"),
+            col().gap(12.0).child(checkbox(show_grid, &t!("kit.only_active"))).child(field(
+                &t!("kit.sort_by"),
+                toggle_group(&[&t!("common.name"), &t!("kit.date"), &t!("kit.size")], align),
+            )),
+            card_footer().child(button_primary(&t!("kit.apply")).on_click(move |_| left_open.set(false))),
         ))
         .child(drawer(
             drawer_open,
-            "Tagesziel",
-            "Wie viele Stunden möchtest du heute konzentriert arbeiten?",
+            &t!("kit.daily_goal"),
+            &t!("kit.daily_goal_desc"),
             col()
                 .w_full()
                 .gap(10.0)
                 .items_center()
-                .child(text(format!("{} h", goal.get())).font_size(40.0).bold().tabular().tracking(-0.03))
+                .child(text(format!("{} h", hours(goal.get()))).font_size(40.0).bold().tabular().tracking(-0.03))
                 .child(number_input(goal, 1.0, 12.0, 0.5))
-                .child(caption("Empfohlen: 6–8 h mit Pausen")),
+                .child(caption(t!("kit.recommended"))),
             row()
                 .w_full()
                 .gap(8.0)
                 .child(button_outline("Abbrechen").grow(1.0).on_click(move |_| drawer_open.set(false)))
-                .child(button_primary("Ziel setzen").grow(1.0).on_click(move |_| {
+                .child(button_primary(&t!("kit.set_goal")).grow(1.0).on_click(move |_| {
                     drawer_open.set(false);
-                    toast_success(format!("Tagesziel: {} h", goal.get()));
+                    toast_success(t!("kit.goal_set", hours = hours(goal.get())));
                 })),
         ))
         .map(|c| c.color(t.foreground))
@@ -224,13 +238,11 @@ fn form_card() -> Element {
             "en",
             "form.title = Form & i18n\nform.desc = Checked while typing, all errors on submit.\n\
              form.name = Name\nform.mail = Email\nform.age = Age\nform.send = Submit\n\
-             form.sent = Thanks, {name}!\nform.invalid = Please check the highlighted fields.\n\
-             validate.required = Required.\nvalidate.min_len = At least {n} characters.\n\
-             validate.email = Please enter a valid email address.\nvalidate.number = Please enter a number.\n\
-             validate.range = Please enter a number from {min} to {max}.",
+                          form.sent = Thanks, {name}!\nform.invalid = Please check the highlighted fields.",
         );
     });
-    let lang = use_state(|| 0usize);
+    // Der Umschalter startet in der Sprache, die die App gerade zeigt (System, `--locale`, `App::locale`).
+    let lang = use_state(|| if i18n::language() == "de" { 0usize } else { 1 });
     set_locale(if lang.get() == 0 { "de" } else { "en" });
     let name = use_state(String::new);
     let mail = use_state(String::new);
@@ -256,42 +268,46 @@ fn form_card() -> Element {
 }
 
 fn toasts_card() -> Element {
-    demo_card("Toasts", "Sonner-Stapel unten rechts – Hover pausiert und fächert auf.").child(
+    demo_card(&t!("kit.toasts"), &t!("kit.toasts_desc")).child(
         row()
             .wrap()
             .gap(8.0)
             .row_gap(8.0)
-            .child(button_outline("Standard").test_id("kit-toast").on_click(|_| {
-                toast("Termin wurde angelegt");
+            .child(button_outline(&t!("kit.toast_standard")).test_id("kit-toast").on_click(|_| {
+                toast(t!("kit.toast_created"));
             }))
-            .child(button_outline("Erfolg").test_id("kit-toast-success").on_click(|_| {
-                Toast::success("Änderungen gespeichert").description("Alle 12 Dateien sind synchronisiert.").show();
+            .child(button_outline(&t!("kit.toast_success")).test_id("kit-toast-success").on_click(|_| {
+                Toast::success(t!("kit.toast_saved")).description(t!("kit.toast_saved_desc")).show();
             }))
-            .child(button_outline("Fehler").test_id("kit-toast-error").on_click(|_| {
-                Toast::error("Upload fehlgeschlagen")
-                    .description("Die Verbindung wurde unterbrochen.")
-                    .action("Erneut", || {
-                        toast_info("Neuer Versuch …");
+            .child(button_outline(&t!("kit.toast_error")).test_id("kit-toast-error").on_click(|_| {
+                Toast::error(t!("kit.toast_upload_failed"))
+                    .description(t!("kit.toast_connection_lost"))
+                    .action(t!("kit.toast_retry"), || {
+                        toast_info(t!("kit.toast_retrying"));
                     })
                     .show();
             }))
-            .child(button_outline("Info").on_click(|_| {
-                toast_info("Version 0.2 ist verfügbar");
+            .child(button_outline(&t!("kit.toast_info")).on_click(|_| {
+                toast_info(t!("kit.toast_new_version"));
             }))
-            .child(button_outline("Warnung").on_click(|_| {
-                toast_warning("Speicher fast voll");
+            .child(button_outline(&t!("kit.toast_warning")).on_click(|_| {
+                toast_warning(t!("kit.toast_storage"));
             }))
-            .child(button_secondary("Laden …").test_id("kit-toast-loading").on_click(|_| {
-                let id = toast_loading("Exportiere Bericht …");
+            .child(button_secondary(&t!("kit.toast_loading")).test_id("kit-toast-loading").on_click(|_| {
+                let id = toast_loading(t!("kit.toast_exporting"));
                 set_timeout(Duration::from_millis(1800), move || {
-                    update_toast(id, Toast::success("Export fertig").description("bericht-q4.pdf · 2,4 MB"));
+                    update_toast(
+                        id,
+                        Toast::success(t!("kit.toast_export_done"))
+                            .description(format!("bericht-q4.pdf · {} MB", format_number(2.4, 1))),
+                    );
                 });
             }))
-            .child(button_primary("Mit Aktion").test_id("kit-toast-action").on_click(|_| {
-                Toast::new("Datei gelöscht")
-                    .description("bericht-q4.pdf liegt jetzt im Papierkorb.")
-                    .action("Rückgängig", || {
-                        toast_success("Wiederhergestellt");
+            .child(button_primary(&t!("kit.toast_with_action")).test_id("kit-toast-action").on_click(|_| {
+                Toast::new(t!("kit.toast_file_deleted"))
+                    .description(t!("kit.toast_in_trash"))
+                    .action(t!("kit.toast_undo"), || {
+                        toast_success(t!("kit.toast_restored"));
                     })
                     .show();
             })),
@@ -299,25 +315,29 @@ fn toasts_card() -> Element {
 }
 
 fn menu_items(last: Signal<String>, show_grid: Signal<bool>) -> Vec<MenuEntry> {
-    let pick = move |name: &'static str| {
+    let pick = move |key: &'static str| {
         move || {
-            last.set(name.to_string());
-            toast(format!("„{name}“ ausgeführt"));
+            last.set(tr(key));
+            toast(t!("kit.menu_ran", name = tr(key)));
         }
     };
     vec![
-        MenuEntry::label("Bearbeiten"),
-        MenuEntry::item("Rückgängig").glyph(Glyph::Undo).shortcut("⌘Z").on_select(pick("Rückgängig")),
-        MenuEntry::item("Kopieren").icon(Icon::Copy).shortcut("⌘C").on_select(pick("Kopieren")),
-        MenuEntry::item("Einfügen").icon(Icon::Layers).shortcut("⌘V").disabled(true),
+        MenuEntry::label(t!("kit.menu_edit")),
+        MenuEntry::item(t!("kit.toast_undo")).glyph(Glyph::Undo).shortcut("⌘Z").on_select(pick("kit.toast_undo")),
+        MenuEntry::item(t!("kit.menu_copy")).icon(Icon::Copy).shortcut("⌘C").on_select(pick("kit.menu_copy")),
+        MenuEntry::item(t!("kit.menu_paste")).icon(Icon::Layers).shortcut("⌘V").disabled(true),
         MenuEntry::separator(),
-        MenuEntry::item("Raster anzeigen")
+        MenuEntry::item(t!("kit.menu_grid"))
             .checked(show_grid.get())
             .shortcut("⌘'")
             .on_select(move || show_grid.toggle()),
-        MenuEntry::item("Im Browser öffnen").icon(Icon::ExternalLink).on_select(pick("Im Browser öffnen")),
+        MenuEntry::item(t!("kit.menu_open_browser")).icon(Icon::ExternalLink).on_select(pick("kit.menu_open_browser")),
         MenuEntry::separator(),
-        MenuEntry::item("Löschen").glyph(Glyph::Trash).shortcut("⌫").destructive().on_select(pick("Löschen")),
+        MenuEntry::item(t!("kit.menu_delete"))
+            .glyph(Glyph::Trash)
+            .shortcut("⌫")
+            .destructive()
+            .on_select(pick("kit.menu_delete")),
     ]
 }
 
@@ -335,31 +355,31 @@ fn menus_card(ctx_at: Signal<Option<Point>>, last: Signal<String>, show_grid: Si
             col()
                 .items_center()
                 .gap(3.0)
-                .child(text("Rechtsklick hier").font_size(13.0).medium().color(t.foreground))
-                .child(caption("Kontextmenü an der Mausposition")),
+                .child(text(t!("kit.right_click")).font_size(13.0).medium().color(t.foreground))
+                .child(caption(t!("kit.right_click_desc"))),
         );
-    demo_card("Kontext- & Dropdown-Menü", "Icons, Kürzel, Häkchen, deaktiviert & destruktiv – voll per Tastatur.")
+    demo_card(&t!("kit.menus"), &t!("kit.menus_desc"))
         .child(context_menu_at(ctx_at, area, menu_items(last, show_grid)))
         .child(
             row()
                 .gap(10.0)
                 .items_center()
                 .child(dropdown_menu(
-                    button_outline_icon(Icon::MoreHorizontal, "Optionen").test_id("kit-dropdown"),
+                    button_outline_icon(Icon::MoreHorizontal, &t!("kit.options")).test_id("kit-dropdown"),
                     menu_items(last, show_grid),
                 ))
-                .child(caption(format!("Zuletzt: {}", last.get()))),
+                .child(caption(t!("kit.last_action", action = last.get()))),
         )
 }
 
 fn pickers_card(fw: Signal<Option<usize>>, due: Signal<Option<Date>>) -> Element {
-    demo_card("Combobox & Date Picker", "Tippen filtert sofort, ↑↓ + Enter wählen, Esc schließt.")
-        .child(field("Framework", combobox(&FRAMEWORKS, fw, "Framework wählen …").test_id("kit-combobox")))
-        .child(field("Liefertermin", date_picker(due, "Datum wählen …").test_id("kit-datepicker")))
+    demo_card(&t!("kit.pickers"), &t!("kit.pickers_desc"))
+        .child(field("Framework", combobox(&FRAMEWORKS, fw, &t!("kit.choose_framework")).test_id("kit-combobox")))
+        .child(field(&t!("kit.due_date"), date_picker(due, &t!("kit.choose_date")).test_id("kit-datepicker")))
         .child(caption(match (fw.get(), due.get()) {
-            (Some(f), Some(d)) => format!("{} · fällig am {}", FRAMEWORKS[f], d.format_short()),
-            (Some(f), None) => format!("{} · noch kein Termin", FRAMEWORKS[f]),
-            (None, _) => "Noch nichts gewählt".into(),
+            (Some(f), Some(d)) => t!("kit.due_on", framework = FRAMEWORKS[f], date = d.format_short()),
+            (Some(f), None) => t!("kit.no_due", framework = FRAMEWORKS[f]),
+            (None, _) => t!("kit.nothing_selected"),
         }))
 }
 
@@ -393,47 +413,52 @@ fn tree_card(sel: Signal<Option<String>>) -> Element {
                 .child(TreeNode::new("showcase", "showcase").child(TreeNode::new("main", "main.rs"))),
         )
         .child(TreeNode::new("cargo", "Cargo.toml").icon(Icon::Settings))];
-    demo_card("Tree View", "Auf-/Zuklappen, Einrückungslinien, Auswahl – ←→↑↓ nach Klick.")
+    demo_card(&t!("kit.tree"), &t!("kit.tree_desc"))
         .child(tree_view(&nodes, sel))
-        .child(caption(format!("Ausgewählt: {}", sel.get().unwrap_or_else(|| "–".into()))))
+        .child(caption(t!("kit.selected", node = sel.get().unwrap_or_else(|| "–".into()))))
 }
 
 fn nav_card(step: Signal<usize>, page: Signal<usize>) -> Element {
     let cur = step.get();
     let wizard = [
-        ("Konto", "E-Mail & Passwort"),
-        ("Profil", "Name & Avatar"),
-        ("Team", "Mitglieder einladen"),
-        ("Fertig", "Alles bereit"),
+        (t!("kit.step_account"), t!("kit.step_account_desc")),
+        (t!("kit.step_profile"), t!("kit.step_profile_desc")),
+        (t!("kit.step_team"), t!("kit.step_team_desc")),
+        (t!("kit.step_done"), t!("kit.step_done_desc")),
     ];
+    let steps: Vec<(&str, &str)> = wizard.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
     let last = wizard.len();
-    demo_card("Navigation", "Breadcrumb mit Kürzung, Wizard-Schritte und Pagination mit Lücken.")
-        .child(breadcrumb(&["Start", "Projekte", "Velt", "Komponenten", "Kit"], |i| {
-            toast(format!("Navigiere zu Ebene {}", i + 1));
-        }))
+    demo_card(&t!("kit.navigation"), &t!("kit.navigation_desc"))
+        .child(breadcrumb(
+            &[&t!("kit.home"), &t!("kit.projects"), "Velt", &t!("kit.components"), &t!("nav.kit")],
+            |i| {
+                toast(t!("kit.nav_level", level = i + 1));
+            },
+        ))
         .child(separator())
-        .child(steps_detailed(&wizard, cur))
+        .child(steps_detailed(&steps, cur))
         .child(
             row()
                 .gap(8.0)
                 .items_center()
                 .child(caption(if cur >= last {
-                    "Alle Schritte erledigt 🎉".to_string()
+                    t!("kit.steps_done")
                 } else {
-                    format!("Schritt {} von {}", cur + 1, last)
+                    t!("kit.step_of", n = cur + 1, total = last)
                 }))
                 .child(spacer())
                 .child(
-                    button_outline("Zurück")
+                    button_outline(&t!("kit.back"))
                         .disabled(cur == 0)
                         .on_click(move |_| step.update(|s| *s = s.saturating_sub(1))),
                 )
-                .child(
-                    button_primary(if cur + 1 >= last { "Abschließen" } else { "Weiter" })
+                .child({
+                    let label = if cur + 1 >= last { t!("kit.finish") } else { t!("kit.next") };
+                    button_primary(&label)
                         .disabled(cur >= last)
                         .test_id("kit-step-next")
-                        .on_click(move |_| step.update(|s| *s = (*s + 1).min(last))),
-                ),
+                        .on_click(move |_| step.update(|s| *s = (*s + 1).min(last)))
+                }),
         )
         .child(separator())
         .child(
@@ -441,7 +466,7 @@ fn nav_card(step: Signal<usize>, page: Signal<usize>) -> Element {
                 .w_full()
                 .items_center()
                 .justify_between()
-                .child(caption(format!("Seite {} von 12", page.get())))
+                .child(caption(t!("kit.page_of", page = page.get(), total = 12)))
                 .child(pagination(page, 12)),
         )
 }
@@ -453,12 +478,7 @@ fn overlays_card(sheet_open: Signal<bool>, left_open: Signal<bool>, drawer_open:
             .gap(4.0)
             .grow(1.0)
             .child(text("@velt").font_size(13.5).semibold())
-            .child(
-                text("GPU-native UI für Rust – kein WebView, 120 Hz, 0 % CPU im Leerlauf.")
-                    .font_size(12.5)
-                    .line_height(1.45)
-                    .color(t.muted_foreground),
-            )
+            .child(text(t!("kit.profile_bio")).font_size(12.5).line_height(1.45).color(t.muted_foreground))
             .child(
                 row()
                     .gap(6.0)
@@ -476,7 +496,7 @@ fn overlays_card(sheet_open: Signal<bool>, left_open: Signal<bool>, drawer_open:
         .cursor(Cursor::Pointer)
         .test_id("kit-hovercard")
         .child(text("@velt").font_size(13.0).semibold());
-    demo_card("Sheet, Drawer & Hover Card", "Modale Panels mit Ein- und Ausfahr-Feder, Esc schließt.")
+    demo_card(&t!("kit.overlays"), &t!("kit.overlays_desc"))
         .child(
             row()
                 .wrap()
@@ -491,13 +511,9 @@ fn overlays_card(sheet_open: Signal<bool>, left_open: Signal<bool>, drawer_open:
             row()
                 .gap(5.0)
                 .items_center()
-                .child(text("Gebaut mit").font_size(13.0).color(t.muted_foreground))
+                .child(text(t!("kit.built_with")).font_size(13.0).color(t.muted_foreground))
                 .child(hover_card(link, profile))
-                .child(text("– Maus drüber halten.").font_size(13.0).color(t.muted_foreground)),
+                .child(text(t!("kit.hover_hint")).font_size(13.0).color(t.muted_foreground)),
         )
-        .child(alert(
-            Icon::Info,
-            "Hinweis",
-            "Overlays sind Portale: sie liegen über allem und kennen kein Eltern-Clipping.",
-        ))
+        .child(alert(Icon::Info, &t!("kit.note"), &t!("kit.note_desc")))
 }

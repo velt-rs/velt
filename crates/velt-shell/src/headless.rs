@@ -91,6 +91,15 @@ impl Options {
                 .filter(|v| v.is_finite() && *v > 0.0 && *v <= 8.0)
                 .ok_or_else(|| format!("`--scale {s}` ungültig – erwartet eine Zahl wie 1 oder 2"))?,
         };
+        // GPU-Texturen sind auf 8192 px je Kante begrenzt – lieber klar melden als in wgpu abstürzen.
+        let (pw, ph) = (size.0 * scale, size.1 * scale);
+        if pw > 8192.0 || ph > 8192.0 {
+            return Err(format!(
+                "`--size {}x{}` mit `--scale {scale}` ergibt {pw:.0}×{ph:.0} Pixel – höchstens 8192 je Kante \
+                 (kleinere Größe oder `--scale 1`)",
+                size.0, size.1
+            ));
+        }
         let default_frames = if path.is_some() { 90 } else { 4 };
         let frames = match get("--frames") {
             None => default_frames,
@@ -881,6 +890,10 @@ mod tests {
         assert!(Options::parse(&a(&["--script"])).is_err());
         assert!(Options::parse(&a(&["--screenshot", "x.png", "--size", "breit"])).is_err());
         assert!(Options::parse(&a(&["--screenshot", "x.png", "--frames", "-3"])).is_err());
+        assert!(Options::parse(&a(&["--screenshot", "x.png", "--size", "5000x900"])).is_err());
+        assert!(
+            Options::parse(&a(&["--screenshot", "x.png", "--size", "5000x900", "--scale", "1"])).unwrap().is_some()
+        );
         let o = Options::parse(&a(&["--screenshot", "x.png", "--size", "900x600", "--scale", "1"])).unwrap().unwrap();
         assert_eq!((o.size, o.scale, o.frames), ((900.0, 600.0), 1.0, 90));
         let missing = Options::parse(&a(&["--script", "@/gibt/es/nicht.txt"]));

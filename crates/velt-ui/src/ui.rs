@@ -229,7 +229,7 @@ fn error_banner(msgs: &[String], t: Theme) -> Element {
                 .items_center()
                 .child(crate::icons::icon(crate::icons::Icon::Info).icon_size(14.0).color(t.destructive))
                 .child(
-                    text("Fehler abgefangen – die App läuft weiter")
+                    text(crate::i18n::tr_or("error.caught", "Fehler abgefangen – die App läuft weiter"))
                         .font_size(12.5)
                         .semibold()
                         .color(t.popover_foreground),
@@ -2354,6 +2354,7 @@ mod tests {
         use crate::a11y::{A11yAction, Role};
         use crate::widgets::{checkbox, icon_button_vec, title};
         let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::i18n::set_locale("de");
         let mut ui = Ui::new(TextSystem::new_fast());
         ui.fixed_dt = Some(1.0 / 20.0);
         ui.set_viewport(Size::new(900.0, 700.0), 2.0);

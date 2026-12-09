@@ -25,7 +25,7 @@
 //! → der Schlüssel selbst (fehlende Texte fallen so sofort auf). Ein Sprachwechsel baut die
 //! View neu; `memo`-Teilbäume mit Text sollten [`locale_rev`] in ihren Schlüssel nehmen.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use velt_core::FxHashMap;
 
@@ -138,9 +138,7 @@ pub fn add_translations(locale: &str, pairs: &[(&str, &str)]) {
     crate::ui::request_rebuild();
 }
 
-/// Katalog im Format `schlüssel = Text` laden. Rückgabe: Anzahl Einträge.
-/// Fehler nennen die Zeile (z. B. fehlendes `=`), damit Übersetzer sie finden.
-pub fn load_translations(locale: &str, src: &str) -> Result<usize, String> {
+fn parse_catalog(locale: &str, src: &str) -> Result<Vec<(String, String)>, String> {
     let mut pairs = Vec::new();
     for (i, raw) in src.lines().enumerate() {
         let line = raw.trim();
@@ -156,16 +154,70 @@ pub fn load_translations(locale: &str, src: &str) -> Result<usize, String> {
         }
         pairs.push((k.to_string(), v.trim().replace("\\n", "\n")));
     }
+    Ok(pairs)
+}
+
+/// Katalog im Format `schlüssel = Text` laden. Rückgabe: Anzahl Einträge.
+/// Fehler nennen die Zeile (z. B. fehlendes `=`), damit Übersetzer sie finden.
+pub fn load_translations(locale: &str, src: &str) -> Result<usize, String> {
+    let pairs = parse_catalog(locale, src)?;
     let n = pairs.len();
     let refs: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     add_translations(locale, &refs);
     Ok(n)
 }
 
+/// Wie [`load_translations`], aber vorhandene Texte bleiben stehen. Für Pakete mit eingebauten
+/// Katalogen (z. B. `velt-kit`): die App lädt ihre Kataloge beim Start und übersteuert damit
+/// einzelne Schlüssel, auch wenn das Paket seine Texte erst beim ersten Gebrauch nachlädt.
+pub fn load_default_translations(locale: &str, src: &str) -> Result<usize, String> {
+    let pairs = parse_catalog(locale, src)?;
+    let n = pairs.len();
+    let tag = normalize_locale(locale);
+    I18N.with(|c| {
+        let mut c = c.borrow_mut();
+        let table = c.tables.entry(tag).or_default();
+        for (k, v) in pairs {
+            table.entry(k).or_insert(v);
+        }
+        c.rev += 1;
+    });
+    crate::ui::request_rebuild();
+    Ok(n)
+}
+
 /// Sprache der eingebauten Widget-Texte (Validierung, „Schließen“ …).
 const BUILTIN_LANG: &str = "de";
 
+/// Englische Texte der eingebauten Widgets. Die deutschen stehen als Standardtext in [`tr_or`];
+/// ohne sie zeigte eine englische Oberfläche deutsche Validierungsmeldungen.
+const BUILTIN_EN: &str = include_str!("../locales/en.txt");
+
+thread_local! {
+    static BUILTIN_LOADED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Eingebaute Texte einmalig in die Tabellen legen. Kataloge der App haben Vorrang: ein Schlüssel,
+/// den die App schon selbst übersetzt hat, wird nicht überschrieben.
+fn ensure_builtin() {
+    BUILTIN_LOADED.with(|loaded| {
+        if loaded.replace(true) {
+            return;
+        }
+        if let Ok(pairs) = parse_catalog("en", BUILTIN_EN) {
+            I18N.with(|c| {
+                let mut c = c.borrow_mut();
+                let table = c.tables.entry("en".to_string()).or_default();
+                for (k, v) in pairs {
+                    table.entry(k).or_insert(v);
+                }
+            });
+        }
+    });
+}
+
 fn lookup_in(key: &str, with_fallback: bool) -> Option<String> {
+    ensure_builtin();
     I18N.with(|c| {
         let c = c.borrow();
         let lang = c.locale.split('-').next().unwrap_or("");
@@ -281,12 +333,28 @@ mod tests {
     use super::*;
 
     fn reset() {
+        BUILTIN_LOADED.with(|l| l.set(false));
         I18N.with(|c| {
             let mut c = c.borrow_mut();
             c.tables.clear();
             c.locale = "en".into();
             c.fallback = "en".into();
         });
+    }
+
+    #[test]
+    fn builtin_english_texts_and_app_overrides() {
+        reset();
+        set_locale("en-US");
+        assert_eq!(tr_or("validate.required", "Bitte ausfüllen."), "Please fill in this field.");
+        assert_eq!(tr_or("widget.close", "Schließen"), "Close");
+        set_locale("de-DE");
+        assert_eq!(tr_or("validate.required", "Bitte ausfüllen."), "Bitte ausfüllen.");
+        // Die App überschreibt einen eingebauten Text, auch wenn der Katalog vor dem ersten Aufruf steht.
+        reset();
+        add_translations("en", &[("widget.close", "Dismiss")]);
+        set_locale("en");
+        assert_eq!(tr_or("widget.close", "Schließen"), "Dismiss");
     }
 
     #[test]

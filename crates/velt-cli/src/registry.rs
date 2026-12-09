@@ -1270,18 +1270,7 @@ fn main() {{
         col()
             .full()
             .bg(t.background)
-            .child(
-                row()
-                    .h(52.0)
-                    .w_full()
-                    .pl(window_metrics().controls_clearance_left().max(18.0))
-                    .pr(16.0)
-                    .items_center()
-                    .justify_between()
-                    .drag_window()
-                    .child(heading("{name}"))
-                    .child(theme_switcher()),
-            )
+            .child(header())
             .child(separator())
             .child(
                 scroll().grow(1.0).w_full().child(
@@ -1291,27 +1280,13 @@ fn main() {{
                         .mx_auto()
                         .p(24.0)
                         .gap(16.0)
+                        .child(stats())
                         .child(
                             grid(3)
                                 .w_full()
                                 .gap(12.0)
-                                .child(stat_card("FPS", "120", "Metal ProMotion", Icon::Zap))
-                                .child(stat_card("Frame-Zeit", "0,48 ms", "0 µs Idle", Icon::Layers))
-                                .child(stat_card("RAM", "85 MB", "Natives Binary", Icon::CheckCircle)),
-                        )
-                        .child(
-                            card()
-                                .child(card_header("Performance-Verlauf", "Glatte monotone GPU-Spline-Kurve"))
-                                .child(area_chart(
-                                    &[("Durchsatz", &[34.0, 48.0, 44.0, 62.0, 74.0, 71.0, 88.0, 96.0])],
-                                    &["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8"],
-                                    170.0,
-                                )),
-                        )
-                        .child(
-                            card()
-                                .child(card_header("Verteilung", "GPU Donut-Chart"))
-                                .child(donut_chart(&[("UI", 42.0), ("Render", 28.0), ("Text", 30.0)], 118.0, "Gesamt", "100%")),
+                                .child(revenue().col_span(2))
+                                .child(channels()),
                         ),
                 ),
             )
@@ -1320,16 +1295,95 @@ fn main() {{
     .size(1060.0, 720.0)
     .run();
 }}
+
+fn header() -> Element {{
+    row()
+        .h(52.0)
+        .w_full()
+        .pl(window_metrics().controls_clearance_left().max(18.0))
+        .pr(16.0)
+        .items_center()
+        .justify_between()
+        .drag_window()
+        .child(heading("{name}"))
+        .child(theme_switcher())
+}}
+
+// Beispieldaten – ersetze sie durch deine eigenen.
+
+fn stats() -> Element {{
+    grid(3)
+        .w_full()
+        .gap(12.0)
+        .child(stat_card(
+            "Umsatz",
+            "12.480 €",
+            "+8,2 % zum Vormonat",
+            Icon::ArrowUpRight,
+        ))
+        .child(stat_card(
+            "Bestellungen",
+            "342",
+            "+3,9 % zum Vormonat",
+            Icon::List,
+        ))
+        .child(stat_card(
+            "Aktive Nutzer",
+            "1.204",
+            "+57 seit gestern",
+            Icon::Zap,
+        ))
+}}
+
+fn revenue() -> Element {{
+    let weeks = [
+        "KW 1", "KW 2", "KW 3", "KW 4", "KW 5", "KW 6", "KW 7", "KW 8",
+    ];
+    let sales = [8.1, 9.4, 9.0, 10.6, 11.2, 10.9, 11.8, 12.5];
+    card()
+        .child(card_header("Umsatz", "Letzte 8 Wochen, in Tsd. €"))
+        .child(area_chart(&[("Umsatz", &sales)], &weeks, 170.0))
+}}
+
+fn channels() -> Element {{
+    let data = [("Shop", 168.0), ("Marktplatz", 102.0), ("Laden", 72.0)];
+    card()
+        .child(card_header("Kanäle", "Woher die Bestellungen kommen"))
+        .child(donut_chart(&data, 104.0, "gesamt", "342"))
+}}
 "#
         ),
         "ai-chat" => format!(
             r##"use velt::prelude::*;
 
+/// Hier dein Modell anbinden – z. B. `velt add ai-chat` (Cloud-Anbindung, API-Key im Schlüsselbund)
+/// oder selbst über `velt::cloud`. Bis dahin antwortet die App mit einem Echo.
+fn reply(prompt: &str) -> String {{
+    format!(
+        "**Echo:** {{prompt}}\n\nNoch ist kein Modell angebunden – siehe `fn reply` in `src/main.rs`."
+    )
+}}
+
 fn main() {{
     let prompt = Signal::new(String::new());
-    let messages = Signal::new(vec![
-        (false, "# Willkommen in **{name}**\nBereit für Prompts, `Markdown`-Code und Cloud-Calls.".to_string()),
-    ]);
+    let messages = Signal::new(vec![(
+        false,
+        "# Willkommen in **{name}**\nSchreib unten eine Nachricht und drück Enter. Antworten werden als \
+         Markdown gezeigt – mit `Code`, **Fettdruck** und Listen."
+            .to_string(),
+    )]);
+    // Signals sind Copy – die Closure damit auch: einmal schreiben, für Enter und Button nutzen.
+    let send = move || {{
+        let q = prompt.get().trim().to_string();
+        if q.is_empty() {{
+            return;
+        }}
+        prompt.set(String::new());
+        messages.update(|m| {{
+            m.push((true, q.clone()));
+            m.push((false, reply(&q)));
+        }});
+    }};
 
     App::new(move |_cx| {{
         let t = theme();
@@ -1360,7 +1414,13 @@ fn main() {{
                         .children(messages.get().into_iter().map(|(user, md)| {{
                             if user {{
                                 row().w_full().justify_end().child(
-                                    div().max_w(520.0).px(14.0).py(10.0).bg(t.secondary).squircle(t.radius_xl()).child(body(md)),
+                                    div()
+                                        .max_w(520.0)
+                                        .px(14.0)
+                                        .py(10.0)
+                                        .bg(t.secondary)
+                                        .squircle(t.radius_xl())
+                                        .child(body(md)),
                                 )
                             }} else {{
                                 markdown(&md)
@@ -1375,16 +1435,17 @@ fn main() {{
                     .mx_auto()
                     .p(16.0)
                     .gap(8.0)
-                    .child(input(prompt, "Nachricht an KI senden …").grow(1.0).test_id("chat-input"))
-                    .child(button_primary("Senden").test_id("send-btn").on_click(move |_| {{
-                        let q = prompt.get().trim().to_string();
-                        if q.is_empty() {{ return; }}
-                        prompt.set(String::new());
-                        messages.update(|m| {{
-                            m.push((true, q.clone()));
-                            m.push((false, format!("Antwort auf `{{q}}` – direkt über `cloud::spawn_bg` bereit.")));
-                        }});
-                    }})),
+                    .child(
+                        input(prompt, "Nachricht schreiben …")
+                            .grow(1.0)
+                            .test_id("chat-input")
+                            .on_submit(move |_| send()),
+                    )
+                    .child(
+                        button_primary("Senden")
+                            .test_id("send-btn")
+                            .on_click(move |_| send()),
+                    ),
             )
     }})
     .title("{name}")
@@ -1409,14 +1470,35 @@ fn main() {{
                     .child(
                         card()
                             .w(380.0)
-                            .child(row().justify_between().items_center().child(heading("{name}")).child(theme_switcher_width(58.0)))
-                            .child(caption("Gebaut mit Velt – GPU-native, 120 FPS & shadcn/ui."))
-                            .child(text(format!("Klicks: {{}}", count.get())).font_size(32.0).bold().tabular())
+                            .child(
+                                row()
+                                    .justify_between()
+                                    .items_center()
+                                    .child(heading("{name}"))
+                                    .child(theme_switcher()),
+                            )
+                            .child(caption(
+                                "Gebaut mit Velt – GPU-native, 120 FPS & shadcn/ui.",
+                            ))
+                            .child(
+                                text(format!("Klicks: {{}}", count.get()))
+                                    .font_size(32.0)
+                                    .bold()
+                                    .tabular(),
+                            )
                             .child(
                                 row()
                                     .gap(8.0)
-                                    .child(button_outline("Reset").test_id("reset-btn").on_click(move |_| count.set(0)))
-                                    .child(button_primary("+1").test_id("inc-btn").on_click(move |_| count.update(|n| *n += 1))),
+                                    .child(
+                                        button_outline("Reset")
+                                            .test_id("reset-btn")
+                                            .on_click(move |_| count.set(0)),
+                                    )
+                                    .child(
+                                        button_primary("+1")
+                                            .test_id("inc-btn")
+                                            .on_click(move |_| count.update(|n| *n += 1)),
+                                    ),
                             ),
                     ),
             )

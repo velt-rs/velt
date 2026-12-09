@@ -4,7 +4,7 @@
 use std::rc::Rc;
 use velt_core::{Color, Signal, Spring};
 
-use super::date::{Date, month_name, weekday_short};
+use super::date::{Date, month_label, weekday_label};
 use super::glyphs::{Glyph, glyph};
 use super::{Action, POP_IN, claim_keys, dismiss_layer, focus_ring, ghost_square, modal_anchored, owns_keys, surface};
 use velt_ui::Placement;
@@ -132,10 +132,16 @@ pub fn combobox(options: &[&str], selected: Signal<Option<usize>>, placeholder: 
                 .items_center()
                 .child_if(!q.is_empty(), || text(q.clone()).font_size(13.0).nowrap())
                 .child(caret)
-                .child_if(q.is_empty(), || text("Suchen …").font_size(13.0).color(t.muted_foreground).nowrap().ml(1.0)),
+                .child_if(q.is_empty(), || {
+                    text(crate::tr("kit.search")).font_size(13.0).color(t.muted_foreground).nowrap().ml(1.0)
+                }),
         );
     let list = if matches.is_empty() {
-        row().h(72.0).w_full().center().child(text("Keine Ergebnisse.").font_size(13.0).color(t.muted_foreground))
+        row()
+            .h(72.0)
+            .w_full()
+            .center()
+            .child(text(crate::tr("kit.no_results")).font_size(13.0).color(t.muted_foreground))
     } else {
         let rows: Vec<Element> = matches
             .iter()
@@ -255,21 +261,25 @@ fn calendar_body(
     let header = row()
         .items_center()
         .justify_between()
-        .child(ghost_square(28.0, icon(Icon::ChevronLeft).icon_size(15.0), t).tooltip("Vorheriger Monat").on_click(
-            move |_| {
-                claim_keys(owner);
-                view.update(|d| *d = d.add_months(-1));
-            },
-        ))
-        .child(text(format!("{} {}", month_name(v.month), v.year)).font_size(13.5).medium().nowrap())
-        .child(ghost_square(28.0, icon(Icon::ChevronRight).icon_size(15.0), t).tooltip("Nächster Monat").on_click(
-            move |_| {
-                claim_keys(owner);
-                view.update(|d| *d = d.add_months(1));
-            },
-        ));
+        .child(
+            ghost_square(28.0, icon(Icon::ChevronLeft).icon_size(15.0), t)
+                .tooltip(crate::tr("kit.prev_month"))
+                .on_click(move |_| {
+                    claim_keys(owner);
+                    view.update(|d| *d = d.add_months(-1));
+                }),
+        )
+        .child(text(format!("{} {}", month_label(v.month), v.year)).font_size(13.5).medium().nowrap())
+        .child(
+            ghost_square(28.0, icon(Icon::ChevronRight).icon_size(15.0), t)
+                .tooltip(crate::tr("kit.next_month"))
+                .on_click(move |_| {
+                    claim_keys(owner);
+                    view.update(|d| *d = d.add_months(1));
+                }),
+        );
     let weekdays = row().gap(CELL_GAP).children((0..7).map(|w| {
-        stack().w(CELL).h(24.0).center().child(text(weekday_short(w)).font_size(11.5).color(t.muted_foreground))
+        stack().w(CELL).h(24.0).center().child(text(weekday_label(w)).font_size(11.5).color(t.muted_foreground))
     }));
     let grid = Date::month_grid(v.year, v.month);
     let weeks = col().gap(CELL_GAP).children(grid.chunks(7).map(|week| {

@@ -419,7 +419,7 @@ fn toast_card(id: ToastId, toast: &Toast, t: Theme, content: bool) -> Element {
             .hover(move |v| v.bg(hover).color(fg))
             .active(|v| v.scale(0.92))
             .on_click(move |_| dismiss_toast(id))
-            .tooltip("Schließen")
+            .tooltip(crate::tr("kit.close"))
             .child(icon(Icon::X).icon_size(13.0));
         focus_ring(b, t)
     };

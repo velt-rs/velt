@@ -166,7 +166,9 @@ fn sheet_impl(
                 }),
         )
         .child_if(!handle, || {
-            ghost_square(28.0, icon(Icon::X).icon_size(15.0), t).tooltip("Schließen").on_click(move |_| open.set(false))
+            ghost_square(28.0, icon(Icon::X).icon_size(15.0), t)
+                .tooltip(crate::tr("kit.close"))
+                .on_click(move |_| open.set(false))
         });
 
     let inner = col()

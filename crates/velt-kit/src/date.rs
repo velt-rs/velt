@@ -39,6 +39,16 @@ pub fn weekday_short(weekday: u8) -> &'static str {
     WEEKDAYS[(weekday % 7) as usize]
 }
 
+/// Monatsname in der Sprache der Oberfläche (1 = Januar).
+pub fn month_label(month: u8) -> String {
+    crate::tr(&format!("kit.month.{}", month.clamp(1, 12)))
+}
+
+/// Kurzer Wochentag in der Sprache der Oberfläche (0 = Montag … 6 = Sonntag).
+pub fn weekday_label(weekday: u8) -> String {
+    crate::tr(&format!("kit.weekday.{}", weekday % 7))
+}
+
 impl Date {
     /// Geprüftes Datum (`None` bei z. B. 31. Februar).
     pub fn new(year: i32, month: u8, day: u8) -> Option<Date> {
@@ -134,14 +144,24 @@ impl Date {
         std::array::from_fn(|i| Date::from_days(base + i as i64))
     }
 
-    /// „9. Dezember 2026“
+    /// Langform in der Sprache der Oberfläche: „9. Dezember 2026“ / „December 9, 2026“.
     pub fn format_long(self) -> String {
-        format!("{}. {} {}", self.day, month_name(self.month), self.year)
+        velt_ui::i18n::fill(
+            &crate::tr("date.long"),
+            &[("day", self.day.to_string()), ("month", month_label(self.month)), ("year", self.year.to_string())],
+        )
     }
 
-    /// „09.12.2026“
+    /// Kurzform in der Sprache der Oberfläche: „09.12.2026“ / „12/09/2026“.
     pub fn format_short(self) -> String {
-        format!("{:02}.{:02}.{}", self.day, self.month, self.year)
+        velt_ui::i18n::fill(
+            &crate::tr("date.short"),
+            &[
+                ("day", format!("{:02}", self.day)),
+                ("month", format!("{:02}", self.month)),
+                ("year", self.year.to_string()),
+            ],
+        )
     }
 
     /// „2026-12-09“ (ISO-8601).
@@ -213,8 +233,19 @@ mod tests {
     #[test]
     fn formatting() {
         let d = Date::ymd(2026, 3, 7);
+        velt_ui::i18n::set_locale("de-DE");
         assert_eq!(d.format_long(), "7. März 2026");
         assert_eq!(d.format_short(), "07.03.2026");
         assert_eq!(d.iso(), "2026-03-07");
+        assert_eq!(month_label(3), "März");
+        assert_eq!(weekday_label(2), "Mi");
+        velt_ui::i18n::set_locale("en-US");
+        assert_eq!(d.format_long(), "March 7, 2026");
+        assert_eq!(d.format_short(), "03/07/2026");
+        assert_eq!(month_label(3), "March");
+        assert_eq!(weekday_label(2), "Wed");
+        // App-Texte haben Vorrang vor den eingebauten Katalogen.
+        velt_ui::i18n::add_translations("en", &[("kit.month.3", "März")]);
+        assert_eq!(month_label(3), "März");
     }
 }

@@ -3,3 +3,6 @@
 *.png
 !docs/**/*.png
 .DS_Store
+
+# Arbeitsordner des Logo-Werkzeugs
+.auro-logo/

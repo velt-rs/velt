@@ -81,6 +81,7 @@ pub struct App {
     min_size: (f32, f32),
     theme: Option<Theme>,
     locale: Option<String>,
+    cli_flags: bool,
     #[cfg(feature = "updater")]
     updater_cfg: Option<updater::UpdaterConfig>,
     view: View,
@@ -94,6 +95,7 @@ impl App {
             min_size: (480.0, 360.0),
             theme: None,
             locale: None,
+            cli_flags: true,
             #[cfg(feature = "updater")]
             updater_cfg: None,
             view: Box::new(view),
@@ -159,6 +161,14 @@ impl App {
         self
     }
 
+    /// Velt-Startoptionen auf der Kommandozeile (`--screenshot`, `--script`, `--dump-tree`, `--size`,
+    /// `--locale` …) ein- oder ausschalten. Standard: an – wie Qt/GTK ihre eigenen Optionen haben.
+    /// Mit `false` gehören alle Argumente allein der App (z. B. wenn sie selbst `--script` kennt).
+    pub fn cli_flags(mut self, on: bool) -> Self {
+        self.cli_flags = on;
+        self
+    }
+
     /// Feste Sprache, z. B. `"de-DE"` oder `"en"`. Ohne Angabe gilt die Systemsprache;
     /// headless lässt sie sich mit `--locale <tag>` festnageln (reproduzierbare Screenshots).
     pub fn locale(mut self, tag: impl Into<String>) -> Self {
@@ -186,7 +196,7 @@ impl App {
         if let Some(t) = self.theme {
             velt_ui::set_theme_instant(t);
         }
-        let headless_opts = headless::Options::from_args();
+        let headless_opts = if self.cli_flags { headless::Options::from_args() } else { None };
         // Sprache: fest (App::locale / --locale) oder vom System – letzteres fragt das OS
         // (macOS ~15 ms beim ersten Zugriff), darum im Fenster-Modus parallel zum Start.
         let fixed_locale = headless_opts.as_ref().and_then(|o| o.locale.clone()).or(self.locale);
@@ -231,14 +241,22 @@ impl App {
             use winit::platform::macos::EventLoopBuilderExtMacOS;
             builder.with_default_menu(false);
         }
-        let event_loop = builder.build().expect("Event-Loop");
+        let event_loop = builder.build().unwrap_or_else(|e| {
+            fatal(&format!(
+                "Kein Bildschirm verfügbar ({e}). Unter Linux: läuft X11/Wayland (DISPLAY bzw. WAYLAND_DISPLAY)? \
+                 Ohne Bildschirm rendert `--screenshot out.png` die App trotzdem."
+            ))
+        });
         t_step("EventLoop::build");
         let proxy = event_loop.create_proxy();
         let slot = PROXY.get_or_init(|| Mutex::new(None));
         if let Ok(mut g) = slot.lock() {
             *g = Some(proxy);
         }
-        if let Ok(patch_file) = std::env::var("VELT_HOT_PATCH") {
+        // Hot-Patching (`velt dev`) nur in Debug-Builds – ausgelieferte Apps lassen sich so nicht umbiegen.
+        if cfg!(debug_assertions)
+            && let Ok(patch_file) = std::env::var("VELT_HOT_PATCH")
+        {
             let path = std::path::PathBuf::from(patch_file);
             velt_core::hot::enable();
             let _ = velt_core::hot::load_patch_file(&path);
@@ -342,7 +360,7 @@ impl PreGpu {
         });
         bg_step("[bg] wgpu::Instance");
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
+            power_preference: gpu_power_preference(),
             compatible_surface: None,
             ..Default::default()
         }))
@@ -359,6 +377,28 @@ impl PreGpu {
     }
 }
 
+/// Integrierte GPU bevorzugen: ein UI braucht keine dedizierte Grafikkarte, und auf Macs mit zwei
+/// GPUs kostet das Aufwecken der großen spürbar Akku. `VELT_GPU=high` erzwingt die schnelle.
+fn gpu_power_preference() -> wgpu::PowerPreference {
+    match std::env::var("VELT_GPU").as_deref() {
+        Ok("high") => wgpu::PowerPreference::HighPerformance,
+        _ => wgpu::PowerPreference::LowPower,
+    }
+}
+
+/// Start unmöglich: verständliche Meldung statt Panic-Backtrace, Exit-Code 1.
+fn fatal(msg: &str) -> ! {
+    eprintln!("velt: {msg}");
+    std::process::exit(1);
+}
+
+fn fatal_gpu(detail: &str) -> ! {
+    fatal(&format!(
+        "Keine nutzbare Grafikschnittstelle gefunden (Metal/DirectX 12/Vulkan/OpenGL). \
+         Grafiktreiber aktualisieren oder die App nicht über Remote-Desktop/VM starten. Details: {detail}"
+    ))
+}
+
 struct Gpu {
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
@@ -370,24 +410,41 @@ struct Gpu {
 impl Gpu {
     fn new(window: Arc<Window>, pre: Option<PreGpu>) -> Gpu {
         let (instance, surface, adapter, device, queue, mut renderer) = if let Some(p) = pre {
-            let surface = p.instance.create_surface(window.clone()).expect("Surface");
+            let surface = p.instance.create_surface(window.clone()).unwrap_or_else(|e| fatal_gpu(&e.to_string()));
             (p.instance, surface, p.adapter, p.device, p.queue, Some(p.renderer))
         } else {
             let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
                 backends: wgpu::Backends::PRIMARY,
                 ..wgpu::InstanceDescriptor::new_without_display_handle()
             });
-            let surface = instance.create_surface(window.clone()).expect("Surface");
-            let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
+            let surface = instance.create_surface(window.clone()).unwrap_or_else(|e| fatal_gpu(&e.to_string()));
+            let primary = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: gpu_power_preference(),
                 compatible_surface: Some(&surface),
                 ..Default::default()
-            }))
-            .expect("Keine passende GPU gefunden");
+            }));
+            // Kein Metal/DX12/Vulkan (alte Treiber, VMs, Remote-Desktop): OpenGL als Rückfall.
+            let (instance, surface, adapter) = match primary {
+                Ok(a) => (instance, surface, a),
+                Err(e) => {
+                    let gl = wgpu::Instance::new(wgpu::InstanceDescriptor {
+                        backends: wgpu::Backends::SECONDARY,
+                        ..wgpu::InstanceDescriptor::new_without_display_handle()
+                    });
+                    let surface = gl.create_surface(window.clone()).unwrap_or_else(|_| fatal_gpu(&e.to_string()));
+                    let adapter = pollster::block_on(gl.request_adapter(&wgpu::RequestAdapterOptions {
+                        power_preference: gpu_power_preference(),
+                        compatible_surface: Some(&surface),
+                        ..Default::default()
+                    }))
+                    .unwrap_or_else(|_| fatal_gpu(&e.to_string()));
+                    (gl, surface, adapter)
+                }
+            };
             let (device, queue) = pollster::block_on(
                 adapter.request_device(&wgpu::DeviceDescriptor { label: Some("velt"), ..Default::default() }),
             )
-            .expect("GPU-Device");
+            .unwrap_or_else(|e| fatal_gpu(&e.to_string()));
             (instance, surface, adapter, device, queue, None)
         };
         let _ = &instance;
@@ -650,7 +707,8 @@ impl Runner {
         if let Some(ui) = &mut self.ui {
             ui.set_startup_ms(ms);
         }
-        if std::env::var_os("VELT_QUIET").is_none() {
+        // Startzeit melden: im Debug-Build (abschaltbar mit VELT_QUIET) oder mit VELT_TRACE – nie still im Release.
+        if (cfg!(debug_assertions) && std::env::var_os("VELT_QUIET").is_none()) || self.trace {
             eprintln!("velt: erster Frame nach {ms:.0} ms");
         }
         #[cfg(feature = "updater")]

@@ -159,7 +159,7 @@ fn initial_threads() -> Vec<Thread> {
                     from_user: false,
                     body: "Alle 142 offenen Positionen geprüft – 3 Artikel unter Mindestbestand markiert und Nachbestellliste vorbereitet.".into(),
                     tools: vec![
-                        ToolStep { tool: "inventory_shortages".into(), summary: "142 Positionen geprüft · 3 Warnungen".into(), duration: "84 ms".into(), ok: true },
+                        ToolStep { tool: "stock_shortages".into(), summary: "142 Positionen geprüft · 3 Warnungen".into(), duration: "84 ms".into(), ok: true },
                     ],
                     meta: "Claude 4.7 Opus".into(),
                 },

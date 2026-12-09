@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 use velt_core::{Color, Rect};
 
 use crate::element::*;
+use crate::i18n::{fill, format_number, tr_or};
 use crate::input::WindowMetrics;
 use crate::theme::theme;
 use crate::ui::FrameStats;
@@ -48,10 +49,13 @@ pub(crate) fn view(s: &FrameStats, history: &VecDeque<f32>, win: WindowMetrics) 
                         .items_end()
                         .child(text(format!("{:.2} ms", s.cpu_ms)).font_size(13.0).semibold().tabular())
                         .child(
-                            text(format!("≈ {:.0} fps möglich", max_fps))
-                                .font_size(10.5)
-                                .color(t.muted_foreground)
-                                .tabular(),
+                            text(fill(
+                                &tr_or("inspector.fps_possible", "≈ {n} fps möglich"),
+                                &[("n", format!("{max_fps:.0}"))],
+                            ))
+                            .font_size(10.5)
+                            .color(t.muted_foreground)
+                            .tabular(),
                         ),
                 ),
         )
@@ -81,41 +85,65 @@ pub(crate) fn view(s: &FrameStats, history: &VecDeque<f32>, win: WindowMetrics) 
             .h(52.0)
             .w_full(),
         )
-        .child(text("CPU pro Frame · Linie = 120-Hz-Budget (8,33 ms)").font_size(10.5).color(t.muted_foreground))
+        .child(
+            text(fill(
+                &tr_or("inspector.cpu_caption", "CPU pro Frame · Linie = 120-Hz-Budget ({ms} ms)"),
+                &[("ms", format_number(budget as f64, 2))],
+            ))
+            .font_size(10.5)
+            .color(t.muted_foreground),
+        )
         .child(div().h(0.5).w_full().bg(t.input))
-        .child(kv("Build (View neu)", if s.rebuilt { format!("{} µs", s.build_us) } else { "– (gecacht)".into() }))
-        .child(kv("Layout", if s.layout_us > 0 { format!("{} µs", s.layout_us) } else { "– (gecacht)".into() }))
-        .child(kv("Paint", format!("{} µs", s.paint_us)))
-        .child(kv("GPU-Submit", format!("{} µs", s.render_us)))
+        .child(kv(
+            &tr_or("inspector.build", "Build (View neu)"),
+            if s.rebuilt { format!("{} µs", s.build_us) } else { tr_or("inspector.cached", "– (gecacht)") },
+        ))
+        .child(kv(
+            &tr_or("inspector.layout", "Layout"),
+            if s.layout_us > 0 { format!("{} µs", s.layout_us) } else { tr_or("inspector.cached", "– (gecacht)") },
+        ))
+        .child(kv(&tr_or("inspector.paint", "Paint"), format!("{} µs", s.paint_us)))
+        .child(kv(&tr_or("inspector.gpu_submit", "GPU-Submit"), format!("{} µs", s.render_us)))
         .child(div().h(0.5).w_full().bg(t.input))
-        .child(kv("Elemente", s.elements.to_string()))
-        .child(kv("GPU-Instanzen", s.instances.to_string()))
-        .child(kv("Draw-Calls / Passes", format!("{} / {}", s.draw_calls, s.passes)))
-        .child(kv("Glyphen im Atlas", s.atlas_glyphs.to_string()))
-        .child(kv("Text-Cache", s.text_cached.to_string()))
-        .child(kv("Schriften", format!("{} ({:.1} ms)", s.fonts, s.font_ms)))
-        .child(kv("Kaltstart bis 1. Frame", format!("{:.0} ms", s.startup_ms)))
+        .child(kv(&tr_or("inspector.elements", "Elemente"), s.elements.to_string()))
+        .child(kv(&tr_or("inspector.gpu_instances", "GPU-Instanzen"), s.instances.to_string()))
+        .child(kv(&tr_or("inspector.draw_calls", "Draw-Calls / Passes"), format!("{} / {}", s.draw_calls, s.passes)))
+        .child(kv(&tr_or("inspector.glyphs", "Glyphen im Atlas"), s.atlas_glyphs.to_string()))
+        .child(kv(&tr_or("inspector.text_cache", "Text-Cache"), s.text_cached.to_string()))
+        .child(kv(&tr_or("inspector.fonts", "Schriften"), format!("{} ({:.1} ms)", s.fonts, s.font_ms)))
+        .child(kv(&tr_or("inspector.cold_start", "Kaltstart bis 1. Frame"), format!("{:.0} ms", s.startup_ms)))
         .child(div().h(0.5).w_full().bg(t.border))
         .child(kv(
-            "Ampeln (Controls)",
+            &tr_or("inspector.traffic_lights", "Ampeln (Controls)"),
             if win.window_controls.w > 0.5 {
                 format!(
                     "{:.0},{:.0} · {:.0}×{:.0} pt",
                     win.window_controls.x, win.window_controls.y, win.window_controls.w, win.window_controls.h
                 )
             } else {
-                "ausgeblendet".into()
+                tr_or("inspector.hidden", "ausgeblendet")
             },
         ))
-        .child(kv("Eckenradius / SafeTop", format!("{:.0} pt / {:.0} pt", win.corner_radius, win.safe_area.top)))
         .child(kv(
-            "Fenster",
+            &tr_or("inspector.corner_safe", "Eckenradius / SafeTop"),
+            format!("{:.0} pt / {:.0} pt", win.corner_radius, win.safe_area.top),
+        ))
+        .child(kv(
+            &tr_or("inspector.window", "Fenster"),
             format!(
                 "{} · {}",
-                if win.fullscreen { "Vollbild" } else { "Fenster" },
-                if win.focused { "Fokus" } else { "Inaktiv" }
+                if win.fullscreen {
+                    tr_or("inspector.fullscreen", "Vollbild")
+                } else {
+                    tr_or("inspector.windowed", "Fenster")
+                },
+                if win.focused { tr_or("inspector.focused", "Fokus") } else { tr_or("inspector.inactive", "Inaktiv") }
             ),
         ))
-        .child(text("⌘⇧B: Layout-Rahmen · ^⌘F: Vollbild").font_size(10.5).color(t.muted_foreground));
+        .child(
+            text(tr_or("inspector.hint", "⌘⇧B: Layout-Rahmen · ^⌘F: Vollbild"))
+                .font_size(10.5)
+                .color(t.muted_foreground),
+        );
     stack().full().child(panel)
 }

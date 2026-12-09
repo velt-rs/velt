@@ -23,27 +23,27 @@ impl Page {
     const ALL: [Page; 7] =
         [Page::Overview, Page::Components, Page::Motion, Page::Lists, Page::Typography, Page::Glass, Page::Kit];
 
-    fn title(self) -> &'static str {
+    fn title(self) -> String {
         match self {
-            Page::Overview => "Übersicht",
-            Page::Components => "Komponenten",
-            Page::Motion => "Motion",
-            Page::Lists => "Listen",
-            Page::Typography => "Typografie",
-            Page::Glass => "Glas",
-            Page::Kit => "Kit",
+            Page::Overview => t!("nav.overview"),
+            Page::Components => t!("nav.components"),
+            Page::Motion => t!("nav.motion"),
+            Page::Lists => t!("nav.lists"),
+            Page::Typography => t!("nav.typography"),
+            Page::Glass => t!("nav.glass"),
+            Page::Kit => t!("nav.kit"),
         }
     }
 
-    fn subtitle(self) -> &'static str {
+    fn subtitle(self) -> String {
         match self {
-            Page::Overview => "Live-Telemetrie & Dashboard im shadcn/ui-Standardlook",
-            Page::Components => "Alle shadcn-Varianten, Tailwind .tw() & Overlays",
-            Page::Motion => "Analytische Federn, FLIP-Layout-Animationen & Stresstest",
-            Page::Lists => "Virtualisierte Tabelle: 1.000.000 Zeilen flüssig scrollbar",
-            Page::Typography => "Retina-Typografie, Gewichte, Ligaturen, Emoji & Umbruch",
-            Page::Glass => "Gebündelter Scissor-Backdrop-Blur direkt auf der GPU",
-            Page::Kit => "Toasts, Menüs, Picker, Navigation & Overlays",
+            Page::Overview => t!("nav.overview_sub"),
+            Page::Components => t!("nav.components_sub"),
+            Page::Motion => t!("nav.motion_sub"),
+            Page::Lists => t!("nav.lists_sub"),
+            Page::Typography => t!("nav.typography_sub"),
+            Page::Glass => t!("nav.glass_sub"),
+            Page::Kit => t!("nav.kit_sub"),
         }
     }
 
@@ -90,14 +90,14 @@ impl Accent {
         }
     }
 
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            Accent::Mono => "Monochrom",
-            Accent::Blue => "Blau",
-            Accent::Violet => "Violett",
-            Accent::Emerald => "Smaragd",
-            Accent::Rose => "Rose",
-            Accent::Orange => "Orange",
+            Accent::Mono => t!("accent.mono"),
+            Accent::Blue => t!("accent.blue"),
+            Accent::Violet => t!("accent.violet"),
+            Accent::Emerald => t!("accent.emerald"),
+            Accent::Rose => t!("accent.rose"),
+            Accent::Orange => t!("accent.orange"),
         }
     }
 
@@ -185,20 +185,16 @@ fn shuffle(v: &mut [u32]) {
     }
 }
 
-/// 1234567 → "12.345,67 €"
+/// 1234567 → "12.345,67 €" (de) bzw. "12,345.67 €" (en) – `format_number` kennt das Zahlenformat der Sprache.
 fn eur(cents: u64) -> String {
-    let euros = (cents / 100).to_string();
-    let mut out = String::new();
-    for (i, ch) in euros.chars().enumerate() {
-        if i > 0 && (euros.len() - i).is_multiple_of(3) {
-            out.push('.');
-        }
-        out.push(ch);
-    }
-    format!("{out},{:02} €", cents % 100)
+    format!("{} €", format_number(cents as f64 / 100.0, 2))
 }
 
 fn main() {
+    // Kataloge einmal beim Start laden; die Sprache setzt `App::locale(..)` bzw. `--locale`.
+    let _ = i18n::load_translations("en", include_str!("../locales/en.txt"));
+    let _ = i18n::load_translations("de", include_str!("../locales/de.txt"));
+
     let args: Vec<String> = std::env::args().collect();
     let start_page = args
         .iter()
@@ -370,7 +366,7 @@ fn sidebar(s: S) -> Element {
             col()
                 .px(10.0)
                 .gap(6.0)
-                .child(label("WORKSPACE").pl(8.0))
+                .child(label(t!("sidebar.workspace")).pl(8.0))
                 .child(stack().w_full().child(indicator).child(items)),
         )
         .child(spacer())
@@ -379,19 +375,19 @@ fn sidebar(s: S) -> Element {
             col()
                 .p(14.0)
                 .gap(11.0)
-                .child(label("THEME"))
+                .child(label(t!("sidebar.theme")))
                 .child(base_pills)
                 .child(row().gap(8.0).children(Accent::ALL.iter().map(|&a| accent_dot(s, a))))
                 .child(
                     row()
                         .justify_between()
-                        .child(text("Dark Mode").font_size(12.5).color(t.muted_foreground))
+                        .child(text(t!("sidebar.dark_mode")).font_size(12.5).color(t.muted_foreground))
                         .child(toggle(s.dark)),
                 )
                 .child(
                     row()
                         .justify_between()
-                        .child(row().gap(5.0).child(kbd("⌘K")).child(caption("Befehle")))
+                        .child(row().gap(5.0).child(kbd("⌘K")).child(caption(t!("sidebar.commands"))))
                         .child(row().gap(5.0).child(kbd("⌘⇧I")).child(caption("Inspector"))),
                 ),
         )
@@ -458,7 +454,7 @@ fn topbar(s: S) -> Element {
             s.cmd_open.set(true);
         })
         .child(icon(Icon::Search).icon_size(13.5))
-        .child(text("Suchen oder Befehl …").font_size(12.5).nowrap())
+        .child(text(t!("topbar.search")).font_size(12.5).nowrap())
         .child(spacer())
         .child(kbd("⌘K"));
 
@@ -479,11 +475,11 @@ fn topbar(s: S) -> Element {
         .child(cmd_trigger)
         .child(
             icon_button_outline(if s.dark.get() { Icon::Sun } else { Icon::Moon })
-                .tooltip("Hell / Dunkel wechseln")
+                .tooltip(t!("topbar.toggle_theme"))
                 .on_click(move |_| s.dark.toggle()),
         )
         .child(button_outline_icon(Icon::Terminal, "Inspector").on_click(|_| toggle_inspector()))
-        .child(button_icon(Icon::Plus, "Neu").on_click(move |_| s.modal.set(true)))
+        .child(button_icon(Icon::Plus, &t!("topbar.new")).on_click(move |_| s.modal.set(true)))
 }
 
 fn content(s: S, cx: &mut Cx) -> Element {
@@ -514,9 +510,9 @@ fn overview(s: S, cx: &mut Cx) -> Element {
     let t = theme();
     let st = *cx.stats();
     let cpu_str = format!("{:.2} ms", st.cpu_ms);
-    let draw_sub = format!("{} Draw-Calls · {} Passes", st.draw_calls, st.passes);
+    let draw_sub = t!("overview.draw_calls", n = st.draw_calls, p = st.passes);
     let layout_sub =
-        if st.layout_us > 0 { format!("Layout {} µs", st.layout_us) } else { "Layout gecacht (0 µs)".into() };
+        if st.layout_us > 0 { t!("overview.layout_us", us = st.layout_us) } else { t!("overview.layout_cached") };
     let start_str = format!("{:.0} ms", st.startup_ms);
 
     col()
@@ -530,38 +526,42 @@ fn overview(s: S, cx: &mut Cx) -> Element {
                 .child(
                     col()
                         .gap(4.0)
-                        .child(row().gap(8.0).child(title("Dashboard")).child(badge("GPU-Native", t.success)))
-                        .child(muted("Kein WebView, kein Chromium, 0 % CPU im Leerlauf – mit shadcn/ui-Tokens als Standard.")),
+                        .child(
+                            row()
+                                .gap(8.0)
+                                .child(title(t!("overview.title")))
+                                .child(badge(&t!("overview.badge"), t.success)),
+                        )
+                        .child(muted(t!("overview.lead"))),
                 )
                 .child(
                     row()
                         .gap(8.0)
-                        .child(button_outline("Komponenten").on_click(move |_| s.page.set(Page::Components)))
-                        .child(button_primary("Projekt teilen").on_click(move |_| s.modal.set(true))),
+                        .child(button_outline(&t!("nav.components")).on_click(move |_| s.page.set(Page::Components)))
+                        .child(button_primary(&t!("overview.share")).on_click(move |_| s.modal.set(true))),
                 ),
         )
         .child(
             grid(4)
                 .gap(14.0)
                 .w_full()
-                .child(stat_card("Frame-Zeit (CPU)", cpu_str, "120-Hz-Budget: 8,33 ms", Icon::Zap))
-                .child(stat_card("GPU-Instanzen", st.instances.to_string(), &draw_sub, Icon::Layers))
-                .child(stat_card("UI-Elemente", st.elements.to_string(), &layout_sub, Icon::LayoutDashboard))
-                .child(stat_card("Kaltstart", start_str, "bis zum ersten Frame", Icon::Sparkles)),
+                .child(stat_card(
+                    &t!("overview.frame_time"),
+                    cpu_str,
+                    &t!("overview.budget", ms = format_number(1000.0 / 120.0, 2)),
+                    Icon::Zap,
+                ))
+                .child(stat_card(&t!("overview.gpu_instances"), st.instances.to_string(), &draw_sub, Icon::Layers))
+                .child(stat_card(
+                    &t!("overview.ui_elements"),
+                    st.elements.to_string(),
+                    &layout_sub,
+                    Icon::LayoutDashboard,
+                ))
+                .child(stat_card(&t!("overview.cold_start"), start_str, &t!("overview.first_frame"), Icon::Sparkles)),
         )
-        .child(
-            row()
-                .gap(16.0)
-                .w_full()
-                .items_start()
-                .child(controls_card(s).grow(1.0))
-                .child(team_card(s).w(370.0)),
-        )
-        .child(alert(
-            Icon::Terminal,
-            "Tailwind-Klassen & shadcn-Themes eingebaut",
-            "Jedes Element unterstützt .tw(\"flex items-center gap-2 rounded-lg border bg-card p-4\") sowie direkten Import von shadcn-CSS-Dateien per Theme::from_css().",
-        ))
+        .child(row().gap(16.0).w_full().items_start().child(controls_card(s).grow(1.0)).child(team_card(s).w(370.0)))
+        .child(alert(Icon::Terminal, &t!("overview.alert_title"), &t!("overview.alert_desc")))
 }
 
 fn setting_row(heading_txt: &str, sub: &str, control: Element) -> Element {
@@ -582,70 +582,65 @@ fn controls_card(s: S) -> Element {
             row()
                 .justify_between()
                 .items_start()
-                .child(card_header("Einstellungen", "Alle Steuerelemente nutzen semantische shadcn-Tokens und Federn."))
-                .child(badge_outline("Live")),
+                .child(card_header(&t!("controls.title"), &t!("controls.desc")))
+                .child(badge_outline(&t!("controls.live"))),
         )
         .child(separator())
-        .child(setting_row("Benachrichtigungen", "Push-Meldungen bei neuen Ereignissen", toggle(s.notify)))
-        .child(setting_row("Cloud-Sync", "Zustand automatisch verschlüsselt abgleichen", toggle(s.sync)))
-        .child(setting_row("Beta-Funktionen", "Experimentelle Shader & Features aktivieren", toggle(s.beta)))
+        .child(setting_row(&t!("controls.notifications"), &t!("controls.notifications_desc"), toggle(s.notify)))
+        .child(setting_row(&t!("controls.sync"), &t!("controls.sync_desc"), toggle(s.sync)))
+        .child(setting_row(&t!("controls.beta"), &t!("controls.beta_desc"), toggle(s.beta)))
         .child(separator())
         .child(
             col()
                 .gap(8.0)
                 .child(
-                    row().justify_between().child(field_label("Skalierung / Intensität")).child(
-                        text(format!("{:.0} %", vol * 100.0)).font_size(12.5).tabular().color(t.muted_foreground),
+                    row().justify_between().child(field_label(t!("controls.scale"))).child(
+                        text(format!("{} %", format_number(vol as f64 * 100.0, 0)))
+                            .font_size(12.5)
+                            .tabular()
+                            .color(t.muted_foreground),
                     ),
                 )
                 .child(slider(s.volume)),
         )
-        .child(
-            row()
-                .justify_between()
-                .child(field_label("Dichte"))
-                .child(tabs(&["Kompakt", "Normal", "Luftig"], s.density)),
-        )
+        .child(row().justify_between().child(field_label(t!("controls.density"))).child(tabs(
+            &[&t!("controls.density_compact"), &t!("controls.density_normal"), &t!("controls.density_airy")],
+            s.density,
+        )))
         .child(separator())
-        .child(row().gap(10.0).child(input(s.name, "Projektname …").grow(1.0)).child(
-            button_primary("Speichern").on_click(move |_| {
+        .child(row().gap(10.0).child(input(s.name, &t!("controls.project_name")).grow(1.0)).child(
+            button_primary(&t!("common.save")).on_click(move |_| {
                 let n = s.name.get();
-                toast(
-                    s,
-                    if n.is_empty() {
-                        "Bitte einen Namen eingeben".to_string()
-                    } else {
-                        format!("„{n}“ gespeichert")
-                    },
-                );
+                toast(s, if n.is_empty() { t!("controls.name_required") } else { t!("controls.saved", name = n) });
             }),
         ))
 }
 
 fn team_card(s: S) -> Element {
     let t = theme();
+    // (Name, Rolle als Schlüssel, Farbton, Status)
     let people = [
-        ("Lena Hoffmann", "Design Lead", 220.0, "Aktiv"),
-        ("Jonas Weber", "Rust Engine", 260.0, "Fokus"),
-        ("Mira Schulz", "GPU & Shader", 165.0, "Aktiv"),
-        ("Tim Becker", "Release & Ops", 35.0, "Offline"),
-        ("Ava Klein", "Typografie", 300.0, "Aktiv"),
+        ("Lena Hoffmann", "team.role.design", 220.0, "active"),
+        ("Jonas Weber", "team.role.engine", 260.0, "focus"),
+        ("Mira Schulz", "team.role.gpu", 165.0, "active"),
+        ("Tim Becker", "team.role.ops", 35.0, "offline"),
+        ("Ava Klein", "team.role.typography", 300.0, "active"),
     ];
     let hover = t.accent;
     let menu = col()
         .w(188.0)
-        .child(menu_item(Some(Icon::Plus), "Mitglied einladen", Some("⌘I")).on_click(move |_| {
+        .child(menu_item(Some(Icon::Plus), &t!("team.invite"), Some("⌘I")).on_click(move |_| {
             s.menu_open.set(false);
             s.modal.set(true);
         }))
-        .child(menu_item(Some(Icon::Copy), "Team-Link kopieren", None).on_click(move |_| {
+        .child(menu_item(Some(Icon::Copy), &t!("team.copy_link"), None).on_click(move |_| {
             s.menu_open.set(false);
-            toast(s, "Team-Link kopiert");
+            toast(s, t!("team.link_copied"));
         }))
         .child(separator().my(3.0))
-        .child(menu_item(Some(Icon::Settings), "Rollen verwalten", None).on_click(move |_| {
+        .child(menu_item(Some(Icon::Settings), &t!("team.manage_roles"), None).on_click(move |_| {
             s.menu_open.set(false);
-            toast(s, "Rollenverwaltung geöffnet");
+            toast(s, t!("team.roles_opened"));
         }));
 
     card()
@@ -655,7 +650,7 @@ fn team_card(s: S) -> Element {
                 .justify_between()
                 .items_start()
                 .pb(4.0)
-                .child(card_header("Team", "5 Mitglieder im Workspace"))
+                .child(card_header(&t!("team.title"), &t!("team.members")))
                 .child(popover(
                     s.menu_open,
                     icon_button_outline(Icon::MoreHorizontal).on_click(move |_| s.menu_open.toggle()),
@@ -666,9 +661,9 @@ fn team_card(s: S) -> Element {
         .children(people.into_iter().map(|(name, role, hue, status)| {
             let initials: String = name.split(' ').filter_map(|w| w.chars().next()).collect();
             let st_badge = match status {
-                "Aktiv" => badge("Aktiv", t.success),
-                "Fokus" => badge("Fokus", t.warning),
-                _ => badge_secondary("Offline"),
+                "active" => badge(&t!("common.active"), t.success),
+                "focus" => badge(&t!("common.focus"), t.warning),
+                _ => badge_secondary(&t!("common.offline")),
             };
             row()
                 .h(46.0)
@@ -679,7 +674,7 @@ fn team_card(s: S) -> Element {
                 .transition(Spring::SNAPPY)
                 .hover(move |v| v.bg(hover))
                 .child(avatar(&initials, hue, 30.0))
-                .child(col().grow(1.0).child(text(name).font_size(13.0).medium().nowrap()).child(caption(role)))
+                .child(col().grow(1.0).child(text(name).font_size(13.0).medium().nowrap()).child(caption(t!(role))))
                 .child(st_badge)
         }))
 }
@@ -698,17 +693,21 @@ fn components(s: S) -> Element {
                 .w_full()
                 .child(
                     card()
-                        .child(card_header("Buttons", "Alle 6 shadcn/ui-Varianten mit Fokus-Ring und Feder-Feedback."))
+                        .child(card_header(&t!("components.buttons"), &t!("components.buttons_desc")))
                         .child(
                             row()
                                 .wrap()
                                 .gap(8.0)
-                                .child(button_primary("Primary").on_click(move |_| toast(s, "Primary geklickt")))
+                                .child(
+                                    button_primary("Primary")
+                                        .on_click(move |_| toast(s, t!("components.primary_clicked"))),
+                                )
                                 .child(button_secondary("Secondary"))
                                 .child(button_outline("Outline"))
                                 .child(button_ghost("Ghost"))
                                 .child(
-                                    button_destructive("Destructive").on_click(move |_| toast(s, "Aktion abgebrochen")),
+                                    button_destructive("Destructive")
+                                        .on_click(move |_| toast(s, t!("components.action_cancelled"))),
                                 )
                                 .child(button_link("Link")),
                         )
@@ -724,25 +723,28 @@ fn components(s: S) -> Element {
                                 .child(icon_button_outline(Icon::Plus).on_click(move |_| s.count.update(|c| *c += 1)))
                                 .child(spacer())
                                 .child(
-                                    button_icon(Icon::Command, "Command Palette")
+                                    button_icon(Icon::Command, &t!("components.command_palette"))
                                         .on_click(move |_| s.cmd_open.set(true)),
                                 ),
                         ),
                 )
                 .child(
                     card()
-                        .child(card_header("Auswahl & Formulare", "Checkbox, Switch, Tabs und Eingabefelder."))
+                        .child(card_header(&t!("components.forms"), &t!("components.forms_desc")))
                         .child(
                             row()
                                 .gap(18.0)
-                                .child(checkbox(s.agree, "AGB akzeptieren"))
-                                .child(checkbox(s.news, "Updates erhalten")),
+                                .child(checkbox(s.agree, &t!("components.accept_terms")))
+                                .child(checkbox(s.news, &t!("components.get_updates"))),
                         )
                         .child(
                             row()
                                 .justify_between()
-                                .child(tabs(&["Tag", "Woche", "Monat"], s.density))
-                                .child(row().gap(8.0).child(toggle(s.beta)).child(caption("Beta"))),
+                                .child(tabs(
+                                    &[&t!("components.day"), &t!("components.week"), &t!("components.month")],
+                                    s.density,
+                                ))
+                                .child(row().gap(8.0).child(toggle(s.beta)).child(caption(t!("components.beta")))),
                         )
                         .child(
                             grid(2)
@@ -751,14 +753,14 @@ fn components(s: S) -> Element {
                                 .child(
                                     col()
                                         .gap(5.0)
-                                        .child(field_label("Name"))
-                                        .child(input(s.name, "Dein Name").w_full()),
+                                        .child(field_label(t!("common.name")))
+                                        .child(input(s.name, &t!("components.your_name")).w_full()),
                                 )
                                 .child(
-                                    col().gap(5.0).child(field_label("E-Mail")).child(
-                                        input(s.email, "name@firma.de")
+                                    col().gap(5.0).child(field_label(t!("common.email"))).child(
+                                        input(s.email, &t!("common.mail_placeholder"))
                                             .w_full()
-                                            .on_submit(move |v| toast(s, format!("Gesendet: {v}"))),
+                                            .on_submit(move |v| toast(s, t!("components.sent", value = v))),
                                     ),
                                 ),
                         ),
@@ -770,10 +772,7 @@ fn components(s: S) -> Element {
                 .w_full()
                 .child(
                     card()
-                        .child(card_header(
-                            "Badges, Fortschritt & Skeleton",
-                            "Statusanzeigen und pulsierende Lade-Platzhalter.",
-                        ))
+                        .child(card_header(&t!("components.badges"), &t!("components.badges_desc")))
                         .child(
                             row()
                                 .wrap()
@@ -781,9 +780,9 @@ fn components(s: S) -> Element {
                                 .child(badge_primary("Primary"))
                                 .child(badge_secondary("Secondary"))
                                 .child(badge_outline("Outline"))
-                                .child(badge_destructive("Fehler"))
-                                .child(badge("Erfolg", t.success))
-                                .child(badge("Warnung", t.warning)),
+                                .child(badge_destructive(&t!("components.error")))
+                                .child(badge(&t!("components.success"), t.success))
+                                .child(badge(&t!("components.warning"), t.warning)),
                         )
                         .child(progress(s.progress.get()))
                         .child(
@@ -791,13 +790,13 @@ fn components(s: S) -> Element {
                                 .gap(10.0)
                                 .items_center()
                                 .child(spinner(18.0))
-                                .child(caption("Lädt …"))
+                                .child(caption(t!("components.loading")))
                                 .child(spacer())
                                 .child(
-                                    button_outline("Zufall")
+                                    button_outline(&t!("components.random"))
                                         .on_click(move |_| s.progress.set((rng() % 1000) as f32 / 1000.0)),
                                 )
-                                .child(button_outline("Dialog").on_click(move |_| s.modal.set(true))),
+                                .child(button_outline(&t!("components.dialog")).on_click(move |_| s.modal.set(true))),
                         )
                         .child(separator())
                         .child(
@@ -810,10 +809,7 @@ fn components(s: S) -> Element {
                     // Diese Karte demonstriert die Tailwind-.tw()-Ergonomie direkt!
                     div()
                         .tw("flex flex-col gap-3 rounded-xl border border-border bg-card p-5 shadow-xs")
-                        .child(card_header(
-                            "Tailwind .tw() DX",
-                            "Geschrieben mit .tw(\"flex flex-col gap-3 rounded-xl border bg-card p-5\").",
-                        ))
+                        .child(card_header(&t!("components.tw_title"), &t!("components.tw_desc")))
                         .child(
                             div()
                                 .tw("flex flex-col gap-2 rounded-lg bg-muted p-3 border border-border")
@@ -824,13 +820,11 @@ fn components(s: S) -> Element {
                                     .mono()
                                     .font_size(11.5),
                                 )
-                                .child(caption(
-                                    "Klassen-Strings werden einmalig geparst und per Zeigeradresse gecacht.",
-                                )),
+                                .child(caption(t!("components.tw_caption"))),
                         )
                         .child(alert_destructive(
-                            "Destructive Alert",
-                            "Klare Fehlerdarstellung mit kontraststarken shadcn-Tokens.",
+                            &t!("components.destructive_title"),
+                            &t!("components.destructive_desc"),
                         )),
                 ),
         )
@@ -853,13 +847,11 @@ fn motion(s: S, cx: &mut Cx) -> Element {
             row()
                 .justify_between()
                 .items_start()
-                .child(card_header(
-                    "Federn im Vergleich",
-                    "Analytisch gelöst – exakt bei jeder Bildrate, mitten in der Bewegung unterbrechbar.",
-                ))
-                .child(
-                    button_primary(if on { "Zurück" } else { "Abspielen" }).on_click(move |_| s.springs_on.toggle()),
-                ),
+                .child(card_header(&t!("motion.springs"), &t!("motion.springs_desc")))
+                .child({
+                    let label = if on { t!("motion.back") } else { t!("motion.play") };
+                    button_primary(&label).on_click(move |_| s.springs_on.toggle())
+                }),
         )
         .children(springs.into_iter().map(|(name, spring)| {
             row().gap(14.0).w_full().child(text(name).font_size(12.5).medium().color(t.muted_foreground).w(64.0)).child(
@@ -910,55 +902,46 @@ fn motion(s: S, cx: &mut Cx) -> Element {
             row()
                 .justify_between()
                 .items_start()
-                .child(card_header(
-                    "FLIP Layout-Animation",
-                    "Kacheln behalten ihre Identität per .key() und federn an neue Plätze.",
-                ))
-                .child(button_outline("Mischen").on_click(move |_| s.tiles.update(|v| shuffle(v)))),
+                .child(card_header(&t!("motion.flip"), &t!("motion.flip_desc")))
+                .child(button_outline(&t!("motion.shuffle")).on_click(move |_| s.tiles.update(|v| shuffle(v)))),
         )
         .child(tile_grid);
 
     let d = s.drag.get();
     let dragging = s.dragging.get();
-    let drag_card = card()
-        .w(350.0)
-        .child(card_header("Geste + Feder", "Ziehen folgt 1:1, Loslassen schnellt elastisch zurück."))
-        .child(
-            stack().h(150.0).w_full().center().child(
-                col()
-                    .size(168.0, 96.0)
-                    .squircle(t.radius_xl())
-                    .bg(t.primary)
-                    .color(t.primary_foreground)
-                    .shadows(if dragging { t.shadow_xl() } else { t.shadow_md() })
-                    .center()
-                    .gap(2.0)
-                    .child(text("Zieh mich").font_size(14.0).semibold())
-                    .child(text("… und lass los").font_size(11.5).opacity(0.75))
-                    .offset(d.x, d.y)
-                    .scale(if dragging { 1.04 } else { 1.0 })
-                    .transition(if dragging { Spring::INTERACTIVE } else { Spring::BOUNCY })
-                    .cursor(if dragging { Cursor::Grabbing } else { Cursor::Grab })
-                    .on_drag(move |e| match e.phase {
-                        DragPhase::Start => s.dragging.set(true),
-                        DragPhase::Move => s.drag.set(e.total),
-                        DragPhase::End => {
-                            s.dragging.set(false);
-                            s.drag.set(Point::ZERO);
-                        }
-                    }),
-            ),
-        );
+    let drag_card = card().w(350.0).child(card_header(&t!("motion.gesture"), &t!("motion.gesture_desc"))).child(
+        stack().h(150.0).w_full().center().child(
+            col()
+                .size(168.0, 96.0)
+                .squircle(t.radius_xl())
+                .bg(t.primary)
+                .color(t.primary_foreground)
+                .shadows(if dragging { t.shadow_xl() } else { t.shadow_md() })
+                .center()
+                .gap(2.0)
+                .child(text(t!("motion.drag_me")).font_size(14.0).semibold())
+                .child(text(t!("motion.release")).font_size(11.5).opacity(0.75))
+                .offset(d.x, d.y)
+                .scale(if dragging { 1.04 } else { 1.0 })
+                .transition(if dragging { Spring::INTERACTIVE } else { Spring::BOUNCY })
+                .cursor(if dragging { Cursor::Grabbing } else { Cursor::Grab })
+                .on_drag(move |e| match e.phase {
+                    DragPhase::Start => s.dragging.set(true),
+                    DragPhase::Move => s.drag.set(e.total),
+                    DragPhase::End => {
+                        s.dragging.set(false);
+                        s.drag.set(Point::ZERO);
+                    }
+                }),
+        ),
+    );
 
     let stress = s.stress.get();
     let mut stress_card = card().w_full().child(
         row()
             .justify_between()
             .items_center()
-            .child(card_header(
-                "Stresstest (2.000 Elemente)",
-                "Jeden Frame komplett neu gebaut, gelayoutet & gezeichnet – mit ⌘⇧I live messen.",
-            ))
+            .child(card_header(&t!("motion.stress"), &t!("motion.stress_desc")))
             .child(toggle(s.stress)),
     );
     if stress {
@@ -1000,11 +983,11 @@ fn lists_page() -> Element {
         .w_full()
         .bg(t.muted.fade(0.45))
         .color(t.muted_foreground)
-        .child(text("NR.").font_size(11.0).semibold().w(84.0))
+        .child(text(t!("lists.no")).font_size(11.0).semibold().w(84.0))
         .child(div().w(26.0))
-        .child(text("KUNDE").font_size(11.0).semibold().grow(1.0))
-        .child(text("STATUS").font_size(11.0).semibold().w(100.0))
-        .child(text("BETRAG").font_size(11.0).semibold().w(110.0).text_align(TextAlign::End));
+        .child(text(t!("lists.customer")).font_size(11.0).semibold().grow(1.0))
+        .child(text(t!("lists.status")).font_size(11.0).semibold().w(100.0))
+        .child(text(t!("lists.amount")).font_size(11.0).semibold().w(110.0).text_align(TextAlign::End));
     col()
         .gap(14.0)
         .full()
@@ -1012,10 +995,13 @@ fn lists_page() -> Element {
             row()
                 .justify_between()
                 .items_end()
-                .child(col().gap(3.0).child(title("1.000.000 Bestellungen")).child(muted(
-                    "Virtualisierte shadcn-Datentabelle – nur sichtbare Zeilen werden gebaut, f64-Scroll-Präzision.",
-                )))
-                .child(badge_outline("1.000.000 Zeilen")),
+                .child(
+                    col()
+                        .gap(3.0)
+                        .child(title(format!("{} {}", format_number(1_000_000.0, 0), t!("lists.orders"))))
+                        .child(muted(t!("lists.desc"))),
+                )
+                .child(badge_outline(&format!("{} {}", format_number(1_000_000.0, 0), t!("lists.rows")))),
         )
         .child(
             col()
@@ -1038,10 +1024,10 @@ fn list_row(i: usize) -> Element {
     let last = LAST[(i * 13 + 5) % LAST.len()];
     let status_idx = (i * 31 / 7) % 4;
     let st_badge = match status_idx {
-        0 => badge("Bezahlt", t.success),
-        1 => badge("Offen", t.warning),
-        2 => badge_secondary("Versendet"),
-        _ => badge_destructive("Storniert"),
+        0 => badge(&t!("lists.paid"), t.success),
+        1 => badge(&t!("lists.open"), t.warning),
+        2 => badge_secondary(&t!("lists.shipped")),
+        _ => badge_destructive(&t!("lists.cancelled")),
     };
     let cents = ((i as u64 * 7919 + 1234) % 250_000) + 990;
     let hover = t.accent.fade(0.65);
@@ -1072,38 +1058,48 @@ fn typography() -> Element {
         .child(
             card()
                 .gap(10.0)
-                .child(label("TYPOGRAFIE-SKALA"))
-                .child(display("Display 32 – gestochen scharf auf der GPU"))
-                .child(title("Title 24 – Subpixel-positionierter Glyphen-Atlas"))
-                .child(heading("Heading 15.5 – saubere Hierarchie nach shadcn-Standard"))
-                .child(body("Body 13.5 – cosmic-text für Shaping, Kerning und Ligaturen; jede Glyphe wird einmal gerastert und per Instanz-Draw-Call gezeichnet."))
-                .child(caption("Caption 12 – gedämpfte Grauwerte aus OKLCH-Tokens")),
+                .child(label(t!("type.scale")))
+                .child(display(t!("type.display")))
+                .child(title(t!("type.title")))
+                .child(heading(t!("type.heading")))
+                .child(body(t!("type.body")))
+                .child(caption(t!("type.caption"))),
         )
         .child(
             grid(2)
                 .gap(16.0)
                 .w_full()
+                .child(card().child(label(t!("type.weights"))).children(weights.iter().map(|(w, n)| {
+                    row()
+                        .child(text(format!("{n} {w}")).font_size(17.0).weight(*w).grow(1.0))
+                        .child(text("Aa Bb 123").font_size(17.0).weight(*w).color(t.muted_foreground))
+                })))
                 .child(
                     card()
-                        .child(label("GEWICHTE (VARIABLE FONT)"))
-                        .children(weights.iter().map(|(w, n)| {
-                            row()
-                                .child(text(format!("{n} {w}")).font_size(17.0).weight(*w).grow(1.0))
-                                .child(text("Aa Bb 123").font_size(17.0).weight(*w).color(t.muted_foreground))
-                        })),
-                )
-                .child(
-                    card()
-                        .child(label("ZIFFERN & FAMILIEN"))
-                        .child(text("Proportional: 1.111,11 € / 8.888,88 €").font_size(15.0))
-                        .child(text("Tabellarisch: 1.111,11 € / 8.888,88 €").font_size(15.0).tabular())
+                        .child(label(t!("type.numbers")))
+                        .child(text(format!(
+                            "{}: {} € / {} €",
+                            t!("type.proportional"),
+                            format_number(1111.11, 2),
+                            format_number(8888.88, 2)
+                        )))
+                        .child(
+                            text(format!(
+                                "{}: {} € / {} €",
+                                t!("type.tabular"),
+                                format_number(1111.11, 2),
+                                format_number(8888.88, 2)
+                            ))
+                            .font_size(15.0)
+                            .tabular(),
+                        )
                         .child(separator())
-                        .child(text("SF Pro – Sans-Serif Systemschrift").font_size(15.0))
-                        .child(text("SF Pro Rounded – weich abgerundet").font_size(15.0).rounded().semibold())
-                        .child(text("New York – klassische Serifenschrift").font_size(16.0).serif())
+                        .child(text(t!("type.sans")).font_size(15.0))
+                        .child(text(t!("type.rounded")).font_size(15.0).rounded().semibold())
+                        .child(text(t!("type.serif")).font_size(16.0).serif())
                         .child(text("SF Mono – fn main() { velt::run() }").font_size(13.5).mono())
                         .child(separator())
-                        .child(text("Farb-Emoji: 🚀 ⚡️ 🎨 🦀 ✅ ⌘ ⇧ ⌥").font_size(15.5)),
+                        .child(text(t!("type.emoji")).font_size(15.5)),
                 ),
         )
 }
@@ -1143,18 +1139,13 @@ fn glass_page(s: S) -> Element {
             .shadows(t.shadow_lg())
     };
 
-    let info = glass_card()
-        .w(340.0)
-        .p(24.0)
-        .gap(12.0)
-        .child(title("Lokaler GPU-Blur"))
-        .child(body("Nicht-überlappende Glas-Karten teilen sich jetzt denselben Scissor-begrenzten Dual-Kawase-Blur-Batch – statt 2×7 laufen nur noch 1×7 lokale Passes."))
-        .child(
+    let info =
+        glass_card().w(340.0).p(24.0).gap(12.0).child(title(t!("glass.title"))).child(body(t!("glass.desc"))).child(
             row()
                 .gap(8.0)
                 .pt(4.0)
-                .child(button_primary("Dialog öffnen").on_click(move |_| s.modal.set(true)))
-                .child(button_outline("Toast").on_click(move |_| toast(s, "Sauberer shadcn-Toast"))),
+                .child(button_primary(&t!("glass.open_dialog")).on_click(move |_| s.modal.set(true)))
+                .child(button_outline("Toast").on_click(move |_| toast(s, t!("glass.toast")))),
         );
 
     let player = glass_card()
@@ -1207,22 +1198,22 @@ fn glass_page(s: S) -> Element {
 fn share_dialog(s: S) -> Element {
     let body_el = col()
         .gap(12.0)
-        .child(col().gap(5.0).child(field_label("E-Mail-Adresse")).child(
-            input(s.email, "name@firma.de").w_full().on_submit(move |v| {
+        .child(col().gap(5.0).child(field_label(t!("dialog.email"))).child(
+            input(s.email, &t!("common.mail_placeholder")).w_full().on_submit(move |v| {
                 s.modal.set(false);
-                toast(s, format!("Einladung an {v} verschickt"));
+                toast(s, t!("dialog.invited", mail = v));
             }),
         ))
-        .child(checkbox(s.agree, "Bearbeitungsrechte vergeben"));
+        .child(checkbox(s.agree, &t!("dialog.grant_edit")));
 
-    let footer_el = card_footer().child(button_outline("Abbrechen").on_click(move |_| s.modal.set(false))).child(
-        button_primary("Einladung senden").on_click(move |_| {
+    let footer_el = card_footer()
+        .child(button_outline(&t!("common.cancel")).on_click(move |_| s.modal.set(false)))
+        .child(button_primary(&t!("dialog.send")).on_click(move |_| {
             s.modal.set(false);
-            toast(s, "Einladung verschickt");
-        }),
-    );
+            toast(s, t!("dialog.sent"));
+        }));
 
-    dialog(s.modal, "Projekt teilen", "Lade Teammitglieder direkt in diesen Workspace ein.", body_el, footer_el)
+    dialog(s.modal, &t!("overview.share"), &t!("dialog.desc"), body_el, footer_el)
 }
 
 fn command_dialog(s: S) -> Element {
@@ -1236,7 +1227,7 @@ fn command_dialog(s: S) -> Element {
     let mut list = col().p(6.0).gap(2.0).w_full();
     let mut any = false;
     for (i, &p) in Page::ALL.iter().enumerate() {
-        let lbl = format!("Gehe zu {}", p.title());
+        let lbl = t!("cmd.go_to", page = p.title());
         if matches(&lbl) {
             any = true;
             let sc = match i {
@@ -1254,33 +1245,33 @@ fn command_dialog(s: S) -> Element {
             }));
         }
     }
-    if matches("Dark Mode Hell Dunkel Theme wechseln") {
+    if matches(&t!("cmd.theme_keywords")) {
         any = true;
         list = list.child(
-            menu_item(Some(if s.dark.get() { Icon::Sun } else { Icon::Moon }), "Hell / Dunkel wechseln", None)
+            menu_item(Some(if s.dark.get() { Icon::Sun } else { Icon::Moon }), &t!("topbar.toggle_theme"), None)
                 .on_click(move |_| {
                     s.dark.toggle();
                     s.cmd_open.set(false);
                 }),
         );
     }
-    if matches("Inspector Leistung FPS öffnen") {
+    if matches(&t!("cmd.inspector_keywords")) {
         any = true;
         list =
-            list.child(menu_item(Some(Icon::Terminal), "Velt Inspector umschalten", Some("⌘⇧I")).on_click(move |_| {
+            list.child(menu_item(Some(Icon::Terminal), &t!("cmd.toggle_inspector"), Some("⌘⇧I")).on_click(move |_| {
                 toggle_inspector();
                 s.cmd_open.set(false);
             }));
     }
-    if matches("Projekt teilen Dialog öffnen") {
+    if matches(&t!("cmd.share_keywords")) {
         any = true;
-        list = list.child(menu_item(Some(Icon::Plus), "Dialog „Projekt teilen“ öffnen", None).on_click(move |_| {
+        list = list.child(menu_item(Some(Icon::Plus), &t!("cmd.open_share"), None).on_click(move |_| {
             s.cmd_open.set(false);
             s.modal.set(true);
         }));
     }
     if !any {
-        list = list.child(row().h(48.0).center().child(caption("Keine passenden Befehle gefunden.")));
+        list = list.child(row().h(48.0).center().child(caption(t!("cmd.none"))));
     }
 
     let palette_box = col()
@@ -1301,7 +1292,7 @@ fn command_dialog(s: S) -> Element {
                 .items_center()
                 .child(icon(Icon::Search).icon_size(15.0).color(t.muted_foreground))
                 .child(
-                    input(s.cmd_query, "Befehl oder Seite suchen …")
+                    input(s.cmd_query, &t!("cmd.placeholder"))
                         .bg(Color::TRANSPARENT)
                         .border(0.0, Color::TRANSPARENT)
                         .shadows([Shadow::NONE, Shadow::NONE])
