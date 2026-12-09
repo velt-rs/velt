@@ -100,8 +100,12 @@ impl MenuEntry {
         self.checked = Some(c);
         self
     }
-    pub fn on_select(mut self, f: impl Fn() + 'static) -> Self {
-        self.on_select = Some(Rc::new(f));
+    #[track_caller]
+    pub fn on_select<R>(mut self, f: impl Fn() -> R + 'static) -> Self {
+        velt_ui::check_handler_return::<R>();
+        self.on_select = Some(Rc::new(move || {
+            f();
+        }));
         self
     }
     pub(crate) fn selectable(&self) -> bool {

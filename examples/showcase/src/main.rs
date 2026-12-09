@@ -320,7 +320,6 @@ fn app(s: S, cx: &mut Cx) -> Element {
         .child(share_dialog(s))
         .child(command_dialog(s))
         .child(toasts(s))
-        .child(toaster())
 }
 
 /// Die Marke aus `brand/` – dieselbe Datei wie überall, gezeichnet von Velts eigenem `svg(…)`.
@@ -691,12 +690,7 @@ fn team_card(s: S) -> Element {
                 .items_start()
                 .pb(4.0)
                 .child(card_header(&t!("team.title"), &t!("team.members")))
-                .child(popover(
-                    s.menu_open,
-                    icon_button_outline(Icon::MoreHorizontal).on_click(move |_| s.menu_open.toggle()),
-                    Placement::BottomEnd,
-                    menu,
-                )),
+                .child(popover(s.menu_open, icon_button_outline(Icon::MoreHorizontal), Placement::BottomEnd, menu)),
         )
         .children(people.into_iter().map(|(name, role, hue, status)| {
             let initials: String = name.split(' ').filter_map(|w| w.chars().next()).collect();
@@ -1253,7 +1247,12 @@ fn share_dialog(s: S) -> Element {
             toast(s, t!("dialog.sent"));
         }));
 
-    dialog(s.modal, &t!("overview.share"), &t!("dialog.desc"), body_el, footer_el)
+    Dialog::new(s.modal)
+        .title(&t!("overview.share"))
+        .description(&t!("dialog.desc"))
+        .child(body_el)
+        .footer(footer_el)
+        .into()
 }
 
 fn command_dialog(s: S) -> Element {

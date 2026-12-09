@@ -281,7 +281,7 @@ impl<'a> Walk<'a> {
             Kind::TextInput(_) => Some(Role::TextInput),
             Kind::Text(_) => Some(Role::Label),
             Kind::Image(_) => Some(Role::Image),
-            Kind::Scroll | Kind::VirtualList { .. } => Some(Role::ScrollView),
+            Kind::Scroll { .. } | Kind::VirtualList { .. } => Some(Role::ScrollView),
             _ if clickable && el.children.iter().any(has_interactive) => Some(Role::Group),
             _ if clickable => Some(Role::Button),
             // Nur Drag/Kontextmenü oder eine test_id: für Agents trotzdem sichtbar machen.
@@ -466,7 +466,7 @@ fn kind_name(k: &Kind) -> &'static str {
     match k {
         Kind::Container => "container",
         Kind::Text(_) => "text",
-        Kind::Scroll => "scroll",
+        Kind::Scroll { .. } => "scroll",
         Kind::VirtualList { .. } => "virtual_list",
         Kind::TextInput(_) => "input",
         Kind::Canvas(_) => "canvas",
@@ -1082,7 +1082,7 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::widgets::{button_primary, dialog, input};
+    use crate::widgets::{Dialog, button_primary, input};
     use crate::{Cx, MouseButton, col, row, text};
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -1152,16 +1152,14 @@ mod tests {
         let s2 = seen.clone();
         crate::set_error_hook(move |m| s2.borrow_mut().push(m.to_string()));
         let mut view = move |_cx: &mut Cx| {
-            col().child(button_primary("Hinten").test_id("back")).child(dialog(
-                open,
-                "Einstellungen",
-                "Test",
-                col().child(button_primary("Kaputt").test_id("boom").on_click(|_| {
-                    let v: Vec<i32> = Vec::new();
-                    let _ = v[3];
-                })),
-                row(),
-            ))
+            col().child(button_primary("Hinten").test_id("back")).child(
+                Dialog::new(open).title("Einstellungen").description("Test").child(col().child(
+                    button_primary("Kaputt").test_id("boom").on_click(|_| {
+                        let v: Vec<i32> = Vec::new();
+                        let _ = v[3];
+                    }),
+                )),
+            )
         };
         for _ in 0..3 {
             ui.frame(&mut view, &mut scene, &mut atlas);

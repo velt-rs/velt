@@ -126,8 +126,12 @@ impl InputOtp {
         self
     }
     /// Wird aufgerufen, sobald alle Felder gefüllt sind.
-    pub fn on_complete(mut self, f: impl Fn(&str) + 'static) -> Self {
-        self.on_complete = Some(Rc::new(f));
+    #[track_caller]
+    pub fn on_complete<R>(mut self, f: impl Fn(&str) -> R + 'static) -> Self {
+        velt_ui::check_handler_return::<R>();
+        self.on_complete = Some(Rc::new(move |s: &str| {
+            f(s);
+        }));
         self
     }
 }

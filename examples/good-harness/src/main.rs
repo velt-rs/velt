@@ -587,7 +587,7 @@ fn main_pane(s: AppState, cx: &Cx, show_sidebar: bool, show_right: bool) -> Elem
     let model_idx = s.model_idx.get();
     let model_picker = popover(
         s.model_menu,
-        button_outline(&format!("{} ▾", MODELS[model_idx].0)).h(30.0).px(10.0).on_click(move |_| s.model_menu.toggle()),
+        button_outline(&format!("{} ▾", MODELS[model_idx].0)).h(30.0).px(10.0),
         Placement::BottomEnd,
         col().w(220.0).children(MODELS.iter().enumerate().map(|(i, (name, sub))| {
             let sel = i == model_idx;
@@ -1288,7 +1288,13 @@ fn update_modal_view(s: AppState) -> Element {
                 .on_click(move |_| trigger_update_install(s))
         });
 
-    dialog_with_width(s.update_modal, 550.0, &heading_str, &desc_str, content, footer)
+    Dialog::new(s.update_modal)
+        .width(550.0)
+        .title(&heading_str)
+        .description(&desc_str)
+        .child(content)
+        .footer(footer)
+        .into()
 }
 
 fn kv_line(k: &str, v: String) -> Element {

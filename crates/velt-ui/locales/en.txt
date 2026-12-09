@@ -7,6 +7,7 @@ validate.email = Please enter a valid email address.
 validate.number = Please enter a number.
 validate.range = Please enter a number from {min} to {max}.
 widget.close = Close
+widget.select = Select …
 widget.theme_to_light = Switch to light mode
 widget.theme_to_dark = Switch to dark mode
 widget.theme_auto = Auto

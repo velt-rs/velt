@@ -41,14 +41,19 @@ light/dark button. Headless scripts switch with `theme light|dark|system`.
 ## Your own theme
 
 Describe the theme for both modes with a **recipe**; mode switches and OS appearance changes
-rebuild it from the recipe:
+rebuild it from the recipe. Hand it to the app, so the first frame already uses it:
 
-```rust
+```rust,no_run
 use velt::prelude::*;
 
-// In main(), before App::new(..).run():
-set_theme_recipe(|dark| Theme::zinc(dark).with_primary("blue").with_radius(8.0));
+App::new(|_cx| text("Hello"))
+    .theme_recipe(|dark| Theme::zinc(dark).with_primary("blue").with_radius(8.0))
+    .run();
 ```
+
+`set_theme_recipe(f)` does the same at runtime (animated). `App::new(..).theme(t)` starts with
+exactly one `Theme` and pins its mode (`t.dark`), so the OS appearance no longer switches it;
+if the app switches itself (`set_dark`), the other mode uses the default theme.
 
 | Constructor / modifier | Result |
 |---|---|

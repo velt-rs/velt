@@ -56,10 +56,10 @@ pub mod lucide;
 pub use a11y::{A11yAction, A11yNode, A11yTree, Role};
 pub use charts::{area_chart, bar_chart, donut_chart, line_chart, ring_gauge, sparkline_curve};
 
-pub use component::{memo, state_count, use_id, use_memo, use_state, with_key};
+pub use component::{memo, state_count, use_id, use_id_at, use_memo, use_state, with_key};
 pub use element::{
-    Element, Enter, Handlers, IntoText, canvas, col, div, grid, raw_input, row, scroll, spacer, stack, text,
-    virtual_list,
+    ChangeSlot, Element, Enter, Handlers, IntoText, canvas, check_handler_return, col, div, grid, raw_input, row,
+    scroll, scroll_x, spacer, stack, text, virtual_list,
 };
 pub use form::{Form, Rule, form_valid, parse_number, use_form, validate};
 pub use i18n::{format_number, locale, set_locale, tr, tr_n};
@@ -89,8 +89,8 @@ pub use theme::{
     target_theme, theme, theme_file_error, theme_mode, watch_theme_file,
 };
 pub use ui::{
-    Cx, FrameStats, Ui, report_error, request_frame, request_rebuild, set_error_hook, set_timeout, toggle_inspector,
-    window_action, window_metrics,
+    Cx, FrameStats, Ui, add_root_layer, focus, report_error, request_frame, request_rebuild, set_error_hook,
+    set_timeout, toggle_inspector, window_action, window_metrics,
 };
 #[cfg(feature = "vector")]
 pub use vector::{Stroke, StrokeCap, StrokeJoin, VectorPath};

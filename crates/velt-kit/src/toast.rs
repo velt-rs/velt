@@ -8,10 +8,10 @@
 //!     .description("bericht.pdf wurde in den Papierkorb verschoben.")
 //!     .action("Rückgängig", || restore())
 //!     .show();
-//!
-//! // einmal an der Wurzel der App:
-//! stack().full().child(app_inhalt).child(toaster())
 //! ```
+//!
+//! Der Stapel hängt sich beim ersten Toast von selbst über die App
+//! ([`velt_ui::add_root_layer`]); einhängen muss man nichts.
 
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -99,8 +99,15 @@ impl Toast {
         self
     }
     /// Aktions-Button rechts (z. B. „Rückgängig“); schließt den Toast nach dem Klick.
-    pub fn action(mut self, label: impl Into<String>, f: impl Fn() + 'static) -> Self {
-        self.action = Some((label.into(), std::rc::Rc::new(f)));
+    #[track_caller]
+    pub fn action<R>(mut self, label: impl Into<String>, f: impl Fn() -> R + 'static) -> Self {
+        velt_ui::check_handler_return::<R>();
+        self.action = Some((
+            label.into(),
+            std::rc::Rc::new(move || {
+                f();
+            }),
+        ));
         self
     }
     /// Anzeigedauer (Standard: 4 s).
@@ -113,8 +120,9 @@ impl Toast {
         self.duration = None;
         self
     }
-    /// In die globale Warteschlange stellen.
+    /// In die globale Warteschlange stellen. Der Stapel erscheint von selbst über der App.
     pub fn show(self) -> ToastId {
+        velt_ui::add_root_layer("velt-kit/toaster", || Some(toast_stack()));
         let now = velt_core::clock::now();
         let mut out = (0, None, Vec::new());
         queue().update(|q| out = q.push(self, now));
@@ -463,9 +471,16 @@ fn toast_card(id: ToastId, toast: &Toast, t: Theme, content: bool) -> Element {
         .child(close)
 }
 
-/// Stapel aller Toasts – **einmal** an der Wurzel der App einhängen.
-/// Zusammengeklappt wie Sonner; beim Hovern fächert der Stapel auf und alle Timer pausieren.
+/// Früher der Stapel aller Toasts zum Einhängen an der Wurzel. Toasts erscheinen jetzt von
+/// selbst; `toaster()` liefert nur noch ein leeres, verstecktes Element.
+#[deprecated(since = "0.2.0", note = "Toasts erscheinen jetzt von selbst; `.child(toaster())` kann weg")]
 pub fn toaster() -> Element {
+    div().hidden(true)
+}
+
+/// Stapel aller Toasts (hängt als Ebene über der App, siehe [`Toast::show`]).
+/// Zusammengeklappt wie Sonner; beim Hovern fächert der Stapel auf und alle Timer pausieren.
+fn toast_stack() -> Element {
     let q = queue();
     let t = theme();
     let (entries, expanded): (Vec<(ToastId, Toast, bool)>, bool) =

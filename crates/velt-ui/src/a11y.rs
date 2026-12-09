@@ -333,7 +333,7 @@ pub(crate) fn walk(el: &Element, cx: &mut BuildCx, parent: &mut Vec<u64>) {
         Kind::TextInput(_) => Some(Role::TextInput),
         Kind::Text(_) => Some(Role::Label),
         Kind::Image(_) => Some(Role::Image),
-        Kind::Scroll | Kind::VirtualList { .. } => Some(Role::ScrollView),
+        Kind::Scroll { .. } | Kind::VirtualList { .. } => Some(Role::ScrollView),
         // Klickbare Fläche mit eigenen Bedienelementen darin (Karte, Dialog-Hintergrund) → Gruppe.
         _ if clickable && el.children.iter().any(has_interactive) => Some(Role::Group),
         _ if clickable => Some(Role::Button),

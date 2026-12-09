@@ -65,7 +65,7 @@ pub fn chip(label_text: &str) -> Element {
 }
 
 /// Chip mit ×-Knopf zum Entfernen.
-pub fn chip_removable(label_text: &str, on_remove: impl Fn() + 'static) -> Element {
+pub fn chip_removable<R>(label_text: &str, on_remove: impl Fn() -> R + 'static) -> Element {
     let t = theme();
     let (hover, fg) = (t.foreground.fade(0.12), t.foreground);
     let x = stack()

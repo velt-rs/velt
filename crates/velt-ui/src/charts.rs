@@ -110,11 +110,6 @@ pub fn line_chart(data: &[(&str, f32)], height: f32) -> Element {
     let series = crate::i18n::tr_or("chart.value", "Wert");
     let owned: Vec<(&str, &[f32])> = vec![(series.as_str(), &vals)];
     let lbl_refs: Vec<&str> = labels.iter().map(|s| s.as_str()).collect();
-    let mut c = theme().chart[0];
-    if c.a <= 0.0 {
-        c = theme().primary;
-    }
-    let _ = c;
     area_chart(&owned, &lbl_refs, height)
 }
 

@@ -36,23 +36,6 @@ must own what they use.
 you don't need it. `App::new` passes `&mut Cx`: `App::new(|_cx| view())`. `on_select` of a
 `MenuEntry`, `set_timeout` and `Toast::action` take closures without arguments.
 
-### "expected the closure to return `()`, but it returns `ToastId`" (E0271)
-
-Handlers return nothing, but the `toast*` functions return the id of the new toast. Write the
-call as a statement in a block:
-
-```rust
-use velt::prelude::*;
-
-let save = button_primary("Save").on_click(|_| {
-    toast_success("Saved"); // `;` discards the ToastId
-});
-let entry = MenuEntry::item("Notify").on_select(|| {
-    toast("Hello");
-});
-# let _ = (save, entry);
-```
-
 ### "mismatched types: expected `&str`, found `String`" (E0308)
 
 Widget labels take `&str`; text helpers take anything text-like:
@@ -75,11 +58,6 @@ signal itself — `text(count_signal)` works for any `Signal<T: Display>`.
 ### "expected `f32`, found integer" (E0308)
 
 All sizes are `f32`: `.p(16.0)`, `.gap(8.0)`, `.w(320.0)`.
-
-### "temporary value dropped while borrowed" with `.tw(&format!(..))`
-
-`.tw("…")` is parsed once per call site and needs a `&'static str` (a string literal). Build classes at runtime
-with `.tw_dyn(&format!("p-{n}"))`.
 
 ### "`*const …` cannot be sent between threads safely" (E0277)
 
@@ -130,19 +108,16 @@ Feature-gated as well: `svg`, `icons` and `vector`, or all media features at onc
 | Panic "Signal#… wurde nach `dispose` gelesen" (read after dispose) | a timer or callback outlived its component and reads its `use_state` signal, or a disposed signal is still in use | read with `try_get()` / `try_with(..)` there, or keep the state in a parent or in `main()` |
 | A handler panics with "already borrowed" | reading a signal inside its own `update` closure | read first, then `update`; use the `&mut` value you get |
 | CPU busy, view rebuilds every frame | setting a signal unconditionally in the view | set signals in handlers; in the view only with a change check (`set_if_changed`) |
-| Toasts never appear | no `toaster()` in the tree | add `toaster()` once at the root (`stack().child(content).child(toaster())`) |
 | Focus, animations or input text jump between list rows | elements identified by position | `.key(item.id)` on rows; wrap rows that call `use_state` in `with_key(id, \|\| ..)` |
 | Component state belongs to the wrong item after a condition changes | `use_state` identity is the call site plus call order | call hooks unconditionally, or wrap in `with_key` |
 | Background result never shows | UI not woken | load with `use_resource`, use `spawn_bg` (wakes automatically) or call `wake_ui()` after sending |
 | `set_timeout` callback seems to do nothing | it changes nothing the view reads, or its component is gone (writes to disposed signals are ignored) | set a signal the view reads (or call `request_rebuild()`); keep state that timers need in a parent or in `main()` |
 | `.w_pct(50.0)` is huge | percent helpers take fractions | `.w_pct(0.5)` |
 | `.rounded()` didn't round the corners | `rounded()` selects the rounded font family | `.radius(8.0)`, `.squircle(12.0)`, `.rounded_full()` |
-| A Tailwind class has no effect | unsupported classes are ignored silently | check the class table in [Layout and styling](crate::guide::layout_and_styling) (`space-y-2` → `gap-2`; `dark:` does not exist — use theme tokens) |
-| `App::new(..).theme(my_theme)` is replaced by the default | the windowed app re-applies the system appearance | `set_theme_recipe(\|dark\| ..)` before `run()` |
-| Custom theme lost after switching light/dark | `set_theme(t)` is one fixed theme | use `set_theme_recipe` |
+| A Tailwind class has no effect | unsupported classes are ignored | debug builds log `velt tw: Klasse … ist unbekannt` once per class with the call site and a suggestion; the class table is in [Layout and styling](crate::guide::layout_and_styling) |
+| Custom theme lost after switching light/dark | `App::theme(t)` and `set_theme(t)` are one fixed theme for one mode | `App::theme_recipe(\|dark\| ..)` or `set_theme_recipe` |
 | Translated text stays in the old language inside `memo` | memo key doesn't change with the locale | add `i18n::locale_rev()` to the key |
-| Popover stays open on outside click | `popover` only shows/hides | close it yourself, or use `dropdown_menu` / `dialog` |
-| `on_submit` / `on_change` never fire | attached to a wrapper (`search_input`, `form.field`) | attach to `input`/`textarea`, or watch the signal |
+| `on_submit` / `on_change` never fire | attached to an element without a text field (debug builds log `.on_submit(..) wirkt hier nicht`) | attach it to the field or to a wrapper that contains one (`search_input`, `form.field`) |
 | Other shortcuts stop working | an `on_key` handler returns `true` for keys it ignores | return `false` for unhandled keys |
 | Handler panicked, red banner appears | panic caught by Velt | read stderr or `set_error_hook`; keep `panic = "unwind"` in release |
 | Window stays blank on Linux | no Vulkan driver | install the GPU's Vulkan driver (`mesa-vulkan-drivers`) |

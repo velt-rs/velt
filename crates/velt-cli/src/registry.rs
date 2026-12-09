@@ -221,7 +221,13 @@ pub fn updater_modal(open: Signal<bool>) -> Element {
             button_primary("Nach Updates suchen").on_click(|_| check_for_updates())
         });
 
-    dialog_with_width(open, 480.0, &title_s, &desc_s, content, footer)
+    Dialog::new(open)
+        .width(480.0)
+        .title(&title_s)
+        .description(&desc_s)
+        .child(content)
+        .footer(footer)
+        .into()
 }
 "#,
     },
@@ -470,7 +476,13 @@ pub fn auth_modal(app_id: &'static str, open: Signal<bool>, api_key: Signal<Stri
                 Err(e) => error.set(Some(e)),
             }
         }));
-    dialog_with_width(open, 420.0, "Anmelden", "Mit Workspace oder API-Schlüssel verbinden.", content, footer)
+    Dialog::new(open)
+        .width(420.0)
+        .title("Anmelden")
+        .description("Mit Workspace oder API-Schlüssel verbinden.")
+        .child(content)
+        .footer(footer)
+        .into()
 }
 "#,
     },
@@ -1268,7 +1280,7 @@ pub fn cmd_docs_quick(args: &[String]) -> Result<(), String> {
         ),
         (
             "modal",
-            "MODALS, POPOVERS & OVERLAYS:\n  dialog(open, \"Titel\", \"Beschreibung\", body, footer)\n  dialog_with_width(open, 520.0, \"Titel\", \"Beschreibung\", body, footer)\n  popover(open, trigger, Placement::BottomEnd, content)\n  markdown(\"# Titel\\nText mit `inline code` und **fett**\\n```rust\\ncode()\\n```\")",
+            "MODALS, POPOVERS & OVERLAYS:\n  Dialog::new(open).title(\"Titel\").description(\"Beschreibung\").child(body).footer(button_primary(\"OK\"))\n  Dialog::new(open).width(520.0) …   Sheet::new(open).side(SheetSide::Left) …   Sheet::drawer(open) …\n  popover(open, trigger, Placement::BottomEnd, content)\n  markdown(\"# Titel\\nText mit `inline code` und **fett**\\n```rust\\ncode()\\n```\")",
         ),
         (
             "updater",
