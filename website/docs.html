@@ -41,6 +41,7 @@
 .prose .steps > li > * { margin-top: 12px; margin-bottom: 0; }
 .prose .steps > li > h3 { margin-top: 0; font-size: 1.125rem; }
 .prose .steps > li > .install { margin-top: 14px; }
+.prose .steps .cmd code { font-size: 0.8125rem; }
 .prose .checks { padding-left: 0; }
 .prose .checks li + li { margin-top: 0; }
 .prose .checks li { color: var(--ink-2); }
@@ -71,7 +72,10 @@ a.chapter:hover .d-ext, a.card:hover .d-ext { color: var(--ink); transform: tran
   .d-frame > li + li::before { display: none; }
   .d-next { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 640px) { .d-chapters { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .d-chapters { grid-template-columns: minmax(0, 1fr); }
+  .prose :not(pre):not(.cmd) > code, .d-head :not(pre):not(.cmd) > code { white-space: nowrap; }
+}
 </style>
 </head>
 <body>

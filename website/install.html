@@ -60,6 +60,8 @@ a.card:hover .d-ext { color: var(--ink); transform: translate(2px, -2px); }
 .prose .table td code { white-space: nowrap; }
 .prose .table td:first-child { color: var(--ink-2); }
 .prose .table td:nth-child(2) { white-space: nowrap; }
+.prose code.i-brk { white-space: normal; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+@media (max-width: 640px) { .prose :not(pre):not(.cmd) > code:not(.i-brk), .i-head :not(pre):not(.cmd) > code { white-space: nowrap; } }
 .prose .steps .cmd code { font-size: 0.8125rem; }
 .i-dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; vertical-align: 1px; }
 .i-dot--ok { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in oklab, var(--ok) 22%, transparent); }
@@ -155,9 +157,9 @@ a.card:hover .d-ext { color: var(--ink); transform: translate(2px, -2px); }
       <!-- TODO(v0.2-final): verify these five steps, the install folder and the PATH handling against the merged install.sh / install.ps1. -->
       <ol>
         <li>Downloads the <code>velt</code> archive for your platform from the latest GitHub release, together with <code>SHA256SUMS</code>, and refuses to install if the checksum does not match.</li>
-        <li>If there is no prebuilt binary for your platform, builds <code>velt</code> with <code>cargo install velt-cli --locked</code> instead.</li>
+        <li>If there is no prebuilt binary for your platform, builds <code>velt</code> with <code class="i-brk">cargo install velt-cli --locked</code> instead.</li>
         <li>If Rust is missing, asks whether to install it with <a href="https://rustup.rs">rustup</a>. You need Rust to build Velt apps.</li>
-        <li>Puts <code>velt</code> into <code>~/.cargo/bin</code> (Windows: <code>%USERPROFILE%\.cargo\bin</code>) and makes sure that folder is on your <code>PATH</code>.</li>
+        <li>Puts <code>velt</code> into <code>~/.cargo/bin</code> (Windows: <code class="i-brk">%USERPROFILE%\.cargo\bin</code>) and makes sure that folder is on your <code>PATH</code>.</li>
         <li>Runs <code>velt doctor</code>, which tells you if anything else is missing.</li>
       </ol>
       <p>Running it again is safe: it replaces <code>velt</code> and never adds a <code>PATH</code> line twice.</p>
@@ -303,20 +305,22 @@ velt dev</code></pre>
 <pre><code data-lang="bash">velt self-update           # the same way it was installed
 velt self-update --check   # only check for a newer version</code></pre>
 </div>
-      <p>Running the installer again also updates Velt. To uninstall, delete <code>~/.cargo/bin/velt</code> (Windows: <code>%USERPROFILE%\.cargo\bin\velt.exe</code>) and, if the installer added it, the line below <code># velt (Installer)</code> in your shell profile.</p>
+      <p>Running the installer again also updates Velt.</p>
+      <h3 id="uninstall">Uninstall</h3>
+      <p>Delete <code>~/.cargo/bin/velt</code> (Windows: <code class="i-brk">%USERPROFILE%\.cargo\bin\velt.exe</code>) and, if the installer added it, the line below <code># velt (Installer)</code> in your shell profile.</p>
 
       <h2 id="troubleshooting">Troubleshooting</h2>
       <!-- TODO(v0.2-final): several entries come from the unmerged docs/install.md; verify wording against the merged installer. -->
       <dl class="i-trouble">
-        <div><dt><code>velt: command not found</code> right after installing</dt><dd>Open a new terminal. Or, in the current one: <code>export PATH="$HOME/.cargo/bin:$PATH"</code>.</dd></div>
+        <div><dt><code>velt: command not found</code> right after installing</dt><dd>Open a new terminal. Or, in the current one: <code class="i-brk">export PATH="$HOME/.cargo/bin:$PATH"</code>.</dd></div>
         <div><dt>An old version of <code>velt</code> runs</dt><dd>Another <code>velt</code> comes earlier in your <code>PATH</code>. <code>which -a velt</code> (Windows: <code>where.exe velt</code>) lists them; delete the old one.</dd></div>
         <div><dt>The checksum does not match</dt><dd>The download was damaged or changed on the way, for example by a proxy. Try again on another network, and don't work around the check.</dd></div>
         <div><dt>The first build takes a long time</dt><dd>The first <code>cargo run</code> compiles the framework and its dependencies once. Later builds only recompile your code, and <code>velt dev</code> patches many edits without a build at all.</dd></div>
         <div><dt>Linux: <code>linker 'cc' not found</code></dt><dd>Install the build tools: <code>build-essential</code> on Debian and Ubuntu, <code>gcc</code> on Fedora, <code>base-devel</code> on Arch.</dd></div>
         <div><dt>Linux: the window stays blank or does not open</dt><dd>Usually a missing Vulkan driver or library; <code>velt doctor</code> names it. Install the Vulkan driver for your GPU, for example <code>mesa-vulkan-drivers</code>.</dd></div>
         <div><dt>Windows: <code>link.exe</code> not found</dt><dd>The C++ Build Tools are missing. See step 1 under <a href="#windows">Windows</a>.</dd></div>
-        <div><dt>Windows: running a downloaded <code>install.ps1</code> is blocked</dt><dd>The execution policy applies to script files, not to <code>irm … | iex</code>. For the file: <code>powershell -ExecutionPolicy Bypass -File .\install.ps1</code>.</dd></div>
-        <div><dt>macOS: <code>xcrun: error: invalid active developer path</code></dt><dd>The Command Line Tools are missing: <code>xcode-select --install</code>.</dd></div>
+        <div><dt>Windows: running a downloaded <code>install.ps1</code> is blocked</dt><dd>The execution policy applies to script files, not to <code>irm … | iex</code>. For the file: <code class="i-brk">powershell -ExecutionPolicy Bypass -File .\install.ps1</code>.</dd></div>
+        <div><dt>macOS: <code class="i-brk">xcrun: error: invalid active developer path</code></dt><dd>The Command Line Tools are missing: <code>xcode-select --install</code>.</dd></div>
       </dl>
       <p>Not listed? <a href="https://github.com/velt-rs/velt/issues">Open an issue</a> with the output of <code>velt doctor</code>.</p>
 

@@ -33,8 +33,9 @@
 <script src="/assets/site.js" defer></script>
 <style>
 /* 404.html: page-only styles (l-) */
-.l-wrap { position: relative; isolation: isolate; overflow: clip; }
-.l-wrap::before { content: ""; position: absolute; z-index: -1; left: 50%; top: -200px; width: min(1100px, 130vw); height: 640px; transform: translateX(-50%); background: radial-gradient(45% 45% at 50% 50%, var(--glow), transparent 72%); pointer-events: none; }
+.l-wrap { overflow: clip; }
+.lost { position: relative; isolation: isolate; }
+.lost::before { content: ""; position: absolute; z-index: -1; left: calc(var(--gutter) - 160px); top: 50%; width: 720px; height: 560px; transform: translateY(-66%); background: radial-gradient(closest-side, var(--glow), transparent); pointer-events: none; }
 .lost__code { background: linear-gradient(180deg, var(--ink) 30%, color-mix(in oklab, var(--ink) 35%, transparent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .l-title { font-size: clamp(1.75rem, 1.2rem + 1.6vw, 2.5rem); letter-spacing: -0.03em; }
 .lost .lead { max-width: 32em; }
