@@ -1,5 +1,6 @@
 //! Desktop-Integration in einer App: Tray-Symbol mit Menü, Mitteilungen, globales Tastenkürzel,
-//! native Dialoge, gemerkter Fensterzustand, Single-Instance, Deep Links und Autostart.
+//! native Dialoge, gemerkter Fensterzustand, Single-Instance, Deep Links, Autostart und weitere
+//! Fenster.
 //!
 //! `cargo run -p desktop`, dann zum Ausprobieren:
 //! - zweiter Start `cargo run -p desktop -- --hallo welt`: die Argumente landen im ersten Fenster,
@@ -12,6 +13,9 @@
 //!   beenden über dessen Menü oder von der Kommandozeile: `cargo run -p desktop -- --quit`
 //!   (`--notify` schickt eine Mitteilung aus der laufenden Instanz)
 //! - `cargo run -p desktop -- --autostart` startet wie beim Anmelden: nur das Tray-Symbol
+//! - „Einstellungen …“ öffnet ein zweites Fenster (höchstens eins; seine Position merkt es sich
+//!   wie das Hauptfenster), „Neue Notiz“ beliebig viele. Sie teilen sich die Signals mit dem
+//!   Hauptfenster und schließen sich selbst; das Verstecken des Hauptfensters lässt sie offen.
 //!
 //! Alle Ereignisse stehen auch im Terminal.
 
@@ -23,6 +27,7 @@ const SHORTCUT: &str = "CmdOrCtrl+Shift+K";
 fn main() {
     let log = Signal::new(Vec::<String>::new());
     let autostart = Signal::new(false);
+    let notes = Signal::new(Vec::<WindowHandle>::new());
     let add = move |line: String| {
         println!("desktop: {line}");
         log.update(|l| {
@@ -32,7 +37,7 @@ fn main() {
     };
 
     // Die App-ID zuerst: Autostart-Eintrag, URL-Schema und Fensterzustand hängen an ihr.
-    let app = App::new(move |_cx| view(log, autostart, add)).app_id("rs.velt.desktop-demo");
+    let app = App::new(move |_cx| view(log, autostart, notes, add)).app_id("rs.velt.desktop-demo");
     autostart.set(os::autostart_enabled());
     if os::autostarted() {
         add("Vom Autostart gestartet".into());
@@ -52,7 +57,7 @@ fn main() {
         .item("Beenden", os::quit);
 
     app.title("Velt Desktop")
-        .size(720.0, 560.0)
+        .size(720.0, 640.0)
         .min_size(520.0, 420.0)
         .remember_window_state()
         .hide_on_close(true)
@@ -98,7 +103,78 @@ fn toggle_autostart(autostart: Signal<bool>, on: bool, add: impl Fn(String)) {
     }
 }
 
-fn view(log: Signal<Vec<String>>, autostart: Signal<bool>, add: impl Fn(String) + Copy + 'static) -> Element {
+// ---------------------------------------------------------------------- weitere Fenster
+
+/// Einstellungen: höchstens ein Fenster (`id`), feste Größe; mit `remember_window_state()` merkt
+/// es sich seine Position wie das Hauptfenster.
+fn open_settings(autostart: Signal<bool>, add: impl Fn(String) + Copy + 'static) {
+    let settings = Window::new("Einstellungen").size(440.0, 330.0).resizable(false).id("settings");
+    open_window(settings, move |_cx| settings_view(autostart, add));
+}
+
+fn settings_view(autostart: Signal<bool>, add: impl Fn(String) + Copy + 'static) -> Element {
+    let mode = theme_mode();
+    let pick = move |label: &str, m: ThemeMode| {
+        let b = if mode == m { button_primary(label) } else { button_outline(label) };
+        b.on_click(move |_| set_theme_mode(m))
+    };
+    vstack![
+        titlebar_spacer(),
+        col().tw("w-full flex-1 px-6 pb-6 gap-4").children(vec![
+            card_header("Einstellungen", "Ein zweites Fenster – dieselben Signals wie das Hauptfenster."),
+            field_label("Erscheinungsbild"),
+            hstack![pick("Hell", ThemeMode::Light), pick("Dunkel", ThemeMode::Dark), pick("System", ThemeMode::System)]
+                .gap(8.0),
+            field_label("Beim Anmelden"),
+            hstack![
+                button_outline(if autostart.get() { "Autostart aus" } else { "Autostart an" })
+                    .test_id("settings-autostart")
+                    .on_click(move |_| toggle_autostart(autostart, !autostart.get(), add))
+            ],
+            spacer(),
+            hstack![spacer(), button_primary("Fertig").test_id("settings-done").on_click(|_| current_window().close())],
+        ]),
+    ]
+    .tw("w-full h-full bg-background")
+}
+
+/// Eine Notiz je Fenster: eigener Hook-Zustand (`use_state`), eigener Fokus, eigener Titel.
+fn open_note(notes: Signal<Vec<WindowHandle>>, add: impl Fn(String) + Copy + 'static) {
+    let n = notes.get().len() + 1;
+    let note = Window::new(format!("Notiz {n}")).size(380.0, 300.0).min_size(300.0, 220.0);
+    let handle = open_window(note, move |_cx| note_view(n));
+    notes.update(|v| v.push(handle));
+    add(format!("Notiz {n} geöffnet (Fenster #{})", handle.index()));
+}
+
+fn note_view(n: usize) -> Element {
+    let body = use_state(String::new);
+    let chars = body.get().chars().count();
+    vstack![
+        titlebar_spacer(),
+        col().tw("w-full flex-1 px-5 pb-5 gap-3").children(vec![
+            textarea(body, &format!("Notiz {n} …")).test_id("note-body").tw("flex-1"),
+            hstack![
+                muted(format!("{chars} Zeichen")),
+                spacer(),
+                button_outline("Als Titel").on_click(move |_| {
+                    let first = body.get().lines().next().unwrap_or_default().trim().to_string();
+                    current_window().set_title(if first.is_empty() { format!("Notiz {n}") } else { first });
+                }),
+                button_primary("Schließen").on_click(|_| current_window().close()),
+            ]
+            .gap(8.0),
+        ]),
+    ]
+    .tw("w-full h-full bg-background")
+}
+
+fn view(
+    log: Signal<Vec<String>>,
+    autostart: Signal<bool>,
+    notes: Signal<Vec<WindowHandle>>,
+    add: impl Fn(String) + Copy + 'static,
+) -> Element {
     let files = hstack![
         button_outline("Datei öffnen …").test_id("open").on_click(move |_| {
             let picked = os::FileDialog::new()
@@ -135,6 +211,15 @@ fn view(log: Signal<Vec<String>>, autostart: Signal<bool>, add: impl Fn(String) 
         button_ghost("Fenster verstecken").on_click(|_| os::hide_window()),
     ]
     .gap(8.0);
+    // `is_open()` ist in Views immer aktuell: Öffnen und Schließen bauen alle Views neu.
+    let open_notes = notes.get().into_iter().filter(|h| h.is_open()).count();
+    let windows = hstack![
+        button_outline("Einstellungen …").test_id("open-settings").on_click(move |_| open_settings(autostart, add)),
+        button_outline("Neue Notiz").test_id("new-note").on_click(move |_| open_note(notes, add)),
+        button_ghost("Notizen schließen").on_click(move |_| notes.get().into_iter().for_each(WindowHandle::close)),
+        muted(format!("{open_notes} offen")),
+    ]
+    .gap(8.0);
 
     let entries = log.get();
     let log_lines = col().gap(4.0).children(if entries.is_empty() {
@@ -155,6 +240,8 @@ fn view(log: Signal<Vec<String>>, autostart: Signal<bool>, add: impl Fn(String) 
             messages,
             field_label("System"),
             system,
+            field_label("Fenster"),
+            windows,
             separator(),
             field_label("Ereignisse"),
             log_lines,
