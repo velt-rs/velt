@@ -7,8 +7,8 @@
 //! Signale leben. Ohne Ereignis kostet `pump` zwei atomare Abfragen.
 //!
 //! Die Shell ruft nur wenige Haken auf: [`launch`] vor dem Fenster, [`event_loop_built`],
-//! [`window_created`], [`window_event`], [`close`], [`pump`] (in `about_to_wait`)
-//! und [`exiting`].
+//! [`window_attributes`], [`window_created`], [`window_event`], [`close`], [`pump`] (in
+//! `about_to_wait`) und [`exiting`].
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
-use winit::window::Window;
+use winit::window::{Window, WindowAttributes};
 
 /// Startkonfiguration aus dem `App`-Builder; [`launch`] verteilt sie auf die Module.
 #[derive(Default)]
@@ -61,7 +61,10 @@ static QUEUE: Mutex<Vec<Event>> = Mutex::new(Vec::new());
 static PENDING: AtomicBool = AtomicBool::new(false);
 static QUIT: AtomicBool = AtomicBool::new(false);
 static HEADLESS: AtomicBool = AtomicBool::new(false);
-static APP_ID: OnceLock<String> = OnceLock::new();
+/// Gesetzt von `App::app_id` (sofort) und beim Start; davor gilt [`default_app_id`].
+static APP_ID: Mutex<Option<String>> = Mutex::new(None);
+/// Die Ersatz-ID, die `os::app_id()` schon herausgegeben hat, bevor die App ihre ID gesetzt hat.
+static EARLY_APP_ID: Mutex<Option<String>> = Mutex::new(None);
 static APP_TITLE: OnceLock<String> = OnceLock::new();
 static UI_THREAD: OnceLock<std::thread::ThreadId> = OnceLock::new();
 
@@ -117,8 +120,27 @@ fn set_identity(app: &crate::App) {
     #[cfg(not(feature = "updater"))]
     let updater_id: Option<String> = None;
     let id = app.desktop.app_id.clone().or(updater_id).unwrap_or_else(default_app_id);
-    let _ = APP_ID.set(sanitize_id(&id));
+    set_app_id(&id);
     let _ = APP_TITLE.set(app.title.clone());
+}
+
+/// App-ID festlegen. Haben `os`-Aufrufe vorher schon eine andere Ersatz-ID benutzt (Autostart-
+/// Eintrag, URL-Schema unter dem Namen der ausführbaren Datei), steht einmal ein Hinweis im Log.
+fn set_app_id(id: &str) {
+    let id = sanitize_id(id);
+    let early = EARLY_APP_ID.lock().ok().and_then(|e| e.clone());
+    if let Some(early) = early.filter(|e| *e != id) {
+        static SAID: AtomicBool = AtomicBool::new(false);
+        if !SAID.swap(true, Ordering::Relaxed) {
+            eprintln!(
+                "velt: os-Aufrufe vor App::app_id(\"{id}\") liefen unter der Ersatz-ID „{early}“ – \
+                 App::app_id direkt nach App::new setzen, vor Autostart, URL-Schema und Tray"
+            );
+        }
+    }
+    if let Ok(mut a) = APP_ID.lock() {
+        *a = Some(id);
+    }
 }
 
 #[cfg_attr(not(any(feature = "dialogs", feature = "notifications")), allow(dead_code))]
@@ -133,8 +155,13 @@ impl crate::App {
     /// Fensterzustand, die Single-Instance-Sperre, den Autostart-Eintrag und (Windows) den
     /// Absender von Benachrichtigungen. Ohne Angabe: die App-ID des Updaters, sonst die
     /// Bundle-ID (macOS-`.app`), sonst der Name der ausführbaren Datei.
+    ///
+    /// Gilt sofort, nicht erst ab `run()`: `os`-Aufrufe danach (Autostart, URL-Schema) benutzen
+    /// sie schon. Deshalb direkt nach `App::new` setzen.
     pub fn app_id(mut self, id: impl Into<String>) -> Self {
-        self.desktop.app_id = Some(id.into());
+        let id = id.into();
+        set_app_id(&id);
+        self.desktop.app_id = Some(id);
         self
     }
 
@@ -198,15 +225,27 @@ pub(crate) fn launch(app: &mut crate::App) {
     }
 }
 
-/// Direkt nach `EventLoop::build` auf dem Main-Thread: Apple-Event-Handler (Deep Links),
-/// Benachrichtigungs-Delegate, Manager für globale Tastenkürzel.
+/// Direkt nach `EventLoop::build` auf dem Main-Thread: Nachrichtenfenster für Single-Instance
+/// (Windows), Apple-Event-Handler (Deep Links), Benachrichtigungs-Delegate, Manager für globale
+/// Tastenkürzel.
 pub(crate) fn event_loop_built() {
+    #[cfg(feature = "single-instance")]
+    crate::single_instance::listen();
     #[cfg(all(feature = "deep-link", target_os = "macos"))]
     crate::deep_link::install_url_handler();
     #[cfg(feature = "notifications")]
     crate::notify::init();
     #[cfg(feature = "global-shortcut")]
     crate::shortcut::init();
+}
+
+/// Fensterattribute kurz vor dem Erzeugen (Windows/Linux): Unter X11 muss die gemerkte Position
+/// hier hinein – ein späteres `set_outer_position` übergeht der Fenstermanager beim ersten Zeigen.
+pub(crate) fn window_attributes(attrs: WindowAttributes, el: &ActiveEventLoop) -> WindowAttributes {
+    #[cfg(all(feature = "window-state", unix, not(target_os = "macos")))]
+    let attrs = crate::window_state::initial_position(attrs, el);
+    let _ = el;
+    attrs
 }
 
 /// Das Fenster existiert (noch unsichtbar): merken, gespeicherte Position anwenden.
@@ -224,8 +263,16 @@ pub(crate) fn show_at_start() -> bool {
 /// Jedes Fensterereignis (billig): Fensterzustand mitschreiben.
 pub(crate) fn window_event(event: &WindowEvent) {
     #[cfg(feature = "window-state")]
-    if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_)) {
-        with_window(crate::window_state::track);
+    match event {
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+            with_window(crate::window_state::changed);
+        }
+        // Fokus heißt sichtbar – auch wenn der Nutzer das Fenster selbst zurückgeholt hat
+        // (Wayland: minimiert statt versteckt).
+        WindowEvent::Focused(true) => {
+            with_window(crate::window_state::after_show);
+        }
+        _ => {}
     }
     let _ = event;
 }
@@ -293,8 +340,16 @@ fn dispatch(event: Event) {
     }
 }
 
-/// Die Ereignisschleife endet (auch bei ⌘Q über das App-Menü): Zustand sichern, aufräumen.
+/// Die Ereignisschleife endet (auch bei ⌘Q über das App-Menü) oder der Updater startet neu:
+/// Zustand sichern, aufräumen. Nur einmal je Prozess.
 pub(crate) fn exiting() {
+    static DONE: AtomicBool = AtomicBool::new(false);
+    if !DONE.swap(true, Ordering::AcqRel) {
+        clean_up();
+    }
+}
+
+fn clean_up() {
     #[cfg(feature = "window-state")]
     crate::window_state::save();
     #[cfg(feature = "tray")]
@@ -680,9 +735,17 @@ pub(crate) mod reg {
 
 // ====================================================================== Öffentliche API (`velt::os`)
 
-/// Kennung der App (siehe `App::app_id`); vor dem Start der Name der ausführbaren Datei.
+/// Kennung der App (siehe `App::app_id`). Vor `App::app_id` bzw. vor dem Start die Ersatz-ID:
+/// Bundle-ID (macOS-`.app`) oder Name der ausführbaren Datei.
 pub fn app_id() -> String {
-    APP_ID.get().cloned().unwrap_or_else(|| sanitize_id(&default_app_id()))
+    if let Some(id) = APP_ID.lock().ok().and_then(|a| a.clone()) {
+        return id;
+    }
+    let id = sanitize_id(&default_app_id());
+    if let Ok(mut early) = EARLY_APP_ID.lock() {
+        early.get_or_insert_with(|| id.clone());
+    }
+    id
 }
 
 /// Holt das Fenster nach vorn: sichtbar machen, aus dem Dock/der Taskleiste holen, fokussieren.
@@ -709,14 +772,14 @@ fn show(w: &Window) {
         // Wayland: Eine App darf sich nicht selbst nach vorn holen – der Compositor hebt sie hervor.
         w.request_user_attention(Some(winit::window::UserAttentionType::Informational));
     }
-    // Mit `App::start_hidden` erst beim ersten Zeigen maximieren (Fensterzustand).
-    if START_HIDDEN.with(|h| h.replace(false)) {
-        #[cfg(feature = "window-state")]
-        crate::window_state::after_show(w);
-    }
+    // Fensterzustand: wieder mitschreiben; mit `App::start_hidden` erst jetzt maximieren.
+    #[cfg(feature = "window-state")]
+    crate::window_state::after_show(w);
 }
 
 fn hide(w: &Window) {
+    #[cfg(feature = "window-state")]
+    crate::window_state::before_hide(w);
     if wayland(w) {
         static SAID: AtomicBool = AtomicBool::new(false);
         if !SAID.swap(true, Ordering::Relaxed) {
@@ -751,6 +814,13 @@ pub fn quit() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `os`-Aufrufe zwischen `App::app_id` und `run()` (Autostart, URL-Schema) sehen schon die ID.
+    #[test]
+    fn app_id_applies_before_run() {
+        let _app = crate::App::new(|_cx| velt_ui::text("Notes")).app_id(" com.example.Notes! ");
+        assert_eq!(app_id(), "com.example.Notes");
+    }
 
     #[test]
     fn ids_are_safe_for_files_and_registry() {

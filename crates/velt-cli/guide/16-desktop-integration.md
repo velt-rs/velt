@@ -62,6 +62,11 @@ and the Linux `.desktop` files. Use the same reverse-DNS id as `velt bundle --id
 Velt takes the updater's app id, then the bundle id of a macOS `.app`, then the executable name.
 `os::app_id()` returns the id in use.
 
+The id applies as soon as `App::app_id` runs, not only from `run()` on. Set it right after
+`App::new` and call `os::set_autostart`, `os::register_url_scheme` and friends after that — the
+examples below keep the `App` in a variable for this. Calls made before it use the fallback id;
+if that differs from the id set later, Velt says so once in the log.
+
 ## Window: hide, show, quit
 
 ```rust
@@ -89,7 +94,9 @@ App::new(|_cx| button("Hide").on_click(|_| os::hide_window()))
 
 The window state lives in `window-state.json` in the app's config folder:
 `~/Library/Application Support/<app-id>/` (macOS), `%APPDATA%\<app-id>\` (Windows) and
-`~/.config/<app-id>/` (Linux). A saved position that is on no connected screen any more is
+`~/.config/<app-id>/` (Linux). Velt writes it half a second after the window was moved or
+resized, when the window is hidden and when the app quits — so a tray app that only ever ends
+with a logout keeps its state too. A saved position that is on no connected screen any more is
 dropped and the system places the window. Fullscreen and minimized are never restored; under
 Wayland apps cannot know their position, so only size and maximized state come back.
 
@@ -158,6 +165,7 @@ start folder and a file name; `os::MessageDialog` adds the icon (`MessageKind::I
 use velt::prelude::*;
 
 // `tray_png` holds the icon as PNG bytes, usually `include_bytes!("../assets/tray.png")`.
+let app = App::new(|_cx| text("Notes")).app_id("com.example.notes");
 let menu = os::TrayMenu::new()
     .label("Notes 1.4") // greyed out, no action
     .item("Show Notes", os::show_window)
@@ -170,8 +178,7 @@ let menu = os::TrayMenu::new()
     .separator()
     .item("Quit Notes", os::quit);
 
-App::new(|_cx| text("Notes"))
-    .hide_on_close(true)
+app.hide_on_close(true)
     .tray(os::Tray::new().icon(tray_png).template(true).tooltip("Notes").menu(menu))
     .run();
 ```
@@ -190,7 +197,8 @@ App::new(|_cx| text("Notes"))
 
 On Linux the icon is a StatusNotifierItem over D-Bus: KDE Plasma, XFCE, Cinnamon, Budgie and
 LXQt show it; GNOME needs the AppIndicator extension (Ubuntu ships it). Without a tray host the
-app keeps running without an icon and says so in the log.
+app keeps running, says so once in the log and shows the icon as soon as a host starts (for
+example when the panel comes up after the app at login).
 
 ## Notifications
 
@@ -242,13 +250,17 @@ A second launch hands its command-line arguments (without the program name) to t
 brings that window to the front and exits with code 0 before opening a window. The lock is per
 user session and keyed by the app id: on macOS and Linux a file lock plus a Unix socket in the
 user's private runtime folder, on Windows a named mutex plus `WM_COPYDATA`. A crashed app never
-leaves a stale lock. Headless runs (`--screenshot`, `--script`) skip the check, so tests can run
-next to the real app.
+leaves a stale lock. If the running app is just quitting, the new launch retries for up to three
+seconds and then becomes the running app itself; `relaunch_app()` (updater) frees the lock before
+it restarts. Headless runs (`--screenshot`, `--script`) skip the check, so tests can run next to
+the real app.
 
 ## Deep links
 
 ```rust
 use velt::prelude::*;
+
+let app = App::new(|_cx| text("Notes")).app_id("com.example.notes");
 
 // Windows and Linux: register (again) on every start, so the entry follows the app when it
 // moves or updates. macOS: checks the bundle's Info.plist and tells Launch Services about it.
@@ -256,14 +268,12 @@ if let Err(e) = os::register_url_scheme("notes") {
     eprintln!("notes:// links unavailable: {e}");
 }
 
-App::new(|_cx| text("Notes"))
-    .app_id("com.example.notes")
-    .on_open_url(|url| {
-        if let Some(id) = url.strip_prefix("notes://open/") {
-            println!("open note {id}");
-        }
-    })
-    .run();
+app.on_open_url(|url| {
+    if let Some(id) = url.strip_prefix("notes://open/") {
+        println!("open note {id}");
+    }
+})
+.run();
 ```
 
 `on_open_url` receives every URL the app is opened with — at launch and while it runs — on the UI
@@ -368,21 +378,23 @@ an error (the XDG GlobalShortcuts portal is not supported yet).
 ```rust
 use velt::prelude::*;
 
-// Keep an existing entry pointing at the current executable (after an update or a move).
-if os::autostart_enabled() {
-    let _ = os::set_autostart(true);
-}
-
-App::new(|_cx| {
+let app = App::new(|_cx| {
     button("Start at login").on_click(|_| {
         if let Err(e) = os::set_autostart(!os::autostart_enabled()) {
             report_error(&e);
         }
     })
 })
-.hide_on_close(true)
-.start_hidden(os::autostarted()) // started at login: tray only
-.run();
+.app_id("com.example.notes"); // names the entry, so it comes first
+
+// Keep an existing entry pointing at the current executable (after an update or a move).
+if os::autostart_enabled() {
+    let _ = os::set_autostart(true);
+}
+
+app.hide_on_close(true)
+    .start_hidden(os::autostarted()) // started at login: tray only
+    .run();
 ```
 
 The entry starts the app with the argument `--autostart`; `os::autostarted()` tells you whether

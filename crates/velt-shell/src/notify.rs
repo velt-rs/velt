@@ -39,6 +39,7 @@ pub(crate) struct Activation {
 }
 
 /// Was an das System geht.
+#[derive(Clone)]
 pub(crate) struct Spec {
     pub(crate) id: u64,
     pub(crate) title: String,
@@ -471,7 +472,7 @@ mod imp {
     use super::{Activation, Spec};
     use crate::desktop::{Event, app_id, app_title, post};
     use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock};
+    use std::sync::{Mutex, OnceLock, mpsc};
     use zbus::blocking::{Connection, Proxy};
     use zbus::zvariant::Value;
 
@@ -481,6 +482,9 @@ mod imp {
     /// Server-ID → unsere ID (für `ActionInvoked`).
     static IDS: Mutex<Vec<(u32, u64)>> = Mutex::new(Vec::new());
     static PROXY: OnceLock<Result<Proxy<'static>, String>> = OnceLock::new();
+    /// `Notify` wartet auf die Antwort des Mitteilungsdienstes – das macht ein eigener Thread, damit
+    /// ein hängender Dienst nie die UI anhält. Die Reihenfolge bleibt erhalten.
+    static OUTBOX: OnceLock<Result<mpsc::Sender<Spec>, String>> = OnceLock::new();
 
     pub(super) fn init() {}
 
@@ -510,8 +514,28 @@ mod imp {
         });
     }
 
+    /// Verbindung zur Sitzung sofort (ohne D-Bus kommt der Fehler zurück), gesendet wird im Hintergrund.
     pub(super) fn show(spec: &Spec) -> Result<(), String> {
-        let proxy = proxy()?;
+        let outbox = OUTBOX.get_or_init(|| {
+            let proxy = proxy()?;
+            let (tx, rx) = mpsc::channel::<Spec>();
+            std::thread::Builder::new()
+                .name("velt-notify-send".into())
+                .spawn(move || {
+                    for spec in rx {
+                        if let Err(e) = send(proxy, &spec) {
+                            eprintln!("velt: Mitteilung „{}“ nicht gezeigt: {e}", spec.title);
+                        }
+                    }
+                })
+                .map_err(|e| format!("Thread: {e}"))?;
+            Ok(tx)
+        });
+        let outbox = outbox.as_ref().map_err(Clone::clone)?;
+        outbox.send(spec.clone()).map_err(|_| "Mitteilungs-Thread beendet".to_string())
+    }
+
+    fn send(proxy: &Proxy<'static>, spec: &Spec) -> Result<(), String> {
         // „default“ = Klick auf die Mitteilung selbst (die Beschriftung zeigen Server nicht an).
         let mut actions = vec!["default", ""];
         if let Some(label) = &spec.action {

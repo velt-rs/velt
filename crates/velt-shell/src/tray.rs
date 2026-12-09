@@ -6,7 +6,7 @@
 //!   Fenster zeigen), Rechtsklick = Menü.
 //! - Linux: StatusNotifierItem über D-Bus (`ksni`, reines Rust, ohne GTK) – KDE, XFCE, Cinnamon,
 //!   Budgie, LXQt; GNOME nur mit der AppIndicator-Erweiterung (bei Ubuntu dabei). Fehlt ein
-//!   Host, steht ein Hinweis im Log und die App läuft ohne Symbol weiter.
+//!   Host (noch), steht einmal ein Hinweis im Log; das Symbol erscheint, sobald einer läuft.
 //!
 //! Die Rückrufe bleiben auf dem UI-Thread; das Betriebssystem sieht nur eine Beschreibung
 //! ([`Node`]) mit Nummern, Klicks kommen als [`TrayEvent`] über `desktop::post` zurück.
@@ -531,7 +531,11 @@ mod imp {
             ICON.with(|i| -> Result<(), String> {
                 let i = i.borrow();
                 let tray = i.as_ref().expect("geprüft");
+                // `set_icon_with_as_template` gibt es nur unter macOS (anderswo verwirft es das Bild).
+                #[cfg(target_os = "macos")]
                 tray.set_icon_with_as_template(Some(icon(spec)?), spec.template).map_err(|e| e.to_string())?;
+                #[cfg(not(target_os = "macos"))]
+                tray.set_icon(Some(icon(spec)?)).map_err(|e| e.to_string())?;
                 tray.set_tooltip(spec.tooltip.as_deref()).map_err(|e| e.to_string())?;
                 tray.set_title(spec.title.as_deref());
                 tray.set_menu(Some(Box::new(menu)));
@@ -584,6 +588,7 @@ mod imp {
     use crate::desktop::{Event, post};
     use ksni::blocking::{Handle, TrayMethods};
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     struct Sni {
         id: String,
@@ -616,6 +621,23 @@ mod imp {
 
         fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
             convert(&self.spec.menu, self.spec.generation)
+        }
+
+        /// Kein StatusNotifier-Host (noch nicht gestartet, GNOME ohne Erweiterung, Shell-Neustart):
+        /// einmal sagen und weiter warten – ksni meldet das Symbol an, sobald einer da ist.
+        fn watcher_offline(&self, reason: ksni::OfflineReason) -> bool {
+            static SAID: AtomicBool = AtomicBool::new(false);
+            if !SAID.swap(true, Ordering::Relaxed) {
+                let why = match reason {
+                    ksni::OfflineReason::Error(e) => format!(" ({e})"),
+                    _ => String::new(),
+                };
+                eprintln!(
+                    "velt: Tray-Symbol wartet auf einen StatusNotifier-Host{why} – KDE, XFCE oder GNOME \
+                     mit AppIndicator-Erweiterung; es erscheint, sobald einer läuft"
+                );
+            }
+            true
         }
     }
 
@@ -662,9 +684,11 @@ mod imp {
         handle: Option<Handle<Sni>>,
         spec: Option<Spec>,
         spawning: bool,
+        /// Ohne D-Bus-Sitzung gibt es kein Tray – einmal melden, nicht bei jeder Änderung neu versuchen.
+        failed: bool,
     }
 
-    static SHARED: Mutex<Shared> = Mutex::new(Shared { handle: None, spec: None, spawning: false });
+    static SHARED: Mutex<Shared> = Mutex::new(Shared { handle: None, spec: None, spawning: false, failed: false });
 
     pub(super) fn apply(spec: &Spec) -> Result<(), String> {
         let mut s = SHARED.lock().map_err(|_| "Tray-Zustand vergiftet")?;
@@ -674,7 +698,7 @@ mod imp {
             h.update(move |t| t.spec = spec);
             return Ok(());
         }
-        if s.spawning {
+        if s.spawning || s.failed {
             return Ok(()); // der startende Thread übernimmt den neuesten Stand
         }
         s.spawning = true;
@@ -683,7 +707,9 @@ mod imp {
         std::thread::Builder::new()
             .name("velt-tray".into())
             .spawn(move || {
-                let result = sni.disable_dbus_name(sandboxed).spawn();
+                // Fehlt der Host nur (noch), wartet ksni auf ihn (`watcher_offline`); Fehler hier
+                // heißt: keine D-Bus-Sitzung.
+                let result = sni.disable_dbus_name(sandboxed).assume_sni_available(true).spawn();
                 let Ok(mut s) = SHARED.lock() else { return };
                 s.spawning = false;
                 match result {
@@ -696,10 +722,10 @@ mod imp {
                             h.shutdown();
                         }
                     },
-                    Err(e) => eprintln!(
-                        "velt: Tray-Symbol nicht verfügbar ({e}) – braucht einen StatusNotifier-Host \
-                         (KDE, XFCE, GNOME mit AppIndicator-Erweiterung)"
-                    ),
+                    Err(e) => {
+                        s.failed = true;
+                        eprintln!("velt: Tray-Symbol nicht verfügbar ({e}) – die App läuft ohne weiter");
+                    }
                 }
             })
             .map_err(|e| format!("Thread: {e}"))?;

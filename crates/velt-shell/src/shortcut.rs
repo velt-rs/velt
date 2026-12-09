@@ -127,11 +127,21 @@ fn parse(accelerator: &str) -> Result<HotKey, String> {
     })
 }
 
-/// Wayland: Apps dürfen keine Tasten am Compositor vorbei abgreifen.
+/// Wayland: Apps dürfen keine Tasten am Compositor vorbei abgreifen. Entscheidend ist die
+/// Sitzung, nicht winits Backend: global-hotkey spricht selbst X11 und bekäme unter XWayland nur
+/// Tasten, solange ein X11-Fenster den Fokus hat.
 fn unsupported() -> Result<(), String> {
     #[cfg(all(unix, not(target_os = "macos")))]
-    if ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"].iter().any(|v| std::env::var_os(v).is_some_and(|s| !s.is_empty())) {
-        return Err("Wayland erlaubt keine globalen Tastenkürzel für Apps (nur unter X11)".into());
+    {
+        let set = |v: &str| std::env::var_os(v).is_some_and(|s| !s.is_empty());
+        let wayland = match std::env::var("XDG_SESSION_TYPE").as_deref() {
+            Ok("wayland") => true,
+            Ok("x11") => false,
+            _ => set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET"),
+        };
+        if wayland {
+            return Err("Wayland erlaubt keine globalen Tastenkürzel für Apps (nur unter X11)".into());
+        }
     }
     Ok(())
 }

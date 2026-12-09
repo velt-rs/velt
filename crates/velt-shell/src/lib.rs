@@ -943,7 +943,7 @@ impl ApplicationHandler<UserEvent> for Runner {
                 mark.duration_since(self.start).as_secs_f32() * 1000.0
             );
         }
-        let attrs = self.window_attributes();
+        let attrs = desktop::window_attributes(self.window_attributes(), el);
         let window = Arc::new(el.create_window(attrs).expect("Fenster"));
         #[cfg(all(feature = "a11y", not(target_os = "macos")))]
         {

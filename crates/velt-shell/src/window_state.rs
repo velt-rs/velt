@@ -1,19 +1,27 @@
 //! Fensterzustand merken (`App::remember_window_state()`, Feature `window-state`): Größe,
-//! Position und „maximiert“ landen beim Beenden in `<Konfigurationsordner>/<app-id>/window-state.json`
-//! und gelten beim nächsten Start wieder.
+//! Position und „maximiert“ landen in `<Konfigurationsordner>/<app-id>/window-state.json` und
+//! gelten beim nächsten Start wieder. Geschrieben wird eine halbe Sekunde nach dem letzten
+//! Verschieben oder Größe-Ändern, beim Verstecken und beim Beenden – eine Tray-App endet oft nie
+//! regulär (Abmelden, Herunterfahren).
 //!
 //! - Eine Position, die auf keinem angeschlossenen Bildschirm mehr liegt (Monitor abgesteckt),
 //!   wird verworfen; das System platziert das Fenster dann selbst.
 //! - Vollbild und „minimiert“ werden nie wiederhergestellt. Maximiert gilt erst, wenn das Fenster
 //!   sichtbar ist – „Maximieren aufheben“ führt zurück zur gemerkten normalen Größe.
+//! - Nur das sichtbare Fenster zählt: Ein versteckt gestartetes, nie gezeigtes Fenster
+//!   überschreibt den gemerkten Stand nicht.
 //! - Größe in logischen Punkten (wie `App::size`); Position in dem Raum, den das System selbst
 //!   benutzt: macOS logische Punkte (über Monitore mit verschiedener Skalierung eindeutig),
 //!   Windows/X11 physische Pixel. Unter Wayland kennt eine App ihre Position nicht.
 
 use std::cell::Cell;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use winit::window::Window;
+
+/// So lange nach der letzten Änderung wird gespeichert.
+const SAVE_DELAY: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct WindowState {
@@ -29,6 +37,12 @@ thread_local! {
     static CURRENT: Cell<Option<WindowState>> = const { Cell::new(None) };
     /// Beim Start geladen; Position und Maximieren werden nachgereicht.
     static RESTORE: Cell<Option<WindowState>> = const { Cell::new(None) };
+    /// Was zuletzt in der Datei steht (dann muss nichts geschrieben werden).
+    static WRITTEN: Cell<Option<WindowState>> = const { Cell::new(None) };
+    /// Ist das Fenster sichtbar? Nur dann zählen Änderungen.
+    static SHOWN: Cell<bool> = const { Cell::new(false) };
+    static LAST_CHANGE: Cell<Option<Instant>> = const { Cell::new(None) };
+    static SAVE_PLANNED: Cell<bool> = const { Cell::new(false) };
 }
 
 impl crate::App {
@@ -58,28 +72,51 @@ pub(crate) fn restore_size(size: &mut (f32, f32), min: (f32, f32)) {
     *size = (s.width, s.height);
     RESTORE.set(Some(s));
     CURRENT.set(Some(s));
+    WRITTEN.set(Some(s));
 }
 
-/// Fenster existiert, ist noch unsichtbar: Position setzen, wenn sie auf einem Bildschirm liegt.
+/// X11 (vor dem Erzeugen): Position als Fensterattribut, wenn sie auf einem Bildschirm liegt.
+/// Wayland übergeht sie ohnehin.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub(crate) fn initial_position(
+    attrs: winit::window::WindowAttributes,
+    el: &winit::event_loop::ActiveEventLoop,
+) -> winit::window::WindowAttributes {
+    if !ENABLED.get() {
+        return attrs;
+    }
+    let Some(WindowState { position: Some((x, y)), width, height, .. }) = RESTORE.get() else { return attrs };
+    let monitors: Vec<_> = el.available_monitors().map(|m| native::monitor_rect(&m)).collect();
+    if !monitors.is_empty() && !point_on_monitors(&monitors, (x, y), (width, height)) {
+        return attrs;
+    }
+    attrs.with_position(native::to_position(x, y))
+}
+
+/// Fenster existiert, ist noch unsichtbar: Position setzen (macOS, Windows), wenn sie auf einem
+/// Bildschirm liegt, und den Ausgangsstand festhalten.
 pub(crate) fn apply_position(window: &Window) {
     if !ENABLED.get() {
         return;
     }
+    #[cfg(any(target_os = "macos", windows))]
     if let Some(WindowState { position: Some((x, y)), width, height, .. }) = RESTORE.get()
         && on_some_monitor(window, (x, y), (width, height))
     {
         window.set_outer_position(native::to_position(x, y));
     }
-    track(window);
-    // `track` sieht das noch nicht maximierte Fenster – „maximiert“ aus der Datei bleibt bis `after_show`.
+    capture(window);
+    // `capture` sieht das noch nicht maximierte Fenster – „maximiert“ aus der Datei bleibt bis `after_show`.
     if let (Some(mut cur), Some(saved)) = (CURRENT.get(), RESTORE.get()) {
         cur.maximized = saved.maximized;
         CURRENT.set(Some(cur));
     }
 }
 
-/// Fenster ist sichtbar: Maximieren nachholen (vorher würde Windows es ungefragt zeigen).
+/// Fenster ist sichtbar (Start, `os::show_window`, Fokus): ab jetzt mitschreiben; Maximieren
+/// nachholen (vorher würde Windows das Fenster ungefragt zeigen).
 pub(crate) fn after_show(window: &Window) {
+    SHOWN.set(true);
     if let Some(saved) = RESTORE.take()
         && saved.maximized
     {
@@ -87,8 +124,47 @@ pub(crate) fn after_show(window: &Window) {
     }
 }
 
-/// Nach `Moved`/`Resized`: normale Grenzen nur übernehmen, solange das Fenster normal ist.
-pub(crate) fn track(window: &Window) {
+/// Fenster wird versteckt: letzten Stand festhalten und gleich schreiben.
+pub(crate) fn before_hide(window: &Window) {
+    if !ENABLED.get() {
+        return;
+    }
+    track(window);
+    SHOWN.set(false);
+    write();
+}
+
+/// Nach `Moved`/`Resized`: Stand übernehmen, eine halbe Sekunde nach der letzten Änderung schreiben.
+pub(crate) fn changed(window: &Window) {
+    if !ENABLED.get() || !SHOWN.get() {
+        return;
+    }
+    track(window);
+    LAST_CHANGE.set(Some(Instant::now()));
+    if !SAVE_PLANNED.replace(true) {
+        velt_ui::set_timeout(SAVE_DELAY, save_when_quiet);
+    }
+}
+
+fn save_when_quiet() {
+    let quiet = LAST_CHANGE.get().map_or(SAVE_DELAY, |t| t.elapsed());
+    if quiet < SAVE_DELAY {
+        velt_ui::set_timeout(SAVE_DELAY - quiet, save_when_quiet);
+        return;
+    }
+    SAVE_PLANNED.set(false);
+    write();
+}
+
+/// Stand des sichtbaren Fensters übernehmen.
+fn track(window: &Window) {
+    if SHOWN.get() {
+        capture(window);
+    }
+}
+
+/// Normale Grenzen nur übernehmen, solange das Fenster normal ist.
+fn capture(window: &Window) {
     if !ENABLED.get() || window.is_minimized() == Some(true) || window.fullscreen().is_some() {
         return;
     }
@@ -106,19 +182,29 @@ pub(crate) fn track(window: &Window) {
     }
 }
 
-/// Beim Beenden: letzten Stand schreiben (atomar über eine temporäre Datei).
+/// Beim Beenden: letzten Stand schreiben.
 pub(crate) fn save() {
     if !ENABLED.get() {
         return;
     }
     crate::desktop::with_window(track);
+    write();
+}
+
+/// Stand schreiben, wenn er sich geändert hat (atomar über eine temporäre Datei).
+fn write() {
     let (Some(state), Some(path)) = (CURRENT.get(), path()) else { return };
-    if let Err(e) = crate::desktop::write_atomic(&path, render(&state).as_bytes()) {
-        eprintln!("velt: Fensterzustand nicht gespeichert ({e})");
+    if WRITTEN.get() == Some(state) {
+        return;
+    }
+    match crate::desktop::write_atomic(&path, render(&state).as_bytes()) {
+        Ok(()) => WRITTEN.set(Some(state)),
+        Err(e) => eprintln!("velt: Fensterzustand nicht gespeichert ({e})"),
     }
 }
 
 /// Liegt der Titelleisten-Bereich des Fensters auf einem angeschlossenen Bildschirm?
+#[cfg(any(target_os = "macos", windows))]
 fn on_some_monitor(window: &Window, (x, y): (i32, i32), (w, h): (f32, f32)) -> bool {
     let monitors: Vec<_> = window.available_monitors().map(|m| native::monitor_rect(&m)).collect();
     if monitors.is_empty() {

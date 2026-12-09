@@ -402,13 +402,21 @@ mod imp {
         let id = desktop_id(scheme);
         let file = apps.join(&id);
         let entry = super::desktop_entry(&app_title(), exe, scheme)?;
+        let mime = format!("x-scheme-handler/{scheme}");
+        let list = config_home().ok_or("kein Home-Verzeichnis")?.join("mimeapps.list");
+        // Der übliche Fall bei jedem Start: alles steht schon so da – dann ohne Hilfsprogramme
+        // (xdg-mime ist ein Shell-Skript und kostet spürbar Startzeit).
+        let same_entry = std::fs::read_to_string(&file).is_ok_and(|t| t == entry);
+        let is_default = std::fs::read_to_string(&list)
+            .is_ok_and(|t| super::mimeapps_default(&t, &mime).as_deref() == Some(id.as_str()));
+        if same_entry && is_default {
+            return Ok(());
+        }
         crate::desktop::write_atomic(&file, entry.as_bytes())?;
         // Standard-Programm für das Schema: xdg-mime kennt die Eigenheiten der Desktops; ohne
         // xdg-utils schreiben wir mimeapps.list selbst (XDG-Spezifikation).
-        let mime = format!("x-scheme-handler/{scheme}");
         let by_tool = run("xdg-mime", &["default", &id, &mime]);
         if !by_tool {
-            let list = config_home().ok_or("kein Home-Verzeichnis")?.join("mimeapps.list");
             let text = std::fs::read_to_string(&list).unwrap_or_default();
             crate::desktop::write_atomic(&list, super::mimeapps_set(&text, &mime, &id).as_bytes())?;
         }
@@ -500,6 +508,24 @@ fn mimeapps_set(text: &str, key: &str, value: &str) -> String {
     s
 }
 
+/// `mimeapps.list`: erstes Programm für `key` in `[Default Applications]`.
+#[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+fn mimeapps_default(text: &str, key: &str) -> Option<String> {
+    let mut in_section = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            in_section = trimmed == "[Default Applications]";
+        } else if in_section
+            && let Some((k, v)) = trimmed.split_once('=')
+            && k.trim() == key
+        {
+            return v.split(';').map(str::trim).find(|x| !x.is_empty()).map(str::to_string);
+        }
+    }
+    None
+}
+
 /// `mimeapps.list`: Standard-Eintrag entfernen, wenn er auf `value` zeigt.
 #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
 fn mimeapps_remove(text: &str, key: &str, value: &str) -> String {
@@ -577,5 +603,13 @@ mod tests {
         );
         // Fremde Einträge bleiben stehen.
         assert_eq!(mimeapps_remove(before, key, "n.desktop"), before);
+        // Wer ist Standard? Nur `[Default Applications]` zählt, dort der erste Eintrag.
+        assert_eq!(mimeapps_default(&after, key).as_deref(), Some("n.desktop"));
+        assert_eq!(mimeapps_default(before, key).as_deref(), Some("old.desktop"));
+        assert_eq!(mimeapps_default("[Added Associations]\nx-scheme-handler/notes=n.desktop;\n", key), None);
+        assert_eq!(
+            mimeapps_default("[Default Applications]\nx-scheme-handler/notes=a.desktop;b.desktop;\n", key).as_deref(),
+            Some("a.desktop")
+        );
     }
 }

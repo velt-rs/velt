@@ -4,10 +4,15 @@
 //!
 //! - macOS/Linux: `flock` auf eine Sperrdatei entscheidet, wer zuerst da war; die erste
 //!   Instanz lauscht auf einem Unix-Socket im privaten Laufzeitordner des Nutzers
-//!   (`$XDG_RUNTIME_DIR`, macOS `$TMPDIR`). Die Sperre fällt mit dem Prozess, auch nach Absturz.
+//!   (`$XDG_RUNTIME_DIR`, in Flatpak `$XDG_RUNTIME_DIR/app/<id>`, macOS `$TMPDIR`). Die Sperre
+//!   fällt mit dem Prozess, auch nach Absturz.
 //! - Windows: ein benannter Mutex (pro Anmeldesitzung) entscheidet; die erste Instanz besitzt
-//!   ein unsichtbares Nachrichtenfenster, der zweite Start schickt `WM_COPYDATA` und erlaubt
-//!   ihr vorher `SetForegroundWindow`.
+//!   ein unsichtbares Nachrichtenfenster (angelegt erst nach `EventLoop::build`, siehe
+//!   [`listen`]), der zweite Start schickt `WM_COPYDATA` und erlaubt ihr vorher
+//!   `SetForegroundWindow`.
+//!
+//! Endet die erste Instanz gerade, während eine zweite startet, versucht die zweite es bis zu drei
+//! Sekunden lang erneut und wird dann selbst die erste.
 //!
 //! Deep Links unter Windows/Linux laufen über denselben Weg: das System startet die App mit
 //! der URL als Argument, die neue Instanz reicht sie weiter (`deep_link.rs`).
@@ -76,7 +81,15 @@ pub(crate) fn dispatch(args: Vec<String>) {
     }
 }
 
-/// Beim Beenden: Socket-Datei wegräumen (die Sperre fällt mit dem Prozess).
+/// Nach `EventLoop::build` auf dem UI-Thread: Windows legt jetzt das Nachrichtenfenster an. Früher
+/// geht nicht – winit legt in `EventLoop::new` die DPI-Behandlung des Prozesses fest, und davor
+/// darf es kein Fenster geben.
+pub(crate) fn listen() {
+    imp::listen();
+}
+
+/// Beim Beenden (oder vor dem Neustart nach einem Update): Platz für die nächste Instanz machen –
+/// Socket bzw. Nachrichtenfenster weg, Sperre frei.
 pub(crate) fn release() {
     imp::release();
 }
@@ -194,9 +207,18 @@ mod imp {
         }
     }
 
+    /// Der Listener-Thread läuft schon seit `claim`.
+    pub(super) fn listen() {}
+
     pub(super) fn release() {
+        // Erst den Socket entfernen, dann die Sperre freigeben – sonst könnte eine neue erste
+        // Instanz ihren frisch angelegten Socket verlieren.
         if let Some(p) = SOCKET.get() {
             let _ = std::fs::remove_file(p);
+        }
+        if let Some(lock) = LOCK.get() {
+            // SAFETY: gültiger Dateideskriptor; `LOCK` lebt bis zum Prozessende.
+            unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_UN) };
         }
     }
 
@@ -215,7 +237,7 @@ mod imp {
         #[cfg(target_os = "macos")]
         let candidates = [std::env::var_os("TMPDIR").map(PathBuf::from), darwin_user_temp_dir()];
         #[cfg(not(target_os = "macos"))]
-        let candidates = [std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)];
+        let candidates = [flatpak_dir(), std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)];
         if let Some(dir) = candidates.into_iter().flatten().find(|p| p.is_absolute() && p.is_dir()) {
             return Ok(dir);
         }
@@ -233,6 +255,13 @@ mod imp {
             return Err(format!("{} gehört nicht diesem Nutzer oder ist für andere offen", dir.display()));
         }
         Ok(dir)
+    }
+
+    /// Flatpak: Jede Instanz hat ihr eigenes `$XDG_RUNTIME_DIR`; geteilt ist nur `app/<Flatpak-ID>`.
+    #[cfg(not(target_os = "macos"))]
+    fn flatpak_dir() -> Option<PathBuf> {
+        let id = std::env::var_os("FLATPAK_ID").filter(|id| !id.is_empty())?;
+        Some(PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("app").join(id))
     }
 
     #[cfg(target_os = "macos")]
@@ -258,52 +287,76 @@ mod imp {
 mod imp {
     use super::{Claim, MAX_PAYLOAD, decode, encode};
     use crate::desktop::{Event, post};
-    use std::time::Duration;
-    use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM};
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, WPARAM,
+    };
     use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::System::Threading::CreateMutexW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, FindWindowExW, GetWindowThreadProcessId,
-        HWND_MESSAGE, RegisterClassW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_COPYDATA, WNDCLASSW,
+        AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, FindWindowExW,
+        GetWindowThreadProcessId, HWND_MESSAGE, RegisterClassW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_COPYDATA,
+        WNDCLASSW,
     };
 
     /// `dwData` unserer `WM_COPYDATA`-Nachrichten ("velt").
     const COPYDATA_ID: usize = 0x7665_6c74;
 
+    /// Diese Instanz ist die erste: Mutex (offen bis zum Ende), Fensterklasse und – ab [`listen`] –
+    /// das Nachrichtenfenster.
+    struct Primary {
+        mutex: HANDLE,
+        class: Vec<u16>,
+        hwnd: HWND,
+    }
+
+    static PRIMARY: Mutex<Option<Primary>> = Mutex::new(None);
+
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(Some(0)).collect()
     }
 
+    /// Mutex anlegen: neu = erste Instanz. Sonst ans Fenster der laufenden Instanz senden. Die kann
+    /// gerade starten (Fenster fehlt noch) oder gerade enden (Fenster weg, Mutex noch da) – deshalb
+    /// bis zu drei Sekunden lang erneut, mit jedes Mal neuem Mutex-Versuch.
     pub(super) fn claim(app_id: &str, args: &[String]) -> Claim {
         let mutex_name = wide(&format!("Local\\velt-single-instance-{app_id}"));
         let class = wide(&format!("VeltSingleInstance.{app_id}"));
-        // SAFETY: nullterminiertes UTF-16; das Handle bleibt absichtlich bis zum Prozessende offen.
-        let mutex = unsafe { CreateMutexW(std::ptr::null(), 0, mutex_name.as_ptr()) };
-        if mutex == 0 {
-            return Claim::Failed("CreateMutexW fehlgeschlagen".into());
-        }
-        // SAFETY: liest nur den Fehlercode dieses Threads.
-        if unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
-            return match create_listener(&class) {
-                Ok(()) => Claim::Primary,
-                Err(e) => Claim::Failed(e),
-            };
-        }
         let payload = encode(args);
-        // Die erste Instanz kann gerade erst starten – kurz auf ihr Fenster warten.
-        for _ in 0..30 {
-            // SAFETY: Klassenname nullterminiert; HWND_MESSAGE sucht nur Nachrichtenfenster.
-            let hwnd = unsafe { FindWindowExW(HWND_MESSAGE, 0, class.as_ptr(), std::ptr::null()) };
-            if hwnd != 0 {
-                return forward(hwnd, &payload);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            // SAFETY: nullterminiertes UTF-16.
+            let mutex = unsafe { CreateMutexW(std::ptr::null(), 0, mutex_name.as_ptr()) };
+            if mutex == 0 {
+                return Claim::Failed("CreateMutexW fehlgeschlagen".into());
             }
-            std::thread::sleep(Duration::from_millis(100));
+            // SAFETY: liest nur den Fehlercode dieses Threads, direkt nach CreateMutexW.
+            if unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
+                // Das Nachrichtenfenster folgt in `listen`, nach `EventLoop::build`.
+                if let Ok(mut p) = PRIMARY.lock() {
+                    *p = Some(Primary { mutex, class, hwnd: 0 });
+                }
+                return Claim::Primary;
+            }
+            // SAFETY: Klassenname nullterminiert; HWND_MESSAGE sucht nur Nachrichtenfenster.
+            let sent = match unsafe { FindWindowExW(HWND_MESSAGE, 0, class.as_ptr(), std::ptr::null()) } {
+                0 => Err("Fenster der laufenden Instanz nicht gefunden".to_string()),
+                hwnd => forward(hwnd, &payload),
+            };
+            // SAFETY: eigenes Handle, danach nicht mehr benutzt. Offen bliebe der Mutex sonst
+            // bestehen, auch wenn die erste Instanz längst beendet ist.
+            unsafe { CloseHandle(mutex) };
+            match sent {
+                Ok(()) => return Claim::Forwarded,
+                Err(e) if Instant::now() >= deadline => return Claim::Failed(e),
+                Err(_) => std::thread::sleep(Duration::from_millis(100)),
+            }
         }
-        Claim::Failed("Fenster der laufenden Instanz nicht gefunden".into())
     }
 
-    fn forward(hwnd: HWND, payload: &[u8]) -> Claim {
+    fn forward(hwnd: HWND, payload: &[u8]) -> Result<(), String> {
         let mut pid = 0u32;
         // SAFETY: gültiges Fenster-Handle; `pid` ist ein gültiger Ausgabezeiger.
         unsafe {
@@ -318,11 +371,20 @@ mod imp {
         let ok = unsafe {
             SendMessageTimeoutW(hwnd, WM_COPYDATA, 0, &cds as *const _ as LPARAM, SMTO_ABORTIFHUNG, 3000, &mut result)
         };
-        if ok != 0 && result == 1 { Claim::Forwarded } else { Claim::Failed("laufende Instanz antwortet nicht".into()) }
+        if ok != 0 && result == 1 { Ok(()) } else { Err("laufende Instanz antwortet nicht".into()) }
+    }
+
+    pub(super) fn listen() {
+        let Ok(mut guard) = PRIMARY.lock() else { return };
+        let Some(p) = guard.as_mut().filter(|p| p.hwnd == 0) else { return };
+        match create_listener(&p.class) {
+            Ok(hwnd) => p.hwnd = hwnd,
+            Err(e) => eprintln!("velt: Single-Instance: {e} – ein zweiter Start läuft eigenständig"),
+        }
     }
 
     /// Unsichtbares Nachrichtenfenster auf dem UI-Thread; winits Nachrichtenschleife bedient es mit.
-    fn create_listener(class: &[u16]) -> Result<(), String> {
+    fn create_listener(class: &[u16]) -> Result<HWND, String> {
         // SAFETY: Struktur vollständig (Rest genullt); Windows kopiert den Klassennamen beim Registrieren.
         unsafe {
             let hinstance = GetModuleHandleW(std::ptr::null());
@@ -350,8 +412,8 @@ mod imp {
             if hwnd == 0 {
                 return Err("CreateWindowExW fehlgeschlagen".into());
             }
+            Ok(hwnd)
         }
-        Ok(())
     }
 
     unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -372,7 +434,17 @@ mod imp {
         unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
     }
 
-    pub(super) fn release() {}
+    pub(super) fn release() {
+        let Some(p) = PRIMARY.lock().ok().and_then(|mut p| p.take()) else { return };
+        // SAFETY: eigene Handles, danach vergessen. DestroyWindow wirkt nur auf dem UI-Thread, der
+        // das Fenster angelegt hat – anderswo räumt Windows es mit dem Prozess ab.
+        unsafe {
+            if p.hwnd != 0 {
+                DestroyWindow(p.hwnd);
+            }
+            CloseHandle(p.mutex);
+        }
+    }
 }
 
 #[cfg(test)]

@@ -22,7 +22,7 @@ const SHORTCUT: &str = "CmdOrCtrl+Shift+K";
 
 fn main() {
     let log = Signal::new(Vec::<String>::new());
-    let autostart = Signal::new(os::autostart_enabled());
+    let autostart = Signal::new(false);
     let add = move |line: String| {
         println!("desktop: {line}");
         log.update(|l| {
@@ -31,6 +31,9 @@ fn main() {
         })
     };
 
+    // Die App-ID zuerst: Autostart-Eintrag, URL-Schema und Fensterzustand hängen an ihr.
+    let app = App::new(move |_cx| view(log, autostart, add)).app_id("rs.velt.desktop-demo");
+    autostart.set(os::autostart_enabled());
     if os::autostarted() {
         add("Vom Autostart gestartet".into());
     }
@@ -48,11 +51,9 @@ fn main() {
         .separator()
         .item("Beenden", os::quit);
 
-    App::new(move |_cx| view(log, autostart, add))
-        .title("Velt Desktop")
+    app.title("Velt Desktop")
         .size(720.0, 560.0)
         .min_size(520.0, 420.0)
-        .app_id("rs.velt.desktop-demo")
         .remember_window_state()
         .hide_on_close(true)
         // Beim Anmelden gestartet: nur das Tray-Symbol, das Fenster bleibt versteckt.
