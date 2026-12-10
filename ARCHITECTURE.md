@@ -208,7 +208,6 @@ lokal als frischer Nutzer durch. Das Dev-Image für Container und Cloud-Agents b
 | `velt devtools`, `velt mcp` | Laufende App (Fenster oder headless) sehen und steuern – Menschen, Skripte, KI-Agents |
 | `VELT_BENCH`, `VELT_BENCH_GPU`, `VELT_BENCH_REBUILD`, `VELT_NO_VSYNC` | Messung im echten Fenster |
 | `VELT_TRACE`, `VELT_BENCH_STARTUP` | Dauer jeder Startphase; Zeit bis zum ersten sichtbaren Frame (docs/perf.md) |
-| `VELT_NO_PREWARM` | macOS: Frameworks beim Start nicht im Hintergrund vorladen (Vergleichsmessung) |
 | `examples/gpu_bench`, `shader_check`, `msl_dump` | GPU-Kosten je Primitiv, WGSL-Validierung, erzeugtes Metal ansehen |
 
 ## Bekannte Grenzen

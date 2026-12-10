@@ -212,7 +212,6 @@ sichtbar: kein weißer oder schwarzer Blitz, das erste Bild ist die echte Oberfl
 ```sh
 scripts/bench.sh --ab <A> <B> -n 30 --only startup-hello,startup-showcase,startup-stress --no-rss
 VELT_TRACE=1 VELT_BENCH_STARTUP=1 target/release/hello     # Phasen einzeln
-VELT_NO_PREWARM=1 …                                        # ohne Framework-Vorladen (macOS)
 ```
 
 ### Wohin die Zeit geht
@@ -261,8 +260,16 @@ Verschränkt, 30 Läufe je Variante, Load 5,3–5,8:
 Footprint beim ersten Frame ±0,5 MB, Binary +0,06 MB. `scripts/bench-shots.sh`: identisch
 (zweiter Lauf 0 abweichende Pixel außerhalb der Uhr-abhängigen Bereiche).
 
+**Nachtrag:** Diese Messungen enthalten noch das Framework-Vorladen unter macOS (Hello
+−3,6…−4,5 ms), das vor dem Merge herausgenommen wurde (siehe Tabelle der Maßnahmen). Ohne es
+bleibt auf dem Mac nur ein kleiner Gewinn (Hello ≈ −1 ms, Showcase ≈ −4 ms, geschätzt aus beiden
+Serien, nicht neu gemessen); der Nutzen der übrigen Maßnahmen liegt vor allem bei Windows und Linux
+(Shader-Übersetzung und Schriftenordner abseits des kritischen Pfads). Neu messen auf ruhiger
+Maschine, dazu Velt Check auf Windows (`process_to_first_frame_ms`).
+
 Ziel „unter 100 ms bei warmem OS-Cache“: Hello und Showcase erreichen es auf einer ruhigen
-Maschine (p90 93,7 bzw. 99,0 ms); unter Last nicht – die AppKit-Phasen wachsen mit der Last.
+Maschine (Hello lag schon vorher bei 94,5 ms p50); unter Last nicht – die AppKit-Phasen wachsen
+mit der Last.
 
 ### Was gemacht wurde
 
@@ -273,7 +280,7 @@ Maschine (p90 93,7 bzw. 99,0 ms); unter Last nicht – die AppKit-Phasen wachsen
 | **Schriften vorwärmen.** Der Schrift-Thread setzt und rastert nach dem Laden je einen Mustertext in Sans 400–700 und Mono (cosmic-text-Caches, Font-Matching), danach wird der Glyphen-Cache geleert – sichtbar ändert sich nichts (Test `warm_up_changes_nothing_visible`). | CPU-Teil erster Frame −0,6…0,8 ms |
 | **Atlas-Uploads zusammengelegt.** Benachbarte Glyphen einer Regalzeile gehen in einem `write_texture` hoch statt einzeln – jeder Aufruf legte einen eigenen Staging-Puffer an. Jeder Slot reserviert seine Spalte über die ganze Zeilenhöhe, das zusammengelegte Rechteck berührt also nur eigene Pixel (Test gegen eine CPU-Leinwand mit 600 Zufallsglyphen). | erster Frame, ebenso nach Schrift- oder Größenwechsel |
 | **Windows: nur die Schriften, die Velt wählt.** Statt des ganzen Fonts-Ordners (oft > 1.000 Dateien) lädt der Start nur die Familien, die `Families::resolve` nimmt (Segoe UI, Cascadia, Consolas, Georgia, Nunito); die volle Datenbank folgt im Hintergrund, wie auf macOS. | nicht gemessen (kein Windows-Rechner) |
-| **macOS: Frameworks vorladen.** Ein Hintergrund-Thread lädt per `dlopen` die sieben Frameworks, die AppKit sonst während `EventLoop::build`/`create_window` auf dem Haupt-Thread nachlädt (ab macOS 26; `VELT_NO_PREWARM=1` schaltet es ab). dyld lädt unter einer Sperre – `EventLoop::build` wird dadurch ≈ 8 ms langsamer, `create_window` ≈ 8 ms schneller. | Hello −3,6 / −4,5 ms, Showcase +0,5 / −2,3 ms (zwei Serien gegen dasselbe Binary ohne Vorladen) – knapp über dem Rauschen |
+| **macOS: Frameworks vorladen – gemessen, verworfen.** Ein Hintergrund-Thread lud per `dlopen` die sieben Frameworks vor, die AppKit sonst während `EventLoop::build`/`create_window` nachlädt (SwiftUI, AppIntents, ViewBridge, WritingToolsUI …). Herausgenommen: der Gewinn liegt knapp über dem Rauschen, dafür stünden feste Pfade zu privaten Apple-Frameworks im Binary (Prüfung im Mac App Store, Bruch mit neuen macOS-Versionen) und fremder Framework-Code liefe auf einem Nebenthread. | Hello −3,6 / −4,5 ms, Showcase +0,5 / −2,3 ms – nicht übernommen |
 
 Nicht möglich: den View *während* `create_window` bauen. Auf macOS laufen beide auf dem
 Haupt-Thread (AppKit verlangt ihn, Signale sind `!Send`), und der View braucht Größe,

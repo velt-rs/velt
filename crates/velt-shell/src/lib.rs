@@ -283,9 +283,6 @@ impl App {
         }
         // Single-Instance (ein zweiter Start endet hier), Fensterzustand, Desktop-Handler.
         desktop::launch(&mut self);
-        // Frameworks, die AppKit gleich beim Anlegen von App und Fenster nachlädt, schon vorladen.
-        #[cfg(target_os = "macos")]
-        macos::prewarm_frameworks();
         let locale_probe: Option<JoinHandle<String>> = match fixed_locale {
             Some(tag) => {
                 velt_ui::i18n::set_locale(&tag);

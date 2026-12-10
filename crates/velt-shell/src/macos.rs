@@ -172,49 +172,6 @@ fn detect_safe_area_insets(view: &NSView) -> Edges {
     }
 }
 
-/// Frameworks, die AppKit beim Start erst bei Bedarf aus dem Haupt-Thread nachlädt (`dlopen`):
-/// AppIntents beim Anlegen von `NSApplication`, SwiftUI (Fensterknöpfe), UIKitServices,
-/// CoreSpotlight, ViewBridge und WritingToolsUI (Texteingabe) beim ersten Fenster – zusammen
-/// mehrere Hundert Bibliotheken (gemessen unter macOS 27 mit `DYLD_PRINT_APIS`).
-const LAZY_FRAMEWORKS: [&std::ffi::CStr; 7] = [
-    c"/System/Library/Frameworks/AppIntents.framework/AppIntents",
-    c"/System/Library/Frameworks/_AppIntents_AppKit.framework/_AppIntents_AppKit",
-    c"/System/Library/Frameworks/SwiftUI.framework/SwiftUI",
-    c"/System/Library/PrivateFrameworks/UIKitServices.framework/UIKitServices",
-    c"/System/Library/Frameworks/CoreSpotlight.framework/CoreSpotlight",
-    c"/System/Library/PrivateFrameworks/ViewBridge.framework/ViewBridge",
-    c"/System/Library/PrivateFrameworks/WritingToolsUI.framework/WritingToolsUI",
-];
-
-unsafe extern "C" {
-    fn dlopen(path: *const std::ffi::c_char, mode: std::ffi::c_int) -> *mut std::ffi::c_void;
-}
-
-/// Lädt [`LAZY_FRAMEWORKS`] in einem Hintergrund-Thread vor, solange der Haupt-Thread
-/// `NSApplication` und das Fenster anlegt – der findet sie dann schon geladen vor. dyld lädt unter
-/// einer Sperre, `EventLoop::build` wird dadurch etwas langsamer, `create_window` deutlich
-/// schneller: Start von Hello −2…−5 ms im Median (docs/perf.md). Nur Laden: keine Klasse wird
-/// angefasst, nichts initialisiert, was AppKit nicht ohnehin gleich lädt. Erst ab macOS 26: ältere
-/// Versionen laden andere Frameworks, dort kostete das Vorladen nur Speicher.
-/// `VELT_NO_PREWARM=1` schaltet es ab.
-pub(crate) fn prewarm_frameworks() {
-    if std::env::var_os("VELT_NO_PREWARM").is_some() {
-        return;
-    }
-    let _ = std::thread::Builder::new().name("velt-prewarm".into()).spawn(|| {
-        const RTLD_LAZY: std::ffi::c_int = 0x1;
-        const RTLD_LOCAL: std::ffi::c_int = 0x4;
-        if macos_major_version() < 26 {
-            return;
-        }
-        for path in LAZY_FRAMEWORKS {
-            // SAFETY: Nullterminierte Pfade; das Handle bleibt bewusst offen (AppKit braucht die
-            // Frameworks gleich selbst), `dlclose` gibt es daher nicht.
-            unsafe { dlopen(path.as_ptr(), RTLD_LAZY | RTLD_LOCAL) };
-        }
-    });
-}
-
 /// Bevorzugt das macOS-System gerade Dark Mode?
 pub(crate) fn system_is_dark() -> bool {
     let Some(mtm) = MainThreadMarker::new() else { return true };
