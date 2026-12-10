@@ -16,6 +16,9 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
   an iGPU that memory is system RAM. Velt now asks for `MemoryHints::MemoryUsage`: measured on a Ryzen 5
   4600G (Radeon Vega, Vulkan) 244 → 52 MB private working set. `VELT_GPU_MEMORY=performance` restores the
   old behaviour for comparison.
+- The 16 MB RGBA color atlas (emoji, images, colored SVGs, gradients) is now created on first use instead
+  of at startup. Apps without color glyphs save that memory: the `velt new` template went from 52 to
+  36 MB private working set on the same machine.
 
 ## [0.2.0] - 2026-12-10
 
