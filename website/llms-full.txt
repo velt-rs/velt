@@ -5895,6 +5895,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | Item | Feature | Description |
 |---|---|---|
 | `App::app_id(id)` | | stable id for config folder, single-instance lock, autostart entry, notification sender |
+| `App::name(name)` | | display name, separate from the window title: notification sender, tray tooltip, autostart and URL entries, macOS app menu |
 | `App::hide_on_close(bool)` | | the close button only hides the main window; the app keeps running |
 | `App::start_hidden(bool)` | | open no window at start (tray apps, launch at login) |
 | `App::remember_window_state()` | `window-state` | restore size, position and maximized state on the next start; also for windows with `Window::id` |
@@ -5908,15 +5909,16 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `App::global_shortcut(accel, f)` | `global-shortcut` | system-wide shortcut such as `"CmdOrCtrl+Shift+K"` |
 | `os::show_window()`, `os::hide_window()`, `os::quit()` | | bring the main window back, hide it, quit cleanly; any thread |
 | `os::app_id()` | | the app id in use |
+| `os::app_name()` | | the display name in use (`App::name`, else `App::title`) |
 | `os::monitors()`, `os::Monitor` | | screens, primary first: `bounds`, `work_area` (pt), `scale`, `primary` |
 | `os::idle_time()` | | time since the last user input, system-wide; `None` on Linux |
 | `os::pick_file`, `os::pick_files`, `os::pick_folder`, `os::save_file` | `dialogs` | file and folder dialogs in one call |
 | `os::FileDialog` | `dialogs` | `title`, `filter`, `directory`, `file_name`, then `pick_file`, `pick_files`, `pick_folder` or `save_file` |
 | `os::message`, `os::confirm`, `os::ask` | `dialogs` | OK, OK / Cancel and Yes / No message boxes |
 | `os::MessageDialog`, `os::MessageKind` | `dialogs` | message box with `Info`, `Warning` or `Error` icon |
-| `os::Tray` | `tray` | `icon` (PNG bytes), `template`, `tooltip`, `title`, `menu`, `on_click` |
+| `os::Tray` | `tray` | `icon` (PNG, JPEG, multi-size `.ico` or SVG), `icons` (several sizes), `template`, `tooltip`, `title`, `menu`, `on_click`; sized per DPI and themed on Windows |
 | `os::TrayMenu` | `tray` | `item`, `label`, `check`, `separator`, `submenu` |
-| `os::set_tray`, `os::remove_tray` | `tray` | replace or remove the tray icon at runtime |
+| `os::set_tray`, `os::remove_tray` | `tray` | replace or remove the tray icon; before `App::run` it wins over `App::tray` |
 | `os::set_tray_icon`, `os::set_tray_tooltip`, `os::set_tray_title` | `tray` | update the tray icon from any thread |
 | `os::notify(title, body)` | `notifications` | simple notification; any thread |
 | `os::Notification` | `notifications` | `body`, `action(label, f)`, `on_click(f)`, `show()` |
@@ -5965,7 +5967,7 @@ with the feature `testing` under `[dev-dependencies]`.
 `velt::paths` (per-OS config/data/state/cache folders, `write_atomic`),
 `velt::ui::ChangeSlot` and `.change_slot(..)` (`.on_change` for your own selection widgets),
 `velt::ui::add_root_layer` (a layer on top of every app, like the toast stack),
-`velt::ui::decode_image` (pixels of an encoded image),
+`velt::ui::decode_image` (pixels of an encoded image; `decode_image_fit` rasterizes an SVG at an exact size),
 `velt::ui::set_image_cache_budget` and `velt::ui::image_cache_usage` (image memory),
 `velt::secrets` (feature `secrets`), `velt::update`
 (feature `updater`: the low-level update crate), `velt::kit` (the whole component kit),
@@ -6013,6 +6015,7 @@ use velt::prelude::*;
 App::new(|_cx| text("Notes"))
     .title("Notes")
     .app_id("com.example.notes")
+    .name("Notes")
     .remember_window_state()
     .hide_on_close(true)
     .start_hidden(os::autostarted())
@@ -6041,6 +6044,14 @@ The id applies as soon as `App::app_id` runs, not only from `run()` on. Set it r
 `App::new` and call `os::set_autostart`, `os::register_url_scheme` and friends after that — the
 examples below keep the `App` in a variable for this. Calls made before it use the fallback id;
 if that differs from the id set later, Velt says so once in the log.
+
+## App name
+
+`App::name("Notes")` is the name people see: the sender of notifications (on Windows it is
+registered for the app id), the default tray tooltip, the autostart and URL-scheme entries and,
+on macOS, the app menu ("Quit Notes"). It is separate from the window title, so the main window
+can be called "Notes — Settings" while notifications still come from "Notes". Without it Velt uses
+`App::title`. Like the app id it applies at once; `os::app_name()` returns the name in use.
 
 ## Window: hide, show, quit
 
@@ -6200,17 +6211,31 @@ app.hide_on_close(true)
     .run();
 ```
 
-- `icon` takes PNG (or JPEG) bytes; 32 × 32 to 64 × 64 pixels look sharp everywhere. Without an
-  icon Velt shows a neutral dot.
-- `template(true)`: on macOS only the alpha channel counts and the menu bar tints the icon for
-  light and dark mode. Other systems ignore it.
+- `icon` takes PNG or JPEG bytes (64 × 64 pixels look sharp everywhere), an `.ico` with several
+  sizes, or an SVG (feature `svg`, sharp at every size). `icons([..])` takes the same icon in
+  several sizes, for example hand-tuned 16, 20, 24 and 32 pixel versions.
+- On Windows Velt renders the icon at exactly the size the notification area shows at the current
+  scale (16 px at 100 %, 20 at 125 %, 24 at 150 %, 32 at 200 %): it picks the smallest source that
+  is large enough, scales it down by area averaging (crisp, no halo), rasterizes an SVG directly at that size,
+  and renders it again when the scale changes. Without an icon Velt uses the icon of the `.exe`
+  (the one `velt_build::windows_resources()` embeds), otherwise a neutral dot.
+- `template(true)`: only the alpha channel counts. On macOS the menu bar tints the icon for light
+  and dark mode; on Windows Velt paints it white on a dark taskbar and near-black on a light one
+  and follows a change. Linux ignores it.
 - `title("3")` shows text next to the icon on macOS (Linux: the item's name; Windows has none).
 - Clicks: on macOS a click opens the menu. With `.on_click(f)` a left click calls `f` and the
   right click opens the menu — the Windows and Linux behavior, where a left click without
   `on_click` brings the window to the front.
-- Change it at runtime, from any thread: `os::set_tray_icon(png)`, `os::set_tray_tooltip(text)`,
+- `tooltip` defaults to the app name (`App::name`).
+- The menu is the native menu. On Windows it follows the app's light or dark mode (`ThemeMode`,
+  and with `ThemeMode::System` the Windows setting), also when that changes while the app runs; in
+  high-contrast mode Windows decides.
+- Change it at runtime, from any thread: `os::set_tray_icon(image)`, `os::set_tray_tooltip(text)`,
   `os::set_tray_title(text)`, `os::remove_tray()`. To change the menu, call `os::set_tray(tray)`
   with a new `os::Tray` (UI thread). Check items flip their mark by themselves.
+- `os::set_tray(tray)` also works before `App::run`, for example from code that builds the real
+  menu while setting up the app. It replaces the tray from `App::tray`, whichever came first, and
+  the icon appears with that menu from the start.
 
 On Linux the icon is a StatusNotifierItem over D-Bus: KDE Plasma, XFCE, Cinnamon, Budgie and
 LXQt show it; GNOME needs the AppIndicator extension (Ubuntu ships it). Without a tray host the
@@ -6243,8 +6268,11 @@ handler — as long as the app is running.
   a bundle id (`velt bundle`, `velt install`); the first notification asks the user for
   permission, and a refusal is logged. Started without a bundle (`cargo run`, `velt dev`), Velt
   shows the text through `osascript` and logs once that clicks and buttons are unavailable.
-- Windows shows a toast. The sender is the app id; Velt writes the display name to
-  `HKCU\Software\Classes\AppUserModelId\<app-id>` (no admin rights needed).
+- Windows shows a toast. The sender is the app id; Velt writes its display name — `App::name`,
+  or `App::title` without it — to `HKCU\Software\Classes\AppUserModelId\<app-id>` (no admin
+  rights needed). Windows caches the name per app id: an app that has already shown
+  notifications under an old name may keep it until Windows refreshes the cache (typically at the
+  next sign-in).
 - Linux talks to `org.freedesktop.Notifications` (GNOME, KDE, XFCE, mako, dunst …).
 
 ## Single instance
@@ -6536,6 +6564,8 @@ let preview = image_rgba(w, h, pixels).w(128.0);
 
 `velt::ui::decode_image(&bytes)` gives you the pixels of the first frame as
 `DecodedImage { width, height, rgba }` when you want to process them yourself.
+`velt::ui::decode_image_fit(&bytes, edge)` does the same but rasterizes an SVG so that its longer
+side is exactly `edge` pixels (feature `svg`), which keeps small icons sharp.
 
 ### Loading in the background
 

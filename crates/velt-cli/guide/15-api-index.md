@@ -433,6 +433,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | Item | Feature | Description |
 |---|---|---|
 | `App::app_id(id)` | | stable id for config folder, single-instance lock, autostart entry, notification sender |
+| `App::name(name)` | | display name, separate from the window title: notification sender, tray tooltip, autostart and URL entries, macOS app menu |
 | `App::hide_on_close(bool)` | | the close button only hides the main window; the app keeps running |
 | `App::start_hidden(bool)` | | open no window at start (tray apps, launch at login) |
 | `App::remember_window_state()` | `window-state` | restore size, position and maximized state on the next start; also for windows with `Window::id` |
@@ -446,15 +447,16 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `App::global_shortcut(accel, f)` | `global-shortcut` | system-wide shortcut such as `"CmdOrCtrl+Shift+K"` |
 | `os::show_window()`, `os::hide_window()`, `os::quit()` | | bring the main window back, hide it, quit cleanly; any thread |
 | `os::app_id()` | | the app id in use |
+| `os::app_name()` | | the display name in use (`App::name`, else `App::title`) |
 | `os::monitors()`, `os::Monitor` | | screens, primary first: `bounds`, `work_area` (pt), `scale`, `primary` |
 | `os::idle_time()` | | time since the last user input, system-wide; `None` on Linux |
 | `os::pick_file`, `os::pick_files`, `os::pick_folder`, `os::save_file` | `dialogs` | file and folder dialogs in one call |
 | `os::FileDialog` | `dialogs` | `title`, `filter`, `directory`, `file_name`, then `pick_file`, `pick_files`, `pick_folder` or `save_file` |
 | `os::message`, `os::confirm`, `os::ask` | `dialogs` | OK, OK / Cancel and Yes / No message boxes |
 | `os::MessageDialog`, `os::MessageKind` | `dialogs` | message box with `Info`, `Warning` or `Error` icon |
-| `os::Tray` | `tray` | `icon` (PNG bytes), `template`, `tooltip`, `title`, `menu`, `on_click` |
+| `os::Tray` | `tray` | `icon` (PNG, JPEG, multi-size `.ico` or SVG), `icons` (several sizes), `template`, `tooltip`, `title`, `menu`, `on_click`; sized per DPI and themed on Windows |
 | `os::TrayMenu` | `tray` | `item`, `label`, `check`, `separator`, `submenu` |
-| `os::set_tray`, `os::remove_tray` | `tray` | replace or remove the tray icon at runtime |
+| `os::set_tray`, `os::remove_tray` | `tray` | replace or remove the tray icon; before `App::run` it wins over `App::tray` |
 | `os::set_tray_icon`, `os::set_tray_tooltip`, `os::set_tray_title` | `tray` | update the tray icon from any thread |
 | `os::notify(title, body)` | `notifications` | simple notification; any thread |
 | `os::Notification` | `notifications` | `body`, `action(label, f)`, `on_click(f)`, `show()` |
@@ -503,7 +505,7 @@ with the feature `testing` under `[dev-dependencies]`.
 `velt::paths` (per-OS config/data/state/cache folders, `write_atomic`),
 `velt::ui::ChangeSlot` and `.change_slot(..)` (`.on_change` for your own selection widgets),
 `velt::ui::add_root_layer` (a layer on top of every app, like the toast stack),
-`velt::ui::decode_image` (pixels of an encoded image),
+`velt::ui::decode_image` (pixels of an encoded image; `decode_image_fit` rasterizes an SVG at an exact size),
 `velt::ui::set_image_cache_budget` and `velt::ui::image_cache_usage` (image memory),
 `velt::secrets` (feature `secrets`), `velt::update`
 (feature `updater`: the low-level update crate), `velt::kit` (the whole component kit),
