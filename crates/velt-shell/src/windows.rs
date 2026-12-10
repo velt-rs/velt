@@ -425,6 +425,9 @@ impl Runner {
             Ok(w) => Arc::new(w),
             Err(e) => return open_failed(handle, p.title, &e.to_string()),
         };
+        // Platz und Vollbild vor der Oberfläche: die entsteht dann gleich in der endgültigen Größe
+        // (ein Wechsel des Bildschirms kann auch die Skalierung ändern).
+        crate::window_options::created(handle, &window, &p);
         let (surface, target, text) = match (&self.gpu, self.windows.first()) {
             (Some(gpu), Some(main)) => match gpu.surface_for(window.clone()) {
                 Ok(surface) => (surface, gpu.renderer.new_target(), main.ui.text.fork()),
@@ -447,7 +450,6 @@ impl Runner {
         {
             slot.a11y = crate::a11y::A11y::new(el, &window);
         }
-        crate::window_options::created(handle, &window, &p);
         desktop::extra_window_created(handle, slot.key.as_deref(), &window);
         #[cfg(target_os = "macos")]
         crate::macos::sync_metal_layer_resize(&window, false);
