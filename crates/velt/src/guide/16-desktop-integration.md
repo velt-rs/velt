@@ -246,7 +246,7 @@ app.hide_on_close(true)
   several sizes, for example hand-tuned 16, 20, 24 and 32 pixel versions.
 - On Windows Velt renders the icon at exactly the size the notification area shows at the current
   scale (16 px at 100 %, 20 at 125 %, 24 at 150 %, 32 at 200 %): it picks the smallest source that
-  is large enough, scales it down with a bicubic filter, rasterizes an SVG directly at that size,
+  is large enough, scales it down by area averaging (crisp, no halo), rasterizes an SVG directly at that size,
   and renders it again when the scale changes. Without an icon Velt uses the icon of the `.exe`
   (the one `velt_build::windows_resources()` embeds), otherwise a neutral dot.
 - `template(true)`: only the alpha channel counts. On macOS the menu bar tints the icon for light

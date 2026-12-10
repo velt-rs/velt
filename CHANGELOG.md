@@ -53,8 +53,8 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 - Windows installer: when the MSVC Build Tools are missing it offers to install them with `winget`
   (`-InstallBuildTools` / `VELT_INSTALL_BUILD_TOOLS=1` for unattended installs).
 - Windows tray: the icon is rendered at exactly the size the notification area uses at the
-  current scale (`SM_CXSMICON`: 16, 20, 24 or 32 px), from the best source size with a bicubic
-  filter, and rendered again when the scale or the monitor setup changes. Before, Windows scaled
+  current scale (`SM_CXSMICON`: 16, 20, 24 or 32 px), from the best source size with an area-averaging
+  filter (no ringing, crisp at 4:1), and rendered again when the scale or the monitor setup changes. Before, Windows scaled
   the PNG itself, which looked blurry.
 - Windows tray: without an icon, the tray shows the icon embedded in the `.exe` instead of a grey
   dot.
