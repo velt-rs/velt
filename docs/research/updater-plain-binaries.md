@@ -1,5 +1,10 @@
 # In-place updates on Windows and Linux (design note)
 
+> **Update (after 0.2):** Windows now updates through the installer instead of the per-file swap
+> proposed below — `installers` in the one signed manifest, `velt release --windows-installer`,
+> `velt_update::StagedInstaller` (see the guide, *Delta updates*). The portable `.zip` and Linux
+> still only report. The rest of this note stays as the plan for those cases.
+
 Status: **not in 0.2.** `velt-update` installs only into macOS `.app` bundles. On Windows and Linux
 the updater checks the signed feed and reports `UpdateStatus::Available`; `Updater::download` and
 `install_update()` fail early with a message that says installation is macOS-only. This note

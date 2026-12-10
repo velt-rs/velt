@@ -4173,19 +4173,38 @@ jobs:
 
 The updater checks a static **feed** (any HTTPS host, or `file://` for tests). In a macOS `.app`
 it also downloads only what changed (bsdiff patches against the installed version), verifies
-everything and swaps the app atomically. Enable it with
+everything and swaps the app atomically. On Windows it downloads the new version's installer from
+`velt bundle`, verifies it and runs it silently when the app quits or restarts. Enable it with
 `velt = { version = "0.2", features = ["updater"] }`.
 
-| | macOS (`.app` bundle) | Windows, Linux |
-|---|---|---|
-| check: signed feed, new version, release notes (`UpdateStatus::Available`) | yes | yes |
-| download, install, restart, rollback (`install_update()`) | yes | no — users install the new `-setup.exe`, `.deb` or archive |
+| | macOS (`.app` bundle) | Windows (installed with the `-setup.exe`) | Linux, portable Windows `.zip` |
+|---|---|---|---|
+| check: signed feed, new version, release notes (`UpdateStatus::Available`) | yes | yes | yes |
+| download and verify (`install_update()`) | bsdiff deltas | the whole installer | no |
+| install | atomic swap, new version at next start | installer runs silently after the app exits | no |
+| restart (`relaunch_app()`) | yes | yes, after the installer | — |
+| rollback if the new version does not start | yes | no | — |
 
-On Windows and Linux, Velt 0.2 only tells you that there is a new version. `install_update()`
-ends in `UpdateStatus::Error` with a message that says so, and with `auto_download_updates(true)`
-the status stays at `Available` instead of downloading. Show a hint where to get the new version
-instead of an "Update" button (example below). Installing in place on those systems is planned
-for a later release.
+**Windows.** The release lists the installer (`velt release --windows-installer`, below).
+`install_update()` downloads it (`UpdateStatus::Downloading`), checks its size and SHA-256 against
+the signed manifest and ends in `ReadyToRestart`. Nothing runs yet. `relaunch_app()` then quits the
+app; a small hidden helper (Windows PowerShell) waits until the process has exited, checks the
+hash again, runs the installer with `/VERYSILENT /CURRENTUSER` and starts the new version. If the
+user quits the app instead, the installer runs the same way without the restart. The installer
+from `velt bundle` installs per user (`%LOCALAPPDATA%\Programs\<App>`), so there is no admin
+prompt; an app installed "for all users" gets one UAC prompt. If the installer fails, the old
+version keeps running and the next start shows `UpdateStatus::Error` with the installer's exit
+code (log: `%LOCALAPPDATA%\<app id>\update\installer.log`). There is no automatic rollback on
+Windows: the installer replaces the files in place.
+
+The updater installs only where the installer is in charge: an app unpacked from the portable
+`.zip` (no `unins000.exe` next to the `.exe`) still sees `Available`, but `install_update()` ends
+in `UpdateStatus::Error` saying that this copy is portable. With `auto_download_updates(true)`
+Windows downloads in the background like macOS; portable copies stay at `Available`.
+
+**Linux** only reports new versions: `install_update()` ends in `UpdateStatus::Error`, and
+auto-download keeps the status at `Available`. Show a hint where to get the new `.deb`,
+AppImage or archive instead of an "Update" button (example below).
 
 ### 1. Create a signing key (once)
 
@@ -4204,8 +4223,8 @@ use velt::prelude::*;
 
 fn update_banner() -> Element {
     match update_status() {
-        // Windows and Linux: Velt 0.2 cannot install in place – point to the new download.
-        UpdateStatus::Available { version, .. } if !cfg!(target_os = "macos") => {
+        // Linux cannot install in place – point to the new download.
+        UpdateStatus::Available { version, .. } if cfg!(target_os = "linux") => {
             text(format!("Version {version} is available on example.com/notes"))
         }
         UpdateStatus::Available { version, .. } => row()
@@ -4238,9 +4257,9 @@ App::new(|_cx| col().full().child(update_banner()))
 | Function | Does |
 |---|---|
 | `update_status()` | current `UpdateStatus`: `Idle`, `Checking`, `UpToDate { checked_at }`, `Available { version, current, notes, pub_date, bundle_bytes, delta_bytes }`, `Downloading { version, percent, done_bytes, total_bytes }`, `Verifying { version }`, `ReadyToRestart { version, saved_pct, transferred_bytes }`, `Error(String)` |
-| `check_for_updates()` | check now (background thread); with auto-download it also downloads (macOS `.app` only) |
-| `install_update()` | download, verify and install the available version (macOS `.app` only) |
-| `relaunch_app()` | restart into the new version |
+| `check_for_updates()` | check now (background thread); with auto-download it also downloads (macOS `.app`, Windows installed with the setup) |
+| `install_update()` | download and verify the available version; macOS installs it right away, Windows when the app quits or restarts (not on Linux or portable Windows copies) |
+| `relaunch_app()` | restart into the new version (Windows: run the downloaded installer first) |
 | `dismiss_update()` | back to `Idle` (hide your banner) |
 | `set_auto_download(bool)` / `auto_download_enabled()` | download updates without asking |
 | `update_configured()` / `update_current_version()` | for an "About" screen |
@@ -4275,15 +4294,37 @@ Keep a copy of every shipped `.app` — `--prev` needs it to compute the patches
 directory contains `manifest.json`, its signature `manifest.json.sig`, `files/` and
 `patches/`; paths in the manifest are relative, so any static host or CDN works.
 
-`velt release` works on the macOS `.app`. Windows and Linux builds that use the same app id and
-feed read the same signed manifest, so they learn about the new version (and its notes) as soon
+Windows builds read the same signed manifest. Add the installer that `velt bundle` made on
+Windows — in the same run, or later to the directory built on the Mac (this checks the existing
+signature with your key, adds the installer and signs again):
+
+```sh
+# on Windows
+velt bundle --version 1.1.0 --id com.example.notes --update-url … --update-key …
+# dist/Notes-1.1.0-windows-x64-setup.exe → copy next to the release directory, then (any system)
+velt release --add-to dist/release-1.1.0 --key keys/velt-signing.key \
+  --windows-installer Notes-1.1.0-windows-x64-setup.exe
+```
+
+This copies it to `installers/` and lists it under `installers["windows-x86_64"]` in the manifest
+(size, SHA-256, `"kind": "inno-setup"`). The version must appear in the file name, so an older
+installer cannot be published as an update by mistake. A Windows-only app leaves out `--app`:
+`velt release --windows-installer … --version 1.1.0 --id com.example.notes --key …`.
+
+Linux builds with the same app id and feed learn about the new version (and its notes) as soon
 as it is published — upload their new packages before the manifest.
+
+The manifest stays readable for apps built with Velt 0.2: they ignore `installers` and see the
+same update as before. A release without `--app` has an empty macOS file list; macOS apps from
+newer Velt versions ignore it, while a 0.2 macOS app would try it and stop at the code signature
+check — so do not publish Windows-only releases to a feed that 0.2 macOS apps read.
 
 ### What the updater guarantees
 
 - **Signed** — the manifest is checked against the embedded public key *before* it is parsed;
   unsigned or modified feeds are rejected (on every system).
-- **Verified** — every reconstructed file is checked against its SHA-256 from the manifest.
+- **Verified** — every reconstructed file (macOS) and the installer (Windows) is checked against
+  its size and SHA-256 from the manifest; older or equal versions are never installed.
 - **Small** — unchanged files are cloned locally; changed files come as bsdiff patches when
   that is much smaller than the full file.
 - **Atomic** — the new bundle is assembled next to the old one and swapped in one step; the
@@ -4293,7 +4334,7 @@ as it is published — upload their new packages before the manifest.
 - **Rollback** — a new version is on probation until its first frame renders. If it fails to
   start twice, the backup is restored automatically.
 
-Download, swap and rollback need a macOS `.app` bundle in Velt 0.2. For local testing point the
+Swap and rollback need a macOS `.app` bundle; Windows runs the installer instead. For local testing point the
 app at a release directory with `VELT_UPDATE_URL=file:///path/to/release/manifest.json`; the
 public key can only be overridden (`VELT_UPDATE_PUBKEY`) in debug builds.
 
@@ -5934,8 +5975,8 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `UpdateStatus` | `Idle`, `Checking`, `UpToDate`, `Available`, `Downloading`, `Verifying`, `ReadyToRestart`, `Error` |
 | `update_status()` | current updater status |
 | `check_for_updates()` | check the feed now (background) |
-| `install_update()` | download, verify and install (macOS `.app` only; on Windows and Linux it reports an error) |
-| `relaunch_app()` | restart into the new version |
+| `install_update()` | download and verify; macOS installs the delta, Windows runs the installer when the app quits or restarts (Linux and portable Windows copies report an error) |
+| `relaunch_app()` | restart into the new version (Windows: after the silent installer) |
 | `dismiss_update()` | reset the status to `Idle` |
 | `set_auto_download(bool)` / `auto_download_enabled()` | download updates without asking |
 | `update_configured()` | is an updater configured? |

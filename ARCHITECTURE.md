@@ -23,8 +23,8 @@ zusammenspielen und warum sie so gebaut sind.
 
 Abhängigkeiten zeigen nur nach unten. `velt-core` hat null Dependencies und kompiliert in
 Sekunden. Daneben: `velt-kit` (Komponenten-Kit, Feature `kit`), `velt-update` (signierte
-Delta-Updates, Feature `updater`; installieren nur in macOS-`.app`-Bundles, unter Windows/Linux nur
-prüfen), `velt-build` (build.rs-Helfer: Icon und Versionsinfo in die Windows-`.exe`, ohne
+Delta-Updates, Feature `updater`; macOS: Bundle-Tausch, Windows: Installer aus `velt bundle` still
+ausführen, Linux nur prüfen), `velt-build` (build.rs-Helfer: Icon und Versionsinfo in die Windows-`.exe`, ohne
 Abhängigkeiten) und `velt-cli` (das Werkzeug `velt`, siehe unten).
 
 Das Dev-Profil baut alles mit `opt-level = 0` – kein LLVM-Optimieren von 100+ Crates, schneller
