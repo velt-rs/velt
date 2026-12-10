@@ -50,6 +50,7 @@ pub(crate) fn fit_edge(w: u32, h: u32) -> u32 {
 }
 
 /// Größte Kante, in der SVGs als Bytes gerastert werden (`decode_svg`; vektorscharf: `svg_bytes`).
+#[cfg(feature = "svg")]
 const MAX_SVG_RASTER_PX: u32 = 1000;
 
 /// Obergrenze für alle Frames einer Animation zusammen (danach wird sie gekürzt).
