@@ -85,3 +85,9 @@ re-exports); ordinary check-to-park wake path; ticket delivery.
 
 - [x] **Cancelling overtaken `use_resource` work** (related to 3): an overtaken run (new key, `refetch()`, unmount)
   kept its thread busy to the end. **Done** in `decdc45`: `resource_cancelled()` (prelude) lets `work` poll and stop early.
+- [ ] **Scroll latch without an end event** (related to 10): the latch only applies to precise
+  (pixel-delta) gestures, which come from macOS and Wayland. Both normally send an end phase, and
+  focus loss ends the gesture (`Ui::end_scroll_gesture`). A Wayland source that never sends
+  `axis_stop` (the protocol only guarantees it for finger sources) could keep later precise scrolls
+  on the old region until the next `Started`. A timeout would cost macOS a spring-back while a
+  finger rests mid-gesture, so none was added. Revisit with real Wayland hardware.
