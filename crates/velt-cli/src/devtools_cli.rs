@@ -951,9 +951,10 @@ mod tests {
     #[test]
     fn discovery_parsing_and_project_match() {
         let dir = std::env::temp_dir();
+        // Als JSON-String kodiert: unter Windows enthält der Pfad Backslashes.
+        let exe = serde_json::to_string(&format!("{}/target/debug/demo", dir.display())).unwrap();
         let text = format!(
-            r#"{{"v":1,"pid":7,"app":"Demo","exe":"{0}/target/debug/demo","cwd":"/nirgends","endpoint":"unix:/x.sock","token":"ab","headless":true}}"#,
-            dir.display()
+            r#"{{"v":1,"pid":7,"app":"Demo","exe":{exe},"cwd":"/nirgends","endpoint":"unix:/x.sock","token":"ab","headless":true}}"#
         );
         let info = AppInfo::parse(Path::new("/x/7.json"), &text).unwrap();
         assert_eq!((info.pid, info.app.as_str(), info.headless), (7, "Demo", true));

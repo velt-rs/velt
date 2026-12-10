@@ -1,0 +1,10 @@
+# Zeilenenden im Repo immer LF – auch beim Auschecken unter Windows. Die Vorlagen von `velt new`
+# werden per include_str! eingebettet; mit CRLF bekämen neue Projekte unter Windows andere Dateien.
+* text=auto eol=lf
+*.ps1 text eol=lf
+*.png binary
+*.ico binary
+*.icns binary
+*.webp binary
+*.ttf binary
+*.otf binary

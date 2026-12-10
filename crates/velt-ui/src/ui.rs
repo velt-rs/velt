@@ -3904,6 +3904,9 @@ mod tests {
     #[test]
     fn culling_long_lists_paints_the_same_scene() {
         let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // Mac-Verhalten festhalten: unter Windows/Linux blendet die Scrollleiste ein, sobald der
+        // Zeiger über dem Bereich steht – nach der Wanduhr, also je Frame anders.
+        let _keys = KeySchemeGuard::set(KeyScheme::Mac);
         let mut ui = Ui::new(TextSystem::new_fast());
         ui.fixed_dt = Some(1.0 / 120.0);
         ui.set_viewport(Size::new(700.0, 500.0), 2.0);
