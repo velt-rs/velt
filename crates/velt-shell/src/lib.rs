@@ -1172,6 +1172,9 @@ impl ApplicationHandler<UserEvent> for Runner {
                 s.focused = f;
                 if f {
                     self.last_focused = s.handle;
+                } else {
+                    // Das Ende einer laufenden Trackpad-Geste kommt evtl. nicht mehr an.
+                    s.ui.end_scroll_gesture();
                 }
                 s.sync_metrics(system_dark);
             }

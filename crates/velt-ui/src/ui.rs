@@ -426,6 +426,17 @@ struct Pressed {
     clicks: u32,
 }
 
+/// Scrollbereich einer laufenden Trackpad-Geste – mit allem, was ihr Ende braucht, auch wenn der
+/// Bereich inzwischen nicht mehr gezeichnet wird.
+#[derive(Clone, Copy)]
+struct ScrollTarget {
+    id: u64,
+    horizontal: bool,
+    virtual_list: bool,
+    /// Nur vorläufig (Geste ohne Bewegung): das erste Delta wählt den Bereich nach seiner Achse.
+    provisional: bool,
+}
+
 pub struct Ui {
     pub text: TextSystem,
     store: StateStore,
@@ -457,7 +468,7 @@ pub struct Ui {
     sweep_due: bool,
     focused: Option<u64>,
     /// Scrollbereich der laufenden Trackpad-Geste.
-    scroll_latch: Option<u64>,
+    scroll_latch: Option<ScrollTarget>,
     /// `.autofocus()`-Elemente dieses und des letzten Frames (nur neu erschienene bekommen Fokus).
     autofocus_now: Vec<(u64, Option<u64>)>,
     autofocus_prev: Vec<u64>,
@@ -1548,41 +1559,80 @@ impl Ui {
     }
 
     /// `delta` wie vom System geliefert (positiv = Inhalt nach unten/rechts).
+    ///
+    /// Eine Trackpad-Geste (`precise`, `Started` … `Ended`) gehört dem Bereich, in dem sie anfing –
+    /// auch wenn der Finger schräg weiterzieht, der Zeiger das Fenster verlässt oder der Bereich
+    /// unter ihm verschwindet. Sonst bliebe er in der Geste hängen: kein Zurückfedern aus dem
+    /// Überscrollen, die Scrollleiste bleibt stehen.
     pub fn scroll(&mut self, delta: Point, precise: bool, phase: ScrollPhase) {
         let _scope = self.scope();
-        let Some(p) = self.pointer else { return };
         let now = velt_core::clock::now();
+        // Gemerkt nach einem `Started` ohne Bewegung: welcher Bereich die Geste bekommt (Achse),
+        // entscheidet erst das erste Delta.
+        let mut provisional = None;
+        if precise && let Some(target) = self.scroll_latch {
+            let d = if target.horizontal { delta.x } else { delta.y };
+            match phase {
+                ScrollPhase::Started => {
+                    // Das System hat die vorige Geste nicht beendet.
+                    self.scroll_latch = None;
+                    self.send_scroll(target, 0.0, true, ScrollPhase::Ended, now);
+                }
+                ScrollPhase::Ended => {
+                    self.scroll_latch = None;
+                    self.send_scroll(target, d, true, phase, now);
+                    return;
+                }
+                ScrollPhase::Moved if !target.provisional || delta == Point::ZERO => {
+                    self.send_scroll(target, d, true, phase, now);
+                    return;
+                }
+                ScrollPhase::Moved => {
+                    self.scroll_latch = None;
+                    provisional = Some(target);
+                }
+                ScrollPhase::None => {}
+            }
+        }
         // Shift+Mausrad scrollt waagerecht (macOS liefert das schon so, Windows/Linux nicht).
         let delta = if self.modifiers.shift && !precise && delta.x == 0.0 { Point::new(delta.y, 0.0) } else { delta };
-        // Eine Trackpad-Geste bleibt bei dem Bereich, in dem sie anfing (auch wenn der Finger
-        // schräg weiterzieht oder der Zeiger den Bereich verlässt).
-        if precise
-            && matches!(phase, ScrollPhase::Moved | ScrollPhase::Ended)
-            && let Some(id) = self.scroll_latch
-            && let Some(r) = self.region_by_id(id)
+        let found = match self.pointer {
+            Some(p) if precise || delta != Point::ZERO => self.scroll_target(p, delta, precise),
+            // Zeiger schon weg: die Geste bleibt bei dem Bereich, auf dem sie anfing.
+            None => provisional.map(|t| (t, if t.horizontal { delta.x } else { delta.y })),
+            Some(_) => None,
+        };
+        if let Some(old) = provisional
+            && found.is_none_or(|(t, _)| t.id != old.id)
         {
-            let (horizontal, virt) = (r.scroll_x, r.scroll_virtual);
-            let d = if horizontal { delta.x } else { delta.y };
-            self.store.scroll(id).input(-d, precise, phase, now);
-            if phase == ScrollPhase::Ended {
-                self.scroll_latch = None;
-            }
-            if virt {
-                self.needs_layout = true;
-            }
-            self.needs_paint = true;
-            return;
+            self.send_scroll(old, 0.0, true, ScrollPhase::Ended, now);
         }
-        if phase == ScrollPhase::Ended {
-            self.scroll_latch = None;
+        let Some((target, d)) = found else { return };
+        if precise && matches!(phase, ScrollPhase::Started | ScrollPhase::Moved) {
+            self.scroll_latch = Some(ScrollTarget { provisional: delta == Point::ZERO, ..target });
         }
-        let phase_only = delta.x == 0.0 && delta.y == 0.0;
+        self.send_scroll(target, d, precise, phase, now);
+    }
+
+    /// Eine laufende Trackpad-Geste beenden – z. B. wenn das Fenster den Fokus verliert und ihr
+    /// Ende evtl. nicht mehr bekommt.
+    pub fn end_scroll_gesture(&mut self) {
+        let _scope = self.scope();
+        if let Some(target) = self.scroll_latch.take() {
+            self.send_scroll(target, 0.0, true, ScrollPhase::Ended, velt_core::clock::now());
+        }
+    }
+
+    /// Der Scrollbereich unter `p`, der dieses Delta bekommt, und das Delta entlang seiner Achse.
+    /// Ohne Bewegung (nur Gestenphase): der innerste.
+    fn scroll_target(&self, p: Point, delta: Point, precise: bool) -> Option<(ScrollTarget, f32)> {
+        let phase_only = delta == Point::ZERO;
         let sideways = delta.x.abs() > delta.y.abs();
         let chain = self.chain(self.hit(p));
         for (n, &i) in chain.iter().enumerate() {
             let r = &self.regions[i];
             if r.scroll {
-                let (id, virt, horizontal) = (r.id, r.scroll_virtual, r.scroll_x);
+                let horizontal = r.scroll_x;
                 let d = if phase_only || horizontal == sideways {
                     if horizontal { delta.x } else { delta.y }
                 } else if chain[n + 1..]
@@ -1599,20 +1649,20 @@ impl Ui {
                 } else {
                     delta.y
                 };
-                self.store.scroll(id).input(-d, precise, phase, now);
-                if precise && !phase_only && phase != ScrollPhase::Ended {
-                    self.scroll_latch = Some(id);
-                }
-                if virt {
-                    self.needs_layout = true;
-                }
-                self.needs_paint = true;
-                return;
+                let target = ScrollTarget { id: r.id, horizontal, virtual_list: r.scroll_virtual, provisional: false };
+                return Some((target, d));
             }
             if r.opaque {
-                return;
+                return None;
             }
         }
+        None
+    }
+
+    fn send_scroll(&mut self, target: ScrollTarget, delta: f32, precise: bool, phase: ScrollPhase, now: Instant) {
+        self.store.scroll(target.id).input(-delta, precise, phase, now);
+        self.needs_layout |= target.virtual_list;
+        self.needs_paint = true;
     }
 
     /// Tastatur. Rückgabe: verarbeitet?
@@ -3157,6 +3207,7 @@ mod tests {
         assert_eq!(ui.find_by_test_id("strip").unwrap().y, strip.y, "Seite steht still");
 
         // senkrechte Geste über der Leiste: die Seite scrollt
+        ui.scroll(Point::ZERO, true, ScrollPhase::Started);
         for _ in 0..3 {
             ui.scroll(Point::new(0.0, -30.0), true, ScrollPhase::Moved);
             frames(&mut ui, 1);
@@ -3165,6 +3216,88 @@ mod tests {
         frames(&mut ui, 60);
         let b2 = ui.find_by_test_id("block-2").unwrap();
         assert!((b2.y - (block2.y - 90.0)).abs() < 1.0, "Seite ist 90 pt nach oben gewandert: {b2:?}");
+    }
+
+    #[test]
+    fn precise_scroll_ends_after_the_cursor_leaves() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        velt_core::clock::freeze();
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 60.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let mut view = |_: &mut Cx| {
+            col().child(crate::element::scroll().size(200.0, 100.0).test_id("liste").child(div().h(300.0)))
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        ui.pointer_move(ui.find_by_test_id("liste").unwrap().center());
+        ui.scroll(Point::new(0.0, 50.0), true, ScrollPhase::Moved);
+        let id = ui.scroll_latch.expect("Geste gehört der Liste").id;
+        assert!(ui.store.scroll(id).offset < 0.0);
+        ui.pointer_leave();
+        ui.scroll(Point::ZERO, true, ScrollPhase::Ended);
+        assert!(ui.scroll_latch.is_none());
+        assert!(!ui.store.scroll(id).gesture);
+
+        velt_core::clock::advance(Duration::from_secs(1));
+        for _ in 0..60 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        let scroll = ui.store.scroll(id);
+        assert_eq!(scroll.offset, 0.0);
+        assert_eq!(scroll.bar.target(), 0.0);
+        velt_core::clock::unfreeze();
+    }
+
+    /// Finger aufs Trackpad (`Started` ohne Bewegung) hält den Bereich unter dem Zeiger fest; auch
+    /// dieses Festhalten endet bei ihm, wenn der Zeiger inzwischen weg ist. Das erste Delta wählt
+    /// den Bereich nach seiner Achse und gibt einen anderen wieder frei.
+    #[test]
+    fn precise_scroll_without_motion_is_latched_too() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 60.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let mut view = |_: &mut Cx| {
+            col().size(300.0, 200.0).child(
+                crate::element::scroll().size(300.0, 200.0).test_id("seite").child(
+                    col()
+                        .child(
+                            crate::element::scroll_x()
+                                .size(300.0, 60.0)
+                                .test_id("leiste")
+                                .child(div().size(900.0, 60.0)),
+                        )
+                        .child(div().h(600.0)),
+                ),
+            )
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        ui.pointer_move(ui.find_by_test_id("leiste").unwrap().center());
+
+        // Festhalten, Zeiger weg, Ende: der festgehaltene Bereich ist wieder frei.
+        ui.scroll(Point::ZERO, true, ScrollPhase::Started);
+        let strip = ui.scroll_latch.expect("Geste hält die Leiste").id;
+        assert!(ui.store.scroll(strip).gesture);
+        ui.pointer_leave();
+        ui.scroll(Point::ZERO, true, ScrollPhase::Ended);
+        assert!(ui.scroll_latch.is_none());
+        assert!(!ui.store.scroll(strip).gesture, "Leiste hängt in der Geste");
+
+        // Festhalten über der Leiste, dann senkrecht: die Seite übernimmt, die Leiste ist frei.
+        ui.pointer_move(ui.find_by_test_id("leiste").unwrap().center());
+        ui.scroll(Point::ZERO, true, ScrollPhase::Started);
+        ui.scroll(Point::new(0.0, -30.0), true, ScrollPhase::Moved);
+        let page = ui.scroll_latch.expect("Geste gehört der Seite").id;
+        assert_ne!(page, strip);
+        assert!(!ui.store.scroll(strip).gesture, "Leiste hängt in der Geste");
+        assert!(ui.store.scroll(page).gesture);
+
+        // Fenster verliert den Fokus: die Geste endet.
+        ui.end_scroll_gesture();
+        assert!(ui.scroll_latch.is_none());
+        assert!(!ui.store.scroll(page).gesture);
     }
 
     #[test]
