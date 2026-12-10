@@ -28,6 +28,14 @@
 //! `bundle`/`files` beschreiben das macOS-`.app` (Delta-Updates), `installers` je Plattform den
 //! Installer, den der Updater dort still ausführt (Windows: Inno Setup aus `velt bundle`).
 //!
+//! **URLs** (`url` bei Dateien, Patches und Installern) sind relativ zur Manifest-URL
+//! (`files/…`, `velt release`) oder absolut (`https://…`, `file://…`). `velt publish` mit GitHub
+//! Releases als Feed schreibt absolute URLs des *einen* Tags
+//! (`https://github.com/<owner>/<repo>/releases/download/v1.1.0/<datei>`): das Manifest kommt über
+//! `…/releases/latest/download/manifest.json`, die Dateien aber immer aus genau dem Release, zu
+//! dem das Manifest gehört – erscheint mitten im Update ein neueres, mischt nichts. Updater aus
+//! Velt 0.2 lösen absolute URLs genauso auf (unverändert übernommen).
+//!
 //! **Kompatibilität:** `installers` ist ein Zusatzfeld im selben Format 1. Updater aus Velt 0.2
 //! kennen es nicht und überspringen es (serde ignoriert unbekannte Felder) – sie sehen dasselbe
 //! Update wie bisher. Ein Release ohne `.app` (nur Windows) schreibt `"bundle": ""` und
@@ -85,7 +93,8 @@ pub struct InstallerEntry {
     /// älterer Updater meldet die Version dann nur. Ein String statt einer Aufzählung, damit
     /// künftige Arten ältere Updater nicht am Lesen des ganzen Manifests hindern.
     pub kind: String,
-    /// Download, relativ zur Manifest-URL (z. B. `installers/Demo-1.1.0-windows-x64-setup.exe`).
+    /// Download, relativ zur Manifest-URL (z. B. `installers/Demo-1.1.0-windows-x64-setup.exe`)
+    /// oder absolut (`https://…`).
     pub url: String,
     /// SHA-256 des Installers – geprüft, bevor er gestartet wird.
     pub sha256: String,
@@ -116,7 +125,8 @@ pub struct FileEntry {
     /// Ziel eines Symlinks (relativ, muss im Bundle bleiben).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
-    /// Download der ganzen Datei, relativ zur Manifest-URL (inhaltsadressiert: `files/<sha256>`).
+    /// Download der ganzen Datei, relativ zur Manifest-URL (inhaltsadressiert: `files/<sha256>`)
+    /// oder absolut (`https://…/releases/download/v1.1.0/update-<sha256>`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     /// Binär-Patches von älteren Ständen dieser Datei.
@@ -130,7 +140,7 @@ pub struct PatchEntry {
     pub from_version: String,
     /// SHA-256 der alten Datei, auf die der Patch passt.
     pub from_sha256: String,
-    /// Relativ zur Manifest-URL, z. B. `patches/<from>-<to>.bsdiff`.
+    /// Relativ zur Manifest-URL, z. B. `patches/<from>-<to>.bsdiff`, oder absolut.
     pub url: String,
     /// SHA-256 der Patch-Datei selbst (wird *vor* dem Anwenden geprüft).
     pub sha256: String,
@@ -262,10 +272,12 @@ impl Manifest {
                     if e.url.as_deref().is_none_or(str::is_empty) {
                         return Err(Error::Manifest(format!("Download-URL fehlt bei {}", e.path)));
                     }
+                    check_url(e.url.as_deref().unwrap_or_default())?;
                     for p in &e.patches {
                         if !is_sha256_hex(&p.from_sha256) || !is_sha256_hex(&p.sha256) || p.url.is_empty() {
                             return Err(Error::Manifest(format!("Patch-Eintrag unvollständig bei {}", e.path)));
                         }
+                        check_url(&p.url)?;
                     }
                 }
                 EntryKind::Symlink => {
@@ -282,6 +294,7 @@ impl Manifest {
             if i.kind.trim().is_empty() || i.url.trim().is_empty() || !is_sha256_hex(&i.sha256) || i.size == 0 {
                 return Err(Error::Manifest(format!("Installer-Eintrag für {platform} unvollständig")));
             }
+            check_url(&i.url)?;
         }
         Ok(())
     }
@@ -300,6 +313,20 @@ impl Manifest {
     pub fn total_size(&self) -> u64 {
         self.files.iter().filter(|e| e.kind == EntryKind::File).map(|e| e.size).sum()
     }
+}
+
+/// Download-URL im Manifest: relativ oder absolut mit `https://`, `http://` bzw. `file://` – andere
+/// Schemata kann der Updater ohnehin nicht laden. Keine Steuerzeichen, kein Leerraum.
+fn check_url(u: &str) -> Result<()> {
+    let bad = u.trim().is_empty() || u.len() > 2048 || u.chars().any(|c| c.is_control() || c.is_whitespace());
+    let scheme_ok = match u.find("://") {
+        Some(_) => {
+            let l = u.to_ascii_lowercase();
+            l.starts_with("https://") || l.starts_with("http://") || l.starts_with("file://")
+        }
+        None => !u.contains(':'),
+    };
+    if bad || !scheme_ok { Err(Error::Manifest(format!("ungültige Download-URL im Manifest: {u:?}"))) } else { Ok(()) }
 }
 
 /// Relativer Pfad, nur mit `/` getrennt, aus lauter gewöhnlichen Namen. Abgelehnt werden:
@@ -673,6 +700,57 @@ mod tests {
             assert!(m.validate().is_err(), "{key:?}");
         }
         assert!(is_platform_key(&platform()), "{}", platform());
+    }
+
+    /// So schreibt `velt publish` mit GitHub Releases als Feed: absolute URLs des einen Tags.
+    fn github_style(mut m: Manifest) -> Manifest {
+        let base = "https://github.com/acme/notes/releases/download/v1.0.0";
+        for f in m.files.iter_mut().filter(|f| f.kind == EntryKind::File) {
+            f.url = Some(format!("{base}/update-{}", f.sha256));
+            f.patches.push(PatchEntry {
+                from_version: "0.9.0".into(),
+                from_sha256: crate::util::sha256_hex(b"alt"),
+                url: format!("{base}/patch-aaaaaaaaaaaa-to-bbbbbbbbbbbb.bsdiff"),
+                sha256: crate::util::sha256_hex(b"patch"),
+                size: 5,
+            });
+        }
+        let mut m = with_installer(m);
+        m.installers.get_mut("windows-x86_64").unwrap().url = format!("{base}/Demo-1.0.0-windows-x64-setup.exe");
+        m
+    }
+
+    #[test]
+    fn absolute_tag_urls_are_valid_and_readable_by_velt_0_2() {
+        let m = github_style(sample());
+        m.validate().unwrap();
+        let json = m.to_json();
+        assert_eq!(Manifest::parse(&json).unwrap(), m);
+        // Velt 0.2 liest das Manifest (absolute URLs löst es unverändert auf, wie heute).
+        let old: ManifestV0_2 = serde_json::from_slice(&json).expect("0.2 muss das Manifest lesen");
+        let url = old.files.iter().find_map(|f| f.url.clone()).unwrap();
+        assert!(url.starts_with("https://github.com/acme/notes/releases/download/v1.0.0/update-"), "{url}");
+        assert_eq!(
+            crate::transport::resolve("https://github.com/acme/notes/releases/latest/download/manifest.json", &url),
+            url
+        );
+    }
+
+    #[test]
+    fn rejects_unusable_urls() {
+        for bad in ["javascript:alert(1)", "ftp://x/y", "C:/x", "a b", "files/x\n", "data:text/plain,x", " "] {
+            let mut m = sample();
+            m.files[2].url = Some(bad.into());
+            assert!(m.validate().is_err(), "{bad:?}");
+            let mut m = with_installer(sample());
+            m.installers.get_mut("windows-x86_64").unwrap().url = bad.into();
+            assert!(m.validate().is_err(), "Installer {bad:?}");
+        }
+        for ok in ["files/ab", "HTTPS://x.de/a", "http://localhost:8000/a", "file:///tmp/a", "patches/a-to-b.bsdiff"] {
+            let mut m = sample();
+            m.files[2].url = Some(ok.into());
+            m.validate().unwrap_or_else(|e| panic!("{ok:?}: {e}"));
+        }
     }
 
     #[test]

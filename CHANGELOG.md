@@ -9,6 +9,46 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 
 ## [Unreleased]
 
+### Added
+
+- **Updates in three commands, with GitHub Releases as the feed** (like electron-builder's
+  `publish` with electron-updater's GitHub provider): `velt updates init --github owner/repo`,
+  add the secret `VELT_SIGNING_KEY`, push a tag `v<version>`.
+  - `velt updates init` creates the signing key if there is none (and keeps `keys/` out of git),
+    writes the app id, the feed, the public key and `auto = true` into
+    `[package.metadata.velt]` / `[package.metadata.velt.updates]` of `Cargo.toml`, enables the
+    `updater` and `notifications` features (`--ui` adds `updater-ui`) and writes
+    `.github/workflows/release.yml`: on every tag `v*` macOS, Windows and Linux build and publish,
+    the release stays a draft until all are done. `--url …` sets up your own host instead.
+  - `velt publish` bundles, builds the signed update and publishes it: to the GitHub release of
+    the tag (created if missing; REST API through `curl`, token from `GITHUB_TOKEN`, `GH_TOKEN` or
+    `gh`), with bsdiff patches against the latest published release, whose files it downloads –
+    nobody keeps old `.app` copies. Each system adds its part to the same signed manifest (macOS
+    files, the Windows installer; Linux uploads packages), after checking the existing signature.
+    The `.dmg`, `-setup.exe`, `.zip`, `.deb` and `.tar.gz` land in the release for download. With
+    `url = …` it builds the classic release folder, takes the previous version from the live feed
+    and runs an optional `upload` command. `--dry-run`, `--draft`, `--app`/`--windows-installer`
+    for bundles signed elsewhere, `--mirror <dir>` for a local stand-in of GitHub.
+  - On GitHub the manifest is read from `…/releases/latest/download/manifest.json` and points with
+    absolute URLs at the files of its own tag, so a newer release cannot mix versions mid-update.
+    Updaters from Velt 0.2 read such manifests too.
+- **`[package.metadata.velt]` in `Cargo.toml`** (`id`, `name`, `updates`): defaults for
+  `velt bundle` and `velt publish`; flags still win.
+- **Automatic updates without code.** `auto = true` (built in by `velt bundle`) or
+  `App::auto_update()`: check in the background, download, install when the user quits (Windows
+  runs the installer after exit, macOS starts the new version next time) and tell the user with a
+  system notification ("Update ready", with *Restart now*; needs the `notifications` feature).
+  Skipped when the app shows the update state itself (reads `update_status()`). Without it,
+  nothing changes.
+
+### Changed
+
+- `App::auto_check_updates(..)` and `App::auto_download_updates(..)` now also apply to the
+  configuration `velt bundle` builds into the app; before they only worked together with
+  `App::updater(..)`.
+- The updater rejects manifest URLs with schemes it cannot load (anything but `https://`,
+  `http://`, `file://` or a relative path) when it reads the manifest instead of when it downloads.
+
 ## [0.2.1] - 2026-12-10
 
 ### Added

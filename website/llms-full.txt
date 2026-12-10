@@ -23,7 +23,7 @@ Chapters:
 9. Text input and accessibility — Text fields bound to signals, submit/change events, passwords and multi-line editing; keyboard focus, Tab order and global shortcuts; and the semantic tree that screen readers see.
 10. Testing and headless — UI tests with plain `cargo test` (`velt::testing`: clicks, typing, assertions, tree and image snapshots, no window), and every app binary runs headless too: screenshots, scripts with assertions and the UI tree as JSON, with exit codes for CI and coding agents.
 11. The `velt` CLI — One tool for the whole app lifecycle: create projects, run them with live hot-patching, add UI packages, read these docs offline, let you and AI agents drive the running app, package it for macOS, Windows and Linux, and publish signed delta updates.
-12. Packaging and updates — Release builds, `velt bundle` for every system — macOS `.app`/`.dmg` with Developer ID signing and notarization, a portable `.zip` and a per-user installer on Windows, `.tar.gz`, `.deb` and AppImage on Linux — and the built-in updater: Ed25519-signed delta updates with automatic rollback (installs on macOS, reports new versions on Windows and Linux).
+12. Packaging and updates — Release builds, `velt bundle` for every system — macOS `.app`/`.dmg` with Developer ID signing and notarization, a portable `.zip` and a per-user installer on Windows, `.tar.gz`, `.deb` and AppImage on Linux — and the built-in updater: Ed25519-signed delta updates with automatic rollback, set up in three commands with GitHub Releases (`velt updates init`, `velt publish`) or any static host.
 13. Recipes — Copy-paste solutions for common app features: app shell, modal forms, tables, lists, settings, command palette, toasts, async loading, shortcuts, persistence and more. Every recipe compiles against this version of Velt.
 14. Troubleshooting — The compiler errors you will meet with Velt and their fixes, runtime mistakes that compile but misbehave, and performance pitfalls.
 15. API index — Every item in `velt::prelude` with a one-line description, grouped by topic. Items marked *kit*, *updater*, *vector*, *svg* or *icons* need the feature of that name. *Testing* needs the `testing` feature (`velt::testing`, outside the prelude).
@@ -3690,6 +3690,8 @@ everywhere.
 | `velt doctor` | check Rust, the C toolchain, libraries, GPU and the environment |
 | `velt bundle` | package for this system: macOS `.app`/`.dmg` (signed, notarized), Windows `.zip` and installer, Linux `.tar.gz`, `.deb` and AppImage |
 | `velt install` | bundle and install on this machine |
+| `velt updates init` | set up updates: signing key, `[package.metadata.velt]`, the `updater` feature and a GitHub release workflow |
+| `velt publish` | bundle, build the signed update and publish it to GitHub Releases or your own host |
 | `velt keygen` | create the Ed25519 key for update signatures |
 | `velt release` | build a signed delta-update directory |
 | `velt self-update` | update `velt` the same way it was installed |
@@ -3829,12 +3831,12 @@ What lands in `dist/`:
 | Option | Default | Meaning |
 |---|---|---|
 | `--bin <name>` | package name from `./Cargo.toml` | which binary/package to build |
-| `--name <Title>` | from `--bin`, title-cased | app name (`<Title>.app`, Start menu, `.desktop` entry) |
+| `--name <Title>` | `name` from `[package.metadata.velt]`, else from `--bin`, title-cased | app name (`<Title>.app`, Start menu, `.desktop` entry) |
 | `--version <x.y.z>` | package version | version in the bundle, installer and package |
-| `--id <app.id>` | `com.example.<bin>` | app id (bundle identifier, installer `AppId`, `.desktop` name); required with `--sign`/`--notarize` |
+| `--id <app.id>` | `id` from `[package.metadata.velt]`, else `com.example.<bin>` | app id (bundle identifier, installer `AppId`, `.desktop` name); required with `--sign`/`--notarize` |
 | `--icon <png\|icns\|ico>` | project icon (`assets/icon.png`, `brand/app-icon-1024.png` …), else the Velt icon | app icon; a 1024 × 1024 PNG gives every size |
-| `--update-url <url>` | — | feed for the built-in updater, with `--update-key`: macOS `Info.plist` (`VeltUpdateURL`) and, on every system, built into the binary |
-| `--update-key <base64>` | — | public key from `velt keygen` (`VeltUpdatePublicKey`) |
+| `--update-url <url>` | feed from `[package.metadata.velt.updates]` | feed for the built-in updater, with `--update-key`: macOS `Info.plist` (`VeltUpdateURL`) and, on every system, built into the binary |
+| `--update-key <base64>` | `public-key` from `[package.metadata.velt.updates]` | public key from `velt keygen` (`VeltUpdatePublicKey`) |
 | `--url-scheme <scheme>` | — | deep links: macOS `CFBundleURLTypes`, Windows installer registry keys, Linux `MimeType` in the `.desktop` entry |
 | `--dmg` | off | macOS only: also build a styled disk image |
 | `--sign <identity>` | ad-hoc | macOS only: sign with a Developer ID (hardened runtime, timestamp); env `VELT_SIGN_IDENTITY` |
@@ -3847,6 +3849,63 @@ writable). Windows: runs the installer silently, without Inno Setup copies the p
 `%LOCALAPPDATA%\Programs\<Name>`. Linux: runs `install.sh` (into `~/.local`). Ad-hoc signed Mac
 apps run on the machine that built them; other Macs need `--sign` and `--notarize`. Details for
 every system are in [Packaging and updates](https://docs.rs/velt/latest/velt/guide/packaging_and_updates/index.html).
+
+## `velt updates init`
+
+```sh
+velt updates init --github example/notes   # GitHub Releases (default: the `origin` remote)
+velt updates init --url https://updates.example.com/notes/manifest.json
+```
+
+Creates `keys/velt-signing.key` if missing, writes the app id, the feed, the public key and
+`auto = true` into `[package.metadata.velt]` of `Cargo.toml`, enables the `updater` and
+`notifications` features and, for GitHub, writes `.github/workflows/release.yml` (macOS, Windows
+and Linux on every tag `v*`). It prints the next steps: add the secret `VELT_SIGNING_KEY`, push a
+tag. Running it again keeps what is there.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--github <owner/repo>` | from `git remote get-url origin` | GitHub Releases as the feed |
+| `--url <url>` | — | your own host: URL of `manifest.json` (no workflow) |
+| `--id <app.id>` | existing id, else `io.github.<owner>.<repo>` | app id |
+| `--name <Title>` | — | display name |
+| `--bin <package>` | the package in the current folder | package in a workspace |
+| `--key <file>` | `keys/velt-signing.key` in the workspace | signing key (created if missing) |
+| `--no-auto` | off | `auto = false`: the app only checks; your UI does the rest |
+| `--ui` | off | also `velt add updater-ui` |
+| `--platforms <list>` | `macos,windows,linux` | jobs in the workflow |
+| `--no-workflow` | off | write no workflow |
+| `--set-secret` | off | store the key as the secret with `gh secret set` |
+| `--force` | off | rewrite a workflow an earlier `velt updates init` wrote |
+
+## `velt publish`
+
+```sh
+velt publish --dmg          # macOS: bundle, upload to the release v<version>, publish it
+velt publish --dry-run      # build everything into dist/publish-<version>/, upload nothing
+velt publish --draft        # CI: keep the release a draft until the last system is done
+```
+
+Reads `[package.metadata.velt.updates]`. With `github = …` it creates the release `v<version>`
+(as a draft) if needed, uploads the update files, patches against the latest published release,
+the installer and the packages, adds this system's part to the signed manifest (checking the
+existing signature first) and publishes the release unless `--draft` is given. With `url = …` it
+builds the release folder (previous version from the live feed) and runs `upload = "…"` or tells
+you what to upload. The signing key comes from `--key`, the environment variable
+`VELT_SIGNING_KEY` (the key file's contents) or `keys/velt-signing.key`; it must match
+`public-key`. On GitHub it needs `GITHUB_TOKEN` or `GH_TOKEN` (or a logged-in `gh`).
+
+| Option | Meaning |
+|---|---|
+| `--notes <text>` | release notes (default: the text of an existing release) |
+| `--draft` | leave the release a draft |
+| `--dry-run` | write `dist/publish-<version>/`, upload nothing |
+| `--key <file>` | secret key |
+| `--app <App.app>`, `--windows-installer <setup.exe>` | publish these instead of bundling |
+| `--out <dir>` | working folder (default `dist/publish-<version>`) |
+| `--mirror <dir>` | publish into a local folder laid out like GitHub Releases (tests) |
+
+All other options go to `velt bundle`. Details: [Packaging and updates](https://docs.rs/velt/latest/velt/guide/packaging_and_updates/index.html).
 
 ## `velt keygen`
 
@@ -3958,7 +4017,7 @@ app: `VELT_THEME_FILE` (live theme CSS), `VELT_UPDATE_URL` (override the update 
 
 # Packaging and updates
 
-> Release builds, `velt bundle` for every system — macOS `.app`/`.dmg` with Developer ID signing and notarization, a portable `.zip` and a per-user installer on Windows, `.tar.gz`, `.deb` and AppImage on Linux — and the built-in updater: Ed25519-signed delta updates with automatic rollback (installs on macOS, reports new versions on Windows and Linux).
+> Release builds, `velt bundle` for every system — macOS `.app`/`.dmg` with Developer ID signing and notarization, a portable `.zip` and a per-user installer on Windows, `.tar.gz`, `.deb` and AppImage on Linux — and the built-in updater: Ed25519-signed delta updates with automatic rollback, set up in three commands with GitHub Releases (`velt updates init`, `velt publish`) or any static host.
 
 ## Release builds
 
@@ -4020,6 +4079,20 @@ with a CI matrix (below). Everything lands in `dist/`:
 | | `<package>_<version>_<arch>.deb` | Debian/Ubuntu package |
 | | `<Name>-<version>-<arch>.AppImage` | only if `appimagetool` is on the `PATH` |
 
+Defaults can live in the `Cargo.toml` of the app, so that a plain `velt bundle` builds the right
+thing (flags still win; `velt updates init` writes this for you):
+
+```toml
+[package.metadata.velt]
+id = "com.example.notes"
+name = "Notes"
+
+[package.metadata.velt.updates]
+github = "example/notes"   # or: url = "https://updates.example.com/notes/manifest.json"
+public-key = "Ho95jP4WO3YN88AO1hAa6ENVYFjtNdbZKJYDPn86svA="
+auto = true                # the app downloads, installs on quit and tells the user
+```
+
 When an optional tool is missing, `velt bundle` skips that file and says how to get the tool;
 `velt doctor` lists them too. `velt install` takes the same options, bundles and then installs on
 this machine: macOS into `/Applications` (or `~/Applications`), Windows with the installer (without
@@ -4030,12 +4103,12 @@ Options for every system:
 | Option | Default | Meaning |
 |---|---|---|
 | `--bin <name>` | the package in the current folder | which package or binary to build |
-| `--name <Title>` | from the binary name (`notes` → `Notes`) | the name users see |
+| `--name <Title>` | `name` from `[package.metadata.velt]`, else from the binary name (`notes` → `Notes`) | the name users see |
 | `--version <1.2.0>` | `version` from `Cargo.toml` | the version written everywhere |
-| `--id <com.example.notes>` | `com.example.<bin>` | reverse-DNS app id: `CFBundleIdentifier`, `.desktop` file name, installer `AppId`. Use the same id as `App::app_id` |
+| `--id <com.example.notes>` | `id` from `[package.metadata.velt]`, else `com.example.<bin>` | reverse-DNS app id: `CFBundleIdentifier`, `.desktop` file name, installer `AppId`. Use the same id as `App::app_id` |
 | `--icon <file>` | see below | app icon: PNG (best 1024 × 1024), `.icns` or `.ico` |
-| `--update-url <url>` | — | update feed (`manifest.json`) for the built-in updater; needs `--update-key` |
-| `--update-key <base64>` | — | public key from `velt keygen` |
+| `--update-url <url>` | the feed from `[package.metadata.velt.updates]` | update feed (`manifest.json`) for the built-in updater; needs `--update-key` |
+| `--update-key <base64>` | `public-key` from `[package.metadata.velt.updates]` | public key from `velt keygen` |
 | `--url-scheme <scheme>` | — | deep links `<scheme>://…` ([Desktop integration](https://docs.rs/velt/latest/velt/guide/desktop_integration/index.html)) |
 
 Without `--icon`, `velt bundle` takes the first of `assets/icon.png`, `assets/app-icon.png`,
@@ -4140,6 +4213,9 @@ glibc version it was built against.
 
 ## Building for all three systems in CI
 
+For releases with updates, `velt updates init` writes a complete workflow (see
+[the easy path](#the-easy-path-github-releases) below). Just the packages, as build artifacts:
+
 ```yaml
 jobs:
   bundle:
@@ -4206,7 +4282,93 @@ Windows downloads in the background like macOS; portable copies stay at `Availab
 auto-download keeps the status at `Available`. Show a hint where to get the new `.deb`,
 AppImage or archive instead of an "Update" button (example below).
 
-### 1. Create a signing key (once)
+### The easy path: GitHub Releases
+
+Three commands, like `electron-builder --publish` with `electron-updater`'s GitHub provider:
+
+```sh
+velt updates init --github example/notes                 # once, in the project folder
+gh secret set VELT_SIGNING_KEY < keys/velt-signing.key   # once (or: repository settings → Secrets → Actions)
+git tag v1.1.0 && git push origin v1.1.0                 # every release – the version in Cargo.toml
+```
+
+`velt updates init` (without `--github` it takes the repository from the `origin` remote):
+
+- creates the signing key `keys/velt-signing.key` if there is none and makes sure `.gitignore`
+  covers it. **Back it up** (a password manager is fine): losing it means shipped apps never
+  accept updates again. Run again, it keeps the key and refuses one that does not match the
+  `public-key` already in `Cargo.toml`;
+- writes `[package.metadata.velt]` and `[package.metadata.velt.updates]` (shown above) into
+  `Cargo.toml` — the id defaults to `io.github.<owner>.<repo>`, change it with `--id` before the
+  first release;
+- turns on the `updater` and `notifications` features of `velt` (`--ui` also adds the
+  `updater-ui` package);
+- writes `.github/workflows/release.yml`. An existing `release.yml` of your own is left alone
+  (then it writes `velt-release.yml`).
+
+On every tag `v*` the workflow builds on three runners and runs `velt publish` on each:
+
+| Job | Builds | Adds to the release |
+|---|---|---|
+| macOS (first) | `.app` and `.dmg` | the update files (`update-<sha256>`), bsdiff patches against the previous release (`patch-…bsdiff`), the `.dmg`, the signed `manifest.json` |
+| Windows (after macOS) | `.zip` and installer | the `-setup.exe`, listed in the same manifest (signature checked, entry added, signed again) |
+| Linux (after macOS) | `.tar.gz`, `.deb` (+ AppImage) | the packages for download; the manifest stays as it is |
+| release (after all) | — | makes the draft release public |
+
+The release is a draft until the last job is done, so apps never see half a release. The
+release page doubles as the download page: the `.dmg`, the `-setup.exe` and the `.deb` are
+there. Apps read `https://github.com/<owner>/<repo>/releases/latest/download/manifest.json`;
+the manifest points with absolute URLs at the files of *its own* tag
+(`…/releases/download/v1.1.0/<file>`), so a newer release published during a download cannot
+mix versions. The previous version for the patches comes from the latest published release —
+nobody keeps old `.app` copies. The tag must match `version` in `Cargo.toml`; a version with a
+pre-release part (`1.2.0-beta.1`) becomes a GitHub pre-release, which `latest` (and so the apps)
+skips.
+
+**The app needs no code.** `auto = true` (the default of `velt updates init`, built in by
+`velt bundle`) means: check in the background shortly after start, download the update, install
+it when the user quits — Windows runs the installer after the app exits, macOS has already
+swapped the bundle and starts the new version next time — and say so with a system notification
+("Update ready – Version 1.1.0 installs when you quit Notes", with a *Restart now* button).
+Where the updater cannot install (Linux, a portable Windows copy) the notification says that the
+version is available. The notification needs the `notifications` feature (without it the
+updater only logs) and is skipped when the app shows the update state itself, i.e. reads
+`update_status()` — as `updater-ui` and the banner below do. Apps that configure the updater in
+code get the same with `App::auto_update()`; `auto = false` (`velt updates init --no-auto`)
+keeps the old behaviour: check, report `Available`, and let your own UI do the rest.
+
+`velt publish` works without CI too — on your machine with a token (`GITHUB_TOKEN`, `GH_TOKEN`
+or a logged-in `gh`): `velt publish --dmg` on the Mac, then `velt publish` on Windows. Each run
+adds its part to the release of the tag and publishes it unless `--draft` is given.
+`velt publish --dry-run` writes everything into `dist/publish-<version>/` and uploads nothing.
+`--app` and `--windows-installer` publish a bundle you signed yourself instead of building one.
+
+Limitations of the GitHub feed: the repository must be public (apps download without a token);
+the macOS job builds for the runner's architecture (Apple Silicon on `macos-latest`) and
+`velt bundle` does not build universal binaries yet; the workflow signs macOS apps only ad hoc
+unless you add a Developer ID (`VELT_SIGN_IDENTITY`, see above) and does not sign Windows
+installers; the app fetches `manifest.json` and `manifest.json.sig` in two requests, so a release
+published exactly in between fails one check (with a signature error) and the next check
+succeeds; the previous version is looked up among the newest 100 releases. Apps built with
+Velt 0.2 read these manifests (they resolve absolute URLs the same way), but they only know the
+feed they were built with — when you move an existing app to GitHub Releases, ship one last
+update on the old feed that contains the new configuration.
+
+### Your own server
+
+`velt updates init --url https://updates.example.com/notes/manifest.json` sets up the same
+configuration for any static host (no workflow). `velt publish` then builds
+`dist/publish-<version>/` with the usual layout (`manifest.json`, `manifest.json.sig`, `files/`,
+`patches/`, `installers/`, relative URLs), takes the previous version for the patches from the
+live feed and either runs your upload command — `upload = "rsync -a {dir}/ me@host:/srv/notes/"`
+under `[package.metadata.velt.updates]`, `{dir}` is the folder — or says what to upload. Upload
+without deleting what is there: the Windows run adds only `installers/` and the new manifest.
+
+### The manual path
+
+Everything above is built from the pieces below, which still work on their own.
+
+#### 1. Create a signing key (once)
 
 ```sh
 velt keygen    # writes keys/velt-signing.key and prints the public key (base64)
@@ -4216,7 +4378,7 @@ The secret key signs every release: back it up and never commit it (`velt new` a
 ignores `keys/` and `*.key`). Losing or replacing it means shipped apps never accept updates
 again.
 
-### 2. Configure the app
+#### 2. Configure the app
 
 ```rust
 use velt::prelude::*;
@@ -4267,7 +4429,8 @@ App::new(|_cx| col().full().child(update_banner()))
 Status changes wake the UI, so a view that reads `update_status()` stays current. The kit
 package `velt add updater-ui` gives you a finished update dialog and banner.
 
-Instead of `App::updater(..)` you can leave the configuration to `velt bundle`:
+Instead of `App::updater(..)` you can leave the configuration to `velt bundle` — with the
+`[package.metadata.velt.updates]` table in `Cargo.toml` (above) or with flags:
 
 ```sh
 velt bundle --id com.example.notes \
@@ -4280,8 +4443,11 @@ An app with the `updater` feature and without `App::updater(..)` finds them on i
 `Info.plist` first, then the built-in values — and checks in the background after the first
 frame. A plain `cargo build` or `cargo run` has no such configuration. If the binary does not
 contain the URL afterwards (the app is built without the `updater` feature), `velt bundle` warns.
+`auto = true` in the table also builds in the automatic mode described above.
+`App::auto_check_updates`, `App::auto_download_updates` and `App::auto_update` apply to this
+built-in configuration as well.
 
-### 3. Publish a release
+#### 3. Publish a release
 
 ```sh
 velt bundle --version 1.1.0 --id com.example.notes           # the new dist/Notes.app
@@ -5980,6 +6146,9 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `dismiss_update()` | reset the status to `Idle` |
 | `set_auto_download(bool)` / `auto_download_enabled()` | download updates without asking |
 | `update_configured()` | is an updater configured? |
+| `App::updater(id, version, feed, key)` | configure in code (otherwise from `velt bundle`: `Info.plist` or built into the binary) |
+| `App::auto_check_updates(bool)`, `App::auto_download_updates(bool)` | check after start (default on), download without asking (default off) |
+| `App::auto_update()` | no update UI needed: download, install on quit, system notification (same as `auto = true` in `[package.metadata.velt.updates]`) |
 | `update_current_version()` | the configured running version |
 
 ## UI tests *testing*

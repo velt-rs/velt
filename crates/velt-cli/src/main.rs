@@ -5,8 +5,10 @@
 //!   `devtools` (devtools_cli.rs: laufende App steuern), `mcp` (mcp.rs: MCP-Server für KI-Agents),
 //!   `doctor` (doctor.rs: Systemprüfung)
 //! - Ausliefern: `bundle`/`install` (bundle/: macOS .app/.dmg mit Signatur und Notarisierung,
-//!   Windows .zip + Inno-Setup-Installer, Linux .tar.gz/.deb/AppImage), `keygen` (hier in main.rs)
-//!   und `release` (release.rs: signierte Updates – macOS-Deltas, Windows-Installer)
+//!   Windows .zip + Inno-Setup-Installer, Linux .tar.gz/.deb/AppImage), `keygen` (hier in main.rs),
+//!   `release` (release.rs: signierte Updates – macOS-Deltas, Windows-Installer), `publish`
+//!   (publish.rs + github.rs: bauen und auf GitHub Releases bzw. den eigenen Host bringen) und
+//!   `updates init` (updates.rs: Schlüssel, `[package.metadata.velt]` aus appmeta.rs, Workflow)
 //! - CLI: `self-update` (selfupdate.rs)
 
 use std::env;
@@ -16,6 +18,7 @@ use std::process::ExitCode;
 
 use velt_update::SigningKey;
 
+mod appmeta;
 mod bundle;
 mod dev;
 mod devtools_cli;
@@ -24,12 +27,15 @@ mod doctor;
 mod extras;
 #[cfg(test)]
 mod extras_walk;
+mod github;
 mod mcp;
 mod new;
 mod plugin;
+mod publish;
 mod registry;
 mod release;
 mod selfupdate;
+mod updates;
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -69,6 +75,8 @@ fn main() -> ExitCode {
         "install" => bundle::cmd_bundle(&args[1..], true),
         "keygen" => cmd_keygen(&args[1..]),
         "release" => release::cmd_release(&args[1..]),
+        "publish" => publish::cmd_publish(&args[1..]),
+        "updates" => updates::cmd_updates(&args[1..]),
         "doctor" => doctor::cmd_doctor(&args[1..]),
         "self-update" => selfupdate::cmd_self_update(&args[1..]),
         "devtools" => return devtools_cli::run(&args[1..]),
@@ -99,6 +107,8 @@ const COMMANDS: &[&str] = &[
     "install",
     "keygen",
     "release",
+    "updates",
+    "publish",
     "self-update",
 ];
 
@@ -149,6 +159,12 @@ AUSLIEFERN:
                                         Signiertes Release bauen: macOS-Deltas (bsdiff), Windows-Installer
   velt release --add-to <release-ordner> --windows-installer <setup.exe> --key <datei>
                                         Windows-Installer zu einem (auf dem Mac gebauten) Release hinzufügen
+  velt updates init [--github owner/repo | --url <manifest-url>] [--id <app.id>] [--ui] [--no-auto]
+                                        Updates einrichten: Schlüssel, [package.metadata.velt] in der
+                                        Cargo.toml, Feature `updater`, GitHub-Workflow für Tags v*
+  velt publish [--notes <text>] [--draft] [--dry-run] [optionen wie bundle]
+                                        Bauen, signiertes Update bauen und veröffentlichen: GitHub
+                                        Releases (Vorversion für Deltas von dort) oder eigener Host
 
 CLI:
   velt self-update [--check] [--version <v>] [--force] [--dry-run]
@@ -167,6 +183,8 @@ fn print_command_help(cmd: &str) {
         "doctor" => doctor::print_help(),
         "keygen" => print_keygen_help(),
         "release" => release::print_help(),
+        "publish" => publish::print_help(),
+        "updates" => updates::print_help(),
         "self-update" => selfupdate::print_help(),
         _ => println!("{HELP}"),
     }
@@ -294,6 +312,9 @@ mod tests {
             "--notes",
             "--windows-installer",
             "--add-to",
+            "--github",
+            "--no-auto",
+            "--draft",
             "--check",
             "--dry-run",
         ] {

@@ -144,6 +144,8 @@ pub struct App {
     cli_flags: bool,
     #[cfg(feature = "updater")]
     updater_cfg: Option<updater::UpdaterConfig>,
+    #[cfg(feature = "updater")]
+    updater_overrides: updater::Overrides,
     /// Desktop-Integration (Tray, Single-Instance, Deep Links …), siehe `desktop.rs`.
     desktop: desktop::Config,
     /// Platz, „immer oben“, Symbol & Co. des Hauptfensters (Titel und Größe stehen oben),
@@ -163,6 +165,8 @@ impl App {
             cli_flags: true,
             #[cfg(feature = "updater")]
             updater_cfg: None,
+            #[cfg(feature = "updater")]
+            updater_overrides: updater::Overrides::default(),
             desktop: desktop::Config::default(),
             window: velt_ui::Window::default(),
             view: Box::new(view),
@@ -186,25 +190,35 @@ impl App {
             public_key: public_key_b64.into(),
             auto_check: true,
             auto_download: false,
+            auto_update: false,
         });
         self
     }
 
     /// Legt fest, ob beim Start automatisch im Hintergrund auf Updates geprüft wird (Standard: `true`).
+    /// Gilt auch für die von `velt bundle` eingebettete Konfiguration.
     #[cfg(feature = "updater")]
     pub fn auto_check_updates(mut self, enabled: bool) -> Self {
-        if let Some(cfg) = &mut self.updater_cfg {
-            cfg.auto_check = enabled;
-        }
+        self.updater_overrides.auto_check = Some(enabled);
         self
     }
 
     /// Lädt gefundene signierte Delta-Updates automatisch im Hintergrund (Standard: `false`).
+    /// Gilt auch für die von `velt bundle` eingebettete Konfiguration.
     #[cfg(feature = "updater")]
     pub fn auto_download_updates(mut self, enabled: bool) -> Self {
-        if let Some(cfg) = &mut self.updater_cfg {
-            cfg.auto_download = enabled;
-        }
+        self.updater_overrides.auto_download = Some(enabled);
+        self
+    }
+
+    /// Updates ohne eigenen Code: prüfen, im Hintergrund laden, beim Beenden installieren
+    /// (Windows: Installer nach dem Beenden, macOS: neue Version beim nächsten Start) und mit einer
+    /// Systemmitteilung Bescheid geben (Feature `notifications`) – außer die App zeigt den Stand
+    /// selbst (`update_status()`). Dasselbe wie `auto = true` unter
+    /// `[package.metadata.velt.updates]` (`velt updates init`).
+    #[cfg(feature = "updater")]
+    pub fn auto_update(mut self) -> Self {
+        self.updater_overrides.auto_update = Some(true);
         self
     }
 
@@ -303,11 +317,7 @@ impl App {
         };
         #[cfg(feature = "updater")]
         {
-            if let Some(ucfg) = self.updater_cfg {
-                updater::configure(ucfg);
-            } else {
-                updater::configure_from_bundle_if_needed();
-            }
+            updater::configure_app(self.updater_cfg, self.updater_overrides);
             t_step("updater::configure");
         }
         // Schriften UND GPU-Device/Shader parallel zum AppKit/Fenster-Start initialisieren!
@@ -1242,6 +1252,8 @@ impl ApplicationHandler<UserEvent> for Runner {
             return; // about_to_wait führt den Auftrag aus bzw. mischt die Schriften ein
         }
         // Weckruf (`wake_ui`, Hintergrund-Ergebnis): übernehmen; gezeichnet wird, wo sich etwas tat.
+        #[cfg(feature = "updater")]
+        updater::pump_ui();
         let Some(main) = self.windows.first_mut() else { return };
         main.ui.run_pending();
         for s in &self.windows {
