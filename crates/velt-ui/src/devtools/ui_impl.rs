@@ -602,7 +602,7 @@ fn element_json(ui: &Ui, el: &Element) -> Json {
     }
     o.set("content_size", Json::Arr(vec![r1(el.content.w).into(), r1(el.content.h).into()]));
     o.set("layout", layout_json(&el.layout));
-    let style = visual_json(&el.visual);
+    let style = visual_json(&el.full_visual());
     if style != Json::obj() {
         o.set("style", style);
     }

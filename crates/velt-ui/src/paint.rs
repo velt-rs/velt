@@ -247,7 +247,8 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
         return;
     }
     let id = el.id;
-    let mut v: Visual = el.visual;
+    let mut v: Visual = el.full_visual();
+    let rare = el.rare();
     let ex = el.extra.as_deref();
     if el.disabled {
         if let Some(f) = ex.and_then(|e| e.disabled_style.as_ref()) {
@@ -277,24 +278,24 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
             v = f(v);
         }
     }
-    if matches!(el.effect, Some(Effect::Pulse)) {
+    if matches!(rare.effect, Some(Effect::Pulse)) {
         let wave = 0.55 + 0.45 * (cx.time * 3.2).sin().abs();
         v.opacity *= wave;
         cx.animating = true;
-    } else if matches!(el.effect, Some(Effect::Spin)) {
+    } else if matches!(rare.effect, Some(Effect::Spin)) {
         cx.animating = true;
     }
 
     // --- Federn & Layout-Animation --------------------------------------------
     let mut rect = el.rect;
-    if let Some(spring) = el.transition
+    if let Some(spring) = rare.transition
         && !crate::ui::window_metrics().reduce_motion
     {
         let rel = Rect::new(el.rect.x - ctx.parent_origin.x, el.rect.y - ctx.parent_origin.y, el.rect.w, el.rect.h);
-        let animate_layout = el.layout_anim && !cx.snap_layout;
+        let animate_layout = rare.layout_anim && !cx.snap_layout;
         let dt = cx.dt;
         let st = cx.store.get(id);
-        let ts = st.transition.get_or_insert_with(|| TransitionState::new(&v, rel, spring, el.enter));
+        let ts = st.transition.get_or_insert_with(|| TransitionState::new(&v, rel, spring, rare.enter));
         ts.set_spring(spring);
         if ts.update(&v, rel, animate_layout, dt) {
             cx.animating = true;
@@ -460,7 +461,7 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
         }
         Kind::Icon(spec) => {
             let color = spec.color.unwrap_or(text_color).fade(opacity);
-            let spin = matches!(el.effect, Some(Effect::Spin)) || spec.icon == crate::icons::Icon::Loader;
+            let spin = matches!(el.rare().effect, Some(Effect::Spin)) || spec.icon == crate::icons::Icon::Loader;
             if spin {
                 cx.animating = true;
             }

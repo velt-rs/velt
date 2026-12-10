@@ -282,6 +282,36 @@ impl Visual {
     }
 }
 
+/// Der häufig gesetzte Teil von [`Visual`], direkt im Element: Fläche (Vollton), Rahmen, Ecken,
+/// Deckkraft, Textfarbe. Verlauf, Schatten, Ring, Glas, Skalierung und Versatz liegen in
+/// `element::Rare` hinter einer Box – Builder-Ketten verschieben das Element bei jedem Aufruf,
+/// jedes Byte hier kostet beim Bauen großer Bäume.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct VisualCore {
+    /// Volltonfläche; ein Verlauf steht in `Rare::gradient` (dann ist das hier `None`).
+    pub bg: Option<Color>,
+    pub border_width: f32,
+    pub border_color: Color,
+    pub border_sides: u8,
+    pub radius: Corners,
+    pub smoothing: f32,
+    pub opacity: f32,
+    pub text_color: Option<Color>,
+}
+
+impl VisualCore {
+    pub const DEFAULT: VisualCore = VisualCore {
+        bg: None,
+        border_width: 0.0,
+        border_color: Color::TRANSPARENT,
+        border_sides: sides::ALL,
+        radius: Corners::ZERO,
+        smoothing: 0.0,
+        opacity: 1.0,
+        text_color: None,
+    };
+}
+
 /// Text-Eigenschaften, die an Kinder **vererbt** werden (wie CSS): `text_sm()` an einer
 /// Karte gilt für alle Texte darin, solange sie nichts Eigenes setzen.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

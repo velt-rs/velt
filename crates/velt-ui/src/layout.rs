@@ -416,11 +416,11 @@ pub(crate) fn sort_axis(el: &Element) -> u8 {
     };
     let mut prev = (f32::NEG_INFINITY, f32::NEG_INFINITY);
     for c in &el.children {
-        let v = &c.visual;
-        let reach = v.offset.x.abs().max(v.offset.y.abs()) + (v.scale - 1.0).abs() * 0.5 * c.rect.w.max(c.rect.h);
+        let r = c.rare();
+        let reach = r.offset.x.abs().max(r.offset.y.abs()) + (r.scale - 1.0).abs() * 0.5 * c.rect.w.max(c.rect.h);
         if c.out_of_flow()
-            || c.transition.is_some()
-            || c.effect.is_some()
+            || r.transition.is_some()
+            || r.effect.is_some()
             || c.rect.is_empty()
             || reach.is_nan()
             || reach > 16.0

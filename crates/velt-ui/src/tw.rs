@@ -450,14 +450,16 @@ fn apply_base(mut el: Element, op: &Op, t: &Theme) -> Element {
             None => el,
         },
         Op::Ring(w) => {
-            let col = if el.visual.ring_color.a > 0.001 { el.visual.ring_color } else { t.ring.fade(0.5) };
+            let ring = el.rare().ring_color;
+            let col = if ring.a > 0.001 { ring } else { t.ring.fade(0.5) };
             el.ring(*w, col)
         }
         Op::RingColor(c) => match c.resolve(t) {
             Some(col) => {
-                el.visual.ring_color = col;
-                if el.visual.ring_width <= 0.0 {
-                    el.visual.ring_width = 2.0;
+                let r = el.rare_mut();
+                r.ring_color = col;
+                if r.ring_width <= 0.0 {
+                    r.ring_width = 2.0;
                 }
                 el
             }
@@ -485,7 +487,9 @@ fn apply_base(mut el: Element, op: &Op, t: &Theme) -> Element {
         }
         Op::Shadow(sk) => {
             if matches!(sk, ShadowKind::None) {
-                el.visual.shadows = [None, None];
+                if let Some(r) = &mut el.rare {
+                    r.shadows = [None, None];
+                }
                 el
             } else {
                 el.shadows(resolve_shadow(*sk, t))
@@ -494,7 +498,7 @@ fn apply_base(mut el: Element, op: &Op, t: &Theme) -> Element {
         Op::Opacity(o) => el.opacity(*o),
         Op::Scale(s) => el.scale(*s),
         Op::OffsetY(dy) => {
-            let x = el.visual.offset.x;
+            let x = el.rare().offset.x;
             el.offset(x, *dy)
         }
         Op::Clip => el.clip(),
