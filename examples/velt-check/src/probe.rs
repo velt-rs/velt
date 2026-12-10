@@ -70,8 +70,8 @@ pub fn note_scroll(offset: f32, viewport: f32, row_height: f32, rows: usize) {
     });
 }
 
-/// Fenstergröße eines Builds; `maximized` nur, wenn es zählt (Schritt „Fenster“).
-pub fn note_window(size: Size, maximized: Option<bool>, fullscreen: bool) {
+/// Fenstergröße und -zustand eines Builds.
+pub fn note_window(size: Size, maximized: bool, fullscreen: bool) {
     PROBES.with(|p| {
         let mut p = p.borrow_mut();
         p.fullscreen_seen |= fullscreen;
@@ -81,10 +81,10 @@ pub fn note_window(size: Size, maximized: Option<bool>, fullscreen: bool) {
             p.min_size = Some(p.min_size.map_or(size, |m| Size::new(m.w.min(size.w), m.h.min(size.h))));
             p.max_size = Some(p.max_size.map_or(size, |m| Size::new(m.w.max(size.w), m.h.max(size.h))));
         }
-        match maximized {
-            Some(true) => p.maximized_seen = true,
-            Some(false) if p.maximized_seen => p.restored_after_max = true,
-            _ => {}
+        if maximized {
+            p.maximized_seen = true;
+        } else if p.maximized_seen {
+            p.restored_after_max = true;
         }
     });
 }
@@ -111,10 +111,10 @@ mod tests {
     #[test]
     fn fenstergroessen_und_maximieren() {
         PROBES.with(|p| *p.borrow_mut() = Probes::default());
-        note_window(Size::new(900.0, 600.0), Some(false), false);
-        note_window(Size::new(900.0, 600.0), Some(false), false);
-        note_window(Size::new(1900.0, 1000.0), Some(true), false);
-        note_window(Size::new(700.0, 520.0), Some(false), false);
+        note_window(Size::new(900.0, 600.0), false, false);
+        note_window(Size::new(900.0, 600.0), false, false);
+        note_window(Size::new(1900.0, 1000.0), true, false);
+        note_window(Size::new(700.0, 520.0), false, false);
         let p = get();
         assert_eq!(p.sizes_seen, 3);
         assert_eq!(p.min_size, Some(Size::new(700.0, 520.0)));

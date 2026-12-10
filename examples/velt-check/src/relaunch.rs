@@ -2,11 +2,15 @@
 //! nach dem ersten sichtbaren Frame Zeit, Speicher und Startphasen auf stderr und beendet sich.
 //! Unter Windows zusätzlich mit DirectX 12 und mit Vulkan + DirectX 12 in einer Instanz (so wählte
 //! Velt bis 0.2 die GPU) – zum Vergleich der Schnittstellen auf genau diesem PC.
+//!
+//! Ebenso die Fenstergröße: mit `VELT_BENCH_RESIZE=1` zieht Velt das Fenster selbst kleiner und
+//! wieder größer und meldet jeden Schritt (Swapchain anpassen, zeichnen, anzeigen).
 
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use velt::prelude::ResizeSample;
 
 /// Eine Startphase aus einem Neustart.
 #[derive(Clone, Debug, PartialEq)]
@@ -26,6 +30,8 @@ pub struct Launch {
     pub process_ms: Option<f32>,
     /// Working Set (Windows) bzw. RSS beim ersten Frame.
     pub memory_kib: Option<u64>,
+    /// Private Bytes (Windows) bzw. physischer Footprint (macOS) beim ersten Frame.
+    pub private_kib: Option<u64>,
     pub phases: Vec<Phase>,
 }
 
@@ -62,9 +68,78 @@ fn plan() -> Vec<(&'static str, Option<&'static str>, usize)> {
     plan
 }
 
+/// Neustarts zum Ziehen der Fenstergröße: (Schlüssel, `WGPU_BACKEND`).
+fn resize_plan() -> Vec<(&'static str, Option<&'static str>)> {
+    let mut plan = vec![("standard", None)];
+    if cfg!(windows) {
+        plan.push(("dx12", Some("dx12")));
+    }
+    plan
+}
+
 /// Alle geplanten Neustarts (für die Fortschrittsanzeige).
 pub fn planned() -> usize {
-    plan().iter().map(|(_, _, n)| n).sum()
+    plan().iter().map(|(_, _, n)| n).sum::<usize>() + resize_plan().len()
+}
+
+/// Automatisches Ziehen der Fenstergröße in einem Neustart.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ResizeRun {
+    /// Schlüssel im Bericht: `standard`, `dx12`.
+    pub key: &'static str,
+    /// Grafikschnittstelle, die der Neustart gemeldet hat.
+    pub backend: String,
+    /// Schritte, deren Größenänderung nicht ankam.
+    pub missed: u32,
+    pub steps: Vec<ResizeSample>,
+    pub error: Option<String>,
+}
+
+/// Die Fenstergröße je Grafikschnittstelle automatisch ziehen lassen; `done` nach jedem Neustart.
+pub fn measure_resize(mut done: impl FnMut()) -> Vec<ResizeRun> {
+    let Ok(exe) = std::env::current_exe() else { return Vec::new() };
+    resize_plan()
+        .into_iter()
+        .map(|(key, backend)| {
+            let run = match run_child(&exe, "VELT_BENCH_RESIZE", backend) {
+                Ok((text, status)) => parse_resize(&text).map_or_else(
+                    || ResizeRun { key, error: Some(no_output(&text, status)), ..ResizeRun::default() },
+                    |r| ResizeRun { key, ..r },
+                ),
+                Err(e) => ResizeRun { key, error: Some(e), ..ResizeRun::default() },
+            };
+            done();
+            run
+        })
+        .collect()
+}
+
+/// `velt-resize:`- und `velt-resize-step:`-Zeilen lesen (Format: velt-shell `resize_bench.rs`).
+pub fn parse_resize(text: &str) -> Option<ResizeRun> {
+    let mut run: Option<ResizeRun> = None;
+    let mut steps = Vec::new();
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("velt-resize:") {
+            run = Some(ResizeRun {
+                backend: field(rest, "backend").unwrap_or_default(),
+                missed: field(rest, "missed").and_then(|v| v.parse().ok()).unwrap_or(0),
+                ..ResizeRun::default()
+            });
+        } else if let Some(rest) = line.strip_prefix("velt-resize-step:") {
+            let us = |key: &str| field(rest, key).and_then(|v| v.parse::<u32>().ok());
+            let (Some(configure_us), Some(frame_us)) = (us("configure_us"), us("frame_us")) else { continue };
+            steps.push(ResizeSample {
+                configure_us,
+                frame_us,
+                acquire_us: us("acquire_us").unwrap_or(0),
+                present_us: us("present_us").unwrap_or(0),
+                gap_us: us("gap_us").unwrap_or(0),
+            });
+        }
+    }
+    let mut run = run?;
+    run.steps = steps;
+    Some(run)
 }
 
 /// Alle Neustarts nacheinander; `done` nach jedem einzelnen.
@@ -98,10 +173,22 @@ pub fn measure(mut done: impl FnMut()) -> Vec<Variant> {
 }
 
 fn launch(exe: &Path, backend: Option<&str>) -> Result<Launch, String> {
+    let (text, status) = run_child(exe, "VELT_BENCH_STARTUP", backend)?;
+    parse(&text).ok_or_else(|| no_output(&text, status))
+}
+
+fn no_output(text: &str, status: std::process::ExitStatus) -> String {
+    let last = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("keine Ausgabe");
+    format!("keine Messung gemeldet ({status}): {}", last.trim())
+}
+
+/// Velt Check mit `mode=1` neu starten und stderr einsammeln.
+fn run_child(exe: &Path, mode: &str, backend: Option<&str>) -> Result<(String, std::process::ExitStatus), String> {
     let mut cmd = Command::new(exe);
-    cmd.env("VELT_BENCH_STARTUP", "1")
+    cmd.env(mode, "1")
         .env("VELT_QUIET", "1")
         .env_remove("VELT_TRACE")
+        .env_remove(if mode == "VELT_BENCH_STARTUP" { "VELT_BENCH_RESIZE" } else { "VELT_BENCH_STARTUP" })
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
@@ -133,25 +220,25 @@ fn launch(exe: &Path, backend: Option<&str>) -> Result<Launch, String> {
     let Some(status) = status else {
         return Err(format!("Neustart hing länger als {} s", TIMEOUT.as_secs()));
     };
-    parse(&text).ok_or_else(|| {
-        let last = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("keine Ausgabe");
-        format!("keine Startzeit gemeldet ({status}): {}", last.trim())
-    })
+    Ok((text, status))
+}
+
+/// Wert `key=…` aus einer Zeile mit Leerzeichen-getrennten Feldern.
+fn field(line: &str, key: &str) -> Option<String> {
+    line.split_whitespace().find_map(|w| w.strip_prefix(key).and_then(|v| v.strip_prefix('='))).map(str::to_owned)
 }
 
 /// `velt-startup:`- und `velt-startup-phase:`-Zeilen lesen (Format: velt-shell `startup.rs`).
 pub fn parse(text: &str) -> Option<Launch> {
-    let field = |line: &str, key: &str| -> Option<String> {
-        line.split_whitespace().find_map(|w| w.strip_prefix(key).and_then(|v| v.strip_prefix('='))).map(str::to_owned)
-    };
     let mut launch: Option<Launch> = None;
     let mut phases = Vec::new();
     for line in text.lines() {
         if let Some(rest) = line.strip_prefix("velt-startup:") {
             let run_ms = field(rest, "run_ms")?.parse().ok()?;
             let process_ms = field(rest, "process_ms").and_then(|v| v.parse::<f32>().ok()).filter(|v| *v >= 0.0);
-            let memory_kib = field(rest, "rss_kb").and_then(|v| v.parse::<u64>().ok()).filter(|v| *v > 0);
-            launch = Some(Launch { run_ms, process_ms, memory_kib, phases: Vec::new() });
+            let kib = |key: &str| field(rest, key).and_then(|v| v.parse::<u64>().ok()).filter(|v| *v > 0);
+            let (memory_kib, private_kib) = (kib("rss_kb"), kib("footprint_kb"));
+            launch = Some(Launch { run_ms, process_ms, memory_kib, private_kib, phases: Vec::new() });
         } else if let Some(rest) = line.strip_prefix("velt-startup-phase:") {
             let Some((head, name)) = rest.split_once(" name=") else { continue };
             let (Some(bg), Some(ms), Some(end)) = (field(head, "bg"), field(head, "ms"), field(head, "end_ms")) else {
@@ -179,11 +266,25 @@ mod tests {
         let l = parse(text).expect("lesbar");
         assert_eq!(l.run_ms, 312.4);
         assert_eq!(l.process_ms, Some(340.0));
-        assert_eq!(l.memory_kib, Some(98304));
+        assert_eq!((l.memory_kib, l.private_kib), (Some(98304), Some(98304)));
         assert_eq!(l.phases.len(), 2);
         assert_eq!(l.phases[1].name, "GPU wählen (Vulkan)");
         assert!(l.phases[1].background);
         assert!(parse("velt-startup-phase: bg=0 ms=1 end_ms=1 name=x").is_none());
+    }
+
+    #[test]
+    fn ziehen_wird_gelesen() {
+        let text = "velt-resize: steps=2 missed=1 ms=812.0 backend=Vulkan\n\
+                    velt-resize-step: configure_us=41000 frame_us=6200 acquire_us=900 present_us=300 gap_us=0\n\
+                    velt-resize-step: configure_us=39000 frame_us=5800 acquire_us=800 present_us=250 gap_us=47000\n";
+        let r = parse_resize(text).expect("lesbar");
+        assert_eq!((r.backend.as_str(), r.missed, r.steps.len()), ("Vulkan", 1, 2));
+        assert_eq!(
+            r.steps[1],
+            ResizeSample { configure_us: 39000, frame_us: 5800, acquire_us: 800, present_us: 250, gap_us: 47000 }
+        );
+        assert!(parse_resize("velt-resize-step: configure_us=1 frame_us=2").is_none());
     }
 
     #[test]

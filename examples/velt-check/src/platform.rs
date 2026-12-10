@@ -26,6 +26,8 @@ pub struct Live {
     pub dpi_awareness: Option<&'static str>,
     pub working_set_mib: Option<f64>,
     pub peak_working_set_mib: Option<f64>,
+    /// Private Bytes (Windows): eigener Speicher ohne geteilte Treiber- und Systemseiten.
+    pub private_mib: Option<f64>,
     /// Millisekunden seit Prozessstart.
     pub process_age_ms: Option<f64>,
 }
@@ -101,7 +103,9 @@ mod imp {
         MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW, MonitorFromWindow,
     };
     use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+    };
     use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW};
     use windows_sys::Win32::System::SystemInformation::{
         GetSystemTimeAsFileTime, GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX, OSVERSIONINFOW,
@@ -247,15 +251,17 @@ mod imp {
                 }
             }
         };
-        let (working_set_mib, peak_working_set_mib) = unsafe {
-            let mut mem: PROCESS_MEMORY_COUNTERS = zeroed();
-            let cb = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        // Erweiterte Zähler (mit privaten Bytes); `cb` sagt Windows, welche Struktur es ist.
+        let (working_set_mib, peak_working_set_mib, private_mib) = unsafe {
+            let mut mem: PROCESS_MEMORY_COUNTERS_EX = zeroed();
+            let cb = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
             mem.cb = cb;
-            if K32GetProcessMemoryInfo(GetCurrentProcess(), &mut mem, cb) != 0 {
+            let ptr = (&mut mem as *mut PROCESS_MEMORY_COUNTERS_EX).cast::<PROCESS_MEMORY_COUNTERS>();
+            if K32GetProcessMemoryInfo(GetCurrentProcess(), ptr, cb) != 0 {
                 let mib = |b: usize| b as f64 / (1024.0 * 1024.0);
-                (Some(mib(mem.WorkingSetSize)), Some(mib(mem.PeakWorkingSetSize)))
+                (Some(mib(mem.WorkingSetSize)), Some(mib(mem.PeakWorkingSetSize)), Some(mib(mem.PrivateUsage)))
             } else {
-                (None, None)
+                (None, None, None)
             }
         };
         let process_age_ms = unsafe {
@@ -274,6 +280,7 @@ mod imp {
             dpi_awareness,
             working_set_mib,
             peak_working_set_mib,
+            private_mib,
             process_age_ms,
         }
     }

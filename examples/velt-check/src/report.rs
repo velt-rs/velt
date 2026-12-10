@@ -97,6 +97,8 @@ pub struct Facts {
     pub startup_phases: Vec<StartupPhase>,
     /// Die letzten Starts von Velt Check auf diesem PC, ältester zuerst (der letzte ist dieser).
     pub start_history: Vec<history::Start>,
+    /// Größenänderungen des Fensters in dieser Sitzung (`velt::resize_stats`).
+    pub resize: ResizeStats,
     pub window: Option<WindowFacts>,
     pub scale: f32,
     pub monitors: Vec<Monitor>,
@@ -130,6 +132,7 @@ impl Facts {
             first_frame_mib: FIRST_FRAME_MIB.get().copied().flatten(),
             startup_phases: startup_phases(),
             start_history: history::starts(),
+            resize: resize_stats(),
             window: None,
             scale: 0.0,
             monitors: platform::monitors(),
@@ -314,6 +317,9 @@ fn relaunch_lines(r: &mut String, v: &crate::relaunch::Variant) {
             opt(m.process_ms.map(ms)),
             opt(m.memory_kib.map(|k| format!("{:.1}", k as f64 / 1024.0)))
         );
+        if let Some(k) = m.private_kib.filter(|k| Some(*k) != m.memory_kib) {
+            let _ = write!(head, " private_mib={:.1}", k as f64 / 1024.0);
+        }
     }
     let _ = writeln!(r, "{}: {head}", v.key);
     if let Some(m) = v.median() {
@@ -468,10 +474,11 @@ pub fn render(f: &Facts) -> String {
         &mut r,
         "memory_mib",
         &format!(
-            "first_frame={} working_set={} peak={}",
+            "first_frame={} working_set={} peak={} private={}",
             opt(f.first_frame_mib.map(|m| format!("{m:.1}"))),
             opt(f.live.working_set_mib.map(|m| format!("{m:.1}"))),
-            opt(f.live.peak_working_set_mib.map(|m| format!("{m:.1}")))
+            opt(f.live.peak_working_set_mib.map(|m| format!("{m:.1}"))),
+            opt(f.live.private_mib.map(|m| format!("{m:.1}")))
         ),
     );
     for (i, p) in f.startup_phases.iter().enumerate() {
@@ -635,6 +642,43 @@ pub fn render(f: &Facts) -> String {
         }
     }
 
+    let auto = match &f.bench {
+        Some(bench::State::Ready(results)) => results.resize.as_slice(),
+        _ => &[],
+    };
+    if !f.resize.samples.is_empty() || !auto.is_empty() {
+        r.push_str("\n[resize]\n");
+        line(
+            &mut r,
+            "method",
+            "live = window resizes in this session (dragging the edge, maximize); auto = Velt Check restarts itself with \
+             VELT_BENCH_RESIZE=1 and resizes its window 40 times; step = interval between resizes of one drag; \
+             frame = draw + acquire + present after configure",
+        );
+        if !f.resize.samples.is_empty() {
+            let older = f.resize.events as usize - f.resize.samples.len().min(f.resize.events as usize);
+            let note =
+                if older > 0 { format!(" (last {}, {older} older)", f.resize.samples.len()) } else { String::new() };
+            line(&mut r, "live", &format!("{}{note}", crate::resize::summary(&f.resize.samples)));
+        }
+        for run in auto {
+            let key = format!("auto.{}", run.key);
+            match &run.error {
+                Some(e) => line(&mut r, &key, &format!("error: {}", one_line(e))),
+                None => line(
+                    &mut r,
+                    &key,
+                    &format!(
+                        "backend={} missed={} | {}",
+                        if run.backend.is_empty() { "?" } else { &run.backend },
+                        run.missed,
+                        crate::resize::summary(&run.steps)
+                    ),
+                ),
+            }
+        }
+    }
+
     r.push_str("\n[errors]\n");
     let dropped = if f.errors_dropped > 0 { format!(" ({} more dropped)", f.errors_dropped) } else { String::new() };
     line(&mut r, "count", &format!("{}{dropped}", f.errors.len()));
@@ -728,6 +772,16 @@ mod tests {
             },
         ];
         f.startup_phases = vec![StartupPhase { name: "Fenster anlegen", background: false, ms: 12.5, end_ms: 30.0 }];
+        f.resize = ResizeStats {
+            events: 1,
+            samples: vec![ResizeSample {
+                configure_us: 41_000,
+                frame_us: 6_000,
+                acquire_us: 900,
+                present_us: 300,
+                gap_us: 0,
+            }],
+        };
         f.monitors = vec![Monitor {
             width: 2560,
             height: 1440,
@@ -789,6 +843,7 @@ mod tests {
                     run_ms: 301.5,
                     process_ms: Some(330.0),
                     memory_kib: Some(102_400),
+                    private_kib: Some(51_200),
                     phases: vec![
                         crate::relaunch::Phase {
                             name: "Fenster anlegen".into(),
@@ -804,6 +859,22 @@ mod tests {
                         },
                     ],
                 }],
+                error: None,
+            }],
+            resize: vec![crate::relaunch::ResizeRun {
+                key: "dx12",
+                backend: "Dx12".into(),
+                missed: 0,
+                steps: vec![
+                    ResizeSample { configure_us: 2000, frame_us: 4000, acquire_us: 500, present_us: 200, gap_us: 0 },
+                    ResizeSample {
+                        configure_us: 3000,
+                        frame_us: 5000,
+                        acquire_us: 600,
+                        present_us: 300,
+                        gap_us: 16_000,
+                    },
+                ],
                 error: None,
             }],
             duration_ms: 4200.0,
@@ -839,8 +910,11 @@ mod tests {
             " · first_frame=1032.8 ms · process=1062.6 ms · since_boot=95s · Vulkan · 6ae793bc3\nstart.1.slow: Fenster anlegen 640.2 | bg GPU wählen (Vulkan) 310.0\n",
             " · first_frame=120.5 ms · since_boot=3h · Vulkan · 9a8c1bf · this run\n",
             "\n[relaunch]\nmethod: ",
-            "\nstandard: runs=1 first_frame_ms=301.5 | process_ms=330.0 | memory_mib=100.0\n",
+            "\nstandard: runs=1 first_frame_ms=301.5 | process_ms=330.0 | memory_mib=100.0 private_mib=50.0\n",
             "\nstandard.ui: Fenster anlegen 20.0\nstandard.bg: GPU wählen (Vulkan) 80.0 (end 90.0)\n",
+            "\n[resize]\nmethod: ",
+            "\nlive: events=1 | configure p50=41.0 p95=41.0 max=41.0 ms | frame p50=6.0 ",
+            "\nauto.dx12: backend=Dx12 missed=0 | events=2 | step p50=16.0 p95=16.0 max=16.0 ms (62 steps/s) | configure p50=3.0 ",
             "\n[errors]\ncount: 1\n1: [warn wgpu_hal] langsam ⏎ sehr (x3)\n",
             "\n[notes]\nAlles prima\n",
         ] {

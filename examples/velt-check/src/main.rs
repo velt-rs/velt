@@ -14,6 +14,7 @@ mod platform;
 mod probe;
 mod relaunch;
 mod report;
+mod resize;
 mod stats;
 mod steps;
 

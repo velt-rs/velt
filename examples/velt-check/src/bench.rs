@@ -100,6 +100,8 @@ pub struct Results {
     pub runs: Vec<Run>,
     /// Neustarts von Velt Check zum Messen der Startzeit (nach den Szenen).
     pub startup: Vec<crate::relaunch::Variant>,
+    /// Neustarts, in denen Velt die Fenstergröße selbst zieht.
+    pub resize: Vec<crate::relaunch::ResizeRun>,
     pub duration_ms: f64,
 }
 
@@ -268,11 +270,13 @@ fn run(window: Option<&GpuInfo>) -> Result<Results, String> {
         runs.push(run);
     }
     // Zum Schluss (die GPUs der Szenen sind schon freigegeben): Startzeit per Neustart.
-    let startup = crate::relaunch::measure(|| {
+    let tick = || {
         DONE.fetch_add(1, Ordering::Relaxed);
         velt::wake_ui();
-    });
-    Ok(Results { runs, startup, duration_ms: t0.elapsed().as_secs_f64() * 1000.0 })
+    };
+    let startup = crate::relaunch::measure(tick);
+    let resize = crate::relaunch::measure_resize(tick);
+    Ok(Results { runs, startup, resize, duration_ms: t0.elapsed().as_secs_f64() * 1000.0 })
 }
 
 fn measure_backend(candidate: &Candidate, run: &mut Run) -> Result<(), String> {

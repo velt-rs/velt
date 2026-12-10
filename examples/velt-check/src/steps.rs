@@ -18,7 +18,9 @@ const LIST_ROW: f32 = 28.0;
 pub fn app(cx: &Cx, s: Session) -> Element {
     let size = cx.viewport();
     let win = cx.window();
-    probe::note_window(size, (s.current() == Step::Window).then_some(win.maximized), win.fullscreen);
+    // Maximieren zählt auf jedem Schritt (im dritten Bericht war das Fenster maximiert gewesen, aber
+    // offenbar nicht auf dem Schritt „Fenster“).
+    probe::note_window(size, win.maximized, win.fullscreen);
     let live_phase = live::frame(cx, s.live);
     // Nach der Messung im Fenster folgt die Messung ohne Fenster.
     if s.live.with(|l| matches!(l, live::State::Done(_))) && s.bench.with(|b| matches!(b, bench::State::Idle)) {
@@ -841,6 +843,7 @@ fn window_page(cx: &Cx, s: Session, cols: u16) -> Element {
             },
         ),
         ("Verschiedene Größen", p.sizes_seen.to_string()),
+        ("Beim Ziehen", crate::resize::short(&resize_stats().samples).unwrap_or_else(|| "noch nicht gezogen".into())),
     ];
     let columns = ((size.w - 300.0) / 110.0).clamp(2.0, 8.0) as usize;
     col()
