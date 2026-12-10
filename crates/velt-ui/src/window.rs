@@ -101,16 +101,23 @@ impl WindowHandle {
     /// Hält das Fenster über allen anderen Fenstern, auch über denen anderer Apps (`true`), oder
     /// gibt es wieder frei (`false`). Für das Öffnen: [`Window::always_on_top`].
     pub fn set_always_on_top(self, on: bool) {
-        with_registry(|r| {
-            if self.is_main() {
-                r.main_on_top = on;
+        let changed = with_registry(|r| {
+            let flag = if self.is_main() {
+                &mut r.main_on_top
             } else if let Some(e) = r.open.iter_mut().find(|e| e.handle == self.0) {
-                e.on_top = on;
+                &mut e.on_top
             } else {
-                return; // schon zu
-            }
+                return false; // schon zu
+            };
+            let changed = std::mem::replace(flag, on) != on;
             r.requests.push(WindowRequest::SetAlwaysOnTop(self, on));
+            changed
         });
+        // Views, die `is_always_on_top()` lesen, bauen neu; der Frame führt den Wunsch aus.
+        if changed {
+            velt_core::mark_dirty();
+        }
+        crate::ui::request_frame();
     }
 
     /// Liegt das Fenster immer oben ([`Window::always_on_top`], [`set_always_on_top`](Self::set_always_on_top))?
