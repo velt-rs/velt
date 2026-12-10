@@ -1,0 +1,73 @@
+name: Bug report
+description: Something in Velt or the `velt` CLI doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time! Not sure it's a bug? Ask in [Discussions](https://github.com/velt-rs/velt/discussions) first.
+        Security problems: please report them privately, see [SECURITY.md](https://github.com/velt-rs/velt/blob/main/SECURITY.md).
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead? Include error messages or panics verbatim.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: |
+        The smallest view function, script or command sequence that shows the problem – ideally one that runs as a fresh `velt new` project.
+        A headless script is great too, e.g. `cargo run -- --script "click-text Save; wait 10; assert-text Saved"`.
+      render: rust
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Velt version
+      description: Output of `velt --version`, and the `velt` version in your Cargo.toml (or the git commit).
+      placeholder: velt 0.1.0
+    validations:
+      required: true
+
+  - type: input
+    id: platform
+    attributes:
+      label: OS and GPU
+      description: Operating system and version, GPU and driver. On Linux also Wayland or X11.
+      placeholder: macOS 15.2, Apple M2 / Windows 11, NVIDIA RTX 3060 (566.36) / Ubuntu 24.04, Wayland, Intel Iris Xe (Mesa 24.0)
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`velt doctor --json`"
+      description: Paste the full output. It shows the toolchain, platform and the GPU adapter Velt picks.
+      render: json
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot (optional)
+      description: |
+        For rendering or layout bugs, a headless screenshot helps a lot: `cargo run -- --screenshot shot.png --size 1200x800`
+        (add `--script "theme dark; wait 30"` and the like to reach the right state). Drag the PNG in here.
+    validations:
+      required: false
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Logs (`VELT_TRACE=1`), whether it worked in an earlier version, workarounds you found.
+    validations:
+      required: false

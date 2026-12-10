@@ -1,0 +1,60 @@
+name: Feature request
+description: Suggest a widget, API, CLI command or improvement for Velt.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Bigger or open-ended ideas are often best discussed in [Discussions](https://github.com/velt-rs/velt/discussions) first.
+        Many components can also ship as a plugin crate of your own (`velt new <name> --template plugin`), see CONTRIBUTING.md.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The app or use case, and what is hard or impossible with Velt today.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How you would like it to work. A sketch of the API helps, e.g. the builder calls you'd like to write.
+      render: rust
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and workarounds
+      description: What you tried, and how other frameworks (Tailwind, SwiftUI, egui, …) handle it.
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Layout and styling (incl. Tailwind classes)
+        - Core widgets
+        - Component kit (velt-kit)
+        - Text and fonts
+        - Rendering and performance
+        - Accessibility
+        - Headless testing and devtools
+        - Updater and bundling
+        - CLI (velt new, dev, add, bundle, …)
+        - Docs and guide
+        - Other
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contribution
+      options:
+        - label: I'd like to work on this myself.
