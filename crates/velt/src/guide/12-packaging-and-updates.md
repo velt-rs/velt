@@ -4,8 +4,8 @@
 
 ## Release builds
 
-A Velt app is one self-contained binary — shaders, fonts and icons are compiled in. The
-profile that `velt new` writes is a good default:
+A Velt app is one self-contained binary — shaders, fonts and icons are compiled in. `velt new`
+writes two profiles: `release` for quick optimized builds, `dist` for what you ship:
 
 ```toml
 [profile.release]
@@ -13,7 +13,22 @@ lto = "thin"
 codegen-units = 4
 strip = true
 panic = "unwind"   # Velt catches panics in handlers and keeps the app running
+
+[profile.dist]     # used by `velt bundle` / `velt install`
+inherits = "release"
+lto = "fat"
+codegen-units = 1
 ```
+
+`velt bundle` builds with `--profile dist` when the workspace root's `Cargo.toml` defines it,
+otherwise with `--release` — add the `[profile.dist]` block to older projects. Measured on the
+Velt examples (Apple Silicon): `dist` makes the binary 15–18 % smaller and a frame 8–9 % cheaper
+in instructions; startup time stays the same. The price is build time — fat LTO optimizes the
+whole program as one unit, about three times as long after a change (138 instead of 46 seconds
+for the hello example), which is why plain `--release` keeps the thin profile. Adding `opt-level = "s"` to `dist` shrinks the binary by another 18–20 % but
+costs 11–16 % more instructions per frame than `release`; only worth it when download size
+matters more than speed. In CI smoke
+tests that only need a working package, `CARGO_PROFILE_DIST_LTO=false` keeps the build short.
 
 Keep `panic = "unwind"`: with `"abort"` a bug in one click handler ends the whole app instead
 of showing an error banner.

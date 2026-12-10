@@ -506,8 +506,10 @@ pub fn cmd_bundle(args: &[String], install: bool) -> Result<(), String> {
         }
     }
 
-    println!("1/3 Release bauen (`{}`, Programm `{}`) …", project.package, project.bin);
-    let exe = build_release(&project, &env_vars)?;
+    let root_manifest = fs::read_to_string(project.workspace_root.join("Cargo.toml")).unwrap_or_default();
+    let profile = build_profile(&root_manifest);
+    println!("1/3 Release bauen (`{}`, Programm `{}`, Profil `{profile}`) …", project.package, project.bin);
+    let exe = build_release(&project, profile, &env_vars)?;
     if let Some(u) = &meta.update {
         let bytes = fs::read(&exe).map_err(|e| format!("{}: {e}", exe.display()))?;
         if !contains(&bytes, u.url.as_bytes()) {
@@ -534,12 +536,20 @@ pub fn cmd_bundle(args: &[String], install: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// `cargo build --release` mit JSON-Meldungen; liefert den Pfad des fertigen Programms.
-fn build_release(project: &Project, env_vars: &[(&str, Option<String>)]) -> Result<PathBuf, String> {
+/// Bauprofil: `dist`, wenn die Cargo.toml im Workspace-Wurzelordner es anlegt (`velt new` tut das:
+/// Fat-LTO, eine Codegen-Einheit – kleiner und schneller, baut aber länger), sonst `release`.
+/// Cargo liest Profile nur aus der Wurzel-Cargo.toml.
+pub fn build_profile(root_manifest: &str) -> &'static str {
+    if root_manifest.lines().any(|l| l.trim() == "[profile.dist]") { "dist" } else { "release" }
+}
+
+/// `cargo build --profile <profile>` mit JSON-Meldungen; liefert den Pfad des fertigen Programms.
+fn build_release(project: &Project, profile: &str, env_vars: &[(&str, Option<String>)]) -> Result<PathBuf, String> {
     let mut cmd = Command::new("cargo");
     cmd.args([
         "build",
-        "--release",
+        "--profile",
+        profile,
         "-p",
         &project.package,
         "--bin",
@@ -636,6 +646,8 @@ pub fn print_help(cmd: &str) {
 AUFRUF:
   velt {cmd} [optionen]          im Projektordner (Cargo.toml); gebaut wird für das System, auf dem
                                  velt läuft – für alle drei Systeme z. B. per CI-Matrix
+                                 Profil: `dist`, wenn die Cargo.toml im Workspace-Wurzelordner
+                                 [profile.dist] hat (velt new legt es an: Fat-LTO), sonst `release`
 
 ERGEBNIS (in dist/):
   macOS    <Name>.app                       ad-hoc signiert (läuft auf diesem Mac) oder mit --sign
@@ -807,6 +819,16 @@ mod tests {
         assert!(select_project(&m, Path::new("/ws/lib"), None).unwrap_err().contains("kein Programm"));
         assert!(select_project(&m, Path::new("/anderswo"), None).unwrap_err().contains("hello"));
         assert!(select_project(&m, Path::new("/ws"), Some("fremd")).is_err(), "nur Workspace-Pakete");
+    }
+
+    #[test]
+    fn dist_profile_when_the_workspace_defines_it() {
+        let dist =
+            "[package]\nname = \"a\"\n\n[profile.release]\nlto = \"thin\"\n\n[profile.dist]\ninherits = \"release\"\n";
+        assert_eq!(build_profile(dist), "dist");
+        assert_eq!(build_profile("[profile.release]\nlto = \"thin\"\n"), "release");
+        assert_eq!(build_profile("# [profile.dist]\n[profile.distx]\n"), "release", "Kommentar, anderes Profil");
+        assert_eq!(build_profile(""), "release", "keine Cargo.toml lesbar");
     }
 
     #[test]
