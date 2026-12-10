@@ -59,6 +59,7 @@ pub mod secrets;
 mod shortcut;
 #[cfg(feature = "single-instance")]
 mod single_instance;
+mod startup;
 #[doc(hidden)]
 pub mod test_support;
 #[cfg(feature = "tray")]
@@ -255,19 +256,11 @@ impl App {
             return;
         }
         let start = Instant::now();
-        let trace = std::env::var_os("VELT_TRACE").is_some();
+        // Laden des Programms, statische Initialisierung und `main` bis hierher.
+        let before_run_ms = perf::since_process_start_ms();
+        let clock = startup::StartClock::new(start);
         let mut t_mark = start;
-        let mut t_step = |name: &str| {
-            if trace {
-                let now = Instant::now();
-                eprintln!(
-                    "velt trace: {name:<26} {:>7.1} ms   (gesamt {:>6.1} ms)",
-                    now.duration_since(t_mark).as_secs_f32() * 1000.0,
-                    now.duration_since(start).as_secs_f32() * 1000.0
-                );
-                t_mark = now;
-            }
-        };
+        let mut t_step = |name: &'static str| t_mark = clock.phase(name, false, t_mark);
         // Dieser Thread ist der UI-Thread: Ziel von `wake_ui()` (Fenster und headless).
         velt_core::wake::set_main_thread();
         test_support::apply_start_theme(self.theme.as_ref());
@@ -281,8 +274,12 @@ impl App {
             headless::run(self.view, opts, &self.title, self.size);
             return;
         }
+        if let Some(ms) = before_run_ms {
+            clock.record(velt_ui::StartupPhase { name: "vor App::run", background: false, ms: ms as f32, end_ms: 0.0 });
+        }
         // Single-Instance (ein zweiter Start endet hier), Fensterzustand, Desktop-Handler.
         desktop::launch(&mut self);
+        t_step("desktop::launch");
         let locale_probe: Option<JoinHandle<String>> = match fixed_locale {
             Some(tag) => {
                 velt_ui::i18n::set_locale(&tag);
@@ -303,24 +300,13 @@ impl App {
         let fonts: JoinHandle<TextSystem> = std::thread::spawn(move || {
             let t0 = Instant::now();
             let mut ts = TextSystem::new_fast();
-            let t1 = Instant::now();
+            let t1 = clock.phase("Schriften laden", true, t0);
             // Schriften lesen, zerlegen und anschießen, solange der UI-Thread noch auf AppKit/winit wartet.
             ts.warm_up();
-            if trace {
-                eprintln!(
-                    "velt trace: [bg] TextSystem::new_fast  {:>7.1} ms   (gesamt {:>6.1} ms)",
-                    t1.duration_since(t0).as_secs_f32() * 1000.0,
-                    t1.duration_since(start).as_secs_f32() * 1000.0
-                );
-                eprintln!(
-                    "velt trace: [bg] TextSystem::warm_up   {:>7.1} ms   (gesamt {:>6.1} ms)",
-                    t1.elapsed().as_secs_f32() * 1000.0,
-                    start.elapsed().as_secs_f32() * 1000.0
-                );
-            }
+            clock.phase("Schriften vorbereiten", true, t1);
             ts
         });
-        let pre_gpu: JoinHandle<Option<PreGpu>> = std::thread::spawn(move || PreGpu::init(trace, start));
+        let pre_gpu: JoinHandle<Option<PreGpu>> = std::thread::spawn(move || PreGpu::init(clock));
         let mut builder = EventLoop::<UserEvent>::with_user_event();
         #[cfg(target_os = "macos")]
         {
@@ -379,7 +365,9 @@ impl App {
             size: self.size,
             min_size: self.min_size,
             view: Some(self.view),
-            start,
+            clock,
+            loop_start: start,
+            startup_done: false,
             fonts: Some(fonts),
             locale_probe,
             pre_gpu: Some(pre_gpu),
@@ -395,7 +383,6 @@ impl App {
             last_focused: WindowHandle::MAIN,
             devtools_window: None,
             bench: Bench::from_env(),
-            trace,
         };
         // Auf macOS: Fenster + Metal-Surface + 1. Frame sofort nach `EventLoop::build` erzeugen,
         // ohne erst 30–45 ms auf `applicationDidFinishLaunching` + Menüleiste zu warten.
@@ -407,6 +394,7 @@ impl App {
             t_step("create_window (early)");
             runner.attach_window(window, t_mark);
         }
+        runner.loop_start = Instant::now();
         event_loop.run_app(&mut runner).expect("Event-Loop lief nicht");
         devtools::shutdown();
     }
@@ -421,40 +409,75 @@ struct PreGpu {
 }
 
 impl PreGpu {
-    fn init(trace: bool, start: Instant) -> Option<PreGpu> {
+    fn init(clock: startup::StartClock) -> Option<PreGpu> {
         let mut mark = Instant::now();
-        let mut bg_step = |name: &str| {
-            if trace {
-                let now = Instant::now();
-                eprintln!(
-                    "velt trace: {name:<26} {:>7.1} ms   (gesamt {:>6.1} ms)",
-                    now.duration_since(mark).as_secs_f32() * 1000.0,
-                    now.duration_since(start).as_secs_f32() * 1000.0
-                );
-                mark = now;
+        let groups = backend_order();
+        let mut picked = None;
+        for (n, backends) in groups.iter().enumerate() {
+            let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+                backends: *backends,
+                ..wgpu::InstanceDescriptor::new_without_display_handle()
+            });
+            mark = clock.phase(backend_phase(*backends, true), true, mark);
+            let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: gpu_power_preference(),
+                compatible_surface: None,
+                ..Default::default()
+            }))
+            .ok();
+            mark = clock.phase(backend_phase(*backends, false), true, mark);
+            // Nur Software-Rendering (WARP, llvmpipe): erst die nächste Schnittstelle fragen.
+            let software = adapter.as_ref().is_some_and(|a| a.get_info().device_type == wgpu::DeviceType::Cpu);
+            match adapter {
+                Some(a) if !software || n + 1 == groups.len() => {
+                    picked = Some((instance, a));
+                    break;
+                }
+                Some(a) if picked.is_none() => picked = Some((instance, a)),
+                _ => {}
             }
-        };
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: window_backends(wgpu::Backends::PRIMARY),
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        bg_step("[bg] wgpu::Instance");
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: gpu_power_preference(),
-            compatible_surface: None,
-            ..Default::default()
-        }))
-        .ok()?;
-        bg_step("[bg] request_adapter");
+        }
+        let (instance, adapter) = picked?;
         let (device, queue) = pollster::block_on(
             adapter.request_device(&wgpu::DeviceDescriptor { label: Some("velt"), ..Default::default() }),
         )
         .ok()?;
-        bg_step("[bg] request_device");
+        mark = clock.phase("GPU-Device anlegen", true, mark);
         // „fx“ und Blur kompiliert ein weiterer Thread parallel zu „ui“ (siehe `Renderer::new_warm`).
         let renderer = Renderer::new_warm(&device, &queue, wgpu::TextureFormat::Bgra8Unorm);
-        bg_step("[bg] Renderer::new_warm");
+        clock.phase("Shader übersetzen", true, mark);
         Some(PreGpu { instance, adapter, device, queue, renderer })
+    }
+}
+
+/// Reihenfolge der Grafikschnittstellen für die im Hintergrund vorbereitete GPU.
+///
+/// Unter Windows erst Vulkan allein, dann DirectX 12: wgpu nimmt bei beiden ohnehin Vulkan zuerst,
+/// aber eine gemeinsame Instanz legt zusätzlich für jede Karte ein DirectX-12-Device zur Probe an
+/// (gemessen ~150 ms auf einer AMD-iGPU) und lädt beide Treiber. `WGPU_BACKEND` setzt die Auswahl
+/// fest; ohne Vulkan-Treiber geht es mit DirectX 12 weiter, ohne beide mit OpenGL (`Gpu::new`).
+/// Bewusster Preis: hat nur die dedizierte Karte einen Vulkan-Treiber (sehr alte Intel-Grafik im
+/// Laptop), zeichnet sie statt der integrierten – das läuft, kostet nur etwas Akku. DirectX 12
+/// zusätzlich zu fragen, sobald Vulkan eine dedizierte Karte liefert, würde den häufigsten Fall
+/// (Desktop-PC mit einer Grafikkarte) wieder ausbremsen.
+fn backend_order() -> Vec<wgpu::Backends> {
+    if wgpu::Backends::from_env().is_some() {
+        return vec![window_backends(wgpu::Backends::PRIMARY)];
+    }
+    if cfg!(windows) { vec![wgpu::Backends::VULKAN, wgpu::Backends::DX12] } else { vec![wgpu::Backends::PRIMARY] }
+}
+
+/// Name einer GPU-Phase samt Schnittstelle (`instance`: Instanz anlegen, sonst GPU wählen).
+fn backend_phase(backends: wgpu::Backends, instance: bool) -> &'static str {
+    let vulkan = backends == wgpu::Backends::VULKAN;
+    let dx12 = backends == wgpu::Backends::DX12;
+    match (instance, vulkan, dx12) {
+        (true, true, _) => "wgpu-Instanz (Vulkan)",
+        (true, _, true) => "wgpu-Instanz (DirectX 12)",
+        (true, ..) => "wgpu-Instanz",
+        (false, true, _) => "GPU wählen (Vulkan)",
+        (false, _, true) => "GPU wählen (DirectX 12)",
+        (false, ..) => "GPU wählen",
     }
 }
 
@@ -507,7 +530,8 @@ struct Surface {
 
 impl Gpu {
     /// GPU für das Hauptfenster (meist schon im Hintergrund vorbereitet) samt dessen Oberfläche.
-    fn new(window: Arc<Window>, pre: Option<PreGpu>) -> (Gpu, Surface) {
+    fn new(window: Arc<Window>, pre: Option<PreGpu>, clock: startup::StartClock) -> (Gpu, Surface) {
+        let mut mark = Instant::now();
         // Die vorbereitete GPU wurde ohne Fenster gewählt. Kann sie nicht in dieses Fenster zeichnen
         // (Laptops mit zwei GPUs, Remote-Desktop), wird neu gewählt – passend zur Oberfläche.
         let pre = pre.and_then(|p| {
@@ -519,6 +543,7 @@ impl Gpu {
                 None
             }
         });
+        mark = clock.phase("Surface anlegen", false, mark);
         let (instance, surface, adapter, device, queue, mut renderer) = if let Some((p, surface)) = pre {
             (p.instance, surface, p.adapter, p.device, p.queue, Some(p.renderer))
         } else {
@@ -554,6 +579,7 @@ impl Gpu {
                 adapter.request_device(&wgpu::DeviceDescriptor { label: Some("velt"), ..Default::default() }),
             )
             .unwrap_or_else(|e| fatal_gpu(&e.to_string()));
+            mark = clock.phase("GPU neu wählen (passend zum Fenster)", false, mark);
             (instance, surface, adapter, device, queue, None)
         };
         let size = window.inner_size();
@@ -569,10 +595,15 @@ impl Gpu {
             .unwrap_or(first);
         let config = surface_config(&surface, &adapter, &caps, format, size.width, size.height);
         surface.configure(&device, &config);
+        mark = clock.phase("Swapchain anlegen", false, mark);
         velt_ui::set_gpu_info(gpu_info(&adapter, format, Some((&caps, config.present_mode))));
         let renderer = match renderer.take() {
             Some(r) if r.format() == format => r,
-            _ => Renderer::new_warm(&device, &queue, format),
+            _ => {
+                let r = Renderer::new_warm(&device, &queue, format);
+                clock.phase("Shader neu übersetzen (anderes Pixelformat)", false, mark);
+                r
+            }
         };
         (Gpu { instance, adapter, device, queue, renderer }, Surface { surface, config })
     }
@@ -836,14 +867,18 @@ impl Bench {
 }
 
 struct Runner {
-    trace: bool,
     bench: Option<Bench>,
     title: String,
     size: (f32, f32),
     min_size: (f32, f32),
     /// View des Hauptfensters, bis es existiert (danach lebt sie in dessen [`Slot`]).
     view: Option<View>,
-    start: Instant,
+    /// Uhr des App-Starts (Phasen für `startup_phases()` und `VELT_TRACE`).
+    clock: startup::StartClock,
+    /// Ende von `App::run` vor der Ereignisschleife – Beginn der Phase bis `resumed()`.
+    loop_start: Instant,
+    /// Erster Frame des Hauptfensters ist gezeigt (danach misst `present` keine Startphasen mehr).
+    startup_done: bool,
     fonts: Option<JoinHandle<TextSystem>>,
     locale_probe: Option<JoinHandle<String>>,
     pre_gpu: Option<JoinHandle<Option<PreGpu>>>,
@@ -882,21 +917,10 @@ impl Runner {
     }
 
     fn attach_window(&mut self, window: Arc<Window>, mut mark: Instant) {
-        let trace = self.trace;
-        let start = self.start;
-        let mut step = |name: &str| {
-            if trace {
-                let now = Instant::now();
-                eprintln!(
-                    "velt trace: {name:<26} {:>7.1} ms   (gesamt {:>6.1} ms)",
-                    now.duration_since(mark).as_secs_f32() * 1000.0,
-                    now.duration_since(start).as_secs_f32() * 1000.0
-                );
-                mark = now;
-            }
-        };
+        let clock = self.clock;
+        let mut step = |name: &'static str| mark = clock.phase(name, false, mark);
         let text = self.fonts.take().map(|h| h.join().expect("Schriften")).unwrap_or_else(TextSystem::new_fast);
-        step("fonts.join");
+        step("Schriften abwarten");
         if let Some(tag) = self.locale_probe.take().and_then(|h| h.join().ok()) {
             velt_ui::i18n::set_locale(&tag);
         }
@@ -912,7 +936,7 @@ impl Runner {
         let mut atlas = velt_render::GlyphAtlas::new();
         let first = FirstFrame::paint(&window, text, &mut view, &mut atlas, self.system_dark);
         step("erster Frame (CPU)");
-        if self.trace {
+        if clock.trace {
             let m = first.ui().window_metrics();
             eprintln!(
                 "velt macos: ampeln=({:.1},{:.1} {:.1}x{:.1}) corner_radius={:.1} safe_top={:.1} titlebar={:.1} {}Hz dark={} reduce_motion={}",
@@ -929,21 +953,22 @@ impl Runner {
             );
         }
         let pre = self.pre_gpu.take().and_then(|h| h.join().ok().flatten());
-        step("pre_gpu.join");
-        let (mut gpu, surface) = Gpu::new(window.clone(), pre);
+        step("GPU abwarten");
+        let (mut gpu, surface) = Gpu::new(window.clone(), pre, clock);
         // Der Atlas des ersten Frames gehört ab jetzt dem Renderer (dessen eigener ist noch leer);
         // `render` lädt seine Glyphen mit hoch.
         gpu.renderer.atlas = atlas;
-        step("Gpu::new (surface)");
         self.gpu = Some(gpu);
         self.windows.push(Slot::with_first_frame(self.title.clone(), window.clone(), surface, first, view));
+        // `present` trägt beim ersten Frame seine Teile selbst ein (Bild holen, zeichnen, zeigen).
         self.present(0, bench_cpu0);
-        step("erster Frame (GPU)");
+        mark = Instant::now();
+        let mut step = |name: &'static str| mark = clock.phase(name, false, mark);
         // Screenreader-Brücke muss vor dem ersten Sichtbarwerden hängen (AccessKit-Vorgabe).
         #[cfg(all(feature = "a11y", target_os = "macos"))]
         {
             self.windows[0].a11y = a11y::A11y::new(&window);
-            step("a11y adapter");
+            step("Screenreader-Brücke");
         }
         #[cfg(all(feature = "a11y", not(target_os = "macos")))]
         {
@@ -952,11 +977,12 @@ impl Runner {
         if desktop::show_at_start() {
             window.set_visible(true);
         }
-        step("window.set_visible");
-        let ms = self.start.elapsed().as_secs_f32() * 1000.0;
+        step("Fenster zeigen");
+        self.startup_done = true;
+        let ms = clock.elapsed_ms();
         self.windows[0].ui.set_startup_ms(ms);
         // Startzeit melden: im Debug-Build (abschaltbar mit VELT_QUIET) oder mit VELT_TRACE – nie still im Release.
-        if (cfg!(debug_assertions) && std::env::var_os("VELT_QUIET").is_none()) || self.trace {
+        if (cfg!(debug_assertions) && std::env::var_os("VELT_QUIET").is_none()) || clock.trace {
             match perf::since_process_start_ms() {
                 Some(p) => eprintln!("velt: erster Frame nach {ms:.0} ms (seit Prozessstart {p:.0} ms)"),
                 None => eprintln!("velt: erster Frame nach {ms:.0} ms"),
@@ -970,6 +996,7 @@ impl Runner {
                 "velt-startup: run_ms={ms:.1} process_ms={process_ms:.1} rss_kb={} footprint_kb={}",
                 mem.rss_kb, mem.footprint_kb
             );
+            startup::print_phases();
             std::process::exit(0);
         }
         #[cfg(feature = "updater")]
@@ -1006,7 +1033,14 @@ impl Runner {
         let Some(gpu) = &mut self.gpu else { return };
         let Some(s) = self.windows.get_mut(i) else { return };
         let mut bench = if i == 0 { self.bench.as_mut() } else { None };
-        let frame = match s.surface.surface.get_current_texture() {
+        // Erster Frame des Hauptfensters: Teile als Startphasen eintragen (Swapchain, GPU, Anzeige).
+        let start_clock = (!self.startup_done && i == 0).then_some(self.clock);
+        let t_acquire = Instant::now();
+        let acquired = s.surface.surface.get_current_texture();
+        if let Some(c) = start_clock {
+            c.phase("Swapchain-Bild holen", false, t_acquire);
+        }
+        let frame = match acquired {
             wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => Some(f),
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 let size = s.window.inner_size();
@@ -1030,6 +1064,9 @@ impl Runner {
                 None => gpu.renderer.render(&s.scene, &view, w, h),
             };
             let submit_us = t.elapsed().as_micros() as u32;
+            if let Some(c) = start_clock {
+                c.phase("erster Frame (GPU-Befehle)", false, t);
+            }
             let gpu_us = if bench.as_ref().is_some_and(|b| b.gpu) {
                 let t = Instant::now();
                 let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
@@ -1037,8 +1074,12 @@ impl Runner {
             } else {
                 0
             };
+            let t_present = Instant::now();
             s.window.pre_present_notify();
             gpu.queue.present(frame);
+            if let Some(c) = start_clock {
+                c.phase("erster Frame (present)", false, t_present);
+            }
             s.ui.report_render(stats, submit_us);
             if let Some(b) = &mut bench {
                 b.record(*s.ui.stats(), gpu_us, perf::thread_cpu_us().saturating_sub(cpu0) as u32);
@@ -1171,34 +1212,23 @@ impl ApplicationHandler<UserEvent> for Runner {
             #[cfg(target_os = "macos")]
             if !self.menu_installed {
                 self.menu_installed = true;
+                let t = Instant::now();
                 macos::install_menu_bar(&self.title);
                 // Nach AppKit-Start einmal nachmessen (Traffic-Light-Frames finalisieren bei Aktivierung).
                 let system_dark = self.system_dark;
                 self.windows[0].sync_metrics(system_dark);
-                if self.trace {
-                    eprintln!(
-                        "velt trace: {:<26} (gesamt {:>6.1} ms)",
-                        "resumed() + menu_bar",
-                        self.start.elapsed().as_secs_f32() * 1000.0
-                    );
-                }
+                self.clock.phase("Menüleiste (nach dem Start)", false, t);
             }
             return;
         }
-        let mark = Instant::now();
-        if self.trace {
-            eprintln!(
-                "velt trace: {:<26} {:>7.1} ms   (gesamt {:>6.1} ms)",
-                "bis resumed()",
-                0.0,
-                mark.duration_since(self.start).as_secs_f32() * 1000.0
-            );
-        }
+        let mut mark = self.clock.phase("Event-Loop bis resumed()", false, self.loop_start);
         let attrs = desktop::window_attributes(self.window_attributes(), el);
         let window = Arc::new(el.create_window(attrs).expect("Fenster"));
+        mark = self.clock.phase("Fenster anlegen", false, mark);
         #[cfg(all(feature = "a11y", not(target_os = "macos")))]
         {
             self.main_a11y = a11y::A11y::new(el, &window);
+            mark = self.clock.phase("Screenreader-Brücke", false, mark);
         }
         self.attach_window(window, mark);
         #[cfg(target_os = "macos")]
@@ -1362,7 +1392,7 @@ impl ApplicationHandler<UserEvent> for Runner {
                     s.ui.merge_fonts(d);
                 }
             }
-            if self.trace {
+            if self.clock.trace {
                 eprintln!("velt trace: Fallback-Schriften eingemischt in {:.2} ms", t.elapsed().as_secs_f32() * 1000.0);
             }
         }

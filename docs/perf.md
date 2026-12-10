@@ -521,6 +521,11 @@ Release-Profil `dist`; gemessen und verworfen: Pools/Arena für die Allokationen
 6. **Start, Rest.** Erledigt ist die Überlappung, soweit sie geht (siehe „Start bis zum ersten
    Frame“). Offen: (a) Glyphen des ersten Frames parallel rastern – der Stresstest verbringt
    40 ms im CPU-Teil des ersten Frames, großteils beim Setzen und Rastern von Text; braucht einen
-   `Send`-fähigen Rasterpfad in velt-text. (b) Unter Windows und Linux messen: der neue Ablauf
-   ist dort auf Überlappung mit DX12-/Vulkan-Init ausgelegt, gemessen ist nur macOS (Velt Check
-   meldet `process_to_first_frame_ms`).
+   `Send`-fähigen Rasterpfad in velt-text. (b) Windows: der erste Lauf von Velt Check auf einem
+   Ryzen 5 4600G (AMD-iGPU, Vulkan) brauchte 1033 ms bis zum ersten Frame – zehnmal so lange wie
+   macOS, bei sonst einwandfreien Frames (60 fps, 0,4–0,7 ms CPU je Frame). Wo die Zeit hängt, ist
+   noch offen: seit 2026-12-10 trägt die Shell jede Startphase in `velt::startup_phases()` ein
+   (auch die Hintergrund-Threads), und Velt Check startet sich zum Messen selbst neu (Standard,
+   DirectX 12, Vulkan + DirectX 12 gemeinsam). Schon geändert: die Hintergrund-GPU fragt unter
+   Windows erst Vulkan allein, DirectX 12 nur ohne Vulkan – die gemeinsame Instanz legte für jede
+   Karte zusätzlich ein DirectX-12-Probedevice an (~150 ms auf der AMD-iGPU). Linux ist ungemessen.

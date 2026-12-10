@@ -11,6 +11,7 @@ mod diag;
 mod live;
 mod platform;
 mod probe;
+mod relaunch;
 mod report;
 mod stats;
 mod steps;
@@ -256,6 +257,7 @@ fn main() {
             // Adapterliste erst nach dem ersten sichtbaren Frame (stört die Startzeit nicht).
             if !adapters_started && (cx.stats().startup_ms > 0.0 || !interactive) {
                 adapters_started = true;
+                report::note_first_frame();
                 load_adapters(session.adapters);
             }
             steps::app(cx, session)

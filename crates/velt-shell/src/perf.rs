@@ -143,9 +143,61 @@ mod sys {
     }
 }
 
+#[cfg(windows)]
+mod sys {
+    use super::Memory;
+    use std::mem::{size_of, zeroed};
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+
+    /// Windows misst Thread-CPU nur im Takt des Schedulers (~15,6 ms) – für Frames unbrauchbar.
+    pub fn thread_cpu_ns() -> Option<u64> {
+        None
+    }
+
+    /// Working Set (wie „Arbeitssatz“ im Task-Manager); Footprint = Working Set wie unter Linux.
+    pub fn memory() -> Option<Memory> {
+        // SAFETY: `mem` ist ein gültiger, beschreibbarer Puffer der angegebenen Größe; das
+        // Pseudo-Handle von `GetCurrentProcess` muss nicht geschlossen werden.
+        unsafe {
+            let mut mem: PROCESS_MEMORY_COUNTERS = zeroed();
+            let cb = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+            mem.cb = cb;
+            if K32GetProcessMemoryInfo(GetCurrentProcess(), &mut mem, cb) == 0 {
+                return None;
+            }
+            let kb = mem.WorkingSetSize as u64 / 1024;
+            Some(Memory { rss_kb: kb, footprint_kb: kb })
+        }
+    }
+
+    fn ticks(t: FILETIME) -> u64 {
+        (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime)
+    }
+
+    /// Erzeugungszeit des Prozesses bis jetzt (Systemzeit in 100-ns-Schritten).
+    pub fn since_process_start_ms() -> Option<f64> {
+        // SAFETY: alle Zeiger zeigen auf gültige, beschreibbare `FILETIME`.
+        unsafe {
+            let (mut created, mut exited, mut kernel, mut user): (FILETIME, FILETIME, FILETIME, FILETIME) =
+                (zeroed(), zeroed(), zeroed(), zeroed());
+            if GetProcessTimes(GetCurrentProcess(), &mut created, &mut exited, &mut kernel, &mut user) == 0 {
+                return None;
+            }
+            let mut now: FILETIME = zeroed();
+            GetSystemTimePreciseAsFileTime(&mut now);
+            let ms = ticks(now).checked_sub(ticks(created))? as f64 / 10_000.0;
+            Some(ms)
+        }
+    }
+}
+
 #[cfg(not(any(
     all(target_os = "macos", target_pointer_width = "64"),
-    all(target_os = "linux", target_pointer_width = "64")
+    all(target_os = "linux", target_pointer_width = "64"),
+    windows
 )))]
 mod sys {
     use super::Memory;

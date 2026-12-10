@@ -98,6 +98,8 @@ pub struct Run {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Results {
     pub runs: Vec<Run>,
+    /// Neustarts von Velt Check zum Messen der Startzeit (nach den Szenen).
+    pub startup: Vec<crate::relaunch::Variant>,
     pub duration_ms: f64,
 }
 
@@ -238,7 +240,7 @@ fn run(window: Option<&GpuInfo>) -> Result<Results, String> {
     if candidates.is_empty() {
         return Err("Keine Grafikkarte für die Messung gefunden.".into());
     }
-    TOTAL.store(candidates.len() * Scenario::ALL.len(), Ordering::Relaxed);
+    TOTAL.store(candidates.len() * Scenario::ALL.len() + crate::relaunch::planned(), Ordering::Relaxed);
     let window_backend = window.map(|w| w.backend.clone()).unwrap_or_default();
     let mut runs = Vec::new();
     for candidate in candidates {
@@ -265,7 +267,12 @@ fn run(window: Option<&GpuInfo>) -> Result<Results, String> {
         velt::wake_ui();
         runs.push(run);
     }
-    Ok(Results { runs, duration_ms: t0.elapsed().as_secs_f64() * 1000.0 })
+    // Zum Schluss (die GPUs der Szenen sind schon freigegeben): Startzeit per Neustart.
+    let startup = crate::relaunch::measure(|| {
+        DONE.fetch_add(1, Ordering::Relaxed);
+        velt::wake_ui();
+    });
+    Ok(Results { runs, startup, duration_ms: t0.elapsed().as_secs_f64() * 1000.0 })
 }
 
 fn measure_backend(candidate: &Candidate, run: &mut Run) -> Result<(), String> {

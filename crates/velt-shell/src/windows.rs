@@ -447,7 +447,7 @@ impl Runner {
         self.last_focused = handle;
         self.devtools_window = None;
         desktop::extra_window_shown(self.windows[i].key.as_deref(), &window);
-        if self.trace {
+        if self.clock.trace {
             eprintln!(
                 "velt trace: Fenster #{} „{}“ offen nach {:.1} ms",
                 handle.index(),

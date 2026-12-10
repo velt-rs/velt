@@ -31,6 +31,8 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `set_error_hook(f)` | receive caught panics, reported errors and fatal startup errors |
 | `gpu_info()` | the GPU the app draws with (`GpuInfo`), `None` before the first window has one |
 | `GpuInfo` | adapter name, backend (`Vulkan`, `Dx12`, `Metal`, `Gl`), device type, driver, PCI ids, present mode(s), surface format |
+| `startup_phases()` | where the app start spent its time: one `StartupPhase` (name, ms, end, background thread or not) per step up to the first visible frame |
+| `StartupPhase` | `name`, `ms`, `end_ms` (since `App::run`), `background` |
 | `cloud` | module: `spawn_bg` (same as above), and with feature `cloud`: `http_get`, `http_get_bytes`, `http_post_json`, `image_url`, `pref_*`, `prefs_*` |
 | `os` | module: native dialogs, window control, `open_path`, dropped files, `haptic` and the desktop integration below |
 | `clipboard` | module: `set(text)`, `get()` → `Option<String>`; plain text, `None` without a display |

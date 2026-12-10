@@ -37,6 +37,7 @@ mod paint;
 mod resource;
 pub mod router;
 mod scroll_handle;
+mod startup;
 mod state;
 mod style;
 #[cfg(feature = "svg")]
@@ -82,6 +83,9 @@ pub use paint::CanvasCx;
 pub use resource::{Resource, ResourceState, resource_cancelled, use_resource};
 pub use router::Router;
 pub use scroll_handle::{ScrollHandle, use_scroll_handle};
+#[doc(hidden)]
+pub use startup::record_startup_phase;
+pub use startup::{StartupPhase, startup_phases};
 pub use style::{
     Align, Background, Cursor, Direction, Effect, Glass, HAIRLINE, Inset, Justify, LayoutRare, LayoutStyle, Length,
     Shadow, TextProps, TextTransform, Visual, sides,

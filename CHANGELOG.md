@@ -86,9 +86,13 @@ First public release.
 - `velt::gpu_info()` / `GpuInfo`: adapter, backend, device type, driver, the present mode actually in
   use and the surface format. `WGPU_BACKEND=dx12|vulkan|gl|metal` also applies to windows; if the GPU
   prepared in the background cannot present to the window, Velt picks one that can.
+- `velt::startup_phases()` / `StartupPhase`: where the start spent its time, phase by phase up to the
+  first visible frame, including the font and GPU threads – also in Windows GUI apps, which have no
+  console for `VELT_TRACE`. `VELT_BENCH_STARTUP=1` prints the phases as `velt-startup-phase:` lines.
 - `examples/velt-check`: a portable test program (one Windows `.exe`, German UI) with guided checks for
   rendering, input, scrolling, window, timers and clipboard, frame-time measurements per graphics
-  backend and a copyable text report.
+  backend and a copyable text report. Velt Check restarts itself to measure the start (Windows: also with DirectX 12 and with
+  Vulkan + DirectX 12 together) and puts every phase in the report.
 - Headless runner: scripts are validated before they run, exit codes 0/1/2, right-click, `wait 400ms`.
 - CI on macOS, Windows and Linux; release workflow that builds, checksums, runs both install one-liners
   against the fresh archives on all three systems and publishes everything from a `v*` tag
@@ -120,6 +124,11 @@ First public release.
   still being created; effect and blur pipelines compile on their own thread; on Windows the start
   loads only the font families Velt picks and the full font database follows in the background. The
   window still appears only with its first real frame.
+- Windows: the GPU prepared in the background is picked from Vulkan alone first and from DirectX 12
+  only without a usable Vulkan GPU. A shared instance also created a DirectX 12 test device for every
+  adapter and loaded both drivers, although Vulkan was chosen anyway. `WGPU_BACKEND` still decides.
+- Memory and time since process start are measured on Windows too (`VELT_BENCH_STARTUP`,
+  `VELT_BENCH`).
 - New projects get a `[profile.dist]` (fat LTO, one codegen unit): 15–18 % smaller binaries and
   8–9 % fewer instructions per frame. `velt bundle` and `velt install` build with it when the project
   defines it; `cargo build --release` stays fast to compile.

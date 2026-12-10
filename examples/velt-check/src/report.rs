@@ -16,7 +16,7 @@ use crate::{Session, Step, TimerRun, Verdict, bench, diag, live, probe};
 /// Dateiname neben dem Programm.
 pub const FILE_NAME: &str = "velt-check-bericht.txt";
 /// Version des Berichtsformats (bei geänderten Schlüsseln erhöhen).
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 
 /// Zeit vom Prozessstart bis `main` (nur Windows).
 static BEFORE_MAIN_MS: OnceLock<Option<f64>> = OnceLock::new();
@@ -24,6 +24,14 @@ static BEFORE_MAIN_MS: OnceLock<Option<f64>> = OnceLock::new();
 /// Gleich zu Beginn von `main` aufrufen.
 pub fn note_main_start() {
     let _ = BEFORE_MAIN_MS.set(platform::live().process_age_ms);
+}
+
+/// Arbeitsspeicher beim ersten Frame, vor Adapterliste und Messungen (MiB).
+static FIRST_FRAME_MIB: OnceLock<Option<f64>> = OnceLock::new();
+
+/// Beim ersten Build nach dem ersten sichtbaren Frame aufrufen.
+pub fn note_first_frame() {
+    let _ = FIRST_FRAME_MIB.set(platform::live().working_set_mib);
 }
 
 /// Was das Fenster beim Bauen der Berichtsseite wusste.
@@ -78,6 +86,10 @@ pub struct Facts {
     pub cpu_threads: Option<usize>,
     pub live: Live,
     pub before_main_ms: Option<f64>,
+    /// Arbeitsspeicher beim ersten Frame (vor Adapterliste und Messungen).
+    pub first_frame_mib: Option<f64>,
+    /// Startphasen dieses Starts (`velt::startup_phases`).
+    pub startup_phases: Vec<StartupPhase>,
     pub window: Option<WindowFacts>,
     pub scale: f32,
     pub monitors: Vec<Monitor>,
@@ -108,6 +120,8 @@ impl Facts {
             cpu_threads: std::thread::available_parallelism().ok().map(usize::from),
             live: platform::live(),
             before_main_ms: BEFORE_MAIN_MS.get().copied().flatten(),
+            first_frame_mib: FIRST_FRAME_MIB.get().copied().flatten(),
+            startup_phases: startup_phases(),
             window: None,
             scale: 0.0,
             monitors: platform::monitors(),
@@ -268,6 +282,44 @@ fn backend_key(backend: &str) -> String {
     backend.to_ascii_lowercase()
 }
 
+/// Zeilen einer Neustart-Variante: Zeiten aller Starts, Phasen des mittleren.
+fn relaunch_lines(r: &mut String, v: &crate::relaunch::Variant) {
+    let ms = |m: f32| format!("{m:.1}");
+    let all: Vec<String> = v.launches.iter().map(|l| ms(l.run_ms)).collect();
+    let mut head =
+        format!("runs={} first_frame_ms={}", v.launches.len(), if all.is_empty() { "-".into() } else { all.join(" ") });
+    if let Some(m) = v.median() {
+        let _ = write!(
+            head,
+            " | process_ms={} | memory_mib={}",
+            opt(m.process_ms.map(ms)),
+            opt(m.memory_kib.map(|k| format!("{:.1}", k as f64 / 1024.0)))
+        );
+    }
+    let _ = writeln!(r, "{}: {head}", v.key);
+    if let Some(m) = v.median() {
+        let join = |bg: bool| {
+            m.phases
+                .iter()
+                .filter(|p| p.background == bg)
+                .map(|p| {
+                    if bg {
+                        format!("{} {:.1} (end {:.1})", p.name, p.ms, p.end_ms)
+                    } else {
+                        format!("{} {:.1}", p.name, p.ms)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" | ")
+        };
+        let _ = writeln!(r, "{}.ui: {}", v.key, join(false));
+        let _ = writeln!(r, "{}.bg: {}", v.key, join(true));
+    }
+    if let Some(e) = &v.error {
+        let _ = writeln!(r, "{}.error: {}", v.key, one_line(e));
+    }
+}
+
 /// Kurzfassung in einer Zeile ganz oben.
 fn summary(f: &Facts) -> String {
     let mut parts = Vec::new();
@@ -397,11 +449,16 @@ pub fn render(f: &Facts) -> String {
         &mut r,
         "memory_mib",
         &format!(
-            "working_set={} peak={}",
+            "first_frame={} working_set={} peak={}",
+            opt(f.first_frame_mib.map(|m| format!("{m:.1}"))),
             opt(f.live.working_set_mib.map(|m| format!("{m:.1}"))),
             opt(f.live.peak_working_set_mib.map(|m| format!("{m:.1}")))
         ),
     );
+    for (i, p) in f.startup_phases.iter().enumerate() {
+        let bg = if p.background { " · bg" } else { "" };
+        line(&mut r, &format!("phase.{:02}", i + 1), &format!("{} · {:.1} ms · end {:.1}{bg}", p.name, p.ms, p.end_ms));
+    }
 
     if !f.checks.is_empty() {
         r.push_str("\n[checks]\n");
@@ -509,6 +566,20 @@ pub fn render(f: &Facts) -> String {
         }
     }
 
+    if let Some(bench::State::Ready(results)) = &f.bench
+        && !results.startup.is_empty()
+    {
+        r.push_str("\n[relaunch]\n");
+        line(
+            &mut r,
+            "method",
+            "Velt Check restarts itself with VELT_BENCH_STARTUP=1; first_frame = App::run to first visible frame; phases of the median start",
+        );
+        for v in &results.startup {
+            relaunch_lines(&mut r, v);
+        }
+    }
+
     r.push_str("\n[errors]\n");
     let dropped = if f.errors_dropped > 0 { format!(" ({} more dropped)", f.errors_dropped) } else { String::new() };
     line(&mut r, "count", &format!("{}{dropped}", f.errors.len()));
@@ -578,6 +649,8 @@ mod tests {
         f.errors_dropped = 0;
         f.window = Some(WindowFacts { size: Size::new(1040.0, 720.0), refresh_hz: 144, dark: true, startup_ms: 120.5 });
         f.scale = 1.5;
+        f.first_frame_mib = Some(88.0);
+        f.startup_phases = vec![StartupPhase { name: "Fenster anlegen", background: false, ms: 12.5, end_ms: 30.0 }];
         f.monitors = vec![Monitor {
             width: 2560,
             height: 1440,
@@ -633,6 +706,29 @@ mod tests {
                 scenarios: vec![x],
                 error: None,
             }],
+            startup: vec![crate::relaunch::Variant {
+                key: "standard",
+                launches: vec![crate::relaunch::Launch {
+                    run_ms: 301.5,
+                    process_ms: Some(330.0),
+                    memory_kib: Some(102_400),
+                    phases: vec![
+                        crate::relaunch::Phase {
+                            name: "Fenster anlegen".into(),
+                            background: false,
+                            ms: 20.0,
+                            end_ms: 40.0,
+                        },
+                        crate::relaunch::Phase {
+                            name: "GPU wählen (Vulkan)".into(),
+                            background: true,
+                            ms: 80.0,
+                            end_ms: 90.0,
+                        },
+                    ],
+                }],
+                error: None,
+            }],
             duration_ms: 4200.0,
         })));
         f.errors =
@@ -659,6 +755,11 @@ mod tests {
             "\ninput: issue\ninput.note: \"ä kommt als ?\\nzweite Zeile\"\ninput.probe: differs\n",
             "\nvulkan: NVIDIA GeForce RTX 3060 · DiscreteGpu · NVIDIA 566.36 · same backend as window\n",
             "\nvulkan.rebuild: frame p50=2.00 p95=3.00 max=3.00 | submit p50=0.50 | build=300 layout=200 paint=100 render=50 us",
+            "\nmemory_mib: first_frame=88.0 working_set=",
+            "\nphase.01: Fenster anlegen · 12.5 ms · end 30.0\n",
+            "\n[relaunch]\nmethod: ",
+            "\nstandard: runs=1 first_frame_ms=301.5 | process_ms=330.0 | memory_mib=100.0\n",
+            "\nstandard.ui: Fenster anlegen 20.0\nstandard.bg: GPU wählen (Vulkan) 80.0 (end 90.0)\n",
             "\n[errors]\ncount: 1\n1: [warn wgpu_hal] langsam ⏎ sehr (x3)\n",
             "\n[notes]\nAlles prima\n",
         ] {

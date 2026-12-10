@@ -167,6 +167,6 @@ not:
   frame. For charts with many points, `c.polyline` / `c.smooth_curve` are cheaper.
 
 Measuring: the inspector (⌘⇧I / Ctrl+Shift+I / F12) shows fps, CPU time per frame and the build/layout/paint split;
-`VELT_TRACE=1` prints startup timings; `VELT_BENCH=5` runs the app for five seconds and prints
+`VELT_TRACE=1` prints startup timings (in the app: `startup_phases()`, also on Windows where a GUI app has no console); `VELT_BENCH=5` runs the app for five seconds and prints
 frame statistics (`VELT_BENCH_REBUILD=1` forces a rebuild every frame, `VELT_BENCH_GPU=1` adds
 GPU times). Headless runs print element counts and layout/paint times on stderr.

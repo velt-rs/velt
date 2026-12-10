@@ -1000,8 +1000,9 @@ fn performance_page(cx: &Cx, s: Session, live_phase: Option<(live::Phase, f32)>)
     let mut page = col().gap(18.0).child(intro(
         Step::Performance,
         "Velt misst, wie schnell es auf diesem PC zeichnet: zuerst hier im Fenster, dann fünf feste Szenen \
-         im Hintergrund. Das dauert etwa 15 Sekunden. Bitte klicke in der Zeit nichts an und bewege das \
-         Fenster nicht.",
+         im Hintergrund. Zum Schluss startet Velt Check sich ein paarmal selbst neu, um die Startzeit zu \
+         messen – dabei blitzt kurz ein zweites Fenster auf. Das dauert etwa 25 Sekunden. Bitte klicke in \
+         der Zeit nichts an und bewege das Fenster nicht.",
     ));
     page = page.child(
         row()
@@ -1044,14 +1045,23 @@ fn performance_page(cx: &Cx, s: Session, live_phase: Option<(live::Phase, f32)>)
     }
     if matches!(bench_state, bench::State::Running) {
         let (done, total) = bench::progress();
+        let launches = crate::relaunch::planned();
+        let scenes = total.saturating_sub(launches);
+        let (title, label) = if total > 0 && done >= scenes {
+            ("Startzeit: Neustarts", format!("Neustart {} von {launches}", (done - scenes + 1).min(launches)))
+        } else {
+            ("Im Hintergrund: feste Szenen", format!("Szene {} von {}", (done + 1).min(scenes.max(1)), scenes.max(1)))
+        };
         page = page.child(
-            card("Im Hintergrund: feste Szenen")
+            card(title)
                 .child(progress_bar(if total > 0 { done as f32 / total as f32 } else { 0.0 }))
-                .child(caption(format!("Szene {} von {}", (done + 1).min(total.max(1)), total.max(1)))),
+                .child(caption(label)),
         );
     }
     match &bench_state {
-        bench::State::Ready(results) => page = page.child(bench_card(results)),
+        bench::State::Ready(results) => {
+            page = page.child(bench_card(results)).child_if(!results.startup.is_empty(), || startup_card(cx, results))
+        }
         bench::State::Failed(error) => {
             page = page.child(
                 card("Messung ohne Fenster")
@@ -1178,6 +1188,45 @@ fn bench_card(results: &bench::Results) -> Element {
             runs.len() * bench::Scenario::ALL.len(),
             results.duration_ms / 1000.0
         )))
+}
+
+/// Startzeit aus den Neustarts (Median) neben der dieses Starts.
+fn startup_card(cx: &Cx, results: &bench::Results) -> Element {
+    let t = theme();
+    let label = |key: &str| {
+        match key {
+            "standard" => "Neustart (Median)",
+            "dx12" => "Neustart mit DirectX 12",
+            "vulkan_dx12" => "Neustart, Vulkan + DirectX 12 zusammen",
+            other => other,
+        }
+        .to_owned()
+    };
+    let mut rows: Vec<(String, String)> = Vec::new();
+    let first = cx.stats().startup_ms;
+    if first > 0.0 {
+        rows.push(("Dieser Start".into(), format!("{first:.0} ms")));
+    }
+    for v in &results.startup {
+        let value = match (v.median(), &v.error) {
+            (Some(m), _) => format!("{:.0} ms", m.run_ms),
+            (None, Some(_)) => "fehlgeschlagen".into(),
+            (None, None) => "–".into(),
+        };
+        rows.push((label(v.key), value));
+    }
+    let errors = results.startup.iter().filter_map(|v| v.error.as_ref().map(|e| format!("{}: {e}", label(v.key))));
+    card("Startzeit · bis zum ersten Bild")
+        .child(divided(rows.into_iter().map(|(k, v)| {
+            row()
+                .py(7.0)
+                .gap(10.0)
+                .items_center()
+                .child(text(k).font_size(13.0).flex_1())
+                .child(text(v).font_size(13.0).tabular())
+        })))
+        .children(errors.map(|e| caption(e).color(t.destructive)))
+        .child(caption("Die einzelnen Phasen stehen im Bericht."))
 }
 
 // ---------------------------------------------------------------- 8 Bericht

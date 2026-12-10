@@ -5449,7 +5449,7 @@ not:
   frame. For charts with many points, `c.polyline` / `c.smooth_curve` are cheaper.
 
 Measuring: the inspector (⌘⇧I / Ctrl+Shift+I / F12) shows fps, CPU time per frame and the build/layout/paint split;
-`VELT_TRACE=1` prints startup timings; `VELT_BENCH=5` runs the app for five seconds and prints
+`VELT_TRACE=1` prints startup timings (in the app: `startup_phases()`, also on Windows where a GUI app has no console); `VELT_BENCH=5` runs the app for five seconds and prints
 frame statistics (`VELT_BENCH_REBUILD=1` forces a rebuild every frame, `VELT_BENCH_GPU=1` adds
 GPU times). Headless runs print element counts and layout/paint times on stderr.
 
@@ -5488,6 +5488,8 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `set_error_hook(f)` | receive caught panics, reported errors and fatal startup errors |
 | `gpu_info()` | the GPU the app draws with (`GpuInfo`), `None` before the first window has one |
 | `GpuInfo` | adapter name, backend (`Vulkan`, `Dx12`, `Metal`, `Gl`), device type, driver, PCI ids, present mode(s), surface format |
+| `startup_phases()` | where the app start spent its time: one `StartupPhase` (name, ms, end, background thread or not) per step up to the first visible frame |
+| `StartupPhase` | `name`, `ms`, `end_ms` (since `App::run`), `background` |
 | `cloud` | module: `spawn_bg` (same as above), and with feature `cloud`: `http_get`, `http_get_bytes`, `http_post_json`, `image_url`, `pref_*`, `prefs_*` |
 | `os` | module: native dialogs, window control, `open_path`, dropped files, `haptic` and the desktop integration below |
 | `clipboard` | module: `set(text)`, `get()` → `Option<String>`; plain text, `None` without a display |
