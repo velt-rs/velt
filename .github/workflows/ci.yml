@@ -45,7 +45,7 @@ jobs:
         if: runner.os == 'macOS'
         run: cargo test -p velt --doc --locked
       - name: Tests
-        run: cargo test --workspace --all-features --locked
+        run: cargo test --workspace --all-features --locked --no-fail-fast
       - name: crates.io-Paket (Trockenlauf)
         if: runner.os == 'macOS'
         run: cargo package --workspace --locked --allow-dirty --exclude velt-bench-app --exclude good-harness --exclude harness --exclude showcase --exclude hello --exclude velt-bench --exclude velt-check --exclude desktop
