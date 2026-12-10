@@ -1,7 +1,7 @@
 window "Velt" 1320x840
   label "Velt UI"
   label "shadcn · GPU-native"
-  label "v0.1.0"
+  label "v0.2.0"
   label "WORKSPACE"
   button "Overview"
   button "Components"
