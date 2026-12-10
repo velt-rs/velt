@@ -821,7 +821,7 @@ mod tests {
         }
 
         fn cfg(&self, current: &str) -> Config {
-            let url = format!("file://{}/manifest.json", self.release.display());
+            let url = crate::transport::path_to_file_url(&self.release.join("manifest.json"));
             let mut cfg = Config::new("com.example.demo", current, url, self.key.public_key());
             cfg.bundle_path = Some(self.bundle.clone());
             cfg.state_dir = Some(self.root.join("state"));

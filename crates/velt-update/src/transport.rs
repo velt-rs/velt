@@ -92,6 +92,14 @@ fn copy_limited(
     Ok(total)
 }
 
+/// Gegenstück zu [`file_url_to_path`] für Tests: `/tmp/x` → `file:///tmp/x`,
+/// `C:\Temp\x` → `file:///C:/Temp/x` (ohne Prozent-Kodierung).
+#[cfg(test)]
+pub(crate) fn path_to_file_url(p: &std::path::Path) -> String {
+    let s = p.to_string_lossy().replace('\\', "/");
+    if s.starts_with('/') { format!("file://{s}") } else { format!("file:///{s}") }
+}
+
 /// `file:///pfad/mit%20leer` → `/pfad/mit leer` (Windows: `file:///C:/x` → `C:/x`)
 pub(crate) fn file_url_to_path(url: &str) -> Result<PathBuf> {
     let rest = url.strip_prefix("file://").unwrap_or(url);
@@ -182,7 +190,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("blob");
         std::fs::write(&f, vec![7u8; 1000]).unwrap();
-        let url = format!("file://{}", f.display());
+        let url = path_to_file_url(&f);
         let t = Transport::new();
         assert_eq!(t.get_bytes(&url, 1000).unwrap().len(), 1000);
         assert!(matches!(t.get_bytes(&url, 999), Err(Error::Integrity(_))));
