@@ -256,6 +256,11 @@ The closures map a `Visual` (background, border color, opacity, scale, offset, t
 shadows, ring) to the variant's look. Add `.transition(Spring::SNAPPY)` to animate between
 states; without it the change is instant.
 
+Small scales (a press at 0.97, a pop-in at 0.95, a hover at 1.04) shrink the box but keep text
+and icons at full size on whole pixels: only their center follows, so labels stay sharp at 100 %
+display scaling and don't jitter while the spring runs. From about ±12 % on, the content scales
+along smoothly (a checkmark growing from 0.45 to 1 scales as a whole).
+
 ```rust
 use velt::prelude::*;
 

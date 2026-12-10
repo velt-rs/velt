@@ -20,6 +20,10 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
   under the pointer and keeps the arrow cursor. On Windows and Linux it also shows while the pointer
   moves over a scroll area. Before, it was only a thin indicator while scrolling (reported from
   Windows, where dragging the bar is expected).
+- Pressing a button no longer blurs or shifts its label and icon: under small scales (press, pop-in,
+  hover) text and icons keep their full size on whole pixels and only their center follows. Before,
+  glyph bitmaps were stretched onto fractional pixels in every frame of the spring (reported from
+  Windows at 100 % scaling). SVG icons no longer re-rasterize in every frame of a press.
 
 ## [0.2.0] - 2026-12-10
 

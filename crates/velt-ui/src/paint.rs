@@ -466,7 +466,7 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
             if spin {
                 cx.animating = true;
             }
-            let r = xf.apply_rect(&inner).scale(s);
+            let r = content_px(&xf, inner, s);
             match &spec.icon {
                 #[cfg(feature = "svg")]
                 crate::icons::Icon::Svg(svg) => crate::svg::paint_icon(cx, svg, spec, r, color, spin, clip),
@@ -613,8 +613,48 @@ fn paint_scrollbar(cx: &mut PaintCx, id: u64, screen: Rect, horizontal: bool, op
     cx.scene.rect(thumb.scale(s), radius, c, clip);
 }
 
-/// Zeichnet gesetzten Text. Ohne Skalierung pixelgenau gerastert; während einer
-/// Skalier-Animation werden die vorhandenen Glyphen nur gestreckt (kein Re-Raster).
+/// Bis zu dieser Abweichung von 1 (Drücken 0.88–0.97, Einblenden 0.95, Hover 1.04) bleiben Schrift
+/// und Icons in voller Größe; erst ab [`CONTENT_FOLLOWS`] skalieren sie ganz mit.
+const CONTENT_CRISP: f32 = 0.12;
+const CONTENT_FOLLOWS: f32 = 0.24;
+
+/// Maßstab für Schrift und Icons unter der Element-Skalierung `scale`.
+///
+/// Gestauchte Glyphen-Bitmaps und Icons auf halben Pixeln wirken bei 100 % Bildschirmskalierung
+/// verwaschen und zittern in jedem Frame der Drück-Animation. Bei kleinen Skalierungen bleibt der
+/// Inhalt deshalb in Originalgröße (nur seine Mitte wandert mit und liegt auf ganzen Pixeln);
+/// dazwischen geht es stufenlos über, damit z. B. ein Häkchen von 0.45 auf 1 nicht springt.
+pub(crate) fn content_scale(scale: f32) -> f32 {
+    let d = (1.0 - scale).abs();
+    if d <= CONTENT_CRISP {
+        1.0
+    } else if d >= CONTENT_FOLLOWS {
+        scale
+    } else {
+        1.0 + (scale - 1.0) * (d - CONTENT_CRISP) / (CONTENT_FOLLOWS - CONTENT_CRISP)
+    }
+}
+
+/// Inhalt `r` (Punkte, vor `xf`) auf dem Bildschirm: Mitte folgt `xf`, Größe nach [`content_scale`].
+/// Gibt das Rechteck (Punkte) und den verwendeten Maßstab zurück.
+fn content_rect(xf: &Transform, r: Rect) -> (Rect, f32) {
+    let g = content_scale(xf.scale);
+    let c = xf.apply(r.center());
+    let (w, h) = (r.w * g, r.h * g);
+    (Rect::new(c.x - w * 0.5, c.y - h * 0.5, w, h), g)
+}
+
+/// Wie [`content_rect`], in Pixeln; in voller Größe auf ganze Pixel gelegt.
+fn content_px(xf: &Transform, r: Rect, s: f32) -> Rect {
+    let (r, g) = content_rect(xf, r);
+    if (g - 1.0).abs() > 1e-4 {
+        return r.scale(s);
+    }
+    Rect::new((r.x * s).round(), (r.y * s).round(), r.w * s, r.h * s)
+}
+
+/// Zeichnet gesetzten Text. In voller Größe (auch beim Drücken, siehe [`content_scale`]) pixelgenau
+/// gerastert; skaliert die Schrift mit, werden die vorhandenen Glyphen nur gestreckt (kein Re-Raster).
 pub(crate) fn draw_text(
     cx: &mut PaintCx,
     layout: &TextLayout,
@@ -627,8 +667,9 @@ pub(crate) fn draw_text(
         return;
     }
     let s = cx.scale;
-    let o = xf.apply(origin);
-    let scaled = (xf.scale - 1.0).abs() > 1e-4;
+    let (block, g) = content_rect(xf, Rect::new(origin.x, origin.y, layout.size.w, layout.size.h));
+    let o = block.origin();
+    let scaled = (g - 1.0).abs() > 1e-4;
     let (ox, oy) = if scaled { (0.0, 0.0) } else { ((o.x * s).round(), (o.y * s).round()) };
     // Das Layout merkt sich die Atlas-Einträge je Glyphe und Subpixel-Lage; gültig, solange der
     // Atlas dieselbe Generation hat (nicht geleert, nichts abgewiesen).
@@ -651,7 +692,7 @@ pub(crate) fn draw_text(
         let mut r = Rect::new(x as f32, y as f32, e.width as f32, e.height as f32);
         if scaled {
             let rel = r.scale(1.0 / s);
-            r = Rect::new(o.x + rel.x * xf.scale, o.y + rel.y * xf.scale, rel.w * xf.scale, rel.h * xf.scale).scale(s);
+            r = Rect::new(o.x + rel.x * g, o.y + rel.y * g, rel.w * g, rel.h * g).scale(s);
         }
         scene.glyph(r, e.uv, color, e.color, clip);
     });
