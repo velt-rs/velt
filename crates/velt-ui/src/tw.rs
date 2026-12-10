@@ -1271,7 +1271,7 @@ mod tests {
         }
         let t = Theme::zinc(true);
         let el = div().tw("bg-sidebar-primary-foreground text-chart-3");
-        assert_eq!(el.visual.bg, Some(t.sidebar_primary_foreground.into()));
+        assert_eq!(el.visual.bg, Some(t.sidebar_primary_foreground));
         assert_eq!(el.visual.text_color, Some(t.chart[2]));
     }
 
@@ -1318,10 +1318,10 @@ mod tests {
         let light = Theme::zinc(false);
         crate::theme::set_theme_instant(light);
         let el = div().tw("dark:bg-black bg-white");
-        assert_eq!(el.visual.bg, Some(Color::WHITE.into()));
+        assert_eq!(el.visual.bg, Some(Color::WHITE));
         crate::theme::set_theme_instant(Theme::zinc(true));
         let el = div().tw("dark:bg-black bg-white dark:hover:bg-primary");
-        assert_eq!(el.visual.bg, Some(Color::BLACK.into()));
+        assert_eq!(el.visual.bg, Some(Color::BLACK));
         crate::theme::set_theme_instant(light);
     }
 
