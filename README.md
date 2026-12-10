@@ -147,6 +147,32 @@ UI-Tests direkt in der CI:
 hello --screenshot flow.png --script "click-text +1; wait 10; assert-text 1; click-text Dialog testen; assert-text Live-Patch Testdialog"
 ```
 
+## Velt Check – Velt auf einem Windows-PC prüfen
+
+`examples/velt-check` ist ein Testprogramm zum Durchklicken: eine einzelne `.exe`, keine
+Installation, Oberfläche auf Deutsch. Acht Schritte führen durch Darstellung (Schrift mit Umlauten,
+Linien, Ecken, Schatten, Verläufe bei der eingestellten Skalierung), Eingabe, Scrollen, Fenstergröße
+und Maximieren, Timer und Zwischenablage sowie eine Leistungsmessung (Frame-Zeiten im Fenster und
+offscreen je Grafikschnittstelle, aufgeteilt in Build/Layout/Paint/Render). Am Ende steht ein
+Textbericht mit `schlüssel: wert`-Zeilen – System, GPU, Backend, Treiber, Present-Mode, Monitore,
+Kaltstart, Ergebnisse, abgefangene Fehler und die Notizen des Testers. „Bericht kopieren“ legt ihn in
+die Zwischenablage und als `velt-check-bericht.txt` neben die `.exe`. Startet das Programm nicht oder
+stürzt es ab, erscheint trotzdem eine Meldung, und der Bericht wird gesichert.
+
+Bauen auf dem Mac mit [cargo-xwin](https://github.com/rust-cross/cargo-xwin) (holt das Windows-SDK
+beim ersten Lauf; velt-check braucht keinen C-Compiler):
+
+```bash
+rustup target add x86_64-pc-windows-msvc
+RUSTFLAGS="-C target-feature=+crt-static" \
+  cargo xwin build --release --target x86_64-pc-windows-msvc -p velt-check
+# → target/x86_64-pc-windows-msvc/release/velt-check.exe – ohne Konsolenfenster, ohne Zusatz-DLLs
+```
+
+Auf Windows selbst: `cargo build --release -p velt-check` (für eine eigenständige `.exe` ebenfalls mit
+`+crt-static`). Headless läuft der Ablauf wie jede
+Velt-App mit `--screenshot`/`--script` (dann ohne Meldungsfenster und ohne die echte Zwischenablage).
+
 ## Struktur
 
 ```
@@ -167,6 +193,7 @@ examples/
   hello         Minimal-Beispiel
   good-harness  Größere Beispiel-App (Editor-Layout, Diff, Updater)
   bench-app     Mess-App für die eigenen Frame-Zeiten
+  velt-check    Windows-Testprogramm: geführte Prüfungen, Messung, Bericht zum Kopieren
 ```
 
 Mehr zum Innenleben: [ARCHITECTURE.md](ARCHITECTURE.md).
