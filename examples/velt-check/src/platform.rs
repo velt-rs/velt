@@ -63,6 +63,12 @@ pub fn is_maximized() -> Option<bool> {
     imp::is_maximized()
 }
 
+/// Sekunden seit dem Hochfahren des PCs (Windows, Linux) – zeigt, ob ein Start der erste nach dem
+/// Einschalten war (kalte Treiber- und Dateicaches).
+pub fn uptime_s() -> Option<u64> {
+    imp::uptime_s()
+}
+
 /// Startgröße des Fensters in pt: passt auch auf kleine Laptop-Bildschirme mit 150 % Skalierung.
 pub fn initial_window_size(wanted: (f32, f32), min: (f32, f32)) -> (f32, f32) {
     match imp::work_area_pt() {
@@ -103,7 +109,7 @@ mod imp {
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW};
     use windows_sys::Win32::System::SystemInformation::{
-        GetSystemTimeAsFileTime, GlobalMemoryStatusEx, MEMORYSTATUSEX, OSVERSIONINFOW,
+        GetSystemTimeAsFileTime, GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX, OSVERSIONINFOW,
     };
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentThreadId, GetProcessTimes};
     use windows_sys::Win32::UI::HiDpi::{
@@ -203,6 +209,11 @@ mod imp {
             m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
             (GlobalMemoryStatusEx(&mut m) != 0).then_some(m)
         }
+    }
+
+    pub fn uptime_s() -> Option<u64> {
+        // SAFETY: reine Abfrage ohne Argumente.
+        Some(unsafe { GetTickCount64() } / 1000)
     }
 
     fn filetime_ms(t: FILETIME) -> f64 {
@@ -428,6 +439,10 @@ mod imp {
         Vec::new()
     }
 
+    pub fn uptime_s() -> Option<u64> {
+        None
+    }
+
     pub fn is_maximized() -> Option<bool> {
         None
     }
@@ -481,6 +496,11 @@ mod imp {
 
     pub fn monitors() -> Vec<Monitor> {
         Vec::new()
+    }
+
+    pub fn uptime_s() -> Option<u64> {
+        let text = std::fs::read_to_string("/proc/uptime").ok()?;
+        text.split_whitespace().next()?.parse::<f64>().ok().map(|s| s as u64)
     }
 
     pub fn is_maximized() -> Option<bool> {

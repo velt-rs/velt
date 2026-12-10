@@ -407,7 +407,14 @@ fn start_page(cx: &Cx) -> Element {
                 .map_or_else(|| "wird ermittelt …".into(), |g| format!("{} · {}", g.adapter, backend_name(&g.backend))),
         ),
         ("Bildschirm", display),
-        ("Startzeit", if startup > 0.0 { format!("{startup:.0} ms bis zum ersten Bild") } else { "–".into() }),
+        (
+            "Startzeit",
+            if startup > 0.0 {
+                format!("{startup:.0} ms bis zum ersten Bild (steht automatisch im Bericht)")
+            } else {
+                "–".into()
+            },
+        ),
     ];
     col()
         .gap(18.0)

@@ -11,12 +11,12 @@ use velt::prelude::*;
 use crate::platform::{self, Live, Monitor, System};
 use crate::stats::Summary;
 use crate::steps::{CLICKS, CLIP_PROBE, PROBE, SPECIALS, TIMERS_MS, backend_name};
-use crate::{Session, Step, TimerRun, Verdict, bench, diag, live, probe};
+use crate::{Session, Step, TimerRun, Verdict, bench, diag, history, live, probe};
 
 /// Dateiname neben dem Programm.
 pub const FILE_NAME: &str = "velt-check-bericht.txt";
 /// Version des Berichtsformats (bei geänderten Schlüsseln erhöhen).
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 
 /// Zeit vom Prozessstart bis `main` (nur Windows).
 static BEFORE_MAIN_MS: OnceLock<Option<f64>> = OnceLock::new();
@@ -28,6 +28,11 @@ pub fn note_main_start() {
 
 /// Arbeitsspeicher beim ersten Frame, vor Adapterliste und Messungen (MiB).
 static FIRST_FRAME_MIB: OnceLock<Option<f64>> = OnceLock::new();
+
+/// Zeit vom Prozessstart bis `main` (nur Windows).
+pub fn before_main_ms() -> Option<f64> {
+    BEFORE_MAIN_MS.get().copied().flatten()
+}
 
 /// Beim ersten Build nach dem ersten sichtbaren Frame aufrufen.
 pub fn note_first_frame() {
@@ -90,6 +95,8 @@ pub struct Facts {
     pub first_frame_mib: Option<f64>,
     /// Startphasen dieses Starts (`velt::startup_phases`).
     pub startup_phases: Vec<StartupPhase>,
+    /// Die letzten Starts von Velt Check auf diesem PC, ältester zuerst (der letzte ist dieser).
+    pub start_history: Vec<history::Start>,
     pub window: Option<WindowFacts>,
     pub scale: f32,
     pub monitors: Vec<Monitor>,
@@ -122,6 +129,7 @@ impl Facts {
             before_main_ms: BEFORE_MAIN_MS.get().copied().flatten(),
             first_frame_mib: FIRST_FRAME_MIB.get().copied().flatten(),
             startup_phases: startup_phases(),
+            start_history: history::starts(),
             window: None,
             scale: 0.0,
             monitors: platform::monitors(),
@@ -253,6 +261,16 @@ pub fn utc(unix: u64) -> String {
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
     format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", secs / 3600, secs % 3600 / 60, secs % 60)
+}
+
+/// Dauer kurz: `95s`, `12min`, `5h`, `3d`.
+fn duration(secs: u64) -> String {
+    match secs {
+        0..120 => format!("{secs}s"),
+        120..7200 => format!("{}min", secs / 60),
+        7200..172_800 => format!("{}h", secs / 3600),
+        _ => format!("{}d", secs / 86_400),
+    }
 }
 
 fn opt<T: std::fmt::Display>(v: Option<T>) -> String {
@@ -460,6 +478,42 @@ pub fn render(f: &Facts) -> String {
         line(&mut r, &format!("phase.{:02}", i + 1), &format!("{} · {:.1} ms · end {:.1}{bg}", p.name, p.ms, p.end_ms));
     }
 
+    if !f.start_history.is_empty() {
+        r.push_str("\n[start_history]\n");
+        line(
+            &mut r,
+            "method",
+            &format!(
+                "every start of Velt Check on this PC (last {}), oldest first; slow = phases >= {:.0} ms",
+                f.start_history.len(),
+                history::SLOW_PHASE_MS
+            ),
+        );
+        for (i, s) in f.start_history.iter().enumerate() {
+            let key = format!("start.{}", i + 1);
+            let mut parts = vec![utc(s.unix), format!("first_frame={:.1} ms", s.first_frame_ms)];
+            if let Some(p) = s.process_ms {
+                parts.push(format!("process={p:.1} ms"));
+            }
+            if let Some(up) = s.uptime_s {
+                parts.push(format!("since_boot={}", duration(up)));
+            }
+            parts.extend([s.backend.clone(), s.commit.clone()].into_iter().filter(|p| !p.is_empty()));
+            if s.current {
+                parts.push("this run".into());
+            }
+            line(&mut r, &key, &parts.join(" · "));
+            let slow: Vec<String> = s
+                .phases
+                .iter()
+                .map(|(name, bg, ms)| format!("{}{name} {ms:.1}", if *bg { "bg " } else { "" }))
+                .collect();
+            if !slow.is_empty() {
+                line(&mut r, &format!("{key}.slow"), &slow.join(" | "));
+            }
+        }
+    }
+
     if !f.checks.is_empty() {
         r.push_str("\n[checks]\n");
         for c in &f.checks {
@@ -650,6 +704,28 @@ mod tests {
         f.window = Some(WindowFacts { size: Size::new(1040.0, 720.0), refresh_hz: 144, dark: true, startup_ms: 120.5 });
         f.scale = 1.5;
         f.first_frame_mib = Some(88.0);
+        f.start_history = vec![
+            history::Start {
+                unix: 1_796_990_000,
+                first_frame_ms: 1032.8,
+                process_ms: Some(1062.6),
+                uptime_s: Some(95),
+                backend: "Vulkan".into(),
+                commit: "6ae793bc3".into(),
+                phases: vec![("Fenster anlegen".into(), false, 640.2), ("GPU wählen (Vulkan)".into(), true, 310.0)],
+                current: false,
+            },
+            history::Start {
+                unix: 1_797_000_000,
+                first_frame_ms: 120.5,
+                process_ms: None,
+                uptime_s: Some(10_800),
+                backend: "Vulkan".into(),
+                commit: "9a8c1bf".into(),
+                phases: Vec::new(),
+                current: true,
+            },
+        ];
         f.startup_phases = vec![StartupPhase { name: "Fenster anlegen", background: false, ms: 12.5, end_ms: 30.0 }];
         f.monitors = vec![Monitor {
             width: 2560,
@@ -757,6 +833,10 @@ mod tests {
             "\nvulkan.rebuild: frame p50=2.00 p95=3.00 max=3.00 | submit p50=0.50 | build=300 layout=200 paint=100 render=50 us",
             "\nmemory_mib: first_frame=88.0 working_set=",
             "\nphase.01: Fenster anlegen · 12.5 ms · end 30.0\n",
+            "\n[start_history]\nmethod: every start of Velt Check on this PC (last 2), oldest first",
+            "\nstart.1: 2026-12-11T11:53:20Z",
+            " · first_frame=1032.8 ms · process=1062.6 ms · since_boot=95s · Vulkan · 6ae793bc3\nstart.1.slow: Fenster anlegen 640.2 | bg GPU wählen (Vulkan) 310.0\n",
+            " · first_frame=120.5 ms · since_boot=3h · Vulkan · 9a8c1bf · this run\n",
             "\n[relaunch]\nmethod: ",
             "\nstandard: runs=1 first_frame_ms=301.5 | process_ms=330.0 | memory_mib=100.0\n",
             "\nstandard.ui: Fenster anlegen 20.0\nstandard.bg: GPU wählen (Vulkan) 80.0 (end 90.0)\n",

@@ -8,6 +8,7 @@
 mod bench;
 mod crash;
 mod diag;
+mod history;
 mod live;
 mod platform;
 mod probe;
@@ -258,6 +259,9 @@ fn main() {
             if !adapters_started && (cx.stats().startup_ms > 0.0 || !interactive) {
                 adapters_started = true;
                 report::note_first_frame();
+                if interactive {
+                    history::record(cx.stats().startup_ms, report::before_main_ms());
+                }
                 load_adapters(session.adapters);
             }
             steps::app(cx, session)
