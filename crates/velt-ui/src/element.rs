@@ -1702,3 +1702,54 @@ fn capitalize(s: &str) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Häufige Builder (Fläche, Rahmen, Ecken, Abstände, Text) legen keine Box an – nur das
+    /// Seltene. Sonst kostete die Aufteilung beim Bauen ein malloc je Element.
+    #[test]
+    fn common_builders_stay_inline() {
+        let c = Color::rgba(0.2, 0.4, 0.6, 1.0);
+        let e = row().p(8.0).gap(4.0).w(120.0).h_full().grow(1.0).bg(c).hairline(c).squircle(6.0).opacity(0.9);
+        let e = e.color(c).text_sm().items_center().justify_between().clip();
+        assert!(e.rare.is_none() && e.layout.rare.is_none() && e.extra.is_none());
+        let t = text("Hallo").font_size(13.0).semibold().color(c).nowrap();
+        assert!(t.rare.is_none() && t.layout.rare.is_none());
+
+        assert!(col().shadow(Shadow::new(c, 0.0, 1.0, 2.0, 0.0)).rare.is_some());
+        assert!(col().animate().rare.is_some());
+        assert!(col().max_w(200.0).layout.rare.is_some());
+        assert!(col().mt(4.0).layout.rare.is_some());
+    }
+
+    /// `.visual(..)` sieht das ganze `Visual` und schreibt es verlustfrei zurück – auch Verlauf,
+    /// Schatten, Ring, Glas, Skalierung und Versatz in der Box.
+    #[test]
+    fn full_visual_round_trips() {
+        let (a, b) = (Color::rgba(1.0, 0.0, 0.0, 1.0), Color::rgba(0.0, 0.0, 1.0, 0.5));
+        let rich = col()
+            .gradient(90.0, a, b)
+            .border_b(2.0, a)
+            .radius(4.0)
+            .shadows([Shadow::new(a, 0.0, 1.0, 2.0, 0.0), Shadow::new(b, 0.0, 4.0, 8.0, -1.0)])
+            .ring(2.0, b)
+            .glass(a)
+            .scale(0.98)
+            .offset(1.0, 2.0)
+            .opacity(0.5)
+            .color(b);
+        let v = rich.full_visual();
+        assert_eq!(v.bg, Some(Background::Linear { angle: 90.0, from: a, to: b }));
+        assert_eq!((v.ring_width, v.scale, v.offset), (2.0, 0.98, Point::new(1.0, 2.0)));
+        assert_eq!(rich.visual(|v| v).full_visual(), v, "Identität über `.visual(..)`");
+
+        // Vollton ersetzt den Verlauf (und umgekehrt), ohne Reste in der Box.
+        let solid = col().gradient(0.0, a, b).bg(b);
+        assert_eq!(solid.full_visual().bg, Some(Background::Solid(b)));
+        let plain = col().visual(|v| v.bg(a).opacity(0.5));
+        assert!(plain.rare.is_none(), "nur Häufiges geändert: keine Box");
+        assert_eq!(plain.full_visual(), Visual::default().bg(a).opacity(0.5));
+    }
+}
