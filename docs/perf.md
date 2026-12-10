@@ -202,6 +202,86 @@ großer Fotos zahlen den Mehrpreis im Cache trotzdem (Stufe 0 bleibt im Speicher
 Dekodiergröße je Anzeigegröße wäre der nächste Schritt. Nicht gemessen: GPU-Upload und
 Frame-Zeit mit großen Bildern.
 
+## Glyphen beim Zeichnen (Messung)
+
+Stand vorher: `draw_text` baute für jede Glyphe jedes Texts in jedem Frame einen `CacheKey`
+(cosmic-text: Lage per `mul_add`, zwei Subpixel-Bins) und schlug ihn im Atlas nach (FxHash über
+den Schlüssel, Hash-Tabelle). Profil der Stressszene, nur Paint (`sample`, `profiling`-Build):
+85 % der Paint-Samples lagen in `draw_text`, knapp zwei Drittel der Paint-Phase entfielen auf
+Schlüssel und Nachschlagen, 18 % auf das Schreiben der Instanz.
+
+Jetzt merkt sich jedes `TextLayout` je Glyphe den Atlas-Eintrag, die Subpixel-Bins, für die er
+gilt, und die Pixel-Lage beim letzten Zeichnen – dazu Skalierung, Ursprung und Atlas-Generation
+(`TextLayout::draw_glyphs` in velt-text, aufgerufen aus `paint::draw_text`):
+
+| Fall | Arbeit je Glyphe |
+|---|---|
+| gleicher Ursprung, oder nur ganzzahlig senkrecht verschoben (Scrollen) und keine Glyphe mit eigenem y-Versatz | Lage aus dem Cache + Instanz – kein `CacheKey`, kein Nachschlagen |
+| sonst (waagerecht verschoben, Diakritika mit y-Versatz, gebrochener Ursprung) | `CacheKey` wie bisher von cosmic-text; den Atlas fragt nur eine Glyphe, deren Bin sich geändert hat |
+| erstes Zeichnen, andere Skalierung, neue Atlas-Generation | wie bisher; das Ergebnis wird gespeichert |
+
+Warum das dieselben Pixel ergibt: Die Bins kommen immer aus cosmic-text selbst
+(`LayoutGlyph::physical`); der Cache spart nur, wo das Ergebnis nachweislich gleich ist. x: nur
+bei bitgleichem Ursprung (dieselbe Rechnung). y: cosmic-text rechnet
+`trunc((y − y_offset).mul_add(s, oy))` – ist `y − y_offset` für alle Glyphen 0 und `oy`
+ganzzahlig, ist das genau `oy`, Bin `Zero`. Eine naive Verschiebung („Lage + Δ, Bin bleibt“)
+wäre falsch: `mul_add(s, ox)` rundet je nach `ox` anders und trifft bei großen Koordinaten
+andere Bins – der Unit-Test hat genau diese Variante gefangen.
+
+Den Cache macht `GlyphAtlas::generation` (velt-render) ungültig: über alle Atlanten eindeutig,
+neu beim Leeren und sobald ein Eintrag keinen Platz fand (dessen `None` gilt nur bis zum Leeren).
+Speicher: 48 Byte je Glyphe eines gezeichneten Layouts; gleiche Texte teilen sich Layout und
+Cache. Stressszene, nur Paint: Footprint +0,4 MB (86,4 → 86,8 MB, Median aus 7 Läufen).
+
+`scripts/bench.sh --ab <vorher> <nachher> -n 7`, verschränkt, Release-Build, M1 Air bei
+Load 5,6–8,8 (für diese Maschine ruhig):
+
+| Szenario | Messwert | vorher | nachher | Δ |
+|---|---|---:|---:|---:|
+| Stressszene, nur Paint | Paint p50 | 0,245 ms | 0,048 ms | −80 % |
+| | Frame-CPU p50 / p95 | 0,319 / 0,430 ms | 0,128 / 0,197 ms | −60 % / −54 % |
+| | Instruktionen/Frame | 1,74 Mio. | 1,07 Mio. | −38 % |
+| Stressszene, Scrollen | Paint p50 | 0,228 ms | 0,047 ms | −79 % |
+| | Frame-CPU p50 / p95 | 0,335 / 0,712 ms | 0,162 / 0,526 ms | −52 % / −26 % |
+| | Instruktionen/Schritt¹ | 3,10 Mio. | 2,45 Mio. | −21 % |
+| Übersicht, nur Paint | Paint p50 | 0,086 ms | 0,033 ms | −62 % |
+| | Frame-CPU p50 / p95 | 0,155 / 0,278 ms | 0,095 / 0,141 ms | −39 % / −49 % |
+| | Instruktionen/Frame | 1,22 Mio. | 1,04 Mio. | −15 % |
+| Übersicht, Rebuild in jedem Frame | Paint p50 | 0,101 ms | 0,039 ms | −61 % |
+| | Frame-CPU p50 | 0,345 ms | 0,253 ms | −27 % |
+| Stressszene, Rebuild in jedem Frame | Paint p50 | 0,195 ms | 0,056 ms | −71 % |
+| | Frame-CPU p50 / Instruktionen | 4,71 ms / 38,0 Mio. | 4,76 ms / 37,4 Mio. | im Rauschen² |
+| Stressszene, Tippen | Paint p50 | 0,207 ms | 0,082 ms | −60 % |
+| | Frame-CPU p50 / p95 | 4,84 / 5,47 ms | 4,73 / 5,09 ms | −2 % / −7 % |
+| Erster Tastendruck nach 700 Paint-Frames (n = 15) | längster Frame (CPU) | 10,7 ms | 10,7 ms | ±0 |
+
+¹ Ganzer Prozess je Scroll-Schritt, also auch der Script-Schritt selbst (`scroll` sucht sein Ziel
+im ganzen Baum). Der absolute Gewinn (−0,65 Mio.) ist derselbe wie beim reinen Paint (−0,67 Mio.).
+² Build und Layout-Übernahme dominieren diesen Frame (siehe „Was noch offen ist“, Punkt 1 und 3).
+
+Gegenprobe unter starker Last (Load 32–41, n = 5): Paint −41 / −63 / −62 %, Frame-CPU p50
+−18 / −34 / −32 %, Instruktionen −21 / −36 / −18 % (Übersicht / Stressszene / Scrollen). Im
+Fenster (`VELT_BENCH=3`, je dreimal verschränkt, Load 18–30): Stressszene Paint p50
+244–249 → 67–71 µs, Frame-CPU p50 661–671 → 502–503 µs; Showcase-Übersicht Paint p50
+158–159 → 79–82 µs, Frame-CPU p50 578–589 → 502–510 µs. Takte je Frame streuen in beiden
+Richtungen (Scrollen +7 % bzw. −7 %) – sie hängen am Kerntyp. Erwartet waren Paint −30 % und
+Scroll-Frames −15…20 %; das Profil danach zeigt `draw_text` bei 46 % statt 85 % der
+Paint-Samples, fast nur noch das Schreiben der 160-Byte-Instanz (`CacheKey::new`: 3 statt
+97 Samples).
+
+Bildgleichheit (`scripts/bench-shots.sh`, Exit 0): 17 von 27 Bildern Bit für Bit gleich (jeder
+Kanal), die übrigen 10 sind die uhrabhängigen Seiten (Übersicht ×4, Komponenten ×3, Glas ×3) – dort
+liegen alle Abweichungen in Bereichen, die schon zwischen zwei Läufen desselben Binaries schwanken.
+
+Tests: `velt-text` `cached_glyph_placement_matches_cosmic_text_at_fractional_offsets` (Glyphe für
+Glyphe gegen den Weg ohne Cache: sechs Skalierungen von 1 bis 3, gebrochene, negative und sehr
+große Ursprünge, ein Layout mit y-Versatz je Glyphe; Scrollen fragt den Atlas nicht) und
+`glyph_cache_invalidates_with_the_atlas_generation` (neue Generation oder Skalierung löst alles
+neu auf, ein abgebrochenes Füllen gilt nicht); `velt-render`
+`generation_changes_exactly_when_entries_become_invalid`; `velt-ui/tests/glyph_cache.rs`: ein `Ui`
+mit Cache zeichnet bei Scrollen, Hover-Versatz und Skalier-Animation (Skalierung 1,5) jede Glyphe
+genau wie eines, dessen Atlas vor jedem Frame geleert wird, und löst nach dem Leeren alles neu auf.
+
 ## Was noch offen ist
 
 Nach erwartetem Gewinn und Aufwand sortiert; die Schätzungen beruhen auf den Profilen der
@@ -216,12 +296,10 @@ Stressszene (`sample` auf `cargo build --profile profiling`) und sind nicht geme
    eine Box, auf Dauer `Element` als Box um seinen Inhalt. Berührt jede Stelle, die Felder liest
    (auch Inspector/Devtools).
    Erwartet: Build −25…35 %, Rebuild-Frame der Stressszene −10…15 %.
-2. **Glyphen beim Zeichnen.** In Scroll- und Animations-Frames ist Paint die Hälfte bis zwei
-   Drittel der CPU-Zeit (Stress-Scrollen: 0,22 von 0,34 ms). Je Glyphe und Frame entstehen ein
-   `CacheKey` und ein Atlas-Lookup (zusammen rund 45 % der Paint-Phase in textlastigen Szenen).
-   Ein Cache der Atlas-Einträge je Text-Layout und Subpixel-Lage spart das meiste davon – er muss
-   aber exakt dieselben Subpixel-Bins treffen wie cosmic-text, sonst ändern sich Pixel
-   (`scripts/bench-shots.sh` prüft das). Erwartet: Paint −30 %, Scroll-Frames −15…20 %.
+2. ~~**Glyphen beim Zeichnen.**~~ Erledigt, siehe „Glyphen beim Zeichnen (Messung)“: Paint
+   −40…80 %, Scroll-Frames −32…52 % Frame-CPU. Was in Paint-Frames bleibt, ist vor allem das
+   Schreiben der Instanzen (160 Byte je Glyphe) – kleinere Glyphen-Instanzen wären der nächste
+   Hebel.
 3. **Text-Stile nur für Geändertes auflösen.** `resolve_text` läuft vor der Layout-Übernahme
    über den ganzen neuen Baum (15 % des Rebuild-Frames), weil `reuse_layout` die aufgelösten
    Stile vergleicht. Vergleicht die Übernahme stattdessen die eigenen Text-Eigenschaften plus
