@@ -340,9 +340,16 @@ pub fn file_url_path(url: &str) -> Option<PathBuf> {
     Some(PathBuf::from(String::from_utf8_lossy(&out).into_owned()))
 }
 
-/// Pfad → `file://`-URL (ohne Prozent-Kodierung; Windows: `file:///C:/…`).
+/// Pfad → `file://`-URL (ohne Prozent-Kodierung; Windows: `file:///C:/…`). Das Präfix `\\?\`,
+/// das `fs::canonicalize` unter Windows voranstellt, fällt weg – es gehört in keine URL.
 pub fn path_to_file_url(p: &Path) -> String {
-    let s = p.to_string_lossy().replace('\\', "/");
+    let s = p.to_string_lossy();
+    let s = if let Some(unc) = s.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}")
+    } else {
+        s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+    };
+    let s = s.replace('\\', "/");
     if s.starts_with('/') { format!("file://{s}") } else { format!("file:///{s}") }
 }
 
@@ -482,6 +489,14 @@ impl Host for Mirror {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_urls_without_the_windows_verbatim_prefix() {
+        assert_eq!(path_to_file_url(Path::new("/tmp/a b/m.json")), "file:///tmp/a b/m.json");
+        assert_eq!(path_to_file_url(Path::new(r"C:\Temp\m.json")), "file:///C:/Temp/m.json");
+        assert_eq!(path_to_file_url(Path::new(r"\\?\C:\Temp\m.json")), "file:///C:/Temp/m.json");
+        assert_eq!(path_to_file_url(Path::new(r"\\?\UNC\srv\share\m.json")), "file:////srv/share/m.json");
+    }
 
     #[test]
     fn curl_config_quoting() {
