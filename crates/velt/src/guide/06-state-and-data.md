@@ -540,7 +540,8 @@ and URLs with the default app; `os::haptic()` gives trackpad feedback on macOS.
 
 A panic in the view or in a handler is caught: the last good UI stays, and a small error
 banner appears for a few seconds. Report your own errors the same way and route everything to
-your logging:
+your logging. The hook also receives fatal startup errors (such as GPU initialization failures)
+before Velt exits, even when it could not open a window.
 
 ```rust
 use velt::prelude::*;

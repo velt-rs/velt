@@ -161,7 +161,7 @@ pub mod prelude {
         set_auto_download, update_configured, update_current_version, update_status,
     };
     pub use velt_text::{FontFamily, TextAlign};
-    pub use velt_ui::{A11yAction, A11yNode, A11yTree, Role, report_error, set_error_hook};
+    pub use velt_ui::{A11yAction, A11yNode, A11yTree, GpuInfo, Role, gpu_info, report_error, set_error_hook};
     // Bilder & Vektorgrafik.
     #[cfg(feature = "icons")]
     pub use velt_ui::lucide;

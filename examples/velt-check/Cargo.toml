@@ -1,0 +1,33 @@
+[package]
+name = "velt-check"
+description = "Velt Check – Prüfprogramm für Darstellung, Bedienung und Leistung (portable .exe für Windows)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+# Nur der Kern: keine Kit-Komponenten, kein AccessKit, keine nativen Dialoge – ein kleines, portables Programm.
+velt = { path = "../../crates/velt", default-features = false, features = ["fallback-font"] }
+pollster.workspace = true
+# wgpu, naga und winit melden Warnungen über `log`; Velt Check sammelt sie für den Bericht.
+log = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.52", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Kernel",
+    "Win32_System_Power",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+velt-build = { path = "../../crates/velt-build" }

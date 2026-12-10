@@ -4004,6 +4004,17 @@ name = "velt-build"
 version = "0.1.0"
 
 [[package]]
+name = "velt-check"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "pollster",
+ "velt",
+ "velt-build",
+ "windows-sys 0.52.0",
+]
+
+[[package]]
 name = "velt-cli"
 version = "0.1.0"
 dependencies = [

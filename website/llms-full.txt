@@ -2561,7 +2561,8 @@ and URLs with the default app; `os::haptic()` gives trackpad feedback on macOS.
 
 A panic in the view or in a handler is caught: the last good UI stays, and a small error
 banner appears for a few seconds. Report your own errors the same way and route everything to
-your logging:
+your logging. The hook also receives fatal startup errors (such as GPU initialization failures)
+before Velt exits, even when it could not open a window.
 
 ```rust
 use velt::prelude::*;
@@ -5391,6 +5392,7 @@ Feature-gated as well: `svg`, `icons` and `vector`, or all media features at onc
 | Other shortcuts stop working | an `on_key` handler returns `true` for keys it ignores | return `false` for unhandled keys |
 | Handler panicked, red banner appears | panic caught by Velt | read stderr or `set_error_hook`; keep `panic = "unwind"` in release |
 | Window stays blank on Linux | no Vulkan driver | install the GPU's Vulkan driver (`mesa-vulkan-drivers`) |
+| Rendering glitches or crashes on one Windows PC only | a driver problem in the chosen graphics API (Velt takes Vulkan before DirectX 12 when both exist) | `gpu_info()` tells which GPU and API draw; start with `WGPU_BACKEND=dx12` (or `vulkan`) to compare |
 | An image stays an empty gray box | it could not be decoded — the red banner says why (often GIF, WebP or SVG without its feature) | enable `gif`, `webp` or `svg`, or convert the file (AVIF, HEIC, BMP and TIFF are not supported) |
 | Text inside an SVG is missing | SVG `<text>` is not rendered | convert text to paths when exporting the SVG |
 | A large photo looks soft | images are decoded to at most 2044 px per side and half the image atlas (a 4:3 photo about 1665 × 1249 px), and a frame with many large images falls back to smaller mip levels | use SVG for large artwork; show fewer full-size images at once |
@@ -5466,7 +5468,9 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `current_window()` | the window whose view, handler or timer is running: `current_window().close()` |
 | `FrameStats` | timings of the last frame (build, layout, paint, fps) |
 | `report_error(msg)` | show an error banner and pass the message to the error hook |
-| `set_error_hook(f)` | receive every caught panic and reported error (logging) |
+| `set_error_hook(f)` | receive caught panics, reported errors and fatal startup errors |
+| `gpu_info()` | the GPU the app draws with (`GpuInfo`), `None` before the first window has one |
+| `GpuInfo` | adapter name, backend (`Vulkan`, `Dx12`, `Metal`, `Gl`), device type, driver, PCI ids, present mode(s), surface format |
 | `cloud` | module: `spawn_bg` (same as above), and with feature `cloud`: `http_get`, `http_get_bytes`, `http_post_json`, `image_url`, `pref_*`, `prefs_*` |
 | `os` | module: native dialogs, window control, `open_path`, dropped files, `haptic` and the desktop integration below |
 | `clipboard` | module: `set(text)`, `get()` → `Option<String>`; plain text, `None` without a display |

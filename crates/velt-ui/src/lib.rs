@@ -22,6 +22,7 @@ mod decode;
 pub mod devtools;
 mod element;
 pub mod form;
+mod gpu;
 pub mod i18n;
 mod icons;
 mod image;
@@ -63,6 +64,9 @@ pub use element::{
     scroll, scroll_x, spacer, stack, text, virtual_list,
 };
 pub use form::{Form, Rule, form_valid, parse_number, use_form, validate};
+#[doc(hidden)]
+pub use gpu::set_gpu_info;
+pub use gpu::{GpuInfo, gpu_info};
 pub use i18n::{format_number, locale, set_locale, tr, tr_n};
 pub use icons::{Icon, IconSpec, SvgIcon, icon};
 pub use image::{
@@ -91,6 +95,8 @@ pub use theme::{
 };
 #[doc(hidden)]
 pub use ui::next_timer;
+#[doc(hidden)]
+pub use ui::notify_error_hook;
 pub use ui::{
     Cx, FrameStats, Ui, add_root_layer, focus, report_error, request_frame, request_rebuild, set_error_hook,
     set_timeout, toggle_inspector, window_action, window_metrics,

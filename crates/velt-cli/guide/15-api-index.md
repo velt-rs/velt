@@ -28,7 +28,9 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `current_window()` | the window whose view, handler or timer is running: `current_window().close()` |
 | `FrameStats` | timings of the last frame (build, layout, paint, fps) |
 | `report_error(msg)` | show an error banner and pass the message to the error hook |
-| `set_error_hook(f)` | receive every caught panic and reported error (logging) |
+| `set_error_hook(f)` | receive caught panics, reported errors and fatal startup errors |
+| `gpu_info()` | the GPU the app draws with (`GpuInfo`), `None` before the first window has one |
+| `GpuInfo` | adapter name, backend (`Vulkan`, `Dx12`, `Metal`, `Gl`), device type, driver, PCI ids, present mode(s), surface format |
 | `cloud` | module: `spawn_bg` (same as above), and with feature `cloud`: `http_get`, `http_get_bytes`, `http_post_json`, `image_url`, `pref_*`, `prefs_*` |
 | `os` | module: native dialogs, window control, `open_path`, dropped files, `haptic` and the desktop integration below |
 | `clipboard` | module: `set(text)`, `get()` → `Option<String>`; plain text, `None` without a display |

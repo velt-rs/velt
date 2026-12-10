@@ -125,6 +125,7 @@ Feature-gated as well: `svg`, `icons` and `vector`, or all media features at onc
 | Other shortcuts stop working | an `on_key` handler returns `true` for keys it ignores | return `false` for unhandled keys |
 | Handler panicked, red banner appears | panic caught by Velt | read stderr or `set_error_hook`; keep `panic = "unwind"` in release |
 | Window stays blank on Linux | no Vulkan driver | install the GPU's Vulkan driver (`mesa-vulkan-drivers`) |
+| Rendering glitches or crashes on one Windows PC only | a driver problem in the chosen graphics API (Velt takes Vulkan before DirectX 12 when both exist) | `gpu_info()` tells which GPU and API draw; start with `WGPU_BACKEND=dx12` (or `vulkan`) to compare |
 | An image stays an empty gray box | it could not be decoded — the red banner says why (often GIF, WebP or SVG without its feature) | enable `gif`, `webp` or `svg`, or convert the file (AVIF, HEIC, BMP and TIFF are not supported) |
 | Text inside an SVG is missing | SVG `<text>` is not rendered | convert text to paths when exporting the SVG |
 | A large photo looks soft | images are decoded to at most 2044 px per side and half the image atlas (a 4:3 photo about 1665 × 1249 px), and a frame with many large images falls back to smaller mip levels | use SVG for large artwork; show fewer full-size images at once |
