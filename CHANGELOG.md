@@ -7,20 +7,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `velt-text`, `velt-ui`,
 `velt-kit`, `velt-shell`, `velt-update`, `velt-build`) share one version number.
 
-## [Unreleased]
-
-### Added
-
-- `WindowMetrics::maximized` (`cx.window().maximized`): the window is maximized (zoomed on macOS);
-  changes rebuild the view, e.g. for the restore icon of a custom title bar.
-
-### Fixed
-
-- Scroll bars can be grabbed: the thumb follows the pointer, a click beside it pages, the bar widens
-  under the pointer and keeps the arrow cursor. On Windows and Linux it also shows while the pointer
-  moves over a scroll area. Before, it was only a thin indicator while scrolling (reported from
-  Windows, where dragging the bar is expected).
-
 ## [0.2.0] - 2026-12-10
 
 First public release.
@@ -113,6 +99,9 @@ First public release.
   against the fresh archives on all three systems and publishes everything from a `v*` tag
   (`.github/workflows/release.yml`, `scripts/release.sh`, `scripts/release-rehearsal.sh`).
 
+- `WindowMetrics::maximized` (`cx.window().maximized`): the window is maximized (zoomed on macOS);
+  changes rebuild the view, e.g. for the restore icon of a custom title bar.
+
 ### Changed
 
 - New projects no longer depend on the checkout `velt` was built from. A local checkout is used only
@@ -175,6 +164,11 @@ First public release.
   `renameat2(RENAME_EXCHANGE)` on Linux). Elsewhere (exFAT, some network drives) it renames in three
   journaled steps, undoes them on an error and repairs an interrupted swap at the next start, so the
   installed app is never left missing and the rollback copy is never stranded.
+
+- Scroll bars can be grabbed: the thumb follows the pointer, a click beside it pages, the bar widens
+  under the pointer and keeps the arrow cursor. On Windows and Linux it also shows while the pointer
+  moves over a scroll area. Before, it was only a thin indicator while scrolling (reported from
+  Windows, where dragging the bar is expected).
 
 ### Security
 
