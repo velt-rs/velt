@@ -206,8 +206,8 @@ impl Offscreen {
         self.windows.iter().any(|w| w.ui.needs_frame())
     }
 
-    fn next_wakeup(&self) -> Option<Instant> {
-        self.windows.iter().filter_map(|w| w.ui.next_wakeup()).min()
+    fn next_paint_wakeup(&self) -> Option<Instant> {
+        self.windows.iter().filter_map(|w| w.ui.paint_wakeup()).min()
     }
 
     /// `open_window`, `WindowHandle::{close, focus, set_title}` ausführen.
@@ -626,6 +626,38 @@ fn check_serve_allowed() {
 /// Ohne Auftrag laufen Animationen gemächlich weiter (niemand schaut zu).
 const IDLE_FRAME: Duration = Duration::from_millis(100);
 
+/// Was der Headless-Server als Nächstes tut.
+#[derive(Debug, PartialEq, Eq)]
+enum ServeStep {
+    /// Ein Auftrag oder Timer ist fällig: gleich wieder bedienen.
+    Pump,
+    /// Ein Leerlauf-Frame ist fällig.
+    Draw,
+    /// Schlafen bis dahin – oder bis ein Auftrag oder Weckruf kommt.
+    Wait(Instant),
+}
+
+/// Nächster Schritt: `command` ist die Frist des laufenden Devtools-Auftrags, `timer` der früheste
+/// Timer, `idle_frame` sagt, wann ohne Auftrag gezeichnet wird.
+fn serve_step(
+    now: Instant,
+    command: Option<Instant>,
+    timer: Option<Instant>,
+    idle_frame: impl FnOnce() -> Option<Instant>,
+) -> ServeStep {
+    if [command, timer].into_iter().flatten().any(|at| at <= now) {
+        return ServeStep::Pump;
+    }
+    // Ein laufender Auftrag (z. B. settle) bestimmt seinen eigenen Zeichentakt. Eine schon
+    // abgelaufene Leerlauf-Frist darf die Schleife solange nicht im Kreis laufen lassen.
+    let frame = command.is_none().then(idle_frame).flatten();
+    if frame.is_some_and(|at| at <= now) {
+        return ServeStep::Draw;
+    }
+    let parent_check = now + Duration::from_millis(250);
+    ServeStep::Wait([command, timer, frame].into_iter().flatten().fold(parent_check, Instant::min))
+}
+
 /// Offscreen weiterlaufen und Devtools-Aufträge bedienen – bis `quit` oder der Elternprozess endet.
 fn serve(host: &mut Offscreen) {
     // Feste Zeitschritte: nach einer Aktion spult `settle` Animationen in wenigen ms ab.
@@ -641,6 +673,10 @@ fn serve(host: &mut Offscreen) {
     let parent = parent_pid();
     let mut last_frame = Instant::now();
     loop {
+        // Timer, Weckrufe und Hintergrund-Ergebnisse gelten der App – auch während ein Auftrag
+        // den Zeichentakt bestimmt (wie im Fenster: einmal für alle Fenster).
+        host.windows[0].ui.run_pending();
+        host.handle_requests();
         let next = live.pump(host);
         if host.quit {
             break;
@@ -649,18 +685,16 @@ fn serve(host: &mut Offscreen) {
             velt_ui::devtools::log::info("Elternprozess beendet – headless App endet ebenfalls");
             break;
         }
-        let now = Instant::now();
-        if next.is_some_and(|t| t <= now) {
-            continue;
+        match serve_step(Instant::now(), next, velt_ui::next_timer(), || {
+            if host.needs_frame() { Some(last_frame + IDLE_FRAME) } else { host.next_paint_wakeup() }
+        }) {
+            ServeStep::Pump => {}
+            ServeStep::Draw => {
+                host.frame();
+                last_frame = Instant::now();
+            }
+            ServeStep::Wait(until) => live.wait(until),
         }
-        let due = if host.needs_frame() { Some(last_frame + IDLE_FRAME) } else { host.next_wakeup() };
-        if next.is_none() && due.is_some_and(|t| t <= now) {
-            host.frame();
-            last_frame = Instant::now();
-            continue;
-        }
-        let until = [next, due, Some(now + Duration::from_millis(250))].into_iter().flatten().min().unwrap_or(now);
-        live.wait(until);
     }
     drop(live);
 }
@@ -681,6 +715,17 @@ mod tests {
 
     fn args(v: &[&str]) -> Vec<String> {
         std::iter::once("app").chain(v.iter().copied()).map(String::from).collect()
+    }
+
+    #[test]
+    fn pending_command_takes_precedence_over_idle_paint_but_keeps_timers() {
+        let now = Instant::now();
+        let command = now + Duration::from_millis(50);
+        let timer = now + Duration::from_millis(10);
+        assert_eq!(serve_step(now, Some(command), None, || Some(now)), ServeStep::Wait(command));
+        assert_eq!(serve_step(now, Some(command), Some(timer), || Some(now)), ServeStep::Wait(timer));
+        assert_eq!(serve_step(timer, Some(command), Some(timer), || Some(now)), ServeStep::Pump);
+        assert_eq!(serve_step(now, None, None, || Some(now)), ServeStep::Draw);
     }
 
     #[test]
