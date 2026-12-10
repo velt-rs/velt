@@ -405,7 +405,7 @@ impl Runner {
             .with_inner_size(LogicalSize::new(size.0, size.1))
             .with_min_inner_size(LogicalSize::new(min.0, min.1))
             .with_resizable(p.resizable)
-            .with_theme(Some(if dark { winit::window::Theme::Dark } else { winit::window::Theme::Light }))
+            .with_theme(crate::window_theme(dark))
             .with_visible(false);
         if !p.resizable {
             attrs = attrs

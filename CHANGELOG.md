@@ -34,6 +34,13 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 - Testing: `os::monitors()` returns a virtual 1920 × 1080 pt screen headless and in `velt::testing`;
   `TestApp::monitors(..)` / `TestApp::with_monitors(..)` set others, `TestApp::is_always_on_top()`
   asks the window in front, and `velt devtools list` shows `always_on_top`.
+- `App::name(..)`: the app's display name, separate from the window title. It is the sender of
+  notifications (on Windows registered for the app id), the default tray tooltip, the name in the
+  autostart and URL-scheme entries and, on macOS, the app menu. Without it Velt uses `App::title`
+  as before. `os::app_name()` returns it.
+- Tray icons from an `.ico` with several sizes, from SVG (feature `svg`) and from several images
+  via `os::Tray::icons([..])`; `os::set_tray_icon` accepts the same formats.
+- `velt::ui::decode_image_fit(bytes, edge)` rasterizes an SVG at an exact size; `velt::ui::is_svg`.
 
 ### Changed
 
@@ -45,6 +52,18 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
   fails scripts and CI (exit code 1).
 - Windows installer: when the MSVC Build Tools are missing it offers to install them with `winget`
   (`-InstallBuildTools` / `VELT_INSTALL_BUILD_TOOLS=1` for unattended installs).
+- Windows tray: the icon is rendered at exactly the size the notification area uses at the
+  current scale (`SM_CXSMICON`: 16, 20, 24 or 32 px), from the best source size with a bicubic
+  filter, and rendered again when the scale or the monitor setup changes. Before, Windows scaled
+  the PNG itself, which looked blurry.
+- Windows tray: without an icon, the tray shows the icon embedded in the `.exe` instead of a grey
+  dot.
+- Windows tray: `Tray::template(true)` now works on Windows too: the glyph is white on a dark
+  taskbar and near-black on a light one, and follows a change of the taskbar color.
+- Windows tray: the context menu follows the app's light or dark mode (`ThemeMode`, and with
+  `ThemeMode::System` the Windows setting), also when it changes while the app runs.
+- Windows: with `ThemeMode::System`, apps start in the mode Windows is set to (before: always
+  dark) and follow a change while running.
 
 ### Fixed
 
@@ -66,6 +85,9 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 - The 16 MB RGBA color atlas (emoji, images, colored SVGs, gradients) is now created on first use instead
   of at startup. Apps without color glyphs save that memory: the `velt new` template went from 52 to
   36 MB private working set on the same machine.
+- `os::set_tray` before `App::run` was overwritten by the tray from `App::tray`, so the icon
+  started with the placeholder menu until the app set the tray again. Now the `os::set_tray` call
+  wins, whichever came first, and broken icon bytes are reported right away.
 
 ## [0.2.0] - 2026-12-10
 

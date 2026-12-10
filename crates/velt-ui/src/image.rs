@@ -75,6 +75,22 @@ pub fn decode_image(bytes: &[u8]) -> Result<DecodedImage, String> {
     Ok(DecodedImage { width: f.width, height: f.height, rgba: px.into() })
 }
 
+/// Ist das ein SVG (am Inhalt erkannt)? Dann rastert [`decode_image_fit`] es vektorscharf.
+pub fn is_svg(bytes: &[u8]) -> bool {
+    decode::sniff(bytes) == Format::Svg
+}
+
+/// Wie [`decode_image`], aber ein SVG wird gleich so gerastert, dass seine längere Kante genau
+/// `edge` Pixel hat (scharf in jeder Größe, z. B. für Tray-Symbole je DPI). Rasterbilder kommen
+/// in ihrer eigenen Größe zurück. Ohne Feature `svg` ist ein SVG ein Fehler.
+pub fn decode_image_fit(bytes: &[u8], edge: u32) -> Result<DecodedImage, String> {
+    if is_svg(bytes) {
+        let (width, height, px) = decode::rasterize_svg(bytes, edge)?;
+        return Ok(DecodedImage { width, height, rgba: px.into() });
+    }
+    decode_image(bytes)
+}
+
 const TAG_FILE: u64 = 0x494d_4646;
 const TAG_BYTES: u64 = 0x494d_4221;
 const TAG_DATA: u64 = 0x494d_4444;
@@ -673,6 +689,16 @@ mod tests {
         assert_ne!(ka, key(&image_rgba(1, 4, vec![255u8; 16])), "andere Form");
         let short = image_rgba(4, 4, vec![0u8; 3]);
         assert!(matches!(&short.kind, Kind::Image(s) if matches!(s.src, Src::Broken)));
+    }
+
+    #[cfg(feature = "svg")]
+    #[test]
+    fn decode_image_fit_rasterizes_svg_at_the_exact_edge() {
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="12"><rect width="24" height="12" fill="red"/></svg>"#;
+        assert!(is_svg(svg));
+        let d = decode_image_fit(svg, 20).unwrap();
+        assert_eq!((d.width, d.height), (20, 10));
+        assert_eq!(&d.rgba[..4], &[255, 0, 0, 255]);
     }
 
     #[test]

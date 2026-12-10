@@ -4,8 +4,8 @@
 //!   mit Bundle-ID; beim ersten Mal fragt macOS den Nutzer um Erlaubnis. Ohne Bundle
 //!   (`cargo run`, `velt dev`) zeigt Velt die Mitteilung über `osascript` an und sagt das einmal
 //!   im Log – Klicks und Aktionen kommen dann nicht zurück.
-//! - Windows: Toast (WinRT `ToastNotificationManager`). Absender ist die App-ID; Name dazu steht
-//!   unter `HKCU\Software\Classes\AppUserModelId\<app-id>`.
+//! - Windows: Toast (WinRT `ToastNotificationManager`). Absender ist die App-ID; ihr Anzeigename
+//!   (`App::name`, sonst `App::title`) steht unter `HKCU\Software\Classes\AppUserModelId\<app-id>`.
 //! - Linux: `org.freedesktop.Notifications` über D-Bus (GNOME, KDE, XFCE, mako, dunst …).
 //!
 //! Klick und Aktionsknopf kommen zurück, solange die App läuft; das Fenster kommt dann nach vorn.
@@ -411,7 +411,7 @@ mod imp {
 #[cfg(windows)]
 mod imp {
     use super::{Spec, parse_toast_args, toast_xml};
-    use crate::desktop::{Event, app_id, app_title, post, reg};
+    use crate::desktop::{Event, app_id, app_name, post, reg};
     use std::sync::{Mutex, Once};
     use windows::Data::Xml::Dom::XmlDocument;
     use windows::Foundation::TypedEventHandler;
@@ -423,12 +423,13 @@ mod imp {
 
     pub(super) fn init() {}
 
-    /// Ohne Eintrag zeigt Windows die rohe App-ID als Absender.
+    /// Ohne Eintrag zeigt Windows die rohe App-ID als Absender. Eingetragen wird der Anzeigename
+    /// (`App::name`), nicht der Fenstertitel.
     fn register_sender(aumid: &str) {
         static ONCE: Once = Once::new();
         ONCE.call_once(|| {
             let key = format!("Software\\Classes\\AppUserModelId\\{aumid}");
-            if let Err(e) = reg::set_string(&key, Some("DisplayName"), &app_title()) {
+            if let Err(e) = reg::set_string(&key, Some("DisplayName"), &app_name()) {
                 eprintln!("velt: Absendername für Mitteilungen nicht eingetragen: {e}");
             }
         });
@@ -470,7 +471,7 @@ mod imp {
 #[cfg(all(unix, not(target_os = "macos")))]
 mod imp {
     use super::{Activation, Spec};
-    use crate::desktop::{Event, app_id, app_title, post};
+    use crate::desktop::{Event, app_id, app_name, post};
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock, mpsc};
     use zbus::blocking::{Connection, Proxy};
@@ -544,7 +545,7 @@ mod imp {
         let mut hints: HashMap<&str, Value<'_>> = HashMap::new();
         hints.insert("desktop-entry", Value::from(app_id()));
         hints.insert("urgency", Value::U8(1));
-        let title = app_title();
+        let title = app_name();
         let server_id: u32 = proxy
             .call("Notify", &(title.as_str(), 0u32, "", spec.title.as_str(), spec.body.as_str(), actions, hints, -1i32))
             .map_err(|e| format!("Mitteilung: {e}"))?;

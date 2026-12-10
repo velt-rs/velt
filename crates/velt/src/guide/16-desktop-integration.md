@@ -39,6 +39,7 @@ use velt::prelude::*;
 App::new(|_cx| text("Notes"))
     .title("Notes")
     .app_id("com.example.notes")
+    .name("Notes")
     .remember_window_state()
     .hide_on_close(true)
     .start_hidden(os::autostarted())
@@ -68,6 +69,14 @@ The id applies as soon as `App::app_id` runs, not only from `run()` on. Set it r
 `App::new` and call `os::set_autostart`, `os::register_url_scheme` and friends after that — the
 examples below keep the `App` in a variable for this. Calls made before it use the fallback id;
 if that differs from the id set later, Velt says so once in the log.
+
+## App name
+
+`App::name("Notes")` is the name people see: the sender of notifications (on Windows it is
+registered for the app id), the default tray tooltip, the autostart and URL-scheme entries and,
+on macOS, the app menu ("Quit Notes"). It is separate from the window title, so the main window
+can be called "Notes — Settings" while notifications still come from "Notes". Without it Velt uses
+`App::title`. Like the app id it applies at once; `os::app_name()` returns the name in use.
 
 ## Window: hide, show, quit
 
@@ -232,17 +241,31 @@ app.hide_on_close(true)
 # }
 ```
 
-- `icon` takes PNG (or JPEG) bytes; 32 × 32 to 64 × 64 pixels look sharp everywhere. Without an
-  icon Velt shows a neutral dot.
-- `template(true)`: on macOS only the alpha channel counts and the menu bar tints the icon for
-  light and dark mode. Other systems ignore it.
+- `icon` takes PNG or JPEG bytes (64 × 64 pixels look sharp everywhere), an `.ico` with several
+  sizes, or an SVG (feature `svg`, sharp at every size). `icons([..])` takes the same icon in
+  several sizes, for example hand-tuned 16, 20, 24 and 32 pixel versions.
+- On Windows Velt renders the icon at exactly the size the notification area shows at the current
+  scale (16 px at 100 %, 20 at 125 %, 24 at 150 %, 32 at 200 %): it picks the smallest source that
+  is large enough, scales it down with a bicubic filter, rasterizes an SVG directly at that size,
+  and renders it again when the scale changes. Without an icon Velt uses the icon of the `.exe`
+  (the one `velt_build::windows_resources()` embeds), otherwise a neutral dot.
+- `template(true)`: only the alpha channel counts. On macOS the menu bar tints the icon for light
+  and dark mode; on Windows Velt paints it white on a dark taskbar and near-black on a light one
+  and follows a change. Linux ignores it.
 - `title("3")` shows text next to the icon on macOS (Linux: the item's name; Windows has none).
 - Clicks: on macOS a click opens the menu. With `.on_click(f)` a left click calls `f` and the
   right click opens the menu — the Windows and Linux behavior, where a left click without
   `on_click` brings the window to the front.
-- Change it at runtime, from any thread: `os::set_tray_icon(png)`, `os::set_tray_tooltip(text)`,
+- `tooltip` defaults to the app name (`App::name`).
+- The menu is the native menu. On Windows it follows the app's light or dark mode (`ThemeMode`,
+  and with `ThemeMode::System` the Windows setting), also when that changes while the app runs; in
+  high-contrast mode Windows decides.
+- Change it at runtime, from any thread: `os::set_tray_icon(image)`, `os::set_tray_tooltip(text)`,
   `os::set_tray_title(text)`, `os::remove_tray()`. To change the menu, call `os::set_tray(tray)`
   with a new `os::Tray` (UI thread). Check items flip their mark by themselves.
+- `os::set_tray(tray)` also works before `App::run`, for example from code that builds the real
+  menu while setting up the app. It replaces the tray from `App::tray`, whichever came first, and
+  the icon appears with that menu from the start.
 
 On Linux the icon is a StatusNotifierItem over D-Bus: KDE Plasma, XFCE, Cinnamon, Budgie and
 LXQt show it; GNOME needs the AppIndicator extension (Ubuntu ships it). Without a tray host the
@@ -277,8 +300,9 @@ handler — as long as the app is running.
   a bundle id (`velt bundle`, `velt install`); the first notification asks the user for
   permission, and a refusal is logged. Started without a bundle (`cargo run`, `velt dev`), Velt
   shows the text through `osascript` and logs once that clicks and buttons are unavailable.
-- Windows shows a toast. The sender is the app id; Velt writes the display name to
-  `HKCU\Software\Classes\AppUserModelId\<app-id>` (no admin rights needed).
+- Windows shows a toast. The sender is the app id; Velt writes its display name — `App::name`,
+  or `App::title` without it — to `HKCU\Software\Classes\AppUserModelId\<app-id>` (no admin
+  rights needed).
 - Linux talks to `org.freedesktop.Notifications` (GNOME, KDE, XFCE, mako, dunst …).
 
 ## Single instance
