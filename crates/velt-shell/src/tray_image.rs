@@ -3,8 +3,12 @@
 //!
 //! Windows zeigt Tray-Symbole in `SM_CXSMICON` (16 px bei 100 %, 20 bei 125 %, 24 bei 150 %,
 //! 32 bei 200 %) und skaliert alles andere selbst – grob, deshalb unscharf. Hier wird vorher
-//! gefiltert verkleinert (Catmull-Rom auf vormultipliziertem Alpha, Träger mit dem Faktor
-//! verbreitert), ein SVG direkt in der Zielgröße gerastert. Reines Rust, ohne UI-Zustand.
+//! flächengenau verkleinert (jedes Quellpixel zählt mit seinem Anteil, auf vormultipliziertem
+//! Alpha), ein SVG direkt in der Zielgröße gerastert. Reines Rust, ohne UI-Zustand.
+//!
+//! Warum kein Bikubisch/Lanczos beim Verkleinern: bei 4:1 (64 → 16 px) verwischen deren breite
+//! Träger feine Linien stärker, und ihre negativen Keulen legen einen dunklen Ring um runde
+//! Kanten. Die Flächenmittelung bleibt am schärfsten, ohne zu flimmern.
 
 use std::sync::Arc;
 
@@ -129,7 +133,7 @@ pub(crate) fn fit_square(img: &Img, size: u32) -> Img {
     Img { rgba: out, w: size, h: size }
 }
 
-/// Catmull-Rom (bikubisch, a = −0,5): scharf, kaum Überschwingen – wie Pillows `BICUBIC`.
+/// Catmull-Rom (bikubisch, a = −0,5) – nur zum Vergrößern zu kleiner Quellen.
 fn cubic(x: f32) -> f32 {
     let x = x.abs();
     if x < 1.0 {
@@ -141,18 +145,24 @@ fn cubic(x: f32) -> f32 {
     }
 }
 
-/// Gewichte je Zielpixel: (erstes Quellpixel, Gewichte). Beim Verkleinern wird der Filter um den
-/// Faktor breiter – jedes Quellpixel zählt mit (kein Aliasing wie beim Punktabtasten).
+/// Gewichte je Zielpixel: (erstes Quellpixel, Gewichte). Verkleinern: Flächenanteil jedes
+/// Quellpixels am Zielpixel (wie Pillows `BOX`); vergrößern: Catmull-Rom.
 fn weights(src: u32, dst: u32) -> Vec<(usize, Vec<f32>)> {
     let scale = src as f32 / dst as f32;
-    let support = scale.max(1.0);
-    let radius = 2.0 * support;
     (0..dst)
         .map(|i| {
-            let center = (i as f32 + 0.5) * scale;
-            let first = ((center - radius).floor().max(0.0)) as usize;
-            let last = ((center + radius).ceil() as usize).min(src as usize);
-            let mut w: Vec<f32> = (first..last).map(|j| cubic((j as f32 + 0.5 - center) / support)).collect();
+            let (first, mut w) = if scale > 1.0 {
+                let (lo, hi) = (i as f32 * scale, (i + 1) as f32 * scale);
+                let first = lo.floor() as usize;
+                let last = (hi.ceil() as usize).min(src as usize);
+                let w: Vec<f32> = (first..last).map(|j| (hi.min(j as f32 + 1.0) - lo.max(j as f32)).max(0.0)).collect();
+                (first, w)
+            } else {
+                let center = (i as f32 + 0.5) * scale;
+                let first = ((center - 2.0).floor().max(0.0)) as usize;
+                let last = ((center + 2.0).ceil() as usize).min(src as usize);
+                (first, (first..last).map(|j| cubic(j as f32 + 0.5 - center)).collect())
+            };
             let sum: f32 = w.iter().sum();
             if sum.abs() > f32::EPSILON {
                 w.iter_mut().for_each(|v| *v /= sum);
@@ -419,6 +429,30 @@ mod tests {
                 assert_eq!(&p[..3], &[255, 255, 255], "Farbe bleibt weiß: {p:?}");
             }
         }
+    }
+
+    /// 4:1 auf ganzen Pixeln: genau der Mittelwert jedes 4×4-Blocks (scharf, kein Ring).
+    #[test]
+    fn integer_downscale_is_the_block_average() {
+        let mut img = solid(8, 8, [0, 0, 0, 255]);
+        for y in 0..8 {
+            for x in 0..4 {
+                img.rgba[(y * 8 + x) * 4..(y * 8 + x) * 4 + 3].copy_from_slice(&[255, 255, 255]);
+            }
+        }
+        let out = resample(&img, 2, 2);
+        assert_eq!(&out.rgba[..4], &[255, 255, 255, 255], "linker Block weiß");
+        assert_eq!(&out.rgba[4..8], &[0, 0, 0, 255], "rechter Block schwarz, kein Übersprechen");
+        let w = weights(64, 20);
+        assert!(w.iter().all(|(_, ws)| (ws.iter().sum::<f32>() - 1.0).abs() < 1e-5));
+        assert!(w.iter().all(|(_, ws)| ws.iter().all(|&v| v >= 0.0)), "keine negativen Keulen");
+    }
+
+    #[test]
+    fn small_sources_are_scaled_up() {
+        let out = fit_square(&solid(8, 8, [1, 2, 3, 255]), 24);
+        assert_eq!((out.w, out.h), (24, 24));
+        assert!(out.rgba.as_chunks::<4>().0.iter().all(|p| *p == [1, 2, 3, 255]));
     }
 
     #[test]
