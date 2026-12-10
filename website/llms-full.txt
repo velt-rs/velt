@@ -5485,8 +5485,9 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `ControlsSide` | which side the window controls are on |
 | `toggle_inspector()` | show/hide the inspector overlay of the current window (also ⌘⇧I / Ctrl+Shift+I / F12) |
 | `open_window(window, view)` | open another window with its own view; returns its `WindowHandle` ([Multiple windows](https://docs.rs/velt/latest/velt/guide/multiple_windows/index.html)) |
-| `Window` | settings for `open_window`: `new(title)`, `size(w, h)`, `min_size(w, h)`, `resizable(bool)`, `id("settings")` (at most one, remembered state) |
-| `WindowHandle` | `Copy` handle of a window: `close()`, `focus()`, `set_title(..)`, `is_open()`, `is_main()`; `WindowHandle::MAIN` |
+| `Window` | settings for `open_window`: `new(title)`, `size(w, h)`, `min_size(w, h)`, `resizable(bool)`, `id("settings")` (at most one, remembered state); placement `monitor(i)`, `centered()`, `position(x, y)`; `always_on_top`, `decorations`, `skip_taskbar`, `fullscreen`, `icon(png)`, `on_open(f)` – all applied before the window is first shown |
+| `WindowHandle` | `Copy` handle of a window: `close()`, `focus()` (also in front of other apps), `set_title(..)`, `set_always_on_top(bool)`, `is_always_on_top()`, `raw_window_handle()`, `raw_display_handle()`, `is_open()`, `is_main()`; `WindowHandle::MAIN` |
+| `raw_window_handle` | the raw-window-handle 0.6 crate (`RawWindowHandle`, `RawDisplayHandle`) for native calls |
 | `current_window()` | the window whose view, handler or timer is running: `current_window().close()` |
 | `FrameStats` | timings of the last frame (build, layout, paint, fps) |
 | `report_error(msg)` | show an error banner and pass the message to the error hook |
@@ -5897,12 +5898,18 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `App::hide_on_close(bool)` | | the close button only hides the main window; the app keeps running |
 | `App::start_hidden(bool)` | | open no window at start (tray apps, launch at login) |
 | `App::remember_window_state()` | `window-state` | restore size, position and maximized state on the next start; also for windows with `Window::id` |
+| `App::monitor(i)`, `App::centered()`, `App::position(x, y)` | | place the main window before it is shown (screen index from `os::monitors()`) |
+| `App::always_on_top(bool)`, `App::decorations(bool)`, `App::skip_taskbar(bool)`, `App::fullscreen(bool)` | | main window above other apps, without frame, without taskbar entry (Windows), borderless fullscreen |
+| `App::icon(png)` | | app icon: title bar, taskbar, Alt+Tab, X11 window list, macOS Dock; Windows defaults to the `.exe` icon |
+| `App::on_open(f)` | | runs once the main window is open (drawn, visible); raw handle available |
 | `App::tray(os::Tray)` | `tray` | tray / menu bar icon with menu |
 | `App::single_instance(f)` | `single-instance` | a second launch hands its arguments to `f` and exits |
 | `App::on_open_url(f)` | `deep-link` | `myapp://…` links, at launch and while running |
 | `App::global_shortcut(accel, f)` | `global-shortcut` | system-wide shortcut such as `"CmdOrCtrl+Shift+K"` |
 | `os::show_window()`, `os::hide_window()`, `os::quit()` | | bring the main window back, hide it, quit cleanly; any thread |
 | `os::app_id()` | | the app id in use |
+| `os::monitors()`, `os::Monitor` | | screens, primary first: `bounds`, `work_area` (pt), `scale`, `primary` |
+| `os::idle_time()` | | time since the last user input, system-wide; `None` on Linux |
 | `os::pick_file`, `os::pick_files`, `os::pick_folder`, `os::save_file` | `dialogs` | file and folder dialogs in one call |
 | `os::FileDialog` | `dialogs` | `title`, `filter`, `directory`, `file_name`, then `pick_file`, `pick_files`, `pick_folder` or `save_file` |
 | `os::message`, `os::confirm`, `os::ask` | `dialogs` | OK, OK / Cancel and Yes / No message boxes |
@@ -5943,7 +5950,7 @@ with the feature `testing` under `[dev-dependencies]`.
 | `TestApp` actions | `click`, `double_click`, `right_click`, `hover`, `focus`, `type_text`, `type_into`, `fill`, `press("CmdOrCtrl+S")`, `scroll`, `scroll_by`, `drag`, `resize`, `set_dark`, `set_locale`, `run_script` |
 | `TestApp` waiting | `settle`, `wait_frames`, `wait_ms` (virtual time), `wait_for`, `wait_gone`, `wait_until`, `try_wait_until` |
 | `TestApp` queries | `find`, `try_find`, `exists`, `find_all`, `text`, `focused`, `tree`, `tree_text`, `state`, `inspect`, `errors`, `screenshot`, `viewport`, `closed` |
-| `TestApp` windows | `window(target)`, `main_window()` pick the window for actions and queries; `windows()`, `has_window(target)` |
+| `TestApp` windows | `window(target)`, `main_window()` pick the window for actions and queries; `windows()`, `has_window(target)`, `is_always_on_top()`; `monitors(list)` / `TestApp::with_monitors(list)` set what `os::monitors()` returns |
 | `TestApp` assertions | `assert_text`, `assert_text_contains`, `assert_visible`, `assert_gone`, `assert_focused`, `assert_no_errors` |
 | `assert_snapshot!(app, "name", ..)` | PNG golden in `tests/snapshots/` with a perceptual diff and tolerance |
 | `assert_tree_snapshot!(app, "name")` | the semantic tree as a text golden, the same on every system |
@@ -6077,6 +6084,37 @@ Other windows remember their state too when they have a stable id
 `window-state-<id>.json` next to the main window's, written also when the window closes. A
 window with a fixed size (`resizable(false)`) keeps the size from the code and only remembers
 its position.
+
+## App icon, screens and idle time
+
+```rust
+use velt::prelude::*;
+
+App::new(|_cx| {
+    let idle = os::idle_time().unwrap_or_default();
+    text(format!("{} screen(s), idle for {} s", os::monitors().len(), idle.as_secs()))
+})
+.icon(icon_png) // title bar, taskbar, Dock
+.monitor(1)     // the second screen, if there is one; otherwise the last
+.centered()
+.run();
+```
+
+- `App::icon(png)` sets the app's icon from PNG or JPEG bytes (256 × 256 px works everywhere):
+  title bar, taskbar and Alt+Tab on Windows, the window list on X11, the Dock icon on macOS. A
+  bundled macOS app already has its icon; there it mostly matters during `cargo run`. Windows
+  without `App::icon` use the icon `velt bundle` / `velt-build` embeds in the `.exe` (resource
+  1), so a bundled app never shows the blank default icon in its title bar.
+- `os::monitors()` lists the screens with their bounds, work area (without taskbar, Dock and menu
+  bar) and scale, primary first. `App::monitor(i)`, `centered()` and `position(x, y)` place the
+  main window before it is first shown; [Multiple windows](https://docs.rs/velt/latest/velt/guide/multiple_windows/index.html)
+  describes them and the same options on `Window`.
+- `os::idle_time()` tells how long the user has not touched mouse, keyboard or touch screen —
+  system-wide, not only in this app. Break reminders and "away" status use it. It is
+  `GetLastInputInfo` on Windows and `CGEventSourceSecondsSinceLastEventType` on macOS; Linux
+  returns `None`. Poll it from a timer (`set_timeout`) every few seconds; it costs a system call.
+- `App::always_on_top(true)` keeps the main window above other apps' windows;
+  `WindowHandle::MAIN.set_always_on_top(..)` switches it at runtime.
 
 ## Dialogs
 
@@ -6395,6 +6433,10 @@ this launch came from it.
 | Deep links | needs an app bundle with `CFBundleURLTypes` (`velt bundle --url-scheme`) | yes | yes; Flatpak/Snap via manifest |
 | Global shortcuts | yes | yes | X11 only |
 | Launch at login | yes | yes | yes; not in Flatpak/Snap |
+| App icon (`App::icon`) | Dock icon | title bar, taskbar, Alt+Tab; default: the `.exe` icon | X11 window list; Wayland uses the `.desktop` file |
+| Screens, placement | yes, with work area | yes, with work area | X11 (work area = whole screen); Wayland cannot place windows |
+| Always on top | yes | yes | X11; Wayland depends on the compositor |
+| Idle time | yes | yes | no (`None`) |
 
 Things that cannot work fail loudly: the runtime functions return `Err` with a readable reason,
 and builder options that cannot be honored write one line to the log instead of panicking.
@@ -6751,12 +6793,23 @@ main window it is drawn once before it becomes visible, so it never flashes whit
 | `.min_size(w, h)` | smallest inner size in pt |
 | `.resizable(false)` | fixed size, without a zoom / maximize button |
 | `.id("settings")` | a stable id: at most one window with it (see below), its own remembered window state, `--window settings` in devtools |
+| `.monitor(i)` | open on screen `i` of `os::monitors()` (0 = primary); centered there unless `.position` is set |
+| `.centered()` | centered in the work area (without taskbar, Dock, menu bar) of that screen or the primary one |
+| `.position(x, y)` | top-left corner of the window frame in pt, from the top-left of that screen (or the primary one) |
+| `.always_on_top(true)` | stays above all other windows, also those of other apps |
+| `.decorations(false)` | no system title bar and frame |
+| `.skip_taskbar(true)` | Windows: no taskbar entry |
+| `.fullscreen(true)` | borderless fullscreen on that screen |
+| `.icon(png)` | window icon (PNG or JPEG bytes); without it the app icon is used |
+| `.on_open(\|w\| ..)` | runs once when the window is open: created, first frame drawn, visible |
 
 | `WindowHandle` | Does |
 |---|---|
 | `close()` | closes the window; on the main window the same as its close button |
-| `focus()` | shows the window and brings it to the front |
+| `focus()` | shows the window and brings it to the front, also in front of other apps' windows |
 | `set_title(..)` | changes the title |
+| `set_always_on_top(bool)`, `is_always_on_top()` | keep it above all other windows at runtime; ask whether it is |
+| `raw_window_handle()`, `raw_display_handle()` | the native window (HWND, NSView, X11 window, Wayland surface) for your own system calls |
 | `is_open()` | still open? Always `true` for the main window, also while it is hidden |
 | `is_main()`, `WindowHandle::MAIN` | the main window, the one from `App::new` |
 
@@ -6770,6 +6823,80 @@ for the window that set it. That is how a button closes its own window
 An id makes a window unique: if a window with that id is open, `open_window` brings it to the
 front and returns its handle instead of opening a second one. Use it for settings, about and
 inspector windows; leave it out for document windows that may exist many times.
+
+## Placement, always on top, icons
+
+Everything set on a `Window` takes effect before the window is first shown: it does not appear
+somewhere and jump, and an always-on-top window is on top from its first frame. A break reminder
+that covers every screen needs nothing else:
+
+```rust
+use velt::prelude::*;
+
+fn show_break() {
+    for (i, screen) in os::monitors().iter().enumerate() {
+        let window = Window::new("Take a break")
+            .monitor(i)
+            .centered()
+            .size(screen.work_area.w.min(640.0), 360.0)
+            .resizable(false)
+            .always_on_top(true)
+            .skip_taskbar(true);
+        open_window(window, |_cx| {
+            col()
+                .p(24.0)
+                .gap(12.0)
+                .child(titlebar_spacer())
+                .child(text("Look away from the screen for 20 seconds."))
+                .child(button_primary("Skip").on_click(|_| current_window().close()))
+        });
+    }
+}
+```
+
+- `os::monitors()` lists the screens: the primary one first, then from left to right. Each
+  `Monitor` has `bounds` and `work_area` (without taskbar, Dock and menu bar) in pt, its `scale`
+  and `primary`. On Windows and macOS it asks the system directly and also works before
+  `App::run`; on Linux it needs the main window and the work area is the whole screen.
+- `.monitor(i)` picks a screen by that index. An index past the last screen means the last one,
+  so an unplugged monitor never puts a window nowhere. Without `.position` the window is
+  centered on that screen.
+- `.position(x, y)` counts in pt of the chosen screen from its top-left corner. Without
+  `.monitor` that is the primary screen, so it is plain desktop coordinates. Wayland does not
+  let apps place their windows; there the compositor decides.
+- With `App::remember_window_state()` a remembered position wins over `.centered()` and
+  `.position(..)`: the code decides where the window opens the first time, the user after that.
+- The main window takes the same options on `App`: `App::monitor`, `centered`, `position`,
+  `always_on_top`, `decorations`, `skip_taskbar`, `fullscreen`, `icon` and `on_open`.
+
+**Icons.** `App::icon(png)` sets the icon of every window that has no `Window::icon` of its own:
+title bar, taskbar and Alt+Tab on Windows, the window list on X11, the Dock icon on macOS (most
+useful without an app bundle, e.g. during `cargo run`). Without it, Windows uses the icon that
+`velt bundle` / `velt-build` embeds in the `.exe`, so a bundled app never shows the blank
+default icon.
+
+**Raw handles.** For system calls Velt does not wrap, `WindowHandle::raw_window_handle()` returns
+the native window as a `velt::raw_window_handle::RawWindowHandle` (raw-window-handle 0.6, the
+version winit and wgpu use). It is `None` until the window exists, after it closed, headless and
+in tests. `Window::on_open` / `App::on_open` is the place for such calls — it runs once the window
+is created, drawn and visible:
+
+```rust
+use velt::prelude::*;
+use velt::raw_window_handle::RawWindowHandle;
+
+App::new(|_cx| text("Hello"))
+    .on_open(|window| {
+        if let Some(RawWindowHandle::Win32(h)) = window.raw_window_handle() {
+            let _hwnd = h.hwnd.get(); // call into `windows-sys` from here
+        }
+    })
+    .run();
+```
+
+`focus()` brings a window in front of other apps' windows, which Windows normally refuses to
+background apps; winit gets around that with a synthetic Alt key press, so `os::idle_time()`
+starts again from zero right after a `focus()` on Windows.
 
 ## What windows share
 
@@ -6939,7 +7066,38 @@ assert!(!app.has_window("settings"));
 ```
 
 `app.windows()` lists the titles of all open windows (main window first),
-`app.has_window(target)` tells whether one is open.
+`app.has_window(target)` tells whether one is open, `app.is_always_on_top()` whether the window
+in front stays on top (`WindowHandle::is_always_on_top()` works in tests too).
+
+Tests never see the screens of the machine they run on: `os::monitors()` returns one 1920 × 1080
+pt screen, or the ones given to `TestApp::monitors` (before `from_main`:
+`TestApp::with_monitors`), so "one window per screen" stays testable:
+
+```rust
+use velt::prelude::*;
+use velt::testing::TestApp;
+
+let mut app = TestApp::new(|_cx| {
+    button_primary("Break").on_click(|_| {
+        for i in 0..os::monitors().len() {
+            open_window(Window::new(format!("Break {}", i + 1)).monitor(i).always_on_top(true), |_cx| {
+                text("Look away")
+            });
+        }
+    })
+})
+.title("Breather")
+.monitors(vec![
+    os::Monitor::new(Rect::new(0.0, 0.0, 1920.0, 1080.0), Rect::new(0.0, 0.0, 1920.0, 1040.0), 1.0),
+    os::Monitor::new(Rect::new(1920.0, 0.0, 2560.0, 1440.0), Rect::new(1920.0, 0.0, 2560.0, 1440.0), 1.5),
+]);
+app.click("Break");
+assert_eq!(app.windows(), ["Breather", "Break 1", "Break 2"]);
+assert!(app.is_always_on_top());
+```
+
+Headless runs (`--screenshot`, `--script`, `--headless`) also see one 1920 × 1080 pt screen;
+`velt devtools list` shows `"always_on_top": true` for windows that stay on top.
 
 ## What a window costs
 
