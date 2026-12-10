@@ -1233,6 +1233,8 @@ fn map_key(ev: &winit::event::KeyEvent, modifiers: Modifiers) -> KeyEvent {
 impl ApplicationHandler<UserEvent> for Runner {
     fn exiting(&mut self, _el: &ActiveEventLoop) {
         desktop::exiting();
+        #[cfg(feature = "updater")]
+        updater::app_exiting();
     }
 
     fn user_event(&mut self, _el: &ActiveEventLoop, event: UserEvent) {

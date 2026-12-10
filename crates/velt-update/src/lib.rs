@@ -1,6 +1,7 @@
 //! # velt-update
 //!
-//! Signierte **Delta-Updates** mit **automatischem Rollback** für macOS-App-Bundles.
+//! Signierte **Delta-Updates** mit **automatischem Rollback** für macOS-App-Bundles, unter
+//! Windows Updates über den (still ausgeführten) Installer der neuen Version.
 //!
 //! - **Signiert:** `manifest.json` wird mit Ed25519 signiert (`manifest.json.sig`). Der
 //!   öffentliche Schlüssel (32 Byte) steckt in der App; unsignierte oder manipulierte
@@ -20,15 +21,19 @@
 //!
 //! ## Systeme
 //!
-//! | | macOS (`.app`-Bundle) | Windows, Linux |
-//! |---|---|---|
-//! | Prüfen ([`Updater::check`]): signiertes Manifest, Version, Notes | ja | ja |
-//! | Laden, Installieren, Rollback ([`Updater::download`], [`Staged::install`]) | ja | nein |
+//! | | macOS (`.app`-Bundle) | Windows (Installer aus `velt bundle`) | Linux, portable Windows-Kopie |
+//! |---|---|---|---|
+//! | Prüfen ([`Updater::check`]): signiertes Manifest, Version, Notes | ja | ja | ja |
+//! | Laden und prüfen | Delta ([`Updater::download`]) | Installer ([`Updater::download_installer`]) | nein |
+//! | Installieren | atomarer Tausch ([`Staged::install`]) | Installer still nach Programmende ([`StagedInstaller::run_after_exit`]) | nein |
+//! | Rollback | ja | nein | – |
 //!
-//! Installiert wird nur in ein `.app`-Bundle. Unter Windows und Linux meldet der Updater neue
-//! Versionen (zum Beispiel mit einem Download-Link in der App); eingespielt werden sie dort mit
-//! dem Installer bzw. Paket aus `velt bundle`. [`Updater::download`] endet dort mit
-//! [`Error::Config`], bevor etwas geladen wird.
+//! Unter Windows steht im Manifest je Plattform ein Installer (`installers["windows-x86_64"]`,
+//! siehe [`manifest`]); der Updater lädt ihn, prüft Größe und SHA-256 und führt ihn nach dem
+//! Beenden der App still aus (pro Benutzer, ohne Administratorrechte) – Details in
+//! [`installer`](crate::StagedInstaller). Unter Linux und in portablen Windows-Kopien meldet der
+//! Updater neue Versionen nur; [`Updater::can_install`] sagt vorab, ob hier installiert werden
+//! kann, und warum nicht.
 //!
 //! Konfiguration: [`Config::from_bundle`] liest die Info.plist (macOS), [`Config::embedded`] die
 //! Werte, die `velt bundle --update-url … --update-key …` beim Bauen ins Programm einbettet
@@ -77,6 +82,7 @@
 mod bundle;
 mod error;
 mod health;
+mod installer;
 mod keys;
 mod manifest;
 mod patch;
@@ -94,8 +100,13 @@ pub use error::{Error, Result};
 pub use health::{
     Crash, Pending, Rollback, Startup, State, install_crash_hook, load_state, mark_healthy, startup_guard,
 };
+pub use installer::{
+    InstallMode, InstallerOutcome, StagedInstaller, inno_setup_args, install_mode, take_installer_outcome,
+};
 pub use keys::{PublicKey, SigningKey};
-pub use manifest::{EntryKind, FORMAT, FileEntry, Manifest, PatchEntry};
+pub use manifest::{
+    EntryKind, FORMAT, FileEntry, INSTALLER_INNO_SETUP, InstallerEntry, Manifest, PatchEntry, platform,
+};
 pub use patch::{apply as apply_patch_bytes, diff as diff_patch_bytes};
 pub use util::{compare_versions, format_bytes, is_newer, plist_string, rfc3339, sha256_hex};
 
@@ -247,7 +258,7 @@ impl Config {
     }
 }
 
-/// Warum hier nichts installiert wird – ehrlich je System.
+/// Warum hier kein Bundle getauscht wird – ehrlich je System.
 fn not_installable(exe: &Path) -> String {
     if cfg!(target_os = "macos") {
         format!(
@@ -255,9 +266,13 @@ fn not_installable(exe: &Path) -> String {
              (`velt bundle`)",
             exe.display()
         )
+    } else if cfg!(windows) {
+        "unter Windows installiert der Updater über den Installer der neuen Version \
+         (Updater::download_installer), nicht über ein .app-Bundle"
+            .to_string()
     } else {
-        "Updates installiert Velt 0.2 nur in macOS-.app-Bundles – unter Windows und Linux die neue \
-         Version mit dem Installer bzw. Paket einspielen (der Updater meldet sie nur)"
+        "unter Linux meldet der Updater neue Versionen nur – bitte das neue Paket \
+         (.deb, AppImage, Archiv) installieren"
             .to_string()
     }
 }
@@ -348,6 +363,10 @@ impl Updater {
         if !self.version_acceptable(&manifest.version) {
             return Ok(None);
         }
+        // Release ohne macOS-Bundle (nur Windows): für eine macOS-App gibt es nichts zu holen.
+        if cfg!(target_os = "macos") && !manifest.has_bundle() {
+            return Ok(None);
+        }
         if load_state(&self.cfg).skipped_versions.contains(&manifest.version) {
             return Ok(None);
         }
@@ -380,12 +399,36 @@ impl Updater {
         }
     }
 
-    /// Baut das neue Bundle neben dem installierten auf (`<App>.app.velt-new`): unveränderte
-    /// Dateien werden geklont, geänderte per Patch rekonstruiert oder ganz geladen. Jede Datei
-    /// wird per SHA-256 geprüft. `progress` meldet die Netzwerk-Bytes.
-    pub fn download(&self, info: &UpdateInfo, mut progress: impl FnMut(Progress)) -> Result<Staged> {
-        // Alle Prüfungen, *bevor* irgendetwas geschrieben wird: unverändert seit der
-        // Signaturprüfung, passende App, kein Downgrade, Struktur (Pfade, Symlinks) gültig.
+    /// Kann dieses Update hier installiert werden? `Ok` im macOS-`.app`-Bundle (wenn das Release
+    /// ein Bundle hat) und in einer mit dem Installer installierten Windows-App (wenn das Release
+    /// einen Inno-Setup-Installer für diese Plattform hat). Sonst der Grund in Klartext – die App
+    /// meldet die Version dann nur.
+    pub fn can_install(&self, info: &UpdateInfo) -> Result<()> {
+        if cfg!(windows) {
+            let exe =
+                std::env::current_exe().map_err(|e| Error::Config(format!("eigenes Programm nicht gefunden: {e}")))?;
+            if self.installer_for(info).is_none() {
+                return Err(Error::Config(format!(
+                    "Release {} enthält keinen Installer für {} – neue Version bitte von Hand installieren",
+                    info.version,
+                    platform()
+                )));
+            }
+            return match install_mode(&exe) {
+                InstallMode::InnoSetup { .. } => Ok(()),
+                InstallMode::Portable => Err(Error::Install(installer::portable_hint())),
+            };
+        }
+        self.cfg.bundle()?;
+        if !info.signed.has_bundle() {
+            return Err(Error::Config(format!("Release {} enthält kein macOS-Bundle", info.version)));
+        }
+        Ok(())
+    }
+
+    /// Prüfungen vor jedem Download: unverändert seit der Signaturprüfung, passende App, kein
+    /// Downgrade, Struktur gültig. Liefert das signierte Manifest.
+    fn checked_signed<'a>(&self, info: &'a UpdateInfo) -> Result<&'a Manifest> {
         if info.manifest != info.signed || info.version != info.signed.version {
             return Err(Error::Manifest("wurde nach der Signaturprüfung verändert – Update abgebrochen".into()));
         }
@@ -398,6 +441,18 @@ impl Updater {
             )));
         }
         manifest.validate()?;
+        Ok(manifest)
+    }
+
+    /// Baut das neue Bundle neben dem installierten auf (`<App>.app.velt-new`): unveränderte
+    /// Dateien werden geklont, geänderte per Patch rekonstruiert oder ganz geladen. Jede Datei
+    /// wird per SHA-256 geprüft. `progress` meldet die Netzwerk-Bytes.
+    pub fn download(&self, info: &UpdateInfo, mut progress: impl FnMut(Progress)) -> Result<Staged> {
+        // Alle Prüfungen, *bevor* irgendetwas geschrieben wird.
+        let manifest = self.checked_signed(info)?;
+        if !manifest.has_bundle() {
+            return Err(Error::Config(format!("Release {} enthält kein macOS-Bundle", manifest.version)));
+        }
         let bundle = self.cfg.bundle()?;
         check_writable(&bundle)?;
         let installed = scan_bundle(&bundle)?;
@@ -856,6 +911,7 @@ mod tests {
                 notes: String::new(),
                 bundle: "Demo.app".into(),
                 files: entries,
+                installers: Default::default(),
             }
         }
 
@@ -1137,8 +1193,10 @@ mod embedded_tests {
         let text = e.to_string();
         if cfg!(target_os = "macos") {
             assert!(text.contains(".app-Bundle"), "{text}");
+        } else if cfg!(windows) {
+            assert!(text.contains("Installer"), "{text}");
         } else {
-            assert!(text.contains("nur in macOS") && text.contains("Installer"), "{text}");
+            assert!(text.contains("meldet") && text.contains("Paket"), "{text}");
         }
     }
 }

@@ -17,11 +17,24 @@
 //!                      "url": "patches/….bsdiff", "sha256": "…", "size": 412345 } ] },
 //!     { "path": "Contents/Frameworks/X.framework/X", "kind": "symlink", "mode": "755",
 //!       "target": "Versions/Current/X" }
-//!   ]
+//!   ],
+//!   "installers": {
+//!     "windows-x86_64": { "kind": "inno-setup", "url": "installers/Demo-0.1.1-windows-x64-setup.exe",
+//!                         "sha256": "…", "size": 4194304 }
+//!   }
 //! }
 //! ```
+//!
+//! `bundle`/`files` beschreiben das macOS-`.app` (Delta-Updates), `installers` je Plattform den
+//! Installer, den der Updater dort still ausführt (Windows: Inno Setup aus `velt bundle`).
+//!
+//! **Kompatibilität:** `installers` ist ein Zusatzfeld im selben Format 1. Updater aus Velt 0.2
+//! kennen es nicht und überspringen es (serde ignoriert unbekannte Felder) – sie sehen dasselbe
+//! Update wie bisher. Ein Release ohne `.app` (nur Windows) schreibt `"bundle": ""` und
+//! `"files": []`, damit auch 0.2-Parser es lesen; neuere Updater auf macOS werten ein Manifest ohne
+//! Dateien als „kein Update für dieses System“.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
@@ -41,10 +54,43 @@ pub struct Manifest {
     pub pub_date: String,
     #[serde(default)]
     pub notes: String,
-    /// Name des Bundle-Ordners, z. B. `Demo.app` (nur zur Information).
+    /// Name des Bundle-Ordners, z. B. `Demo.app` (nur zur Information). Leer, wenn das Release
+    /// kein macOS-Bundle hat. Wird immer geschrieben – Updater aus Velt 0.2 verlangen das Feld.
+    #[serde(default)]
     pub bundle: String,
-    /// Alle Einträge des Bundles, sortiert (Eltern vor Kindern).
+    /// Alle Einträge des Bundles, sortiert (Eltern vor Kindern). Leer = kein macOS-Bundle.
+    /// Wird immer geschrieben (auch leer) – Updater aus Velt 0.2 verlangen das Feld.
+    #[serde(default)]
     pub files: Vec<FileEntry>,
+    /// Installer je Plattform, Schlüssel `<os>-<arch>` wie [`platform`] (`windows-x86_64`).
+    /// Fehlt in Manifesten aus Velt 0.2; dort und bei unbekannten Arten (`kind`) bleibt es beim
+    /// Melden der neuen Version.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub installers: BTreeMap<String, InstallerEntry>,
+}
+
+/// Art eines Installers: Inno Setup aus `velt bundle` (pro Benutzer, still ausführbar).
+pub const INSTALLER_INNO_SETUP: &str = "inno-setup";
+
+/// Plattform-Schlüssel des laufenden Programms für [`Manifest::installers`]:
+/// `<os>-<arch>` wie in Rust (`windows-x86_64`, `windows-aarch64`, `macos-aarch64` …).
+pub fn platform() -> String {
+    format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
+}
+
+/// Ein Installer der neuen Version für eine Plattform (siehe [`Manifest::installers`]).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct InstallerEntry {
+    /// Art, z. B. [`INSTALLER_INNO_SETUP`]. Unbekannte Arten werden nicht ausgeführt – ein
+    /// älterer Updater meldet die Version dann nur. Ein String statt einer Aufzählung, damit
+    /// künftige Arten ältere Updater nicht am Lesen des ganzen Manifests hindern.
+    pub kind: String,
+    /// Download, relativ zur Manifest-URL (z. B. `installers/Demo-1.1.0-windows-x64-setup.exe`).
+    pub url: String,
+    /// SHA-256 des Installers – geprüft, bevor er gestartet wird.
+    pub sha256: String,
+    /// Größe in Bytes – mehr wird nicht geladen.
+    pub size: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,6 +196,12 @@ impl FileEntry {
     }
 }
 
+/// Plattform-Schlüssel: `<os>-<arch>`, nur Kleinbuchstaben, Ziffern und `_`.
+fn is_platform_key(k: &str) -> bool {
+    let ok = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    k.len() <= 64 && k.split_once('-').is_some_and(|(os, arch)| ok(os) && ok(arch))
+}
+
 impl Manifest {
     pub fn to_json(&self) -> Vec<u8> {
         let mut v = serde_json::to_vec_pretty(self).expect("Manifest ist immer serialisierbar");
@@ -222,7 +274,26 @@ impl Manifest {
                 }
             }
         }
-        check_symlink_chains(&self.files)
+        check_symlink_chains(&self.files)?;
+        for (platform, i) in &self.installers {
+            if !is_platform_key(platform) {
+                return Err(Error::Manifest(format!("ungültiger Plattform-Schlüssel bei installers: {platform:?}")));
+            }
+            if i.kind.trim().is_empty() || i.url.trim().is_empty() || !is_sha256_hex(&i.sha256) || i.size == 0 {
+                return Err(Error::Manifest(format!("Installer-Eintrag für {platform} unvollständig")));
+            }
+        }
+        Ok(())
+    }
+
+    /// Enthält das Release ein macOS-Bundle (`files` nicht leer)?
+    pub fn has_bundle(&self) -> bool {
+        !self.files.is_empty()
+    }
+
+    /// Installer für eine Plattform (`windows-x86_64`), falls das Release einen hat.
+    pub fn installer(&self, platform: &str) -> Option<&InstallerEntry> {
+        self.installers.get(platform)
     }
 
     /// Summe aller Dateigrößen (= Voll-Download des Bundles).
@@ -372,6 +443,7 @@ mod tests {
                 f,
                 FileEntry::symlink("Contents/MacOS/link", "demo"),
             ],
+            installers: BTreeMap::new(),
         }
     }
 
@@ -491,6 +563,116 @@ mod tests {
         let mut m = sample();
         m.files.remove(1); // "Contents/MacOS"
         assert!(m.validate().is_err());
+    }
+
+    /// Ein Manifest, wie `velt release` aus Velt 0.2.0 es schreibt (ohne `installers`).
+    const MANIFEST_0_2: &str = r#"{
+  "format": 1,
+  "app_id": "com.example.demo",
+  "version": "1.1.0",
+  "pub_date": "2026-12-10T12:00:00Z",
+  "notes": "Neu",
+  "bundle": "Demo.app",
+  "files": [
+    { "path": "Contents", "kind": "dir", "mode": "755" },
+    { "path": "Contents/MacOS", "kind": "dir", "mode": "755" },
+    { "path": "Contents/MacOS/demo", "kind": "file", "mode": "755", "size": 1,
+      "sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+      "url": "files/2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881" }
+  ]
+}"#;
+
+    /// Der Parser aus Velt 0.2.0, Feld für Feld nachgebaut (ohne `#[serde(default)]` auf
+    /// `bundle`/`files`, ohne `installers`, ohne `deny_unknown_fields`). `FileEntry` ist seitdem
+    /// unverändert.
+    #[derive(Deserialize, Debug)]
+    #[allow(dead_code)]
+    struct ManifestV0_2 {
+        format: u32,
+        app_id: String,
+        version: String,
+        pub_date: String,
+        #[serde(default)]
+        notes: String,
+        bundle: String,
+        files: Vec<FileEntry>,
+    }
+
+    fn with_installer(mut m: Manifest) -> Manifest {
+        m.installers.insert(
+            "windows-x86_64".into(),
+            InstallerEntry {
+                kind: INSTALLER_INNO_SETUP.into(),
+                url: "installers/Demo-1.0.0-windows-x64-setup.exe".into(),
+                sha256: crate::util::sha256_hex(b"setup"),
+                size: 5,
+            },
+        );
+        m
+    }
+
+    #[test]
+    fn reads_manifests_from_velt_0_2() {
+        let m = Manifest::parse(MANIFEST_0_2.as_bytes()).unwrap();
+        assert!(m.installers.is_empty() && m.has_bundle());
+        assert_eq!(m.installer("windows-x86_64"), None);
+        // Ohne Installer schreibt der neue Stand kein `installers` – Bytes wie bisher.
+        assert!(!String::from_utf8(m.to_json()).unwrap().contains("installers"));
+    }
+
+    #[test]
+    fn velt_0_2_parser_reads_new_manifests() {
+        // Mit Bundle und Installer: 0.2 sieht dasselbe Bundle-Update wie bisher.
+        let m = with_installer(sample());
+        let json = m.to_json();
+        assert!(String::from_utf8_lossy(&json).contains("\"installers\""));
+        let old: ManifestV0_2 = serde_json::from_slice(&json).expect("0.2 muss das neue Manifest lesen");
+        assert_eq!((old.format, old.version.as_str(), old.files.len()), (FORMAT, "1.0.0", m.files.len()));
+        assert_eq!(Manifest::parse(&json).unwrap(), m);
+
+        // Nur Windows: `bundle` und `files` stehen trotzdem drin (leer), sonst scheitert 0.2 am JSON.
+        let win_only = Manifest { bundle: String::new(), files: Vec::new(), ..with_installer(sample()) };
+        let json = win_only.to_json();
+        let text = String::from_utf8_lossy(&json);
+        assert!(text.contains("\"bundle\": \"\"") && text.contains("\"files\": []"), "{text}");
+        let old: ManifestV0_2 = serde_json::from_slice(&json).unwrap();
+        assert!(old.files.is_empty());
+        let back = Manifest::parse(&json).unwrap();
+        assert!(!back.has_bundle());
+        assert_eq!(back.installer("windows-x86_64").unwrap().size, 5);
+    }
+
+    #[test]
+    fn future_installer_kinds_and_fields_do_not_break_parsing() {
+        let json = MANIFEST_0_2.replace(
+            "\n  ]\n}",
+            &format!(
+                "\n  ],\n  \"installers\": {{ \"windows-x86_64\": {{ \"kind\": \"msix\", \"url\": \"i/x.msix\", \
+                 \"sha256\": \"{}\", \"size\": 9, \"signer\": \"CN=Example\" }} }},\n  \"delta_v2\": true\n}}",
+                crate::util::sha256_hex(b"x")
+            ),
+        );
+        let m = Manifest::parse(json.as_bytes()).unwrap();
+        assert_eq!(m.installer("windows-x86_64").unwrap().kind, "msix");
+    }
+
+    #[test]
+    fn rejects_broken_installer_entries() {
+        let ok = with_installer(sample());
+        ok.validate().unwrap();
+        let mut m = ok.clone();
+        m.installers.get_mut("windows-x86_64").unwrap().sha256 = "kaputt".into();
+        assert!(m.validate().is_err());
+        let mut m = ok.clone();
+        m.installers.get_mut("windows-x86_64").unwrap().size = 0;
+        assert!(m.validate().is_err());
+        for key in ["windows", "Windows-x86_64", "../x-y", "windows-x86_64-", ""] {
+            let mut m = ok.clone();
+            let e = m.installers.remove("windows-x86_64").unwrap();
+            m.installers.insert(key.into(), e);
+            assert!(m.validate().is_err(), "{key:?}");
+        }
+        assert!(is_platform_key(&platform()), "{}", platform());
     }
 
     #[test]

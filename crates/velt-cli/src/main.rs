@@ -5,21 +5,16 @@
 //!   `devtools` (devtools_cli.rs: laufende App steuern), `mcp` (mcp.rs: MCP-Server für KI-Agents),
 //!   `doctor` (doctor.rs: Systemprüfung)
 //! - Ausliefern: `bundle`/`install` (bundle/: macOS .app/.dmg mit Signatur und Notarisierung,
-//!   Windows .zip + Inno-Setup-Installer, Linux .tar.gz/.deb/AppImage), `keygen` und `release`
-//!   (signierte Delta-Updates, hier in main.rs)
+//!   Windows .zip + Inno-Setup-Installer, Linux .tar.gz/.deb/AppImage), `keygen` (hier in main.rs)
+//!   und `release` (release.rs: signierte Updates – macOS-Deltas, Windows-Installer)
 //! - CLI: `self-update` (selfupdate.rs)
 
-use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use velt_update::{
-    EntryKind, FORMAT, FileEntry, Manifest, PatchEntry, SigningKey, diff_patch_bytes, format_bytes, plist_string,
-    rfc3339, scan_bundle, sha256_hex,
-};
+use velt_update::SigningKey;
 
 mod bundle;
 mod dev;
@@ -33,6 +28,7 @@ mod mcp;
 mod new;
 mod plugin;
 mod registry;
+mod release;
 mod selfupdate;
 
 fn main() -> ExitCode {
@@ -72,7 +68,7 @@ fn main() -> ExitCode {
         "bundle" => bundle::cmd_bundle(&args[1..], false),
         "install" => bundle::cmd_bundle(&args[1..], true),
         "keygen" => cmd_keygen(&args[1..]),
-        "release" => cmd_release(&args[1..]),
+        "release" => release::cmd_release(&args[1..]),
         "doctor" => doctor::cmd_doctor(&args[1..]),
         "self-update" => selfupdate::cmd_self_update(&args[1..]),
         "devtools" => return devtools_cli::run(&args[1..]),
@@ -149,8 +145,10 @@ AUSLIEFERN:
                                         Ed25519-Schlüssel für signierte Updates erzeugen
                                         (überschreibt einen vorhandenen nur mit --force)
   velt release --app <Neu.app> --version <v> --key <datei> [--prev <Alt.app>] [--out <ordner>]
-               [--notes <text>] [--id <app.id>]
-                                        Signiertes Delta-Release (bsdiff + Ed25519) bauen
+               [--notes <text>] [--id <app.id>] [--windows-installer <setup.exe>]
+                                        Signiertes Release bauen: macOS-Deltas (bsdiff), Windows-Installer
+  velt release --add-to <release-ordner> --windows-installer <setup.exe> --key <datei>
+                                        Windows-Installer zu einem (auf dem Mac gebauten) Release hinzufügen
 
 CLI:
   velt self-update [--check] [--version <v>] [--force] [--dry-run]
@@ -168,7 +166,7 @@ fn print_command_help(cmd: &str) {
         "mcp" => mcp::print_help(),
         "doctor" => doctor::print_help(),
         "keygen" => print_keygen_help(),
-        "release" => print_release_help(),
+        "release" => release::print_help(),
         "self-update" => selfupdate::print_help(),
         _ => println!("{HELP}"),
     }
@@ -231,31 +229,6 @@ Schlüssel sichern und nie einchecken (`velt new` ignoriert keys/ und *.key). We
     );
 }
 
-fn print_release_help() {
-    println!(
-        r#"velt release – signiertes Update-Verzeichnis für den Delta-Updater bauen
-
-AUFRUF:
-  velt release --app <Neu.app> --version <v> --key <datei> [optionen]
-
-  --app <Neu.app>      die neue App (z. B. aus `velt bundle`)
-  --version <v>        Version dieses Releases, z. B. 1.1.0
-  --key <datei>        geheimer Schlüssel aus `velt keygen`
-  --prev <Alt.app>     die zuletzt ausgelieferte App: geänderte Dateien kommen als bsdiff-Patch,
-                       unveränderte gar nicht (ohne: nur volle Dateien)
-  --out <ordner>       Ziel (Vorgabe: dist/release-<v>)
-  --notes <text>       Release-Notes, die die App im Update-Dialog zeigt
-  --id <app.id>        App-Kennung (Vorgabe: CFBundleIdentifier aus der Info.plist der App)
-
-Ergebnis: manifest.json + manifest.json.sig (Ed25519), files/ und patches/ – alles relativ,
-also auf jeden statischen Host hochladen, sodass manifest.json unter der Feed-URL liegt.
-
-BEISPIEL:
-  velt release --app dist/Notes.app --prev releases/1.0.0/Notes.app \
-    --version 1.1.0 --key keys/velt-signing.key --notes "Schnellere Suche""#
-    );
-}
-
 fn cmd_keygen(args: &[String]) -> Result<(), String> {
     let out = PathBuf::from(flag_val(args, "--out").unwrap_or_else(|| "keys/velt-signing.key".into()));
     let app_id = flag_val(args, "--id")
@@ -284,115 +257,6 @@ fn cmd_keygen(args: &[String]) -> Result<(), String> {
     }
     println!("✓ Ed25519-Schlüssel gespeichert: {} (geheim halten, nie einchecken – sicher sichern!)", out.display());
     println!("  Public Key (in die App einbetten): {}", pk.to_base64());
-    Ok(())
-}
-
-fn cmd_release(args: &[String]) -> Result<(), String> {
-    let app = PathBuf::from(flag_val(args, "--app").ok_or("Fehlt: --app <Pfad/zur/App.app>")?);
-    let version = flag_val(args, "--version").ok_or("Fehlt: --version <z.B. 0.2.0>")?;
-    let key_path = PathBuf::from(flag_val(args, "--key").ok_or("Fehlt: --key <velt-signing.key>")?);
-    let out = PathBuf::from(flag_val(args, "--out").unwrap_or_else(|| format!("dist/release-{version}")));
-    let prev = flag_val(args, "--prev").map(PathBuf::from);
-    let notes = flag_val(args, "--notes").unwrap_or_default();
-
-    let plist_xml = fs::read_to_string(app.join("Contents/Info.plist")).unwrap_or_default();
-    let app_id = flag_val(args, "--id")
-        .or_else(|| plist_string(&plist_xml, "CFBundleIdentifier"))
-        .ok_or("Keine App-Kennung: `--id <bundle.id>` angeben oder eine App mit CFBundleIdentifier wählen")?;
-    let bundle_name = app.file_name().and_then(|n| n.to_str()).unwrap_or("App.app").to_string();
-
-    let prev_version = prev
-        .as_ref()
-        .and_then(|p| fs::read_to_string(p.join("Contents/Info.plist")).ok())
-        .and_then(|xml| plist_string(&xml, "CFBundleShortVersionString"))
-        .unwrap_or_else(|| "0.0.0".into());
-
-    let sk_str = fs::read_to_string(&key_path).map_err(|e| format!("Key lesen: {e}"))?;
-    let sk = SigningKey::from_key_file(&sk_str).map_err(|e| e.to_string())?;
-
-    let files_dir = out.join("files");
-    let patches_dir = out.join("patches");
-    fs::create_dir_all(&files_dir).map_err(|e| e.to_string())?;
-    fs::create_dir_all(&patches_dir).map_err(|e| e.to_string())?;
-
-    let scanned = scan_bundle(&app).map_err(|e| e.to_string())?;
-    let prev_map: HashMap<String, Vec<u8>> = if let Some(prev_app) = &prev {
-        let mut m = HashMap::new();
-        for e in scan_bundle(prev_app).map_err(|e| e.to_string())? {
-            if e.kind == EntryKind::File
-                && let Ok(bytes) = fs::read(prev_app.join(&e.path))
-            {
-                m.insert(e.path, bytes);
-            }
-        }
-        m
-    } else {
-        HashMap::new()
-    };
-
-    let mut entries: Vec<FileEntry> = Vec::new();
-    let mut total_full = 0u64;
-    let mut total_delta = 0u64;
-
-    for mut e in scanned {
-        if e.kind == EntryKind::File {
-            let new_bytes = fs::read(app.join(&e.path)).map_err(|err| err.to_string())?;
-            let hash = if e.sha256.is_empty() { sha256_hex(&new_bytes) } else { e.sha256.clone() };
-            e.sha256 = hash.clone();
-            e.url = Some(format!("files/{hash}"));
-            fs::write(files_dir.join(&hash), &new_bytes).map_err(|err| err.to_string())?;
-            total_full += new_bytes.len() as u64;
-
-            if let Some(old_bytes) = prev_map.get(&e.path) {
-                let old_hash = sha256_hex(old_bytes);
-                if old_hash == hash {
-                    // Unverändert → 0 Bytes Transfer!
-                } else if let Ok(patch_bytes) = diff_patch_bytes(old_bytes, &new_bytes)
-                    && (patch_bytes.len() as u64) * 4 < (new_bytes.len() as u64) * 3
-                {
-                    let p_hash = sha256_hex(&patch_bytes);
-                    let p_name = format!("{}-to-{}.bsdiff", &old_hash[..12], &hash[..12]);
-                    fs::write(patches_dir.join(&p_name), &patch_bytes).map_err(|err| err.to_string())?;
-                    total_delta += patch_bytes.len() as u64;
-                    e.patches.push(PatchEntry {
-                        from_version: prev_version.clone(),
-                        from_sha256: old_hash,
-                        url: format!("patches/{p_name}"),
-                        sha256: p_hash,
-                        size: patch_bytes.len() as u64,
-                    });
-                } else {
-                    total_delta += new_bytes.len() as u64;
-                }
-            } else {
-                total_delta += new_bytes.len() as u64;
-            }
-        }
-        entries.push(e);
-    }
-
-    let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let manifest = Manifest {
-        format: FORMAT,
-        app_id,
-        version: version.clone(),
-        pub_date: rfc3339(now_secs),
-        notes,
-        bundle: bundle_name,
-        files: entries,
-    };
-    let json = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
-    let sig = sk.sign_to_file_contents(&json);
-    fs::write(out.join("manifest.json"), &json).map_err(|e| e.to_string())?;
-    fs::write(out.join("manifest.json.sig"), sig).map_err(|e| e.to_string())?;
-
-    println!("✓ Release v{version} erstellt in {}", out.display());
-    println!("  Vollgröße:  {}", format_bytes(total_full));
-    if prev.is_some() {
-        let saved = if total_full > 0 { 100.0 * (1.0 - total_delta as f64 / total_full as f64) } else { 0.0 };
-        println!("  Delta-Size: {} ({:.1} % gespart)", format_bytes(total_delta), saved);
-    }
-    println!("  Signatur:   Ed25519 (manifest.json.sig)");
     Ok(())
 }
 
@@ -428,6 +292,8 @@ mod tests {
             "--prev",
             "--out <ordner>",
             "--notes",
+            "--windows-installer",
+            "--add-to",
             "--check",
             "--dry-run",
         ] {
