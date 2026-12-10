@@ -32,7 +32,8 @@ pub fn app(cx: &Cx, s: Session) -> Element {
 
 const SIDEBAR_W: f32 = 220.0;
 const SIDEBAR_W_COMPACT: f32 = 184.0;
-const CONTENT_MAX_W: f32 = 780.0;
+/// Breitester Inhalt: wächst mit dem Fenster (auch maximiert auf Full HD), darüber zentriert.
+const CONTENT_MAX_W: f32 = 1200.0;
 const GRID_GAP: f32 = 14.0;
 /// Schmalste Karte, wenn zwei nebeneinander stehen.
 const MIN_CARD_W: f32 = 330.0;
@@ -45,11 +46,20 @@ fn page_padding(cx: &Cx) -> f32 {
     if compact(cx) { 24.0 } else { 36.0 }
 }
 
+/// Breite des Inhalts bei diesem Fenster.
+fn content_width(cx: &Cx) -> f32 {
+    let sidebar = if compact(cx) { SIDEBAR_W_COMPACT } else { SIDEBAR_W };
+    (cx.viewport().w - sidebar - 2.0 * page_padding(cx)).min(CONTENT_MAX_W)
+}
+
 /// Zwei Karten nebeneinander, wenn beide breit genug werden; sonst untereinander.
 fn pair_columns(cx: &Cx) -> u16 {
-    let sidebar = if compact(cx) { SIDEBAR_W_COMPACT } else { SIDEBAR_W };
-    let content = (cx.viewport().w - sidebar - 2.0 * page_padding(cx)).min(CONTENT_MAX_W);
-    if content >= 2.0 * MIN_CARD_W + GRID_GAP { 2 } else { 1 }
+    if content_width(cx) >= 2.0 * MIN_CARD_W + GRID_GAP { 2 } else { 1 }
+}
+
+/// Für Seiten mit vielen Karten: bei breitem Fenster drei nebeneinander.
+fn wide_columns(cx: &Cx) -> u16 {
+    if content_width(cx) >= 3.0 * MIN_CARD_W + 2.0 * GRID_GAP { 3 } else { pair_columns(cx) }
 }
 
 fn header(cx: &Cx, s: Session) -> Element {
@@ -180,7 +190,7 @@ fn main_area(cx: &Cx, s: Session, live_phase: Option<(live::Phase, f32)>) -> Ele
     let cols = pair_columns(cx);
     let content = match step {
         Step::Start => start_page(cx),
-        Step::Visual => visual_page(s, cols),
+        Step::Visual => visual_page(s, wide_columns(cx)),
         Step::Input => input_page(s, cols),
         Step::Scroll => scroll_page(s),
         Step::Window => window_page(cx, s, cols),
@@ -200,7 +210,7 @@ fn main_area(cx: &Cx, s: Session, live_phase: Option<(live::Phase, f32)>) -> Ele
                     .pt(28.0)
                     .pb(32.0)
                     .gap(18.0)
-                    .child(col().w_full().max_w(CONTENT_MAX_W).gap(18.0).child(content)),
+                    .child(col().w_full().max_w(CONTENT_MAX_W).mx_auto().gap(18.0).child(content)),
             ),
         )
         .child(footer(s))
