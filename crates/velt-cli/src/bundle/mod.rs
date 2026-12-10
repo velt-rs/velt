@@ -261,9 +261,14 @@ pub fn select_project(meta: &serde_json::Value, cwd: &Path, bin: Option<&str>) -
             })
             .unwrap_or_default()
     };
-    // Näher am aktuellen Ordner zuerst (Paket im Ordner selbst, dann Eltern).
+    // Näher am aktuellen Ordner zuerst (Paket im Ordner selbst, dann Eltern). Beide Pfade
+    // kanonisch vergleichen: unter Windows kommt der aktuelle Ordner oft mit 8.3-Kurznamen
+    // (`C:\Users\RUNNER~1\…\Temp`), `cargo metadata` aber mit langen Namen – ohne das findet
+    // `velt bundle` sein eigenes Projekt nicht. Existiert ein Pfad nicht, bleibt er wie er ist.
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let cwd = canon(cwd);
     let depth = |p: &serde_json::Value| {
-        let d = dir_of(p);
+        let d = canon(&dir_of(p));
         if cwd.starts_with(&d) { d.components().count() } else { 0 }
     };
     let pkg = match bin {
