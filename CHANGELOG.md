@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `velt-text`, `velt-ui`,
 `velt-kit`, `velt-shell`, `velt-update`, `velt-build`) share one version number.
 
-## [0.2.0] - UNRELEASED
+## [0.2.0] - 2026-12-10
 
 First public release.
 
