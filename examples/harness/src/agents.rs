@@ -14,8 +14,9 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 use serde_json::Value;
 use velt::prelude::{spawn_bg, wake_ui};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Agent {
+    #[default]
     Claude,
     ChatGpt,
     Antigravity,
@@ -41,7 +42,7 @@ impl Agent {
         }
     }
 
-    fn program(self) -> &'static str {
+    pub fn program(self) -> &'static str {
         match self {
             Agent::Claude => "claude",
             Agent::ChatGpt => "codex",
@@ -68,6 +69,27 @@ pub enum Kind {
     Step(String),
     /// Fertig; `error` = Grund, falls es schiefging oder abgebrochen wurde.
     Done { error: Option<String> },
+    /// Neue Modellliste eines Agenten (Chat 0).
+    Catalog(Agent, Vec<crate::models::Model>),
+    /// Der Agent will etwas tun, wofür er fragen muss – die UI zeigt eine Freigabe-Karte und
+    /// antwortet mit [`answer`].
+    Ask(Ask),
+}
+
+/// Eine Freigabe-Anfrage („Darf ich `cargo test` ausführen?“).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ask {
+    /// Eindeutig je Auftrag; geht unverändert an [`answer`] zurück.
+    pub id: String,
+    /// Kurz, z. B. „Befehl ausführen“ oder „Datei bearbeiten“.
+    pub title: String,
+    /// Was genau: der Befehl, der Dateipfad, ein kurzer Diff-Auszug.
+    pub detail: String,
+}
+
+/// Antwort auf eine Freigabe-Anfrage eines laufenden Auftrags.
+pub fn answer(chat: u64, id: &str, allow: bool) {
+    let _ = (chat, id, allow); // TODO: an den Agenten zurückgeben (Protokoll je CLI)
 }
 
 #[derive(Debug)]
@@ -76,14 +98,32 @@ pub struct Event {
     pub kind: Kind,
 }
 
+/// Ein Auftrag: Agent, Modell und Denktiefe (`None` = sein Standard), Sitzung zum Fortsetzen,
+/// Arbeitsordner und Konto.
+#[derive(Clone, Debug, Default)]
+pub struct Job {
+    pub agent: Agent,
+    pub chat: u64,
+    pub prompt: String,
+    pub model: Option<String>,
+    /// `low`, `medium`, `high`, `xhigh`, `max` (Codex kennt `minimal` … `xhigh`).
+    pub effort: Option<String>,
+    pub session: Option<String>,
+    pub cwd: PathBuf,
+    /// Ordner eines weiteren Kontos (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `--gemini-dir`);
+    /// `None` = das normale Konto des Rechners.
+    pub home: Option<PathBuf>,
+}
+
 /// Auftrag im Hintergrund starten. Ergebnisse kommen über `tx`; jede Meldung weckt die UI.
-pub fn start(agent: Agent, chat: u64, prompt: String, session: Option<String>, cwd: PathBuf, tx: Sender<Event>) {
+pub fn start(job: Job, tx: Sender<Event>) {
     spawn_bg(move || {
+        let chat = job.chat;
         let send = |kind: Kind| {
             let _ = tx.send(Event { chat, kind });
             wake_ui();
         };
-        match run(agent, chat, &prompt, session.as_deref(), &cwd, &send) {
+        match run(&job, &send) {
             Ok(error) => send(Kind::Done { error }),
             Err(e) => send(Kind::Done { error: Some(e) }),
         }
@@ -111,30 +151,45 @@ fn stopped() -> MutexGuard<'static, HashSet<u64>> {
 }
 
 /// Startet den Prozess, liest seine Ausgabe und gibt den Fehlergrund zurück (oder `None`).
-fn run(
-    agent: Agent,
-    chat: u64,
-    prompt: &str,
-    session: Option<&str>,
-    cwd: &Path,
-    send: &dyn Fn(Kind),
-) -> Result<Option<String>, String> {
+fn run(job: &Job, send: &dyn Fn(Kind)) -> Result<Option<String>, String> {
+    let (agent, chat) = (job.agent, job.chat);
+    let (model, effort, session) = (job.model.as_deref(), job.effort.as_deref(), job.session.as_deref());
     let program = find_program(agent.program()).ok_or_else(|| {
         format!("`{}` nicht gefunden – ist {} installiert und angemeldet?", agent.program(), agent.name())
     })?;
     // Ein Prompt, der mit „-“ beginnt, würde sonst als Option gelesen.
-    let prompt = if prompt.starts_with('-') { format!(" {prompt}") } else { prompt.to_string() };
+    let prompt = if job.prompt.starts_with('-') { format!(" {}", job.prompt) } else { job.prompt.clone() };
 
     let mut cmd = Command::new(&program);
+    if let Some(home) = &job.home {
+        let _ = std::fs::create_dir_all(home);
+        match agent {
+            Agent::Claude => cmd.env("CLAUDE_CONFIG_DIR", home),
+            Agent::ChatGpt => cmd.env("CODEX_HOME", home),
+            Agent::Antigravity => cmd.arg("--gemini-dir").arg(home),
+        };
+    }
     match agent {
         Agent::Claude => {
             cmd.args(["-p", &prompt, "--output-format", "stream-json", "--verbose", "--include-partial-messages"]);
+            if let Some(m) = model {
+                cmd.args(["--model", m]);
+            }
+            if let Some(e) = effort {
+                cmd.args(["--effort", e]);
+            }
             if let Some(id) = session {
                 cmd.args(["--resume", id]);
             }
         }
         Agent::ChatGpt => {
             cmd.args(["exec", "--json", "--skip-git-repo-check"]);
+            if let Some(m) = model {
+                cmd.args(["-m", m]);
+            }
+            if let Some(e) = effort {
+                cmd.args(["-c", &format!("model_reasoning_effort=\"{e}\"")]);
+            }
             match session {
                 Some(id) => cmd.args(["resume", id, &prompt]),
                 None => cmd.arg(&prompt),
@@ -142,12 +197,22 @@ fn run(
         }
         Agent::Antigravity => {
             cmd.args(["-p", &prompt, "--output-format", "stream-json"]);
+            if let Some(m) = model {
+                cmd.args(["--model", m]);
+            }
+            if let Some(e) = effort {
+                cmd.args(["--effort", e]);
+            }
             if let Some(id) = session {
                 cmd.args(["--conversation", id]);
             }
         }
     }
-    cmd.current_dir(cwd).env("PATH", search_path()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.current_dir(&job.cwd)
+        .env("PATH", search_path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
 
     let mut child = cmd.spawn().map_err(|e| format!("{} ließ sich nicht starten: {e}", agent.program()))?;
     let stdout = child.stdout.take().ok_or("keine Ausgabe")?;
@@ -414,7 +479,7 @@ fn last_lines(s: &str) -> Option<String> {
 
 /// Aus dem Finder gestartete Apps bekommen nur einen kurzen `PATH`; die CLIs liegen meist in
 /// `~/.local/bin` oder Homebrew.
-fn search_path() -> String {
+pub(crate) fn search_path() -> String {
     let mut dirs: Vec<PathBuf> =
         std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
@@ -435,7 +500,7 @@ fn search_path() -> String {
     std::env::join_paths(dirs).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-fn find_program(name: &str) -> Option<PathBuf> {
+pub(crate) fn find_program(name: &str) -> Option<PathBuf> {
     let exe = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
     std::env::split_paths(&search_path()).map(|d| d.join(&exe)).find(|p| p.is_file())
 }

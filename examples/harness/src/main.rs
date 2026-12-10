@@ -7,6 +7,9 @@
 //! Ohne Agenten ansehen: `harness --demo` (Beispiel-Chats, nichts wird gestartet).
 
 mod agents;
+mod icons;
+mod models;
+mod panel;
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -14,7 +17,10 @@ use std::sync::OnceLock;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use agents::{Agent, Event, Kind};
+use agents::{Agent, Ask, Event, Job, Kind};
+use icons::*;
+use models::Catalog;
+use panel::Panel;
 use velt::prelude::*;
 
 /// Das Velt-Zeichen aus `brand/` – oben rechts, damit man sieht, womit die App gebaut ist.
@@ -22,19 +28,6 @@ const VELT_MARK: &str = include_str!("../../../brand/mark.svg");
 
 /// Das Zeichen von Good Harness: zwei Kettenglieder in Textfarbe.
 const APP_MARK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="200 300 624 424"><path fill="currentColor" d="M612,306l206,206l-206,206l-206,-206l43.77,-43.77l121.92,121.92l0.07062,-0.07062l40.23938,40.23938l118.31876,-118.31876l-118.31876,-118.31876l-37.77438,37.77438l-43.84062,-43.84062zM412,306l206,206l-43.77,43.77l-121.92,-121.92l-0.07062,0.07062l-40.23938,-40.23938l-118.31876,118.31876l118.31876,118.31876l37.77438,-37.77438l43.84062,43.84062l-81.615,81.615l-206,-206z"/></svg>"#;
-
-const ICON_ANTHROPIC: Icon = Icon::svg(
-    "anthropic",
-    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M17.3041 3.541h-3.6718l6.696 16.918H24Zm-10.6082 0L0 20.459h3.7442l1.3693-3.5527h7.0052l1.3693 3.5528h3.7442L10.5363 3.5409Zm-.3712 10.2232 2.2914-5.9456 2.2914 5.9456Z"/></svg>"#,
-);
-const ICON_OPENAI: Icon = Icon::svg(
-    "openai",
-    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.8956zm16.0993 3.8558L12.6 8.3829l2.0201-1.1638a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/></svg>"#,
-);
-const ICON_ANTIGRAVITY: Icon = Icon::svg(
-    "antigravity",
-    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3C7 3 4.4 9.2 2 21h3.6C7.4 12.6 9.4 8.2 12 8.2s4.6 4.4 6.4 12.8H22C19.6 9.2 17 3 12 3z"/></svg>"#,
-);
 
 fn brand(agent: Agent) -> Icon {
     match agent {
@@ -58,6 +51,8 @@ struct Turn {
     error: Option<String>,
     /// Schritte aufgeklappt.
     open: bool,
+    /// Freigabe-Anfragen dieses Auftrags und deine Antwort (`None` = offen).
+    asks: Vec<(Ask, Option<bool>)>,
 }
 
 #[derive(Clone)]
@@ -88,6 +83,9 @@ struct S {
     tick: Signal<u64>,
     ticking: Signal<bool>,
     scroll: ScrollHandle,
+    /// Modelllisten der drei Agenten (aus dem Cache, dann frisch von den CLIs).
+    models: Signal<Catalog>,
+    panel: Panel,
 }
 
 thread_local! {
@@ -116,9 +114,13 @@ fn main() {
         tick: Signal::new(0),
         ticking: Signal::new(false),
         scroll: ScrollHandle::new(),
+        models: Signal::new(models::cached().0),
+        panel: Panel::new(),
     };
     if args.iter().any(|a| a == "--demo") {
         seed_demo(s);
+    } else if let Some(tx) = TX.with(|t| t.borrow().clone()) {
+        models::refresh(tx);
     }
 
     App::new(move |cx| {
@@ -158,6 +160,12 @@ fn pump(s: S, rx: &Receiver<Event>) {
 }
 
 fn apply(s: S, active: Option<u64>, ev: Event) {
+    if let Kind::Catalog(a, list) = ev.kind {
+        if !list.is_empty() {
+            s.models.update(|c| c[models::slot(a)] = list);
+        }
+        return;
+    }
     s.chats.update(|chats| {
         let Some(c) = chats.iter_mut().find(|c| c.id == ev.chat) else { return };
         if let Kind::Session(id) = ev.kind {
@@ -166,7 +174,8 @@ fn apply(s: S, active: Option<u64>, ev: Event) {
         }
         let Some(turn) = c.turns.last_mut() else { return };
         match ev.kind {
-            Kind::Session(_) => {}
+            Kind::Session(_) | Kind::Catalog(..) => {}
+            Kind::Ask(a) => turn.asks.push((a, None)),
             Kind::Delta(t) => turn.text.push_str(&t),
             Kind::Paragraph(t) => {
                 if !turn.text.is_empty() {
@@ -227,12 +236,15 @@ fn send(s: S) {
                 secs: None,
                 error: None,
                 open: false,
+                asks: Vec::new(),
             });
         }
     });
     s.draft.set(String::new());
     if let Some(tx) = TX.with(|t| t.borrow().clone()) {
-        agents::start(chat.agent, id, text, chat.session, chat.cwd, tx);
+        let job =
+            Job { agent: chat.agent, chat: id, prompt: text, session: chat.session, cwd: chat.cwd, ..Job::default() };
+        agents::start(job, tx);
     }
     start_ticker(s);
     s.scroll.scroll_to_bottom();
@@ -359,10 +371,15 @@ fn view(s: S, cx: &mut Cx) -> Element {
                 new_chat(s);
                 return true;
             }
+            if k.modifiers.primary() && k.key == Key::Char("j".into()) {
+                s.panel.open.update(|o| *o = !*o);
+                return true;
+            }
             false
         })
         .child(sidebar(s, cx))
         .child(col().grow(1.0).h_full().pt(8.0).pr(8.0).pb(8.0).child(stage(s)))
+        .child_if(s.panel.open.get(), || panel::view(s.panel, &current_cwd(s)))
 }
 
 // ---------------------------------------------------------------------- Seitenleiste
@@ -405,7 +422,7 @@ fn sidebar(s: S, cx: &Cx) -> Element {
                 .test_id("new-chat")
                 .tooltip("Neuer Chat (⌘N)")
                 .on_click(move |_| new_chat(s))
-                .child(icon(lucide::square_pen()).icon_size(15.0))
+                .child(icon(NOTE_PENCIL).icon_size(15.0))
                 .child(text("Neuer Chat").font_size(13.0).semibold())
                 .child(spacer())
                 .child(text("⌘N").font_size(11.5).color(faint())),
@@ -448,7 +465,7 @@ fn chat_row(s: S, c: &Chat, is_active: bool) -> Element {
         .on_click(move |_| open_chat(s, id))
         .child(icon(brand(c.agent)).icon_size(13.0).opacity(if is_active { 1.0 } else { 0.55 }))
         .child(text(c.title.clone()).font_size(13.0).medium().truncate().grow(1.0))
-        .child_if(c.running, || icon(lucide::loader_circle()).icon_size(13.0).spin())
+        .child_if(c.running, || icon(CIRCLE_NOTCH).icon_size(13.0).spin())
         .child_if(!c.running && c.unread, || div().size(6.0, 6.0).rounded_full().bg(fg))
 }
 
@@ -504,7 +521,35 @@ fn header(s: S, chat: Option<&Chat>) -> Element {
         .child(text(title).font_size(13.0).medium().truncate())
         .child(text(folder_name(&cwd)).font_size(12.0).color(faint()).nowrap())
         .child(spacer())
+        .child(panel_toggle(s))
         .child(velt_badge(t))
+}
+
+/// Ordner des offenen Chats, sonst der für neue Chats.
+fn current_cwd(s: S) -> PathBuf {
+    s.active
+        .get()
+        .and_then(|id| s.chats.with(|c| c.iter().find(|c| c.id == id).map(|c| c.cwd.clone())))
+        .unwrap_or_else(|| s.cwd.get())
+}
+
+/// Rechte Leiste (Diff, Terminal) ein- und ausblenden.
+fn panel_toggle(s: S) -> Element {
+    let t = theme();
+    let open = s.panel.open.get();
+    row()
+        .size(28.0, 28.0)
+        .center()
+        .squircle(8.0)
+        .color(if open { t.foreground } else { t.muted_foreground })
+        .bg(if open { t.accent } else { Color::TRANSPARENT })
+        .transition(Spring::SNAPPY)
+        .hover(move |v| v.bg(t.accent).color(t.foreground))
+        .cursor(Cursor::Pointer)
+        .test_id("panel-toggle")
+        .tooltip("Diff und Terminal (⌘J)")
+        .on_click(move |_| s.panel.open.update(|o| *o = !*o))
+        .child(icon(SIDEBAR_RIGHT).icon_size(16.0))
 }
 
 /// „Velt“ oben rechts: das Zeichen aus `brand/` und der Name.
@@ -598,7 +643,7 @@ fn folder_chip(s: S) -> Element {
                 s.cwd.set(dir);
             }
         })
-        .child(icon(lucide::folder()).icon_size(14.0))
+        .child(icon(FOLDER).icon_size(14.0))
         .child(text(folder_name(&cwd)).font_size(12.5).medium())
 }
 
@@ -639,13 +684,14 @@ fn turn_view(s: S, c: &Chat, index: usize, turn: &Turn, live: bool) -> Element {
             ),
         )
         .child(work_line(s, c, index, turn, live))
+        .children(turn.asks.iter().map(|(ask, answer)| ask_card(s, c.id, index, ask, *answer, live)))
         .child_if(!turn.text.is_empty(), || markdown(&turn.text))
         .child_opt(turn.error.as_ref().map(|e| {
             row()
                 .gap(8.0)
                 .items_start()
                 .color(t.destructive)
-                .child(icon(lucide::circle_alert()).icon_size(14.0).mt(2.0))
+                .child(icon(WARNING_CIRCLE).icon_size(14.0).mt(2.0))
                 .child(text(e.clone()).font_size(13.0).line_height(1.5).grow(1.0))
         }))
         .child_if(!live && !text_now.is_empty(), || {
@@ -663,10 +709,92 @@ fn turn_view(s: S, c: &Chat, index: usize, turn: &Turn, live: bool) -> Element {
                     .cursor(Cursor::Pointer)
                     .tooltip("Antwort kopieren")
                     .on_click(move |_| clipboard::set(&text_now))
-                    .child(icon(lucide::copy()).icon_size(12.5))
+                    .child(icon(COPY).icon_size(12.5))
                     .child(text("Kopieren").font_size(11.5).medium()),
             )
         })
+}
+
+/// Freigabe: „Darf ich …?“ mit Erlauben/Ablehnen; beantwortet nur noch eine leise Zeile.
+fn ask_card(s: S, chat: u64, index: usize, ask: &Ask, answer: Option<bool>, live: bool) -> Element {
+    let t = theme();
+    let id = ask.id.clone();
+    if let Some(allowed) = answer.or((!live).then_some(false)) {
+        return row()
+            .key(format!("ask-{id}"))
+            .gap(7.0)
+            .items_center()
+            .color(faint())
+            .child(icon(if allowed { CHECK } else { X }).icon_size(12.0))
+            .child(text(format!("{} · {}", if allowed { "Erlaubt" } else { "Abgelehnt" }, ask.title)).font_size(12.5))
+            .child(
+                text(ask.detail.lines().next().unwrap_or("").to_string()).font_size(12.0).mono().truncate().grow(1.0),
+            );
+    }
+    let reply = move |allow: bool| {
+        let id = id.clone();
+        move |_: &_| {
+            agents::answer(chat, &id, allow);
+            s.chats.update(|chats| {
+                if let Some(a) = chats
+                    .iter_mut()
+                    .find(|c| c.id == chat)
+                    .and_then(|c| c.turns.get_mut(index))
+                    .and_then(|t| t.asks.iter_mut().find(|(a, _)| a.id == id))
+                {
+                    a.1 = Some(allow);
+                }
+            });
+        }
+    };
+    let button = |label: &'static str, primary: bool| {
+        row()
+            .h(28.0)
+            .px(12.0)
+            .items_center()
+            .squircle(8.0)
+            .bg(if primary { t.foreground } else { Color::TRANSPARENT })
+            .color(if primary { t.background } else { t.foreground })
+            .hairline(if primary { t.foreground } else { t.input })
+            .transition(Spring::SNAPPY)
+            .hover(move |v| if primary { v.opacity(0.88) } else { v.bg(t.accent) })
+            .active(|v| v.scale(0.96))
+            .cursor(Cursor::Pointer)
+            .child(text(label).font_size(12.5).semibold())
+    };
+    col()
+        .key(format!("ask-{}", ask.id))
+        .w_full()
+        .p(14.0)
+        .gap(10.0)
+        .bg(t.card)
+        .hairline(t.input)
+        .squircle(12.0)
+        .child(
+            row()
+                .gap(8.0)
+                .items_center()
+                .child(icon(SHIELD_CHECK).icon_size(15.0))
+                .child(text(ask.title.clone()).font_size(13.0).semibold())
+                .child(spacer())
+                .child(text("Freigabe nötig").font_size(11.5).color(faint())),
+        )
+        .child_if(!ask.detail.is_empty(), || {
+            col()
+                .w_full()
+                .px(10.0)
+                .py(8.0)
+                .bg(card_2())
+                .squircle(8.0)
+                .child(text(ask.detail.clone()).font_size(12.0).mono().line_height(1.5))
+        })
+        .child(
+            row()
+                .gap(8.0)
+                .justify_end()
+                .child(button("Ablehnen", false).test_id("ask-deny").on_click(reply(false)))
+                .child(button("Erlauben", true).test_id("ask-allow").on_click(reply(true))),
+        )
 }
 
 /// „Arbeitet · 12 s“ live, danach „Claude · Gearbeitet 23 s · 4 Schritte“ (aufklappbar).
@@ -705,12 +833,10 @@ fn work_line(s: S, c: &Chat, index: usize, turn: &Turn, live: bool) -> Element {
                 .child(icon(brand(c.agent)).icon_size(12.0).opacity(0.8))
                 .child(text(c.agent.name()).font_size(12.5).medium().color(t.muted_foreground))
                 .child(text("·").font_size(12.5))
-                .child_if(live, || icon(lucide::loader_circle()).icon_size(12.0).spin())
+                .child_if(live, || icon(CIRCLE_NOTCH).icon_size(12.0).spin())
                 .child(text(summary).font_size(12.5))
                 .child_if(live, || text(fmt_secs(secs)).font_size(12.5).tabular())
-                .child_if(n > 0 && !live, || {
-                    icon(if open { lucide::chevron_down() } else { lucide::chevron_right() }).icon_size(12.0)
-                }),
+                .child_if(n > 0 && !live, || icon(if open { CARET_DOWN } else { CARET_RIGHT }).icon_size(12.0)),
         )
         .child_if(open && !shown.is_empty(), || {
             col().pl(19.0).gap(2.0).children(shown.iter().map(|st| {
@@ -719,7 +845,7 @@ fn work_line(s: S, c: &Chat, index: usize, turn: &Turn, live: bool) -> Element {
                     .gap(7.0)
                     .items_center()
                     .color(faint())
-                    .child(icon(lucide::chevron_right()).icon_size(11.0))
+                    .child(icon(CARET_RIGHT).icon_size(11.0))
                     .child(text(st.clone()).font_size(12.0).truncate().grow(1.0))
             }))
         })
@@ -769,7 +895,7 @@ fn composer(s: S, chat: Option<&Chat>) -> Element {
         .child(if running {
             div().size(10.0, 10.0).squircle(2.5).bg(t.background)
         } else {
-            icon(lucide::arrow_up()).icon_size(16.0).icon_stroke(2.2)
+            icon(ARROW_UP).icon_size(16.0)
         });
 
     col()
@@ -832,6 +958,7 @@ fn seed_demo(s: S) {
         secs,
         error: None,
         open: false,
+        asks: Vec::new(),
     };
     let chats = vec![
         Chat {
