@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use velt_core::{Color, Corners, FxHashMap, Point, Rect, Transform, hash_of};
 use velt_render::{Clip, Fill, GlyphAtlas, GlyphBitmap, Scene};
-use velt_text::{TextLayout, TextSystem};
+use velt_text::cosmic_text::CacheKey;
+use velt_text::{GlyphSprite, TextLayout, TextSystem};
 
 use crate::element::{Element, InputSpec, Kind};
 use crate::input::{HitRegion, InputInfo};
@@ -638,10 +639,12 @@ pub(crate) fn draw_text(
     let o = xf.apply(origin);
     let scaled = (xf.scale - 1.0).abs() > 1e-4;
     let (ox, oy) = if scaled { (0.0, 0.0) } else { ((o.x * s).round(), (o.y * s).round()) };
-    for g in &layout.glyphs {
-        let (key, x, y) = g.physical((ox, oy), s);
-        let text = &mut *cx.text;
-        let entry = cx.atlas.get_or_insert(hash_of(&key), || {
+    // Das Layout merkt sich die Atlas-Einträge je Glyphe und Subpixel-Lage; gültig, solange der
+    // Atlas dieselbe Generation hat (nicht geleert, nichts abgewiesen).
+    let generation = cx.atlas.generation();
+    let (atlas, text, scene) = (&mut *cx.atlas, &mut *cx.text, &mut *cx.scene);
+    let resolve = |key: CacheKey| {
+        let e = atlas.get_or_insert(hash_of(&key), || {
             text.rasterize(key).map(|r| GlyphBitmap {
                 left: r.left,
                 top: r.top,
@@ -650,15 +653,17 @@ pub(crate) fn draw_text(
                 color: r.color,
                 data: r.data,
             })
-        });
-        let Some(e) = entry else { continue };
-        let mut r = Rect::new((x + e.left) as f32, (y - e.top) as f32, e.width as f32, e.height as f32);
+        })?;
+        Some(GlyphSprite { uv: e.uv, left: e.left, top: e.top, width: e.width, height: e.height, color: e.color })
+    };
+    layout.draw_glyphs((ox, oy), s, generation, resolve, |x, y, e| {
+        let mut r = Rect::new(x as f32, y as f32, e.width as f32, e.height as f32);
         if scaled {
             let rel = r.scale(1.0 / s);
             r = Rect::new(o.x + rel.x * xf.scale, o.y + rel.y * xf.scale, rel.w * xf.scale, rel.h * xf.scale).scale(s);
         }
-        cx.scene.glyph(r, e.uv, color, e.color, clip);
-    }
+        scene.glyph(r, e.uv, color, e.color, clip);
+    });
 }
 
 #[allow(clippy::too_many_arguments)]

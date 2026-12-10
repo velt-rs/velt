@@ -2,7 +2,8 @@
 //!
 //! Text-Engine von Velt: Shaping (Ligaturen, Kerning, Emoji, Fallback-Ketten, Bidi)
 //! über cosmic-text, plus ein Layout-Cache, damit Text pro Frame praktisch gratis ist.
-//! Glyphen werden einmal gerastert und landen im GPU-Atlas des Renderers.
+//! Glyphen werden einmal gerastert und landen im GPU-Atlas des Renderers; jedes Layout merkt sich
+//! die Atlas-Einträge seiner Glyphen je Subpixel-Lage ([`TextLayout::draw_glyphs`]).
 //!
 //! Schriften kommen vom System (Wahl je Betriebssystem in `families`); Emoji werden nach Unicode
 //! mit der farbigen Emoji-Schrift gesetzt (`emoji`). Feature `fallback-font` (Standard) bringt
@@ -22,7 +23,7 @@ use cosmic_text::{
 };
 use families::Families;
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, TryLockError};
 use std::time::Instant;
 use velt_core::hash::FxHasher;
 use velt_core::{FxHashMap, Size};
@@ -135,9 +136,161 @@ pub struct TextLayout {
     pub glyphs: Vec<ShapedGlyph>,
     pub lines: Vec<LineInfo>,
     pub text_len: usize,
+    /// Aufgelöste Atlas-Einträge vom letzten Zeichnen (`draw_glyphs`); ändert den Text nicht.
+    glyph_cache: Mutex<GlyphCache>,
+}
+
+/// Atlas-Eintrag einer Glyphe, wie ihn der Renderer liefert (velt-text kennt den Atlas nicht).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GlyphSprite {
+    /// Normierte UV im Atlas (x, y, w, h).
+    pub uv: [f32; 4],
+    /// Versatz der Bitmap zum Glyphen-Ursprung (physische Pixel, `top` nach oben).
+    pub left: i32,
+    pub top: i32,
+    pub width: u32,
+    pub height: u32,
+    /// RGBA (Emoji) statt 8-Bit-Maske.
+    pub color: bool,
+}
+
+/// Eine Glyphe im Cache eines Layouts.
+#[derive(Clone, Copy, Debug)]
+struct PlacedGlyph {
+    /// Linke obere Ecke der Bitmap in physischen Pixeln, beim Ursprung des Caches.
+    x: i32,
+    y: i32,
+    /// Subpixel-Lage (`x_bin | y_bin << 2`), für die `sprite` aufgelöst ist; `UNRESOLVED`: noch keine.
+    bins: u8,
+    sprite: Option<GlyphSprite>,
+}
+
+impl PlacedGlyph {
+    const UNRESOLVED: PlacedGlyph = PlacedGlyph { x: 0, y: 0, bins: u8::MAX, sprite: None };
+}
+
+/// Cache der Atlas-Einträge eines Layouts: je Glyphe Eintrag und Subpixel-Lage, dazu Ursprung,
+/// Skalierung und Atlas-Generation, für die sie gelten.
+#[derive(Debug, Default)]
+struct GlyphCache {
+    /// Atlas-Generation der Einträge; 0 = ungültig (Atlas-Generationen sind nie 0).
+    generation: u64,
+    /// Skalierung als Bits – mit der Schriftgröße Teil des `CacheKey`.
+    scale: u32,
+    /// Text-Ursprung (physische Pixel), zu dem `x`/`y` der Glyphen gehören.
+    origin: (f32, f32),
+    /// Keine Glyphe hat einen eigenen y-Versatz: die y-Lage folgt dem Ursprung ganzzahlig.
+    y_free: bool,
+    glyphs: Vec<PlacedGlyph>,
+}
+
+impl GlyphCache {
+    /// Verschiebung gegenüber dem gespeicherten Ursprung, wenn sie die Glyphen nachweislich nur
+    /// ganzzahlig verschiebt – also dieselben Subpixel-Bins und Atlas-Einträge wie bei cosmic-text.
+    ///
+    /// x: nur bei bitgleichem Ursprung (`mul_add(scale, ox)` rundet je nach `ox` anders).
+    /// y: cosmic-text rechnet `trunc((y - y_offset).mul_add(scale, oy))`; ist `y - y_offset`
+    /// für alle Glyphen 0 und `oy` ganzzahlig, ergibt das genau `oy` – Bin `Zero`, Lage `oy as i32`.
+    fn shift(&self, origin: (f32, f32), scale: f32) -> Option<i32> {
+        if origin.0.to_bits() != self.origin.0.to_bits() {
+            return None;
+        }
+        if origin.1.to_bits() == self.origin.1.to_bits() {
+            return Some(0);
+        }
+        // Ganzzahlig und exakt darstellbar (NaN scheitert am Vergleich).
+        let whole = |v: f32| v.trunc() == v && v.abs() < 16_777_216.0;
+        (self.y_free && scale.is_finite() && whole(origin.1) && whole(self.origin.1))
+            .then(|| origin.1 as i32 - self.origin.1 as i32)
+    }
 }
 
 impl TextLayout {
+    fn new(size: Size, glyphs: Vec<ShapedGlyph>, lines: Vec<LineInfo>, text_len: usize) -> Self {
+        Self { size, glyphs, lines, text_len, glyph_cache: Mutex::default() }
+    }
+
+    /// Zeichnet die Glyphen: `draw(x, y, eintrag)` mit der linken oberen Ecke der Bitmap in
+    /// physischen Pixeln, genau wie [`ShapedGlyph::physical`] und `resolve` sie ergeben.
+    ///
+    /// `resolve` liefert den Atlas-Eintrag zu einem `CacheKey` (rastert bei Bedarf). Das Layout
+    /// merkt sich die Einträge je Glyphe und Subpixel-Lage: Wird es bei gleicher Skalierung und
+    /// gleicher `atlas_generation` wieder gezeichnet, fragt es `resolve` nur noch für Glyphen, deren
+    /// Subpixel-Bin sich geändert hat – bei rein ganzzahliger Verschiebung (Scrollen, derselbe
+    /// Ursprung) rechnet es gar keine `CacheKey` mehr aus. Die Bins kommen immer aus cosmic-text
+    /// selbst; das Ergebnis ist Glyphe für Glyphe dasselbe wie ohne Cache.
+    ///
+    /// `atlas_generation` muss sich ändern, sobald `resolve` für einen Schlüssel etwas anderes liefern
+    /// kann (Atlas geleert, Eintrag fand keinen Platz) – siehe `GlyphAtlas::generation` in
+    /// velt-render. 0 schaltet den Cache ab.
+    pub fn draw_glyphs(
+        &self,
+        origin_px: (f32, f32),
+        scale: f32,
+        atlas_generation: u64,
+        mut resolve: impl FnMut(CacheKey) -> Option<GlyphSprite>,
+        mut draw: impl FnMut(i32, i32, &GlyphSprite),
+    ) {
+        let mut cache = match self.glyph_cache.try_lock() {
+            Ok(cache) => cache,
+            Err(TryLockError::Poisoned(p)) => {
+                // Ein Abbruch mitten im Füllen: Inhalt verwerfen (er ist ohnehin als ungültig markiert).
+                self.glyph_cache.clear_poison();
+                let mut cache = p.into_inner();
+                *cache = GlyphCache::default();
+                cache
+            }
+            Err(TryLockError::WouldBlock) => {
+                // Zeichnet ein anderer Thread gerade dasselbe Layout: ohne Cache.
+                for g in &self.glyphs {
+                    let (key, x, y) = g.physical(origin_px, scale);
+                    if let Some(s) = resolve(key) {
+                        draw(x + s.left, y - s.top, &s);
+                    }
+                }
+                return;
+            }
+        };
+        let valid = atlas_generation != 0
+            && cache.generation == atlas_generation
+            && cache.scale == scale.to_bits()
+            && cache.glyphs.len() == self.glyphs.len();
+        if valid {
+            if let Some(dy) = cache.shift(origin_px, scale) {
+                for p in &cache.glyphs {
+                    if let Some(s) = &p.sprite {
+                        draw(p.x, p.y + dy, s);
+                    }
+                }
+                return;
+            }
+        } else {
+            cache.glyphs.clear();
+            cache.glyphs.resize(self.glyphs.len(), PlacedGlyph::UNRESOLVED);
+        }
+        // Bis zum Ende des Durchlaufs ungültig: bricht er ab, bleibt kein halber Stand stehen.
+        cache.generation = 0;
+        let mut y_free = true;
+        for (g, p) in self.glyphs.iter().zip(cache.glyphs.iter_mut()) {
+            let (key, x, y) = g.physical(origin_px, scale);
+            let bins = key.x_bin as u8 | (key.y_bin as u8) << 2;
+            if p.bins != bins {
+                // Neu oder andere Subpixel-Lage; alles andere am `CacheKey` hängt nur an Glyphe und Skalierung.
+                p.sprite = resolve(key);
+                p.bins = bins;
+            }
+            y_free &= g.glyph.y - g.glyph.font_size * g.glyph.y_offset == 0.0;
+            if let Some(s) = &p.sprite {
+                (p.x, p.y) = (x + s.left, y - s.top);
+                draw(p.x, p.y, s);
+            }
+        }
+        cache.generation = atlas_generation;
+        cache.scale = scale.to_bits();
+        cache.origin = origin_px;
+        cache.y_free = y_free;
+    }
+
     /// x-Position eines Cursors vor Byte-Index `idx` (erste Zeile, LTR).
     pub fn caret_x(&self, idx: usize) -> f32 {
         for g in &self.glyphs {
@@ -413,12 +566,7 @@ impl TextSystem {
         if self.fonts.db().is_empty() {
             // Ganz ohne Schrift bricht cosmic-text ab („no default font found“): lieber leerer Text
             // (gemeldet in `families::warn_once`) als ein Absturz.
-            let layout = Arc::new(TextLayout {
-                size: Size::new(0.0, line_h),
-                glyphs: Vec::new(),
-                lines: Vec::new(),
-                text_len: text.len(),
-            });
+            let layout = Arc::new(TextLayout::new(Size::new(0.0, line_h), Vec::new(), Vec::new(), text.len()));
             self.cache.insert(key, (layout.clone(), self.frame));
             return layout;
         }
@@ -519,7 +667,7 @@ impl TextSystem {
         if lines.is_empty() {
             h = line_h;
         }
-        let layout = Arc::new(TextLayout { size: Size::new(w.ceil(), h.ceil()), glyphs, lines, text_len: text.len() });
+        let layout = Arc::new(TextLayout::new(Size::new(w.ceil(), h.ceil()), glyphs, lines, text.len()));
         self.stats.shape_us += t.elapsed().as_micros() as u64;
         self.cache.insert(key, (layout.clone(), self.frame));
         layout
@@ -637,6 +785,172 @@ mod tests {
     fn text_system_is_send() {
         fn assert_send<T: Send>() {}
         assert_send::<TextSystem>();
+    }
+
+    /// Atlas-Ersatz: jeder `CacheKey` bekommt einen eigenen festen Eintrag (Versatz, Größe und UV aus
+    /// seinem Hash) – ein falscher Subpixel-Bin fiele sofort auf. Manche Schlüssel haben keine Bitmap.
+    /// `salt` steht für den Atlas-Inhalt: nach dem Leeren liegen dieselben Glyphen woanders.
+    fn fake_sprite(key: CacheKey, salt: u64) -> Option<GlyphSprite> {
+        let h = velt_core::combine(velt_core::hash_of(&key), salt);
+        (!h.is_multiple_of(13)).then(|| GlyphSprite {
+            uv: [(h % 997) as f32 / 997.0, ((h >> 10) % 991) as f32 / 991.0, 0.01, 0.02],
+            left: ((h >> 20) % 5) as i32 - 2,
+            top: ((h >> 24) % 20) as i32,
+            width: 1 + ((h >> 30) % 30) as u32,
+            height: 1 + ((h >> 36) % 30) as u32,
+            color: (h >> 42).is_multiple_of(2),
+        })
+    }
+
+    type Drawn = Vec<(i32, i32, GlyphSprite)>;
+
+    /// Ohne Cache: je Glyphe `CacheKey` und Lage von cosmic-text, Eintrag aus dem Atlas.
+    fn uncached(layout: &TextLayout, origin: (f32, f32), scale: f32, salt: u64) -> Drawn {
+        let place = |g: &ShapedGlyph| {
+            let (key, x, y) = g.physical(origin, scale);
+            fake_sprite(key, salt).map(|s| (x + s.left, y - s.top, s))
+        };
+        layout.glyphs.iter().filter_map(place).collect()
+    }
+
+    /// Über den Cache des Layouts; zählt die Atlas-Anfragen.
+    fn cached(layout: &TextLayout, origin: (f32, f32), scale: f32, generation: u64, salt: u64) -> (Drawn, usize) {
+        let (mut out, mut asked) = (Vec::new(), 0);
+        let resolve = |key| {
+            asked += 1;
+            fake_sprite(key, salt)
+        };
+        layout.draw_glyphs(origin, scale, generation, resolve, |x, y, s| out.push((x, y, *s)));
+        (out, asked)
+    }
+
+    /// Kopie eines Layouts, deren Glyphen zusätzlich senkrecht versetzt sind (wie Diakritika über
+    /// GPOS): dann hängt die y-Lage nicht mehr ganzzahlig am Ursprung.
+    fn with_y_offsets(l: &TextLayout) -> TextLayout {
+        let mut glyphs = l.glyphs.clone();
+        for (i, g) in glyphs.iter_mut().enumerate() {
+            g.glyph.y_offset = [0.0, 0.0371, -0.113, 0.25][i % 4];
+        }
+        TextLayout::new(l.size, glyphs, l.lines.clone(), l.text_len)
+    }
+
+    /// Der Cache muss genau dieselben Subpixel-Bins treffen wie cosmic-text – sonst ändern sich
+    /// Pixel. Geprüft gegen den Weg ohne Cache, Glyphe für Glyphe, bei krummen Skalierungen und
+    /// Ursprüngen: gebrochen, negativ (Text oberhalb des Fensters), um null herum und so groß, dass
+    /// `mul_add` je nach Ursprung anders rundet (ab 2²² nur noch halbe Pixel).
+    #[test]
+    fn cached_glyph_placement_matches_cosmic_text_at_fractional_offsets() {
+        let mut ts = TextSystem::new_fast();
+        let style = TextStyle { size: 13.0, ..Default::default() };
+        let mut layouts = vec![
+            ts.layout("Velt – 120 FPS, schnell & genau: Wolf 0123456789", &style, None),
+            ts.layout(
+                "Ein längerer Absatz mit Umbruch, damit mehrere Zeilen entstehen.\nZweiter Absatz.",
+                &TextStyle { size: 15.5, line_height: 1.37, ..Default::default() },
+                Some(173.3),
+            ),
+            ts.layout("Start 🚀 und Strom ⚡ – Tiếng Việt, ﬁ ﬂ", &style, None),
+            ts.layout(
+                "kursiv und gesperrt",
+                &TextStyle { italic: true, tracking: 0.037, weight: 600, family: FontFamily::Mono, ..style },
+                None,
+            ),
+        ];
+        let offset = Arc::new(with_y_offsets(&layouts[0]));
+        layouts.push(offset);
+        let origins: &[(f32, f32)] = &[
+            (0.0, 0.0),
+            (0.0, 0.0),
+            (0.0, 17.0),
+            (0.0, -3.0),
+            (0.0, -41.0),
+            (0.0, 1_234_567.0),
+            (3.0, 1_234_567.0),
+            (3.0, 1_234_568.0),
+            (0.3, 5.0),
+            (0.3, 5.7),
+            (0.125, -0.125),
+            (-0.375, 0.875),
+            (-0.625, -2.5),
+            (101.0, 9.0),
+            (101.0, -9.0),
+            (4_194_304.0, 12.0),
+            (4_194_305.0, 12.0),
+            (8_388_609.0, 13.0),
+            (16_777_215.0, 2.0),
+            (-1000.625, -1000.375),
+            (-7.0, 33.0),
+            (-7.0, 34.0),
+        ];
+        for (li, layout) in layouts.iter().enumerate() {
+            assert!(!layout.glyphs.is_empty());
+            for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 3.0] {
+                for &origin in origins {
+                    let (got, _) = cached(layout, origin, scale, 7, 1);
+                    assert_eq!(
+                        got,
+                        uncached(layout, origin, scale, 1),
+                        "Layout {li}, Skalierung {scale}, Ursprung {origin:?}"
+                    );
+                }
+            }
+        }
+        // Gleicher Ursprung und ganzzahliges Scrollen: kein einziger `CacheKey` mehr.
+        let plain = &layouts[0];
+        cached(plain, (12.0, 30.0), 2.0, 7, 1);
+        for oy in [30.0, 31.0, -200.0, 4000.0] {
+            let (got, asked) = cached(plain, (12.0, oy), 2.0, 7, 1);
+            assert_eq!(asked, 0, "Scrollen auf {oy} fragt den Atlas");
+            assert_eq!(got, uncached(plain, (12.0, oy), 2.0, 1));
+        }
+        assert!(plain.glyph_cache.lock().unwrap().y_free);
+        // Mit eigenem y-Versatz je Glyphe rechnet der Cache die Lage neu (Atlas nur bei neuem Bin).
+        let shifted = &layouts[4];
+        cached(shifted, (12.0, 30.0), 2.0, 7, 1);
+        assert!(!shifted.glyph_cache.lock().unwrap().y_free);
+        let (got, asked) = cached(shifted, (12.0, 31.0), 2.0, 7, 1);
+        assert_eq!(got, uncached(shifted, (12.0, 31.0), 2.0, 1));
+        assert_eq!(asked, 0, "gleiches x: dieselben Bins, nur die Lage wird neu gerechnet");
+    }
+
+    /// Wird der Atlas geleert (oder findet ein Eintrag keinen Platz), ändert sich seine Generation –
+    /// dann darf kein alter Eintrag mehr gezeichnet werden.
+    #[test]
+    fn glyph_cache_invalidates_with_the_atlas_generation() {
+        let mut ts = TextSystem::new_fast();
+        let layout = ts.layout("Atlas geleert – alles neu", &TextStyle::default(), None);
+        let n = layout.glyphs.len();
+        let at = (40.0, 18.0);
+        let (first, asked) = cached(&layout, at, 2.0, 5, 1);
+        assert_eq!((first.clone(), asked), (uncached(&layout, at, 2.0, 1), n));
+        // Gleiche Generation: der Cache gilt, der (inzwischen andere) Atlas wird nicht gefragt.
+        assert_eq!(cached(&layout, at, 2.0, 5, 2), (first, 0));
+        // Neue Generation: alles neu auflösen, neue Einträge zeichnen.
+        let (after, asked) = cached(&layout, at, 2.0, 6, 2);
+        assert_eq!((after, asked), (uncached(&layout, at, 2.0, 2), n));
+        // Andere Skalierung (Fenster auf anderen Bildschirm): ebenfalls neu.
+        assert_eq!(cached(&layout, at, 1.0, 6, 2).1, n);
+        // Generation 0: kein Cache.
+        for _ in 0..2 {
+            assert_eq!(cached(&layout, at, 2.0, 0, 2), (uncached(&layout, at, 2.0, 2), n));
+        }
+
+        // Bricht ein Zeichnen mitten im Füllen ab (Panik), gilt der halbe Stand nicht.
+        cached(&layout, at, 2.0, 9, 3);
+        let mut drawn = 0;
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let draw = |_: i32, _: i32, _: &GlyphSprite| {
+                drawn += 1;
+                assert!(drawn < 3, "Abbruch beim Zeichnen");
+            };
+            layout.draw_glyphs(at, 2.0, 10, |k| fake_sprite(k, 4), draw);
+        }));
+        assert!(r.is_err());
+        assert_eq!(cached(&layout, at, 2.0, 10, 4), (uncached(&layout, at, 2.0, 4), n));
+        // Zeichnet ein anderer Thread dasselbe Layout gerade: ohne Cache, gleiches Ergebnis.
+        let busy = layout.glyph_cache.lock().unwrap();
+        assert_eq!(cached(&layout, (3.0, 4.0), 2.0, 10, 4), (uncached(&layout, (3.0, 4.0), 2.0, 4), n));
+        drop(busy);
     }
 
     /// Familie der Schrift, mit der die Glyphe ab Byte `at` gesetzt wurde.
