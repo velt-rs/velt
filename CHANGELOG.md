@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `velt-text`, `velt-ui`,
 `velt-kit`, `velt-shell`, `velt-update`, `velt-build`) share one version number.
 
+## [Unreleased]
+
+### Fixed
+
+- Windows (and Linux) on integrated graphics: an idle Velt window used about 240 MB of RAM, almost all of
+  it GPU memory that wgpu reserves up front in 128 MB and 64 MB blocks (`MemoryHints::Performance`); on
+  an iGPU that memory is system RAM. Velt now asks for `MemoryHints::MemoryUsage`: measured on a Ryzen 5
+  4600G (Radeon Vega, Vulkan) 244 → 52 MB private working set. `VELT_GPU_MEMORY=performance` restores the
+  old behaviour for comparison.
+
 ## [0.2.0] - 2026-12-10
 
 First public release.
