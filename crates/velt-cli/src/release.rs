@@ -7,6 +7,10 @@
 //! Beides geht in einem Lauf (`--app` + `--windows-installer`), nur Windows (ohne `--app`) oder
 //! nachträglich: `--add-to <release-ordner>` ergänzt ein schon gebautes Release (z. B. auf dem Mac
 //! gebaut) um den Windows-Installer und signiert neu.
+//!
+//! Die Bausteine ([`bundle_entries`], [`copy_installer`], [`write_signed`]) nutzt auch
+//! `velt publish` – dort mit flachem Layout ([`Layout::Flat`]) für GitHub Releases und mit der
+//! Vorversion aus dem letzten veröffentlichten Manifest ([`Prev::from_manifest`]).
 
 use std::collections::HashMap;
 use std::fs;
@@ -114,7 +118,8 @@ pub fn cmd_release(args: &[String]) -> Result<(), String> {
     let mut stats = None;
     if let Some(app) = &app {
         let prev = flag_val(args, "--prev").map(PathBuf::from);
-        let (bundle_name, files, s) = bundle_entries(app, prev.as_deref(), &out)?;
+        let prev = prev.as_deref().map(Prev::from_app).transpose()?;
+        let (bundle_name, files, s) = bundle_entries(app, prev.as_ref(), &out, &Layout::Dirs, &|_| Err(String::new()))?;
         manifest.bundle = bundle_name;
         manifest.files = files;
         stats = Some((s, prev.is_some()));
@@ -122,7 +127,7 @@ pub fn cmd_release(args: &[String]) -> Result<(), String> {
         return Err("--prev gehört zu --app (Delta gegen die vorige macOS-App)".into());
     }
     if let Some(installer) = &installer {
-        let (platform, entry) = copy_installer(&out, installer, arch.as_deref(), &version, force)?;
+        let (platform, entry) = copy_installer(&out, installer, arch.as_deref(), &version, force, &Layout::Dirs)?;
         manifest.installers.insert(platform, entry);
     }
     write_signed(&out, &manifest, &sk)?;
@@ -149,36 +154,148 @@ fn print_installers(m: &Manifest) {
 }
 
 /// macOS-Teil eines Releases: Bundle-Name, Einträge und (Vollgröße, Delta-Größe).
-type BundlePart = (String, Vec<FileEntry>, (u64, u64));
+pub type BundlePart = (String, Vec<FileEntry>, (u64, u64));
 
-/// Dateiliste des `.app` (mit Patches gegen `prev`), Dateien nach `out/files`, Patches nach
-/// `out/patches`.
-fn bundle_entries(app: &Path, prev: Option<&Path>, out: &Path) -> Result<BundlePart, String> {
-    let bundle_name = app.file_name().and_then(|n| n.to_str()).unwrap_or("App.app").to_string();
-    let prev_version = prev
-        .and_then(|p| fs::read_to_string(p.join("Contents/Info.plist")).ok())
-        .and_then(|xml| plist_string(&xml, "CFBundleShortVersionString"))
-        .unwrap_or_else(|| "0.0.0".into());
+/// Wo die Dateien eines Releases liegen und wie das Manifest auf sie zeigt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Layout {
+    /// `files/<sha256>`, `patches/<name>`, `installers/<name>` – relativ zur Manifest-URL, für jeden
+    /// statischen Host (`velt release`, `velt publish` mit `url = …`).
+    Dirs,
+    /// Alles flach in einem Ordner (GitHub-Release-Assets kennen keine Unterordner), im Manifest
+    /// als absolute URL unter dieser Basis (`https://github.com/o/r/releases/download/v1.1.0`):
+    /// `update-<sha256>`, `patch-<alt>-to-<neu>.bsdiff`, der Installer unter seinem Namen.
+    Flat(String),
+}
 
-    let files_dir = out.join("files");
-    let patches_dir = out.join("patches");
-    fs::create_dir_all(&files_dir).map_err(|e| e.to_string())?;
-    fs::create_dir_all(&patches_dir).map_err(|e| e.to_string())?;
-
-    let scanned = scan_bundle(app).map_err(|e| e.to_string())?;
-    let prev_map: HashMap<String, Vec<u8>> = if let Some(prev_app) = prev {
-        let mut m = HashMap::new();
-        for e in scan_bundle(prev_app).map_err(|e| e.to_string())? {
-            if e.kind == EntryKind::File
-                && let Ok(bytes) = fs::read(prev_app.join(&e.path))
-            {
-                m.insert(e.path, bytes);
+impl Layout {
+    /// (Ziel auf Platte relativ zu `out`, URL im Manifest) einer Datei.
+    fn place(&self, kind: &str, name: &str) -> (String, String) {
+        match self {
+            Layout::Dirs => {
+                let rel = format!("{kind}/{name}");
+                (rel.clone(), rel)
+            }
+            Layout::Flat(base) => {
+                let asset = match kind {
+                    "files" => format!("update-{name}"),
+                    "patches" => format!("patch-{name}"),
+                    _ => name.to_string(),
+                };
+                (asset.clone(), format!("{}/{asset}", base.trim_end_matches('/')))
             }
         }
-        m
-    } else {
-        HashMap::new()
+    }
+}
+
+/// Die zuletzt ausgelieferte macOS-App: Version und je Pfad die Prüfsumme samt Quelle der Bytes –
+/// geladen wird eine alte Datei nur, wenn sie sich geändert hat (für den Patch).
+pub struct Prev {
+    pub version: String,
+    files: HashMap<String, (String, PrevSrc)>,
+}
+
+enum PrevSrc {
+    Local(PathBuf),
+    Url(String),
+}
+
+impl Prev {
+    /// Aus einem `.app` auf Platte (`velt release --prev`).
+    pub fn from_app(app: &Path) -> Result<Prev, String> {
+        let version = fs::read_to_string(app.join("Contents/Info.plist"))
+            .ok()
+            .and_then(|xml| plist_string(&xml, "CFBundleShortVersionString"))
+            .unwrap_or_else(|| "0.0.0".into());
+        let files = scan_bundle(app)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter(|e| e.kind == EntryKind::File)
+            .map(|e| {
+                let src = PrevSrc::Local(app.join(&e.path));
+                (e.path, (e.sha256, src))
+            })
+            .collect();
+        Ok(Prev { version, files })
+    }
+
+    /// Aus dem (signaturgeprüften) Manifest des letzten Releases: die Dateien kommen bei Bedarf
+    /// von dort, wo die ausgelieferten Apps sie auch geholt haben – niemand muss alte `.app`
+    /// aufheben. `manifest_url` löst relative URLs auf.
+    pub fn from_manifest(m: &Manifest, manifest_url: &str) -> Prev {
+        let files = m
+            .files
+            .iter()
+            .filter(|e| e.kind == EntryKind::File)
+            .filter_map(|e| {
+                let url = resolve_url(manifest_url, e.url.as_deref()?);
+                Some((e.path.clone(), (e.sha256.clone(), PrevSrc::Url(url))))
+            })
+            .collect();
+        Prev { version: m.version.clone(), files }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty()
+    }
+
+    /// Prüfsumme und Bytes der alten Datei unter `path` (geprüft); `None`, wenn es sie nicht gab
+    /// oder sie nicht zu laden war (dann eben kein Patch).
+    fn bytes(&self, path: &str, fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>) -> Option<Vec<u8>> {
+        let (sha, src) = self.files.get(path)?;
+        let bytes = match src {
+            PrevSrc::Local(p) => fs::read(p).ok()?,
+            PrevSrc::Url(u) => match fetch(u) {
+                Ok(b) => b,
+                Err(e) => {
+                    eprintln!("  Hinweis: {path} der Vorversion nicht geladen ({e}) – ohne Patch");
+                    return None;
+                }
+            },
+        };
+        if sha256_hex(&bytes) != *sha {
+            eprintln!("  Hinweis: {path} der Vorversion hat nicht die erwartete Prüfsumme – ohne Patch");
+            return None;
+        }
+        Some(bytes)
+    }
+}
+
+/// Manifest-relative URL auflösen (wie der Updater): absolute bleiben, wie sie sind.
+pub fn resolve_url(manifest_url: &str, rel: &str) -> String {
+    if rel.contains("://") {
+        return rel.to_string();
+    }
+    let base = manifest_url.split(['?', '#']).next().unwrap_or(manifest_url);
+    match base.rfind('/') {
+        Some(i) => format!("{}{}", &base[..=i], rel.trim_start_matches('/')),
+        None => rel.to_string(),
+    }
+}
+
+/// Dateiliste des `.app` (mit Patches gegen `prev`); Dateien und Patches nach `out` im `layout`.
+/// `fetch` lädt alte Dateien der Vorversion, wenn sie nur als URL bekannt sind.
+pub fn bundle_entries(
+    app: &Path,
+    prev: Option<&Prev>,
+    out: &Path,
+    layout: &Layout,
+    fetch: &dyn Fn(&str) -> Result<Vec<u8>, String>,
+) -> Result<BundlePart, String> {
+    let bundle_name = app.file_name().and_then(|n| n.to_str()).unwrap_or("App.app").to_string();
+    let scanned = scan_bundle(app).map_err(|e| e.to_string())?;
+    let write_to = |rel: &str, data: &[u8]| -> Result<(), String> {
+        let p = out.join(rel);
+        if let Some(d) = p.parent() {
+            fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+        }
+        fs::write(&p, data).map_err(|e| format!("{}: {e}", p.display()))
     };
+    if *layout == Layout::Dirs {
+        // Auch leer anlegen – so sieht jedes Release gleich aus.
+        fs::create_dir_all(out.join("files")).map_err(|e| e.to_string())?;
+        fs::create_dir_all(out.join("patches")).map_err(|e| e.to_string())?;
+    }
 
     let mut entries: Vec<FileEntry> = Vec::new();
     let mut total_full = 0u64;
@@ -189,33 +306,38 @@ fn bundle_entries(app: &Path, prev: Option<&Path>, out: &Path) -> Result<BundleP
             let new_bytes = fs::read(app.join(&e.path)).map_err(|err| err.to_string())?;
             let hash = if e.sha256.is_empty() { sha256_hex(&new_bytes) } else { e.sha256.clone() };
             e.sha256 = hash.clone();
-            e.url = Some(format!("files/{hash}"));
-            fs::write(files_dir.join(&hash), &new_bytes).map_err(|err| err.to_string())?;
+            let (rel, url) = layout.place("files", &hash);
+            e.url = Some(url);
+            write_to(&rel, &new_bytes)?;
             total_full += new_bytes.len() as u64;
 
-            if let Some(old_bytes) = prev_map.get(&e.path) {
-                let old_hash = sha256_hex(old_bytes);
-                if old_hash == hash {
-                    // Unverändert → 0 Bytes Transfer!
-                } else if let Ok(patch_bytes) = diff_patch_bytes(old_bytes, &new_bytes)
-                    && (patch_bytes.len() as u64) * 4 < (new_bytes.len() as u64) * 3
-                {
-                    let p_hash = sha256_hex(&patch_bytes);
-                    let p_name = format!("{}-to-{}.bsdiff", &old_hash[..12], &hash[..12]);
-                    fs::write(patches_dir.join(&p_name), &patch_bytes).map_err(|err| err.to_string())?;
-                    total_delta += patch_bytes.len() as u64;
-                    e.patches.push(PatchEntry {
-                        from_version: prev_version.clone(),
-                        from_sha256: old_hash,
-                        url: format!("patches/{p_name}"),
-                        sha256: p_hash,
-                        size: patch_bytes.len() as u64,
-                    });
-                } else {
-                    total_delta += new_bytes.len() as u64;
+            let old = prev.and_then(|p| p.files.get(&e.path).map(|(sha, _)| (p, sha.clone())));
+            match old {
+                // Unverändert → 0 Bytes Transfer (die alte Datei wird nicht einmal geladen).
+                Some((_, old_hash)) if old_hash == hash => {}
+                Some((p, old_hash)) => {
+                    let patch = p
+                        .bytes(&e.path, fetch)
+                        .and_then(|old_bytes| diff_patch_bytes(&old_bytes, &new_bytes).ok())
+                        .filter(|patch| (patch.len() as u64) * 4 < (new_bytes.len() as u64) * 3);
+                    if let Some(patch_bytes) = patch {
+                        let p_hash = sha256_hex(&patch_bytes);
+                        let p_name = format!("{}-to-{}.bsdiff", &old_hash[..12], &hash[..12]);
+                        let (rel, url) = layout.place("patches", &p_name);
+                        write_to(&rel, &patch_bytes)?;
+                        total_delta += patch_bytes.len() as u64;
+                        e.patches.push(PatchEntry {
+                            from_version: p.version.clone(),
+                            from_sha256: old_hash,
+                            url,
+                            sha256: p_hash,
+                            size: patch_bytes.len() as u64,
+                        });
+                    } else {
+                        total_delta += new_bytes.len() as u64;
+                    }
                 }
-            } else {
-                total_delta += new_bytes.len() as u64;
+                None => total_delta += new_bytes.len() as u64,
             }
         }
         entries.push(e);
@@ -246,20 +368,22 @@ fn windows_platform(file_name: &str, arch: Option<&str>) -> Result<String, Strin
 }
 
 /// Dateiname, der als relative URL taugt (keine Leerzeichen, nichts zum Maskieren).
-fn url_safe_name(name: &str) -> String {
+pub fn url_safe_name(name: &str) -> String {
     let s: String =
         name.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '-' }).collect();
     let s = s.trim_matches(['-', '.']).to_string();
     if s.is_empty() { "setup.exe".into() } else { s }
 }
 
-/// Prüft den Installer, kopiert ihn nach `out/installers/` und liefert den Manifest-Eintrag.
-fn copy_installer(
+/// Prüft den Installer, kopiert ihn nach `out/installers/` (flach: nach `out/`) und liefert den
+/// Manifest-Eintrag.
+pub fn copy_installer(
     out: &Path,
     installer: &Path,
     arch: Option<&str>,
     version: &str,
     force: bool,
+    layout: &Layout,
 ) -> Result<(String, InstallerEntry), String> {
     let bytes = fs::read(installer).map_err(|e| format!("{}: {e}", installer.display()))?;
     if !bytes.starts_with(b"MZ") {
@@ -275,20 +399,19 @@ fn copy_installer(
         ));
     }
     let platform = windows_platform(name, arch)?;
-    let dir = out.join("installers");
-    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let file = url_safe_name(name);
-    fs::write(dir.join(&file), &bytes).map_err(|e| format!("{}: {e}", dir.join(&file).display()))?;
-    let entry = InstallerEntry {
-        kind: INSTALLER_INNO_SETUP.into(),
-        url: format!("installers/{file}"),
-        sha256: sha256_hex(&bytes),
-        size: bytes.len() as u64,
-    };
+    let (rel, url) = layout.place("installers", &url_safe_name(name));
+    let dst = out.join(&rel);
+    if let Some(dir) = dst.parent() {
+        fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    fs::write(&dst, &bytes).map_err(|e| format!("{}: {e}", dst.display()))?;
+    let entry =
+        InstallerEntry { kind: INSTALLER_INNO_SETUP.into(), url, sha256: sha256_hex(&bytes), size: bytes.len() as u64 };
     Ok((platform, entry))
 }
 
-fn write_signed(out: &Path, m: &Manifest, sk: &SigningKey) -> Result<(), String> {
+/// `manifest.json` (geprüft) und `manifest.json.sig` nach `out`.
+pub fn write_signed(out: &Path, m: &Manifest, sk: &SigningKey) -> Result<(), String> {
     m.validate().map_err(|e| e.to_string())?;
     let json = m.to_json();
     fs::write(out.join("manifest.json"), &json).map_err(|e| e.to_string())?;
@@ -320,7 +443,7 @@ fn add_installer_to_release(
     {
         return Err(format!("--version {v}, das Release in {} ist aber v{}", dir.display(), m.version));
     }
-    let (platform, entry) = copy_installer(dir, installer, arch, &m.version.clone(), force)?;
+    let (platform, entry) = copy_installer(dir, installer, arch, &m.version.clone(), force, &Layout::Dirs)?;
     if let Some(old) = m.installers.insert(platform, entry)
         && !m.installers.values().any(|i| i.url == old.url)
     {

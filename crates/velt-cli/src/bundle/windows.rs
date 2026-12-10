@@ -333,6 +333,7 @@ mod tests {
             homepage: Some("https://example.com/notes".into()),
             url_scheme: Some("notes".into()),
             update: None,
+            auto_update: false,
             docs: vec![("LICENSE".into(), b"MIT".to_vec()), ("README.md".into(), b"# Notes".to_vec())],
             arch: "x86_64".into(),
         }

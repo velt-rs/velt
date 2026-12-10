@@ -202,6 +202,13 @@ impl Config {
         )
     }
 
+    /// Beim Bauen eingebettet: soll die App Updates selbst laden, beim Beenden installieren und
+    /// Bescheid geben (`auto = true` unter `[package.metadata.velt.updates]`, von `velt bundle`
+    /// als `VELT_BUNDLE_UPDATE_AUTO=1` übergeben)? `false` ohne diese Angabe.
+    pub fn embedded_auto_update() -> bool {
+        flag_set(option_env!("VELT_EMBEDDED_UPDATE_AUTO"))
+    }
+
     fn from_parts(app_id: Option<&str>, version: Option<&str>, url: Option<&str>, key: Option<&str>) -> Option<Config> {
         fn some(v: Option<&str>) -> Option<&str> {
             v.map(str::trim).filter(|v| !v.is_empty())
@@ -256,6 +263,11 @@ impl Config {
         })?;
         Ok(base.join(&self.app_id))
     }
+}
+
+/// `1`, `true`, `yes` oder `on` (Groß-/Kleinschreibung egal) – sonst aus.
+fn flag_set(v: Option<&str>) -> bool {
+    v.map(|v| v.trim().to_ascii_lowercase()).is_some_and(|v| matches!(v.as_str(), "1" | "true" | "yes" | "on"))
 }
 
 /// Warum hier kein Bundle getauscht wird – ehrlich je System.
@@ -958,6 +970,42 @@ mod tests {
         assert_eq!(load_state(&v2).healthy_version.as_deref(), Some("1.1.0"));
     }
 
+    /// GitHub-Releases als Feed (`velt publish`): flache Dateien je Tag, das Manifest unter
+    /// `releases/latest/download/` mit absoluten URLs auf `releases/download/<tag>/` – auch wenn
+    /// „latest“ inzwischen woanders liegt, kommen die Dateien aus dem Release des Manifests.
+    #[test]
+    fn update_from_flat_github_style_release() {
+        let fx = Fixture::new("flat");
+        let gh = fx.root.join("gh/releases");
+        let tag_dir = gh.join("download/v1.1.0");
+        let latest = gh.join("latest/download");
+        fs::create_dir_all(&tag_dir).unwrap();
+        fs::create_dir_all(&latest).unwrap();
+        let mut m = fx.manifest(
+            "1.1.0",
+            &[("Contents/MacOS/demo", b"programm v2"), ("Contents/Info.plist", b"<plist>v2</plist>")],
+        );
+        let base = crate::transport::path_to_file_url(&tag_dir);
+        for f in m.files.iter_mut().filter(|f| f.kind == EntryKind::File) {
+            let name = format!("update-{}", f.sha256);
+            fs::copy(fx.release.join("files").join(&f.sha256), tag_dir.join(&name)).unwrap();
+            f.url = Some(format!("{base}/{name}"));
+        }
+        fs::remove_dir_all(fx.release.join("files")).unwrap();
+        let json = m.to_json();
+        fs::write(latest.join("manifest.json"), &json).unwrap();
+        fs::write(latest.join("manifest.json.sig"), fx.key.sign_to_file_contents(&json)).unwrap();
+
+        let mut cfg = fx.cfg("1.0.0");
+        cfg.manifest_url = crate::transport::path_to_file_url(&latest.join("manifest.json"));
+        let up = Updater::new(cfg);
+        let info = up.check().unwrap().expect("Update erwartet");
+        // „latest“ zeigt jetzt schon auf ein neueres Release: die Dateien kommen trotzdem aus v1.1.0.
+        fs::remove_dir_all(&latest).unwrap();
+        up.download(&info, |_| {}).unwrap().install().unwrap();
+        assert_eq!(fs::read(fx.bundle.join("Contents/MacOS/demo")).unwrap(), b"programm v2");
+    }
+
     /// Fixture mit installierter v1.1.0 auf Probe; Backup v1.0.0 unter `.velt-old`.
     fn installed_v2(name: &str) -> Fixture {
         let fx = Fixture::new(name);
@@ -1184,6 +1232,13 @@ mod embedded_tests {
         if option_env!("VELT_EMBEDDED_UPDATE_URL").is_none() {
             assert!(Config::embedded().is_none());
         }
+        if option_env!("VELT_EMBEDDED_UPDATE_AUTO").is_none() {
+            assert!(!Config::embedded_auto_update());
+        }
+        for (v, on) in [("1", true), (" TRUE ", true), ("yes", true), ("0", false), ("", false), ("nein", false)] {
+            assert_eq!(flag_set(Some(v)), on, "{v:?}");
+        }
+        assert!(!flag_set(None));
     }
 
     #[test]

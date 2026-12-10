@@ -21,6 +21,8 @@ everywhere.
 | `velt doctor` | check Rust, the C toolchain, libraries, GPU and the environment |
 | `velt bundle` | package for this system: macOS `.app`/`.dmg` (signed, notarized), Windows `.zip` and installer, Linux `.tar.gz`, `.deb` and AppImage |
 | `velt install` | bundle and install on this machine |
+| `velt updates init` | set up updates: signing key, `[package.metadata.velt]`, the `updater` feature and a GitHub release workflow |
+| `velt publish` | bundle, build the signed update and publish it to GitHub Releases or your own host |
 | `velt keygen` | create the Ed25519 key for update signatures |
 | `velt release` | build a signed delta-update directory |
 | `velt self-update` | update `velt` the same way it was installed |
@@ -160,12 +162,12 @@ What lands in `dist/`:
 | Option | Default | Meaning |
 |---|---|---|
 | `--bin <name>` | package name from `./Cargo.toml` | which binary/package to build |
-| `--name <Title>` | from `--bin`, title-cased | app name (`<Title>.app`, Start menu, `.desktop` entry) |
+| `--name <Title>` | `name` from `[package.metadata.velt]`, else from `--bin`, title-cased | app name (`<Title>.app`, Start menu, `.desktop` entry) |
 | `--version <x.y.z>` | package version | version in the bundle, installer and package |
-| `--id <app.id>` | `com.example.<bin>` | app id (bundle identifier, installer `AppId`, `.desktop` name); required with `--sign`/`--notarize` |
+| `--id <app.id>` | `id` from `[package.metadata.velt]`, else `com.example.<bin>` | app id (bundle identifier, installer `AppId`, `.desktop` name); required with `--sign`/`--notarize` |
 | `--icon <png\|icns\|ico>` | project icon (`assets/icon.png`, `brand/app-icon-1024.png` …), else the Velt icon | app icon; a 1024 × 1024 PNG gives every size |
-| `--update-url <url>` | — | feed for the built-in updater, with `--update-key`: macOS `Info.plist` (`VeltUpdateURL`) and, on every system, built into the binary |
-| `--update-key <base64>` | — | public key from `velt keygen` (`VeltUpdatePublicKey`) |
+| `--update-url <url>` | feed from `[package.metadata.velt.updates]` | feed for the built-in updater, with `--update-key`: macOS `Info.plist` (`VeltUpdateURL`) and, on every system, built into the binary |
+| `--update-key <base64>` | `public-key` from `[package.metadata.velt.updates]` | public key from `velt keygen` (`VeltUpdatePublicKey`) |
 | `--url-scheme <scheme>` | — | deep links: macOS `CFBundleURLTypes`, Windows installer registry keys, Linux `MimeType` in the `.desktop` entry |
 | `--dmg` | off | macOS only: also build a styled disk image |
 | `--sign <identity>` | ad-hoc | macOS only: sign with a Developer ID (hardened runtime, timestamp); env `VELT_SIGN_IDENTITY` |
@@ -178,6 +180,63 @@ writable). Windows: runs the installer silently, without Inno Setup copies the p
 `%LOCALAPPDATA%\Programs\<Name>`. Linux: runs `install.sh` (into `~/.local`). Ad-hoc signed Mac
 apps run on the machine that built them; other Macs need `--sign` and `--notarize`. Details for
 every system are in [Packaging and updates](crate::guide::packaging_and_updates).
+
+## `velt updates init`
+
+```sh
+velt updates init --github example/notes   # GitHub Releases (default: the `origin` remote)
+velt updates init --url https://updates.example.com/notes/manifest.json
+```
+
+Creates `keys/velt-signing.key` if missing, writes the app id, the feed, the public key and
+`auto = true` into `[package.metadata.velt]` of `Cargo.toml`, enables the `updater` and
+`notifications` features and, for GitHub, writes `.github/workflows/release.yml` (macOS, Windows
+and Linux on every tag `v*`). It prints the next steps: add the secret `VELT_SIGNING_KEY`, push a
+tag. Running it again keeps what is there.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--github <owner/repo>` | from `git remote get-url origin` | GitHub Releases as the feed |
+| `--url <url>` | — | your own host: URL of `manifest.json` (no workflow) |
+| `--id <app.id>` | existing id, else `io.github.<owner>.<repo>` | app id |
+| `--name <Title>` | — | display name |
+| `--bin <package>` | the package in the current folder | package in a workspace |
+| `--key <file>` | `keys/velt-signing.key` in the workspace | signing key (created if missing) |
+| `--no-auto` | off | `auto = false`: the app only checks; your UI does the rest |
+| `--ui` | off | also `velt add updater-ui` |
+| `--platforms <list>` | `macos,windows,linux` | jobs in the workflow |
+| `--no-workflow` | off | write no workflow |
+| `--set-secret` | off | store the key as the secret with `gh secret set` |
+| `--force` | off | rewrite a workflow an earlier `velt updates init` wrote |
+
+## `velt publish`
+
+```sh
+velt publish --dmg          # macOS: bundle, upload to the release v<version>, publish it
+velt publish --dry-run      # build everything into dist/publish-<version>/, upload nothing
+velt publish --draft        # CI: keep the release a draft until the last system is done
+```
+
+Reads `[package.metadata.velt.updates]`. With `github = …` it creates the release `v<version>`
+(as a draft) if needed, uploads the update files, patches against the latest published release,
+the installer and the packages, adds this system's part to the signed manifest (checking the
+existing signature first) and publishes the release unless `--draft` is given. With `url = …` it
+builds the release folder (previous version from the live feed) and runs `upload = "…"` or tells
+you what to upload. The signing key comes from `--key`, the environment variable
+`VELT_SIGNING_KEY` (the key file's contents) or `keys/velt-signing.key`; it must match
+`public-key`. On GitHub it needs `GITHUB_TOKEN` or `GH_TOKEN` (or a logged-in `gh`).
+
+| Option | Meaning |
+|---|---|
+| `--notes <text>` | release notes (default: the text of an existing release) |
+| `--draft` | leave the release a draft |
+| `--dry-run` | write `dist/publish-<version>/`, upload nothing |
+| `--key <file>` | secret key |
+| `--app <App.app>`, `--windows-installer <setup.exe>` | publish these instead of bundling |
+| `--out <dir>` | working folder (default `dist/publish-<version>`) |
+| `--mirror <dir>` | publish into a local folder laid out like GitHub Releases (tests) |
+
+All other options go to `velt bundle`. Details: [Packaging and updates](crate::guide::packaging_and_updates).
 
 ## `velt keygen`
 

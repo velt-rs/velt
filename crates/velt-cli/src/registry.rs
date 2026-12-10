@@ -1205,7 +1205,7 @@ fn edit_velt_table(lines: &[&str], header: usize, feats: &[&str]) -> Option<Feat
     Some(FeatureEdit::Changed(out))
 }
 
-fn ensure_velt_features(root: &Path, feats: &[&str]) -> Result<(), String> {
+pub(crate) fn ensure_velt_features(root: &Path, feats: &[&str]) -> Result<(), String> {
     let cargo_path = root.join("Cargo.toml");
     let src = fs::read_to_string(&cargo_path).map_err(|e| format!("{} lesen: {e}", cargo_path.display()))?;
     match add_velt_features(&src, feats) {
@@ -1284,7 +1284,7 @@ pub fn cmd_docs_quick(args: &[String]) -> Result<(), String> {
         ),
         (
             "updater",
-            "AUTO-UPDATER (Ed25519 + bsdiff + Auto-Rollback):\n  App::new(view).updater(APP_ID, \"0.1.0\", MANIFEST_URL, PUBKEY_B64).run()\n  oder ohne Code: `velt bundle --update-url MANIFEST_URL --update-key PUBKEY_B64` (Info.plist + ins Programm eingebettet)\n  update_status(), check_for_updates(), install_update(), relaunch_app()\n  Installieren: macOS-.app (Delta) und Windows-Installation aus dem Setup (Installer still beim Beenden/Neustart) – Linux und portable Kopien melden neue Versionen nur\n  CLI: `velt keygen`, `velt bundle --dmg`, `velt release --app Neu.app --prev Alt.app --version 0.2.0 --key key --out dir`, `velt release --add-to dir --windows-installer X-setup.exe --key key`",
+            "AUTO-UPDATER (Ed25519 + bsdiff + Auto-Rollback):\n  App::new(view).updater(APP_ID, \"0.1.0\", MANIFEST_URL, PUBKEY_B64).run()\n  oder ohne Code: `velt bundle --update-url MANIFEST_URL --update-key PUBKEY_B64` (Info.plist + ins Programm eingebettet)\n  update_status(), check_for_updates(), install_update(), relaunch_app()\n  Installieren: macOS-.app (Delta) und Windows-Installation aus dem Setup (Installer still beim Beenden/Neustart) – Linux und portable Kopien melden neue Versionen nur\n  Am einfachsten (GitHub Releases): `velt updates init --github owner/repo`, Secret VELT_SIGNING_KEY anlegen, `git tag v1.1.0 && git push origin v1.1.0` – der Workflow ruft `velt publish` je System auf; `auto = true` in der Cargo.toml (oder App::auto_update()): laden, beim Beenden installieren, Systemmitteilung\n  CLI von Hand: `velt keygen`, `velt bundle --dmg`, `velt release --app Neu.app --prev Alt.app --version 0.2.0 --key key --out dir`, `velt release --add-to dir --windows-installer X-setup.exe --key key`",
         ),
         (
             "cloud",

@@ -618,6 +618,7 @@ mod tests {
             homepage: None,
             url_scheme: Some("notes".into()),
             update: Some(UpdateConfig { url: "https://u.example/m.json?a=1&b=2".into(), key: "KEY=".into() }),
+            auto_update: false,
             docs: vec![],
             arch: "aarch64".into(),
         }

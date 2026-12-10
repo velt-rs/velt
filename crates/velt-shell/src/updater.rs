@@ -10,7 +10,14 @@
 //!   normalen Beenden ohne.
 //!
 //! Konfiguration: `App::updater(..)`, sonst die Info.plist des `.app`-Bundles, sonst die Werte,
-//! die `velt bundle --update-url … --update-key …` beim Bauen einbettet (alle Systeme).
+//! die `velt bundle` beim Bauen einbettet (Flags oder `[package.metadata.velt.updates]`, alle
+//! Systeme).
+//!
+//! **Automatik** (`App::auto_update()` oder `auto = true` in der Cargo.toml, eingebettet von
+//! `velt bundle`): prüfen, im Hintergrund laden, beim Beenden installieren (macOS: das Bundle ist
+//! dann schon getauscht, Windows: der Installer läuft nach dem Beenden) und – wenn die App selbst
+//! keinen Update-Status zeigt (`update_status()` nie gelesen) – eine Systemmitteilung (Feature
+//! `notifications`). Ohne die Automatik bleibt alles beim Alten: nur prüfen und melden.
 //! Installiert wird im macOS-`.app`-Bundle und in Windows-Apps aus dem Installer; unter Linux und
 //! in portablen Windows-Kopien meldet der Updater neue Versionen nur (`UpdateStatus::Available`),
 //! `install_update()` endet dort mit einem Fehler, der das sagt.
@@ -61,6 +68,35 @@ pub(crate) struct UpdaterConfig {
     pub current_version: String,
     pub auto_check: bool,
     pub auto_download: bool,
+    /// Automatik: laden, beim Beenden installieren, Bescheid geben (siehe Modul-Doku).
+    pub auto_update: bool,
+}
+
+/// Was `App::auto_check_updates`, `auto_download_updates` und `auto_update` festlegen – gilt für
+/// jede Konfiguration, auch die eingebettete (`None` = Vorgabe der Konfiguration).
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Overrides {
+    pub auto_check: Option<bool>,
+    pub auto_download: Option<bool>,
+    pub auto_update: Option<bool>,
+}
+
+impl Overrides {
+    fn apply(self, cfg: &mut UpdaterConfig) {
+        if let Some(a) = self.auto_update {
+            cfg.auto_update = a;
+        }
+        if cfg.auto_update {
+            cfg.auto_check = true;
+            cfg.auto_download = true;
+        }
+        if let Some(c) = self.auto_check {
+            cfg.auto_check = c;
+        }
+        if let Some(d) = self.auto_download {
+            cfg.auto_download = d;
+        }
+    }
 }
 
 impl UpdaterConfig {
@@ -78,6 +114,23 @@ struct GlobalUpdater {
     staged_installer: Mutex<Option<velt_update::StagedInstaller>>,
     /// Der letzte Installer-Lauf ist gescheitert: in dieser Sitzung nicht automatisch neu laden.
     installer_failed: AtomicBool,
+    /// Automatik an (siehe Modul-Doku).
+    auto_update: AtomicBool,
+    /// Die App liest `update_status()` – sie zeigt den Stand selbst, keine Systemmitteilung.
+    own_ui: AtomicBool,
+    /// Mitteilung, die der UI-Thread beim nächsten Weckruf zeigt (Texte in der UI-Sprache).
+    notice: Mutex<Option<Notice>>,
+    /// Versionen, über die diese Sitzung schon Bescheid gegeben hat.
+    noticed: Mutex<Vec<String>>,
+}
+
+/// Worüber die Automatik Bescheid gibt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Notice {
+    /// Geladen und geprüft: installiert beim Beenden (Windows) bzw. schon getauscht (macOS).
+    Ready(String),
+    /// Hier nicht installierbar (Linux, portable Kopie): nur melden.
+    Available(String),
 }
 
 static STATE: OnceLock<GlobalUpdater> = OnceLock::new();
@@ -89,6 +142,10 @@ fn state() -> &'static GlobalUpdater {
         auto_download: AtomicBool::new(false),
         staged_installer: Mutex::new(None),
         installer_failed: AtomicBool::new(false),
+        auto_update: AtomicBool::new(false),
+        own_ui: AtomicBool::new(false),
+        notice: Mutex::new(None),
+        noticed: Mutex::new(Vec::new()),
     })
 }
 
@@ -106,7 +163,15 @@ fn now_hms() -> String {
 }
 
 /// Aktueller Status des eingebauten Auto-Updaters.
+///
+/// Wer ihn liest, zeigt den Update-Stand selbst: die Automatik (`App::auto_update`) gibt dann
+/// keine eigene Systemmitteilung mehr.
 pub fn update_status() -> UpdateStatus {
+    state().own_ui.store(true, Ordering::Relaxed);
+    current_status()
+}
+
+fn current_status() -> UpdateStatus {
     state().status.lock().map(|g| g.clone()).unwrap_or_default()
 }
 
@@ -164,6 +229,7 @@ pub(crate) fn configure(mut cfg: UpdaterConfig) {
         }
     }
     state().auto_download.store(cfg.auto_download, Ordering::Relaxed);
+    state().auto_update.store(cfg.auto_update, Ordering::Relaxed);
     if let Ok(mut g) = state().cfg.lock() {
         *g = Some(cfg.clone());
     }
@@ -190,22 +256,125 @@ pub(crate) fn configure(mut cfg: UpdaterConfig) {
     }
 }
 
-/// Konfiguriert aus der `Info.plist` des laufenden `.app`-Bundles oder aus den Werten, die
-/// `velt bundle` beim Bauen eingebettet hat – falls `App::updater(...)` nicht aufgerufen wurde.
-pub(crate) fn configure_from_bundle_if_needed() {
-    if update_configured() {
-        return;
-    }
-    if let Some(vcfg) = velt_update::Config::from_bundle().or_else(velt_update::Config::embedded) {
-        configure(UpdaterConfig {
+/// Konfiguriert aus `App::updater(..)` (`explicit`), sonst aus der `Info.plist` des laufenden
+/// `.app`-Bundles oder aus den Werten, die `velt bundle` beim Bauen eingebettet hat. `overrides`
+/// (`App::auto_update()` & Co.) gelten in jedem Fall.
+pub(crate) fn configure_app(explicit: Option<UpdaterConfig>, overrides: Overrides) {
+    let cfg = explicit.or_else(|| {
+        if update_configured() {
+            return None;
+        }
+        let vcfg = velt_update::Config::from_bundle().or_else(velt_update::Config::embedded)?;
+        let auto_update = velt_update::Config::embedded_auto_update();
+        Some(UpdaterConfig {
             app_id: vcfg.app_id,
             current_version: vcfg.current_version,
             manifest_url: vcfg.manifest_url,
             public_key: vcfg.public_key.to_base64(),
             auto_check: true,
-            auto_download: false,
-        });
+            auto_download: auto_update,
+            auto_update,
+        })
+    });
+    if let Some(mut cfg) = cfg {
+        overrides.apply(&mut cfg);
+        configure(cfg);
     }
+}
+
+/// Automatik: Mitteilung vormerken (einmal je Version) und den UI-Thread wecken, der sie in der
+/// UI-Sprache zeigt ([`pump_ui`]).
+fn queue_notice(n: Notice) {
+    if !state().auto_update.load(Ordering::Relaxed) {
+        return;
+    }
+    let version = match &n {
+        Notice::Ready(v) | Notice::Available(v) => v.clone(),
+    };
+    let key = format!("{n:?}");
+    if let Ok(mut seen) = state().noticed.lock() {
+        if seen.contains(&key) {
+            return;
+        }
+        seen.push(key);
+    }
+    eprintln!(
+        "velt-update: Version {version} – {}",
+        if matches!(n, Notice::Ready(_)) { "bereit" } else { "verfügbar" }
+    );
+    if let Ok(mut g) = state().notice.lock() {
+        *g = Some(n);
+    }
+    crate::wake_ui();
+}
+
+/// UI-Thread (Weckruf): eine vorgemerkte Mitteilung der Automatik zeigen – außer die App zeigt den
+/// Update-Stand selbst (`update_status()` gelesen).
+pub(crate) fn pump_ui() {
+    let Some(n) = state().notice.lock().ok().and_then(|mut g| g.take()) else { return };
+    if state().own_ui.load(Ordering::Relaxed) {
+        return;
+    }
+    let (title, body, ready) = notice_texts(&n, &crate::desktop::app_name());
+    show_notice(&title, &body, ready);
+}
+
+/// Titel und Text der Mitteilung in der UI-Sprache (Deutsch/Englisch eingebaut, überschreibbar
+/// mit `i18n::add_translations`); `true` = mit Knopf „Neu starten“.
+fn notice_texts(n: &Notice, app: &str) -> (String, String, bool) {
+    thread_local! {
+        static LOADED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if !LOADED.with(|l| l.replace(true)) {
+        let _ = velt_ui::i18n::load_default_translations(
+            "en",
+            "update.ready.title = Update ready\n\
+             update.ready.on_quit = Version {version} installs when you quit {app}.\n\
+             update.ready.next_start = Version {version} starts the next time you open {app}.\n\
+             update.ready.restart = Restart now\n\
+             update.available.title = Update available\n\
+             update.available.body = {app} {version} is available.",
+        );
+        let _ = velt_ui::i18n::load_default_translations(
+            "de",
+            "update.ready.title = Update bereit\n\
+             update.ready.on_quit = Version {version} wird beim Beenden von {app} installiert.\n\
+             update.ready.next_start = Version {version} startet beim nächsten Öffnen von {app}.\n\
+             update.ready.restart = Jetzt neu starten\n\
+             update.available.title = Update verfügbar\n\
+             update.available.body = {app} {version} ist erschienen.",
+        );
+    }
+    let tr = |k: &str, version: &str| {
+        velt_ui::i18n::tr_args(k, &[("version", version.to_string()), ("app", app.to_string())])
+    };
+    match n {
+        // macOS tauscht das Bundle sofort; Windows installiert nach dem Beenden.
+        Notice::Ready(v) if cfg!(target_os = "macos") => {
+            (tr("update.ready.title", v), tr("update.ready.next_start", v), true)
+        }
+        Notice::Ready(v) => (tr("update.ready.title", v), tr("update.ready.on_quit", v), true),
+        Notice::Available(v) => (tr("update.available.title", v), tr("update.available.body", v), false),
+    }
+}
+
+#[cfg(feature = "notifications")]
+fn show_notice(title: &str, body: &str, ready: bool) {
+    let mut n = crate::notify::Notification::new(title).body(body);
+    if ready {
+        n = n.action(velt_ui::i18n::tr("update.ready.restart"), relaunch_app);
+    }
+    if let Err(e) = n.show() {
+        eprintln!("velt-update: Mitteilung nicht gezeigt: {e}");
+    }
+}
+
+#[cfg(not(feature = "notifications"))]
+fn show_notice(title: &str, body: &str, _ready: bool) {
+    eprintln!(
+        "velt-update: {title} – {body} (Systemmitteilung braucht das Feature `notifications`: \
+         velt = {{ …, features = [\"updater\", \"notifications\"] }})"
+    );
 }
 
 pub(crate) fn mark_app_healthy() {
@@ -281,7 +450,8 @@ fn run_download_installer(updater: velt_update::Updater, info: velt_update::Upda
             if let Ok(mut g) = state().staged_installer.lock() {
                 *g = Some(staged);
             }
-            set_status(UpdateStatus::ReadyToRestart { version: ver, saved_pct: 0, transferred_bytes });
+            set_status(UpdateStatus::ReadyToRestart { version: ver.clone(), saved_pct: 0, transferred_bytes });
+            queue_notice(Notice::Ready(ver));
         }
         Err(e) => set_status(UpdateStatus::Error(e.to_string())),
     }
@@ -314,10 +484,11 @@ fn run_download_and_install(vcfg: velt_update::Config, info: velt_update::Update
                         0
                     };
                     set_status(UpdateStatus::ReadyToRestart {
-                        version: ver,
+                        version: ver.clone(),
                         saved_pct,
                         transferred_bytes: stats.transferred_bytes,
                     });
+                    queue_notice(Notice::Ready(ver));
                 }
                 Err(e) => set_status(UpdateStatus::Error(e.to_string())),
             }
@@ -356,6 +527,7 @@ pub fn check_for_updates() {
                     run_download_and_install(vcfg, info);
                 } else {
                     let (bundle_bytes, delta_bytes) = estimate_sizes(&vcfg, &info);
+                    queue_notice(Notice::Available(info.version.clone()));
                     set_status(UpdateStatus::Available {
                         version: info.version,
                         current: cfg.current_version,
@@ -445,5 +617,61 @@ pub fn relaunch_app() {
         }
         let _ = std::process::Command::new(exe).spawn();
         std::process::exit(0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cfg() -> UpdaterConfig {
+        UpdaterConfig {
+            manifest_url: "https://x.example/manifest.json".into(),
+            public_key: String::new(),
+            app_id: "com.example.notes".into(),
+            current_version: "1.0.0".into(),
+            auto_check: true,
+            auto_download: false,
+            auto_update: false,
+        }
+    }
+
+    #[test]
+    fn auto_update_implies_download_but_explicit_choices_win() {
+        let mut c = cfg();
+        Overrides::default().apply(&mut c);
+        assert!(c.auto_check && !c.auto_download && !c.auto_update, "ohne Angaben: wie bisher");
+
+        let mut c = cfg();
+        Overrides { auto_update: Some(true), ..Default::default() }.apply(&mut c);
+        assert!(c.auto_check && c.auto_download && c.auto_update);
+
+        // Eingebettet `auto = true`, die App will aber selbst fragen.
+        let mut c = UpdaterConfig { auto_update: true, auto_download: true, ..cfg() };
+        Overrides { auto_download: Some(false), ..Default::default() }.apply(&mut c);
+        assert!(c.auto_update && !c.auto_download);
+
+        // `auto_download_updates(true)` wirkt jetzt auch ohne `App::updater(..)`.
+        let mut c = cfg();
+        Overrides { auto_download: Some(true), auto_check: Some(false), ..Default::default() }.apply(&mut c);
+        assert!(c.auto_download && !c.auto_check && !c.auto_update);
+    }
+
+    #[test]
+    fn notice_texts_in_both_languages() {
+        velt_ui::i18n::set_locale("en");
+        let (title, body, restart) = notice_texts(&Notice::Ready("1.1.0".into()), "Notes");
+        assert_eq!(title, "Update ready");
+        assert!(restart);
+        if cfg!(target_os = "macos") {
+            assert_eq!(body, "Version 1.1.0 starts the next time you open Notes.");
+        } else {
+            assert_eq!(body, "Version 1.1.0 installs when you quit Notes.");
+        }
+        let (title, body, restart) = notice_texts(&Notice::Available("2.0.0".into()), "Notes");
+        assert_eq!((title.as_str(), body.as_str(), restart), ("Update available", "Notes 2.0.0 is available.", false));
+        velt_ui::i18n::set_locale("de");
+        let (title, _, _) = notice_texts(&Notice::Ready("1.1.0".into()), "Notes");
+        assert_eq!(title, "Update bereit");
     }
 }

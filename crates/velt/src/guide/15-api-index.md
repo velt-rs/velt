@@ -477,6 +477,9 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `dismiss_update()` | reset the status to `Idle` |
 | `set_auto_download(bool)` / `auto_download_enabled()` | download updates without asking |
 | `update_configured()` | is an updater configured? |
+| `App::updater(id, version, feed, key)` | configure in code (otherwise from `velt bundle`: `Info.plist` or built into the binary) |
+| `App::auto_check_updates(bool)`, `App::auto_download_updates(bool)` | check after start (default on), download without asking (default off) |
+| `App::auto_update()` | no update UI needed: download, install on quit, system notification (same as `auto = true` in `[package.metadata.velt.updates]`) |
 | `update_current_version()` | the configured running version |
 
 ## UI tests *testing*

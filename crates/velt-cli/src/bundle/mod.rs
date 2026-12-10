@@ -11,6 +11,9 @@
 //! Release-Build mit JSON-Meldungen (findet das Programm auch in Workspaces und mit `build-dir`),
 //! das Icon ([`icon`]) und die Update-Konfiguration, die `velt bundle` beim Bauen einbettet
 //! (`VELT_BUNDLE_*`, gelesen von `velt_update::Config::embedded`). Archive: [`archive`].
+//!
+//! Vorgaben aus `[package.metadata.velt]` der Cargo.toml ([`crate::appmeta`]): `id`, `name` und
+//! der Update-Feed samt Public Key – Flags haben Vorrang.
 
 pub mod archive;
 pub mod icon;
@@ -31,8 +34,13 @@ pub use windows::iscc_candidates;
 
 /// Umgebungsvariablen, über die `velt bundle` die Update-Konfiguration in die App einbettet
 /// (velt-update liest sie beim Kompilieren, siehe `velt_update::Config::embedded`).
-pub const UPDATE_ENV: [&str; 4] =
-    ["VELT_BUNDLE_APP_ID", "VELT_BUNDLE_VERSION", "VELT_BUNDLE_UPDATE_URL", "VELT_BUNDLE_UPDATE_KEY"];
+pub const UPDATE_ENV: [&str; 5] = [
+    "VELT_BUNDLE_APP_ID",
+    "VELT_BUNDLE_VERSION",
+    "VELT_BUNDLE_UPDATE_URL",
+    "VELT_BUNDLE_UPDATE_KEY",
+    "VELT_BUNDLE_UPDATE_AUTO",
+];
 
 /// Für `velt-build` (Windows-Ressourcen): Anzeigename und Icon (`.ico`); Version siehe oben.
 pub const RESOURCE_ENV: [&str; 2] = ["VELT_BUNDLE_NAME", "VELT_BUNDLE_ICON"];
@@ -45,7 +53,7 @@ pub enum HostOs {
 }
 
 impl HostOs {
-    fn current() -> Option<HostOs> {
+    pub fn current() -> Option<HostOs> {
         if cfg!(target_os = "macos") {
             Some(HostOs::Macos)
         } else if cfg!(windows) {
@@ -203,7 +211,7 @@ fn check_update(u: &UpdateConfig) -> Result<(), String> {
 }
 
 /// Reverse-DNS-Kennung: Buchstaben, Ziffern, `.`, `-`, `_`; kein Punkt am Rand, kein `..`.
-fn check_app_id(id: &str) -> Result<(), String> {
+pub(crate) fn check_app_id(id: &str) -> Result<(), String> {
     let ok = !id.is_empty()
         && id.len() <= 155
         && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
@@ -237,6 +245,8 @@ pub struct Project {
     pub workspace_root: PathBuf,
     /// Baut das Paket über `velt-build` Icon und Versionsinfo in die Windows-`.exe`?
     pub uses_velt_build: bool,
+    /// `[package.metadata.velt]` (roh aus `cargo metadata`, `Null` wenn nicht da).
+    pub velt_meta: serde_json::Value,
 }
 
 /// Paket und Programm wählen: `--bin` (Paket- oder Programmname), sonst das Paket im aktuellen Ordner.
@@ -320,10 +330,11 @@ pub fn select_project(meta: &serde_json::Value, cwd: &Path, bin: Option<&str>) -
         uses_velt_build: pkg["dependencies"]
             .as_array()
             .is_some_and(|d| d.iter().any(|d| d["name"] == "velt-build" && d["kind"] == "build")),
+        velt_meta: pkg["metadata"]["velt"].clone(),
     })
 }
 
-fn load_project(bin: Option<&str>) -> Result<Project, String> {
+pub fn load_project(bin: Option<&str>) -> Result<Project, String> {
     let out = Command::new("cargo")
         .args(["metadata", "--format-version", "1", "--no-deps"])
         .stderr(Stdio::inherit())
@@ -357,6 +368,8 @@ pub struct Meta {
     pub homepage: Option<String>,
     pub url_scheme: Option<String>,
     pub update: Option<UpdateConfig>,
+    /// `auto = true` aus `[package.metadata.velt.updates]`: die App lädt und installiert selbst.
+    pub auto_update: bool,
     /// Lizenz- und Lies-mich-Dateien des Projekts: (Dateiname, Inhalt).
     pub docs: Vec<(String, Vec<u8>)>,
     /// Rust-Architektur des Programms: `x86_64`, `aarch64` …
@@ -425,22 +438,40 @@ pub struct Ctx<'a> {
 // ====================================================================== Ablauf
 
 pub fn cmd_bundle(args: &[String], install: bool) -> Result<(), String> {
+    run(args, install).map(|_| ())
+}
+
+/// Was `velt bundle` gebaut hat – für `velt publish`.
+pub struct Bundled {
+    pub meta: Meta,
+    /// Alles in `dist/`: macOS `.app` (+ `.dmg`), Windows `.zip` (+ `-setup.exe`), Linux `.tar.gz`,
+    /// `.deb` (+ AppImage).
+    pub outputs: Vec<PathBuf>,
+}
+
+/// `velt bundle` / `velt install`: bauen, verpacken, (installieren). Liefert, was entstanden ist.
+pub fn run(args: &[String], install: bool) -> Result<Bundled, String> {
     let host = HostOs::current()
         .ok_or("`velt bundle` verpackt für macOS, Windows und Linux – dieses System wird nicht unterstützt")?;
     let opts = Options::parse(args, host)?;
     let sign = if host == HostOs::Macos { Some(macos::SignPlan::resolve(args, |k| env::var(k).ok())?) } else { None };
     let project = load_project(opts.bin.as_deref())?;
+    let app_meta = crate::appmeta::parse(&project.velt_meta)?;
+    let (update, auto_update) = update_from(&opts, &app_meta);
 
-    let id = match &opts.id {
+    let id = match opts.id.as_ref().or(app_meta.id.as_ref()) {
         Some(id) => id.clone(),
         None if sign.as_ref().is_some_and(|s| s.identity.is_some()) => {
-            return Err(
-                "Zum Signieren/Notarisieren braucht die App eine eigene Kennung: `--id com.deinefirma.app`".into()
-            );
+            return Err("Zum Signieren/Notarisieren braucht die App eine eigene Kennung: `--id com.deinefirma.app` \
+                 (oder id = \"…\" unter [package.metadata.velt] in der Cargo.toml)"
+                .into());
         }
         None => {
             let id = format!("com.example.{}", project.bin.replace('_', "-"));
-            eprintln!("Hinweis: keine `--id` angegeben – nutze {id} (vor der Veröffentlichung eigene Kennung setzen)");
+            eprintln!(
+                "Hinweis: keine `--id` angegeben – nutze {id} (vor der Veröffentlichung eigene Kennung setzen: \
+                 --id oder id = \"…\" unter [package.metadata.velt])"
+            );
             id
         }
     };
@@ -449,7 +480,7 @@ pub fn cmd_bundle(args: &[String], install: bool) -> Result<(), String> {
         docs = project_docs(&project.workspace_root);
     }
     let meta = Meta {
-        name: opts.name.clone().unwrap_or_else(|| title_case(&project.bin)),
+        name: opts.name.clone().or_else(|| app_meta.name.clone()).unwrap_or_else(|| title_case(&project.bin)),
         bin: project.bin.clone(),
         version: opts.version.clone().unwrap_or_else(|| project.version.clone()),
         id,
@@ -458,7 +489,8 @@ pub fn cmd_bundle(args: &[String], install: bool) -> Result<(), String> {
         license: project.license.clone(),
         homepage: project.homepage.clone(),
         url_scheme: opts.url_scheme.clone(),
-        update: opts.update.clone(),
+        update,
+        auto_update,
         docs,
         arch: env::consts::ARCH.to_string(),
     };
@@ -502,6 +534,7 @@ pub fn cmd_bundle(args: &[String], install: bool) -> Result<(), String> {
             env_vars.push(("VELT_BUNDLE_VERSION", Some(meta.version.clone())));
             env_vars.push(("VELT_BUNDLE_UPDATE_URL", Some(u.url.clone())));
             env_vars.push(("VELT_BUNDLE_UPDATE_KEY", Some(u.key.trim().to_string())));
+            env_vars.push(("VELT_BUNDLE_UPDATE_AUTO", meta.auto_update.then(|| "1".to_string())));
         }
         None => {
             let version = (host == HostOs::Windows).then(|| meta.version.clone());
@@ -519,8 +552,9 @@ pub fn cmd_bundle(args: &[String], install: bool) -> Result<(), String> {
         let bytes = fs::read(&exe).map_err(|e| format!("{}: {e}", exe.display()))?;
         if !contains(&bytes, u.url.as_bytes()) {
             eprintln!(
-                "  ⚠ {} liest keine Update-Konfiguration: velt ohne Feature `updater`. --update-url/--update-key \
-                 wirken erst mit velt = {{ …, features = [\"updater\"] }}.",
+                "  ⚠ {} liest keine Update-Konfiguration: velt ohne Feature `updater`. Feed und Schlüssel \
+                 (--update-url/--update-key bzw. [package.metadata.velt.updates]) wirken erst mit \
+                 velt = {{ …, features = [\"updater\"] }}.",
                 project.package
             );
         }
@@ -538,7 +572,31 @@ pub fn cmd_bundle(args: &[String], install: bool) -> Result<(), String> {
         let size = if p.is_dir() { dir_size(p) } else { fs::metadata(p).map(|m| m.len()).unwrap_or(0) };
         println!("  {:<48} {}", p.display(), format_bytes(size));
     }
-    Ok(())
+    if let Some(u) = &meta.update {
+        let auto = if meta.auto_update { ", Automatik an" } else { "" };
+        println!("  Updates: {}{auto}", u.url);
+    }
+    Ok(Bundled { meta, outputs })
+}
+
+/// Update-Konfiguration: Flags (`--update-url`/`--update-key`), sonst `[package.metadata.velt.updates]`.
+/// Zweiter Wert: die Automatik (`auto = true`).
+fn update_from(opts: &Options, app_meta: &crate::appmeta::AppMeta) -> (Option<UpdateConfig>, bool) {
+    let auto = app_meta.updates.as_ref().is_some_and(|u| u.auto);
+    if let Some(u) = &opts.update {
+        return (Some(u.clone()), auto);
+    }
+    let Some(u) = &app_meta.updates else { return (None, false) };
+    match &u.public_key {
+        Some(key) => (Some(UpdateConfig { url: u.feed.manifest_url(), key: key.clone() }), auto),
+        None => {
+            eprintln!(
+                "Hinweis: [package.metadata.velt.updates] ohne public-key – keine Updates eingebettet \
+                 (`velt updates init` trägt ihn ein)"
+            );
+            (None, false)
+        }
+    }
 }
 
 /// Bauprofil: `dist`, wenn die Cargo.toml im Workspace-Wurzelordner es anlegt (`velt new` tut das:
@@ -859,6 +917,7 @@ mod tests {
             homepage: None,
             url_scheme: None,
             update: None,
+            auto_update: false,
             docs: vec![],
             arch: "x86_64".into(),
         };
