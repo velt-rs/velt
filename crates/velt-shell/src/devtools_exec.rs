@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use velt_core::{Point, Rect, Size, clock};
 use velt_ui::devtools::{self, Found, Json, Level, NotFound, Selector};
-use velt_ui::{Key, KeyEvent, Modifiers, MouseButton, ScrollPhase, ThemeMode, Ui};
+use velt_ui::{Key, KeyEvent, Modifiers, MouseButton, ScrollPhase, ThemeMode, Ui, WindowHandle};
 
 /// Abstand zwischen zwei Abfragen wartender Befehle.
 const TICK: Duration = Duration::from_millis(8);
@@ -41,7 +41,16 @@ pub trait Host {
     fn windows(&mut self) -> Vec<WindowInfo> {
         let title = self.title();
         let v = self.ui().viewport();
-        vec![WindowInfo { handle: 0, id: None, title, focused: true, visible: true, selected: true, size: (v.w, v.h) }]
+        vec![WindowInfo {
+            handle: 0,
+            id: None,
+            title,
+            focused: true,
+            visible: true,
+            selected: true,
+            size: (v.w, v.h),
+            always_on_top: WindowHandle::MAIN.is_always_on_top(),
+        }]
     }
 
     /// Fenster für die folgenden Befehle wählen ([`pick_window`]); `None` = Vorgabe (zuletzt
@@ -80,6 +89,8 @@ pub struct WindowInfo {
     pub selected: bool,
     /// Größe in pt.
     pub size: (f32, f32),
+    /// Immer oben (`Window::always_on_top`, `WindowHandle::set_always_on_top`).
+    pub always_on_top: bool,
 }
 
 impl WindowInfo {
@@ -93,6 +104,7 @@ impl WindowInfo {
             .with("visible", self.visible)
             .with("selected", self.selected)
             .with("size", Json::Arr(vec![r1(self.size.0).into(), r1(self.size.1).into()]))
+            .with("always_on_top", self.always_on_top)
     }
 
     /// Kurzform für Meldungen: `#1 settings „Einstellungen“`.
@@ -1830,6 +1842,7 @@ mod tests {
             visible: true,
             selected: false,
             size: (100.0, 80.0),
+            always_on_top: false,
         };
         let all = [
             w(0, None, "Notizen"),

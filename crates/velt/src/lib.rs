@@ -142,6 +142,9 @@ pub use velt_shell::{
 pub use velt_testing as testing;
 pub use velt_text as text_engine;
 pub use velt_ui as ui;
+/// Native window handles (raw-window-handle 0.6) – what
+/// [`WindowHandle::raw_window_handle`](ui::WindowHandle::raw_window_handle) returns.
+pub use velt_ui::raw_window_handle;
 #[cfg(feature = "updater")]
 pub use velt_update as update;
 

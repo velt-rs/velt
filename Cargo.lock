@@ -4124,6 +4124,7 @@ dependencies = [
  "gif",
  "image-webp",
  "png",
+ "raw-window-handle",
  "resvg",
  "svgtypes",
  "tiny-skia 0.12.0",

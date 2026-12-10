@@ -2,6 +2,7 @@
 //! - Datei- & Ordner-Dialoge (`pick_file`, `pick_files`, `pick_folder`, `save_file`, `FileDialog`)
 //!   und Meldungen (`message`, `confirm`, `ask`, `MessageDialog`) – Feature `dialogs`
 //! - Fenster: `show_window`, `hide_window`, `quit`, `app_id`
+//! - Bildschirme (`monitors`) und Leerlaufzeit des Nutzers (`idle_time`)
 //! - Je nach Feature: Tray (`Tray`, `set_tray_*`), Benachrichtigungen (`notify`, `Notification`),
 //!   globale Tastenkürzel (`global_shortcut`), Autostart (`set_autostart`), URL-Schemata
 //!   (`register_url_scheme`)
@@ -19,6 +20,7 @@ pub use crate::deep_link::{register_url_scheme, unregister_url_scheme};
 pub use crate::desktop::{app_id, hide_window, quit, show_window};
 #[cfg(feature = "dialogs")]
 pub use crate::dialogs::{FileDialog, MessageDialog, MessageKind, ask, confirm, message};
+pub use crate::monitors::Monitor;
 #[cfg(feature = "notifications")]
 pub use crate::notify::{Notification, notify};
 #[cfg(feature = "global-shortcut")]
@@ -111,6 +113,59 @@ pub fn save_file(title: &str, default_name: &str) -> Option<PathBuf> {
 fn dialogs_missing(title: &str) -> Option<PathBuf> {
     eprintln!("velt: Dateidialog „{title}“ braucht unter Windows/Linux das Feature `dialogs` (Standard in `velt`)");
     None
+}
+
+/// Alle angeschlossenen Bildschirme: der Hauptbildschirm zuerst, dann von links nach rechts.
+/// Der Index ist der für `Window::monitor(i)` und `App::monitor(i)`.
+///
+/// Windows und macOS fragen das System direkt (geht auch vor `App::run`); Linux braucht das
+/// Fenster (davor leer) und kennt keinen Arbeitsbereich. Headless gibt es einen gedachten
+/// Bildschirm mit 1920 × 1080 pt, in `velt::testing` die aus `TestApp::monitors`. Auf dem
+/// UI-Thread aufrufen; die Liste ist nicht gemerkt, ein angesteckter Monitor zählt sofort.
+pub fn monitors() -> Vec<Monitor> {
+    crate::monitors::screens(|| {
+        crate::desktop::with_window(|w| (w.available_monitors().collect(), w.primary_monitor())).unwrap_or_default()
+    })
+    .iter()
+    .map(crate::monitors::Screen::to_monitor)
+    .collect()
+}
+
+/// Wie lange der Nutzer nichts mehr eingegeben hat (Maus, Tastatur, Touch) – systemweit, nicht
+/// nur in dieser App. Für Pausen-Erinnerungen und „abwesend“-Anzeigen. `None`, wo das System es
+/// nicht verrät (Linux).
+pub fn idle_time() -> Option<std::time::Duration> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::SystemInformation::GetTickCount;
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+        let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+        // SAFETY: cbSize gesetzt, Ausgabe in eine lokale Variable.
+        if unsafe { GetLastInputInfo(&mut info) } == 0 {
+            return None;
+        }
+        // Beide zählen Millisekunden seit dem Start und laufen nach 49,7 Tagen gemeinsam über.
+        // SAFETY: keine Vorbedingungen.
+        let now = unsafe { GetTickCount() };
+        Some(std::time::Duration::from_millis(now.wrapping_sub(info.dwTime) as u64))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        #[link(name = "CoreGraphics", kind = "framework")]
+        unsafe extern "C" {
+            fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
+        }
+        /// `kCGEventSourceStateCombinedSessionState`, `kCGAnyInputEventType`.
+        const COMBINED_SESSION: i32 = 0;
+        const ANY_INPUT: u32 = u32::MAX;
+        // SAFETY: reine Abfrage ohne Zeiger.
+        let secs = unsafe { CGEventSourceSecondsSinceLastEventType(COMBINED_SESSION, ANY_INPUT) };
+        (secs.is_finite() && secs >= 0.0).then(|| std::time::Duration::from_secs_f64(secs))
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        None
+    }
 }
 
 /// Subtiles taktiles Trackpad-Feedback (MacBook Force-Touch).

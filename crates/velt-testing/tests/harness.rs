@@ -500,3 +500,48 @@ fn zweites_fenster_oeffnen_bedienen_schliessen() {
     });
     assert!(msg.contains("kein offenes Fenster 'settings'") && msg.contains("Haupt"), "{msg}");
 }
+
+/// „Ein Pausenfenster je Bildschirm, immer oben“ (wie eine Pausen-App): Tests sehen gedachte
+/// Bildschirme statt der des Rechners, und „immer oben“ ist abfragbar.
+#[test]
+fn ein_fenster_je_bildschirm_immer_oben() {
+    use velt_core::Rect;
+    use velt_shell::os::{self, Monitor};
+    use velt_ui::{Window, WindowHandle, current_window, open_window};
+
+    let mut app = TestApp::new(|_cx| {
+        col().child(text(format!("{} Bildschirme", os::monitors().len())).test_id("count")).child(
+            button_primary("Pause").on_click(|_| {
+                for (i, m) in os::monitors().iter().enumerate() {
+                    let w = Window::new(format!("Pause {}", i + 1))
+                        .monitor(i)
+                        .centered()
+                        .size(m.work_area.w / 2.0, 300.0)
+                        .always_on_top(true)
+                        .skip_taskbar(true);
+                    open_window(w, |_cx| button_primary("Weiter").on_click(|_| current_window().close()));
+                }
+            }),
+        )
+    })
+    .title("Haupt");
+    app.assert_text("#count", "1 Bildschirme");
+    assert_eq!(os::monitors()[0].bounds, Rect::new(0.0, 0.0, 1920.0, 1080.0));
+
+    let work = Rect::new(0.0, 0.0, 1920.0, 1040.0);
+    let right = Rect::new(1920.0, 0.0, 2560.0, 1440.0);
+    let mut app = app
+        .monitors(vec![Monitor::new(Rect::new(0.0, 0.0, 1920.0, 1080.0), work, 1.0), Monitor::new(right, right, 1.5)]);
+    assert!(os::monitors()[0].primary && !os::monitors()[1].primary);
+    app.click("Pause");
+    assert_eq!(app.windows(), ["Haupt", "Pause 1", "Pause 2"]);
+    // Das zuletzt geöffnete ist vorn: halb so breit wie sein Bildschirm, immer oben.
+    assert_eq!(app.viewport(), (1280.0, 300.0));
+    assert!(app.is_always_on_top());
+    assert!(!app.main_window().is_always_on_top());
+    WindowHandle::MAIN.set_always_on_top(true);
+    assert!(app.is_always_on_top());
+    app.window("Pause 1").click("Weiter");
+    app.window("Pause 2").click("Weiter");
+    assert_eq!(app.windows(), ["Haupt"]);
+}

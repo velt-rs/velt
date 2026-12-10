@@ -36,6 +36,8 @@ const NOT_FOUND_TIP: &str = "app.tree_text() zeigt alles Sichtbare mit Rolle, Na
 thread_local! {
     /// Fehler, die der Fehler-Hook auf diesem Thread gesehen hat (abgefangene Panics, `report_error`).
     static SEEN_ERRORS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// Bildschirme aus `TestApp::with_monitors` (sonst einer mit 1920 × 1080 pt).
+    static MONITORS: RefCell<Option<Vec<velt_shell::os::Monitor>>> = const { RefCell::new(None) };
 }
 
 /// Für jede neue `TestApp`: virtuelle Uhr, Rechtecke mitschreiben, Fehler einsammeln, Weckrufe
@@ -47,6 +49,9 @@ fn prepare_thread() -> usize {
     // Setzt die App selbst einen Hook (z. B. in `main`), gilt ihrer – `errors()` liest dann die
     // angezeigten Fehlerhinweise.
     velt_ui::set_error_hook(|msg| SEEN_ERRORS.with(|s| s.borrow_mut().push(msg.to_string())));
+    // `os::monitors()` sieht einen gedachten Bildschirm, nie die des Rechners (`TestApp::monitors`).
+    let monitors = MONITORS.with(|m| m.borrow().clone()).unwrap_or_else(|| vec![test_support::virtual_monitor(1.0)]);
+    test_support::set_virtual_monitors(Some(monitors));
     SEEN_ERRORS.with(|s| s.borrow().len())
 }
 
@@ -241,6 +246,30 @@ impl TestApp {
             host.main().title = title.to_string();
         }
         self
+    }
+
+    /// Bildschirme für `os::monitors()` (Vorgabe: einer mit 1920 × 1080 pt); der erste ist der
+    /// Hauptbildschirm. Damit lässt sich Code wie „ein Fenster je Bildschirm“ prüfen. Gilt sofort –
+    /// für Code in `main` vor `App::run` also vor [`from_main`](Self::from_main) aufrufen:
+    /// [`TestApp::with_monitors`].
+    ///
+    /// ```ignore
+    /// let wide = Rect::new(1920.0, 0.0, 2560.0, 1440.0);
+    /// let mut app = TestApp::new(view).monitors(vec![
+    ///     Monitor::new(Rect::new(0.0, 0.0, 1920.0, 1080.0), Rect::new(0.0, 0.0, 1920.0, 1040.0), 1.0),
+    ///     Monitor::new(wide, wide, 1.5),
+    /// ]);
+    /// ```
+    pub fn monitors(self, list: Vec<velt_shell::os::Monitor>) -> TestApp {
+        TestApp::with_monitors(list);
+        self
+    }
+
+    /// Wie [`monitors`](Self::monitors), aber vor dem Anlegen – für `from_main`, dessen `main` die
+    /// Bildschirme schon vor `App::run` abfragt. Gilt für den aufrufenden Thread.
+    pub fn with_monitors(list: Vec<velt_shell::os::Monitor>) {
+        MONITORS.with(|m| *m.borrow_mut() = Some(list.clone()));
+        test_support::set_virtual_monitors(Some(list));
     }
 
     /// Nur die Schriften aus diesem Ordner verwenden (`.ttf`/`.otf`/`.ttc`) statt der Systemschriften
@@ -821,6 +850,12 @@ impl TestApp {
         pick_window(&open, target).is_ok()
     }
 
+    /// Liegt das Fenster, dem Aktionen gerade gelten, immer oben (`Window::always_on_top`,
+    /// `App::always_on_top`, `WindowHandle::set_always_on_top`)?
+    pub fn is_always_on_top(&mut self) -> bool {
+        self.fresh().cur().handle.is_always_on_top()
+    }
+
     /// Titel aller offenen Fenster, das Hauptfenster zuerst.
     pub fn windows(&mut self) -> Vec<String> {
         self.fresh().windows.iter().map(|w| w.title.clone()).collect()
@@ -1158,6 +1193,8 @@ impl Harness {
                         w.title = title;
                     }
                 }
+                // Steht schon im Fenster-Register (`WindowHandle::is_always_on_top`).
+                WindowRequest::SetAlwaysOnTop(..) => {}
             }
         }
     }
@@ -1248,6 +1285,7 @@ impl Host for Harness {
                     visible: true,
                     selected: i == cur,
                     size: (v.w, v.h),
+                    always_on_top: w.handle.is_always_on_top(),
                 }
             })
             .collect()

@@ -8,10 +8,18 @@
 //! });
 //! ```
 //!
-//! Die Shell führt die Wünsche aus (öffnen, schließen, nach vorn holen, Titel) – im nächsten
-//! Durchlauf der Ereignisschleife, also nie mitten in einem Handler.
+//! Die Shell führt die Wünsche aus (öffnen, schließen, nach vorn holen, Titel, immer oben) – im
+//! nächsten Durchlauf der Ereignisschleife, also nie mitten in einem Handler.
+//!
+//! Platzierung (`monitor`, `centered`, `position`), „immer oben“, Rahmen, Symbol und Vollbild
+//! gelten schon, bevor das Fenster zum ersten Mal sichtbar wird – kein Springen, kein Flackern.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::Arc;
+
+pub use raw_window_handle;
+use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
 use crate::element::Element;
 use crate::input::{WindowAction, WindowMetrics};
@@ -68,7 +76,9 @@ impl WindowHandle {
         }
     }
 
-    /// Zeigt das Fenster und holt es nach vorn (auch ein verstecktes Hauptfenster).
+    /// Zeigt das Fenster und holt es nach vorn – auch vor die Fenster anderer Apps und auch ein
+    /// verstecktes oder minimiertes Hauptfenster. (Wayland erlaubt das nicht; dort hebt der
+    /// Compositor das Fenster nur hervor.)
     pub fn focus(self) {
         if self.is_open() {
             with_registry(|r| r.requests.push(WindowRequest::Focus(self)));
@@ -88,6 +98,45 @@ impl WindowHandle {
         });
     }
 
+    /// Hält das Fenster über allen anderen Fenstern, auch über denen anderer Apps (`true`), oder
+    /// gibt es wieder frei (`false`). Für das Öffnen: [`Window::always_on_top`].
+    pub fn set_always_on_top(self, on: bool) {
+        with_registry(|r| {
+            if self.is_main() {
+                r.main_on_top = on;
+            } else if let Some(e) = r.open.iter_mut().find(|e| e.handle == self.0) {
+                e.on_top = on;
+            } else {
+                return; // schon zu
+            }
+            r.requests.push(WindowRequest::SetAlwaysOnTop(self, on));
+        });
+    }
+
+    /// Liegt das Fenster immer oben ([`Window::always_on_top`], [`set_always_on_top`](Self::set_always_on_top))?
+    /// Auch in `velt::testing` und headless abfragbar.
+    pub fn is_always_on_top(self) -> bool {
+        with_registry(|r| {
+            if self.is_main() { r.main_on_top } else { r.open.iter().any(|e| e.handle == self.0 && e.on_top) }
+        })
+    }
+
+    /// Das native Fenster für eigene Systemaufrufe (raw-window-handle 0.6, auch als
+    /// `velt::raw_window_handle`): HWND unter Windows, NSView unter macOS, X11-Fenster bzw.
+    /// Wayland-Oberfläche unter Linux. `None`, solange das Fenster noch nicht existiert (ein
+    /// gerade angefragtes Fenster: erst in [`Window::on_open`]), nachdem es zu ist, headless und
+    /// in `velt::testing`. Nur auf dem UI-Thread benutzen und nicht über das Schließen hinaus
+    /// aufheben.
+    pub fn raw_window_handle(self) -> Option<RawWindowHandle> {
+        with_registry(|r| r.raw.iter().find(|(h, ..)| *h == self.0).map(|(_, w, _)| *w))
+    }
+
+    /// Die zugehörige Verbindung zum Fenstersystem (`RawDisplayHandle`), wie
+    /// [`raw_window_handle`](Self::raw_window_handle).
+    pub fn raw_display_handle(self) -> Option<RawDisplayHandle> {
+        with_registry(|r| r.raw.iter().find(|(h, ..)| *h == self.0).map(|(.., d)| *d))
+    }
+
     /// Ist das Fenster offen (bzw. schon zum Öffnen angefragt)? Das Hauptfenster ist es immer,
     /// auch versteckt. Öffnet oder schließt ein Fenster, bauen alle Views einmal neu – eine View,
     /// die das hier liest, zeigt also immer den aktuellen Stand.
@@ -96,7 +145,8 @@ impl WindowHandle {
     }
 }
 
-/// Ein weiteres Fenster: Titel, Größe, Verhalten. Geöffnet wird es mit [`open_window`].
+/// Ein weiteres Fenster: Titel, Größe, Platz, Verhalten. Geöffnet wird es mit [`open_window`].
+/// Alles hier gilt schon, bevor das Fenster zum ersten Mal sichtbar wird.
 #[derive(Clone, Debug)]
 pub struct Window {
     title: String,
@@ -104,12 +154,52 @@ pub struct Window {
     min_size: Option<(f32, f32)>,
     resizable: bool,
     id: Option<String>,
+    monitor: Option<usize>,
+    position: Option<(f32, f32)>,
+    centered: bool,
+    always_on_top: bool,
+    decorations: bool,
+    skip_taskbar: bool,
+    fullscreen: bool,
+    icon: Option<Arc<[u8]>>,
+    on_open: Option<OnOpen>,
+}
+
+/// Rückruf aus [`Window::on_open`].
+#[derive(Clone)]
+struct OnOpen(Rc<dyn Fn(WindowHandle)>);
+
+impl std::fmt::Debug for OnOpen {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OnOpen(..)")
+    }
+}
+
+impl Default for Window {
+    fn default() -> Window {
+        Window::new("")
+    }
 }
 
 impl Window {
-    /// Fenster mit Titel (Vorgabe 640 × 480 pt, in der Größe veränderbar).
+    /// Fenster mit Titel (Vorgabe 640 × 480 pt, in der Größe veränderbar, das System wählt den Platz).
     pub fn new(title: impl Into<String>) -> Window {
-        Window { title: title.into(), size: (640.0, 480.0), min_size: None, resizable: true, id: None }
+        Window {
+            title: title.into(),
+            size: (640.0, 480.0),
+            min_size: None,
+            resizable: true,
+            id: None,
+            monitor: None,
+            position: None,
+            centered: false,
+            always_on_top: false,
+            decorations: true,
+            skip_taskbar: false,
+            fullscreen: false,
+            icon: None,
+            on_open: None,
+        }
     }
 
     /// Innere Größe in pt.
@@ -141,6 +231,78 @@ impl Window {
         self
     }
 
+    /// Auf diesem Bildschirm öffnen: Index in `os::monitors()` (0 = Hauptbildschirm, dann von
+    /// links nach rechts). Ohne [`position`](Self::position) mittig in dessen Arbeitsbereich (ohne
+    /// Taskleiste, Dock, Menüleiste). Ein Index hinter dem letzten Bildschirm meint den letzten –
+    /// ein abgesteckter Monitor lässt das Fenster also nicht im Nichts öffnen.
+    pub fn monitor(mut self, index: usize) -> Window {
+        self.monitor = Some(index);
+        self
+    }
+
+    /// Mittig im Arbeitsbereich öffnen – des Bildschirms aus [`monitor`](Self::monitor), sonst des
+    /// Hauptbildschirms. Ein Fenster, das größer als der Arbeitsbereich ist, beginnt oben links darin.
+    pub fn centered(mut self) -> Window {
+        self.centered = true;
+        self.position = None;
+        self
+    }
+
+    /// Linke obere Ecke des Fensters (samt Rahmen) in pt, gemessen ab der linken oberen Ecke des
+    /// Bildschirms aus [`monitor`](Self::monitor) – sonst des Hauptbildschirms, dann sind es
+    /// einfach Desktop-Koordinaten. Wayland lässt Apps ihre Fenster nicht platzieren.
+    pub fn position(mut self, x: f32, y: f32) -> Window {
+        self.position = Some((x, y));
+        self.centered = false;
+        self
+    }
+
+    /// Über allen anderen Fenstern bleiben, auch über denen anderer Apps (Vorgabe `false`).
+    /// Zur Laufzeit: [`WindowHandle::set_always_on_top`].
+    pub fn always_on_top(mut self, on: bool) -> Window {
+        self.always_on_top = on;
+        self
+    }
+
+    /// Mit Titelleiste und Rahmen des Systems (Vorgabe `true`). `false`: nur der Inhalt –
+    /// Ziehen dann mit `window_action(WindowAction::Drag)` aus einem eigenen Griff.
+    pub fn decorations(mut self, on: bool) -> Window {
+        self.decorations = on;
+        self
+    }
+
+    /// Windows: kein Eintrag in der Taskleiste (Hinweis- und Pausenfenster). macOS zeigt Fenster
+    /// ohnehin nicht einzeln an; Linux ignoriert es.
+    pub fn skip_taskbar(mut self, on: bool) -> Window {
+        self.skip_taskbar = on;
+        self
+    }
+
+    /// Randloses Vollbild auf dem Bildschirm aus [`monitor`](Self::monitor) (sonst dem
+    /// Hauptbildschirm). Unter macOS ohne eigenen Space – das Fenster deckt den Bildschirm ab.
+    pub fn fullscreen(mut self, on: bool) -> Window {
+        self.fullscreen = on;
+        self
+    }
+
+    /// Fenstersymbol als PNG (oder JPEG), z. B. `include_bytes!("icon.png")`, ideal 256 × 256
+    /// Pixel: Windows zeigt es in Titelleiste, Taskleiste und Alt+Tab, X11 in der Fensterliste.
+    /// Ohne Angabe gilt das Symbol der App (`App::icon`, unter Windows sonst das in die `.exe`
+    /// eingebettete). macOS-Fenster haben keine eigenen Symbole.
+    pub fn icon(mut self, png: &[u8]) -> Window {
+        self.icon = Some(Arc::from(png));
+        self
+    }
+
+    /// Läuft einmal, sobald das Fenster offen ist: angelegt, erster Frame gezeichnet, sichtbar.
+    /// Ab hier liefern [`WindowHandle::raw_window_handle`] und `current_window()` dieses Fenster –
+    /// der Ort für eigene Systemaufrufe. Für Platz, „immer oben“ & Co. braucht es ihn nicht: die
+    /// gelten schon vor dem ersten Zeigen.
+    pub fn on_open(mut self, f: impl Fn(WindowHandle) + 'static) -> Window {
+        self.on_open = Some(OnOpen(Rc::new(f)));
+        self
+    }
+
     /// Für die Shell: die Einstellungen als Felder.
     #[doc(hidden)]
     pub fn parts(&self) -> WindowParts<'_> {
@@ -150,19 +312,37 @@ impl Window {
             min_size: self.min_size,
             resizable: self.resizable,
             id: self.id.as_deref(),
+            monitor: self.monitor,
+            position: self.position,
+            centered: self.centered,
+            always_on_top: self.always_on_top,
+            decorations: self.decorations,
+            skip_taskbar: self.skip_taskbar,
+            fullscreen: self.fullscreen,
+            icon: self.icon.as_deref(),
+            on_open: self.on_open.as_ref().map(|f| &f.0),
         }
     }
 }
 
 /// Die Einstellungen eines [`Window`] (für die Shell).
 #[doc(hidden)]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct WindowParts<'a> {
     pub title: &'a str,
     pub size: (f32, f32),
     pub min_size: Option<(f32, f32)>,
     pub resizable: bool,
     pub id: Option<&'a str>,
+    pub monitor: Option<usize>,
+    pub position: Option<(f32, f32)>,
+    pub centered: bool,
+    pub always_on_top: bool,
+    pub decorations: bool,
+    pub skip_taskbar: bool,
+    pub fullscreen: bool,
+    pub icon: Option<&'a [u8]>,
+    pub on_open: Option<&'a Rc<dyn Fn(WindowHandle)>>,
 }
 
 /// Öffnet ein weiteres Fenster mit eigener View und liefert seinen Griff. Die View läuft wie die
@@ -183,7 +363,12 @@ pub fn open_window(window: Window, view: impl FnMut(&mut Cx) -> Element + 'stati
     let handle = with_registry(|r| {
         r.next += 1;
         let h = WindowHandle(r.next);
-        r.open.push(Entry { handle: h.0, id: window.id.clone(), title: window.title.clone() });
+        r.open.push(Entry {
+            handle: h.0,
+            id: window.id.clone(),
+            title: window.title.clone(),
+            on_top: window.always_on_top,
+        });
         r.requests.push(WindowRequest::Open { handle: h, window, view: Box::new(view) });
         h
     });
@@ -207,6 +392,7 @@ pub enum WindowRequest {
     Close(WindowHandle),
     Focus(WindowHandle),
     SetTitle(WindowHandle, String),
+    SetAlwaysOnTop(WindowHandle, bool),
 }
 
 /// Liegen Wünsche an die Shell vor? (Billig: eine Längenabfrage.)
@@ -229,12 +415,40 @@ pub fn window_closed(handle: WindowHandle) {
         let mut r = r.borrow_mut();
         let before = r.open.len();
         r.open.retain(|e| e.handle != handle.0);
+        r.raw.retain(|(h, ..)| *h != handle.0);
         r.open.len() != before
     });
     if removed == Ok(true) {
         // Views, die `is_open()` lesen, bauen neu.
         velt_core::mark_dirty();
     }
+}
+
+/// Die Shell meldet: das native Fenster existiert (`None`: es ist weg).
+#[doc(hidden)]
+pub fn set_raw_handles(handle: WindowHandle, raw: Option<(RawWindowHandle, RawDisplayHandle)>) {
+    let _ = REGISTRY.try_with(|r| {
+        let mut r = r.borrow_mut();
+        r.raw.retain(|(h, ..)| *h != handle.0);
+        if let Some((w, d)) = raw {
+            r.raw.push((handle.0, w, d));
+        }
+    });
+}
+
+/// `App::always_on_top`: Ausgangszustand des Hauptfensters (ohne Wunsch an die Shell – die
+/// setzt ihn beim Anlegen).
+#[doc(hidden)]
+pub fn set_main_always_on_top(on: bool) {
+    with_registry(|r| r.main_on_top = on);
+}
+
+/// `f` im Kontext des Fensters `handle` ausführen (`current_window()` meint es) – für Rückrufe
+/// der Shell wie [`Window::on_open`].
+#[doc(hidden)]
+pub fn in_window<R>(handle: WindowHandle, f: impl FnOnce() -> R) -> R {
+    let _scope = Scope::handle_only(handle.0);
+    f()
 }
 
 /// Offene weitere Fenster mit Kennung und Titel (ohne das Hauptfenster).
@@ -247,6 +461,7 @@ struct Entry {
     handle: u32,
     id: Option<String>,
     title: String,
+    on_top: bool,
 }
 
 #[derive(Default)]
@@ -254,6 +469,10 @@ struct Registry {
     next: u32,
     open: Vec<Entry>,
     requests: Vec<WindowRequest>,
+    /// Hauptfenster immer oben?
+    main_on_top: bool,
+    /// Native Griffe der existierenden Fenster (nur im echten Fenster-Modus).
+    raw: Vec<(u32, RawWindowHandle, RawDisplayHandle)>,
 }
 
 thread_local! {
@@ -332,6 +551,7 @@ mod tests {
                 WindowRequest::Close(_) => "close",
                 WindowRequest::Focus(_) => "focus",
                 WindowRequest::SetTitle(..) => "title",
+                WindowRequest::SetAlwaysOnTop(..) => "top",
             })
             .collect();
         assert_eq!(kinds, ["open", "open", "open", "focus", "title", "close"]);
@@ -344,7 +564,49 @@ mod tests {
         b.close();
         b.focus();
         b.set_title("weg");
+        b.set_always_on_top(true);
         assert!(!has_window_requests());
+        assert!(!b.is_always_on_top());
+    }
+
+    #[test]
+    fn always_on_top_from_builder_and_at_runtime() {
+        let w = open_window(Window::new("Pause").always_on_top(true), |_| crate::element::div());
+        assert!(w.is_always_on_top());
+        w.set_always_on_top(false);
+        assert!(!w.is_always_on_top());
+        assert!(!WindowHandle::MAIN.is_always_on_top());
+        WindowHandle::MAIN.set_always_on_top(true);
+        assert!(WindowHandle::MAIN.is_always_on_top());
+        let reqs = take_window_requests();
+        let tops: Vec<(u32, bool)> = reqs
+            .iter()
+            .filter_map(|r| match r {
+                WindowRequest::SetAlwaysOnTop(h, on) => Some((h.index(), *on)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tops, [(w.index(), false), (0, true)]);
+        // Ohne natives Fenster (Tests, headless) gibt es keinen Griff.
+        assert!(w.raw_window_handle().is_none());
+    }
+
+    #[test]
+    fn placement_options_are_exclusive_and_reach_the_shell() {
+        let w = Window::new("Pause").monitor(1).position(10.0, 20.0).centered();
+        let p = w.parts();
+        assert_eq!((p.monitor, p.position, p.centered), (Some(1), None, true));
+        let w = w.position(5.0, 6.0).decorations(false).skip_taskbar(true).icon(&[1, 2, 3]);
+        let p = w.parts();
+        assert_eq!((p.position, p.centered, p.decorations, p.skip_taskbar), (Some((5.0, 6.0)), false, false, true));
+        assert_eq!(p.icon, Some(&[1u8, 2, 3][..]));
+        let seen = Rc::new(Cell::new(0));
+        let s = seen.clone();
+        let w = Window::new("x").on_open(move |h| s.set(h.index()));
+        let f = w.parts().on_open.cloned().expect("Rückruf");
+        in_window(WindowHandle(4), || f(current_window()));
+        assert_eq!(seen.get(), 4);
+        assert_eq!(current_window(), WindowHandle::MAIN);
     }
 
     #[test]

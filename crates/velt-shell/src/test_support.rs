@@ -61,6 +61,17 @@ pub fn apply_start_theme(theme: Option<&StartTheme>) {
     velt_ui::set_theme_instant(velt_ui::target_theme());
 }
 
+/// Gedachte Bildschirme für `os::monitors()` auf diesem Thread (`TestApp::monitors`); `None` =
+/// wieder die echten. Der erste gilt als Hauptbildschirm.
+pub fn set_virtual_monitors(list: Option<Vec<crate::os::Monitor>>) {
+    crate::monitors::set_virtual(list);
+}
+
+/// Der gedachte Standard-Bildschirm (1920 × 1080 pt) in dieser Skalierung.
+pub fn virtual_monitor(scale: f32) -> crate::os::Monitor {
+    crate::monitors::virtual_default(scale)
+}
+
 /// Zerlegt eine App in ihre Teile (Updater-Einstellungen fallen weg – Tests prüfen keine Updates).
 pub fn into_parts(app: App) -> AppParts {
     let App { title, size, min_size, theme, locale, view, .. } = app;
