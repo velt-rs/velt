@@ -4020,7 +4020,7 @@ dependencies = [
  "pollster",
  "velt",
  "velt-build",
- "windows-sys 0.52.0",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -4089,7 +4089,7 @@ dependencies = [
  "velt-ui",
  "velt-update",
  "windows",
- "windows-sys 0.52.0",
+ "windows-sys 0.101.0",
  "winit",
  "zbus 5.19.0",
 ]
