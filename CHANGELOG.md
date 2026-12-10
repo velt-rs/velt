@@ -111,6 +111,18 @@ First public release.
 - Images are decoded up to the largest size a frame can draw (at most 2044 px per side and half the
   image atlas; a 4:3 photo becomes about 1665 × 1249 px instead of 1000 × 750), so photos stay sharp on
   2× displays. Opaque images skip alpha weighting when scaled.
+- Faster rebuilds: `Element` shrank from 728 to 408 bytes (rare visual, motion and layout parts live
+  behind boxes that only the builders that need them allocate). A full rebuild of the 16,000-element
+  stress scene needs 19 % fewer instructions and about 30 % fewer cycles. `velt::ui::LayoutStyle` moved
+  11 rarely used fields to `LayoutRare` (`LayoutStyle::rare()`/`rare_mut()`) and is no longer `Copy`;
+  the builder API is unchanged.
+- Faster start: the first frame is built, laid out and painted while the GPU device and pipelines are
+  still being created; effect and blur pipelines compile on their own thread; on Windows the start
+  loads only the font families Velt picks and the full font database follows in the background. The
+  window still appears only with its first real frame.
+- New projects get a `[profile.dist]` (fat LTO, one codegen unit): 15–18 % smaller binaries and
+  8–9 % fewer instructions per frame. `velt bundle` and `velt install` build with it when the project
+  defines it; `cargo build --release` stays fast to compile.
 - The minimum supported Rust version is 1.89 (required by cosmic-text 0.19); a CI job checks it.
 - `velt dev` stops the app and deletes its temporary patch file on Ctrl+C, SIGTERM or a closed
   terminal, ends when the window is closed, and runs `examples/demo.rs` of UI packages without a
