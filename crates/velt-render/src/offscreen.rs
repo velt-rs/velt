@@ -159,6 +159,7 @@ pub async fn offscreen_gpu() -> Result<OffscreenGpu, String> {
             let desc = wgpu::DeviceDescriptor {
                 label: Some("velt-offscreen"),
                 required_limits: wgpu::Limits::default().or_worse_values_from(&adapter.limits()),
+                memory_hints: crate::memory_hints(),
                 ..Default::default()
             };
             match adapter.request_device(&desc).await {
