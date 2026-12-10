@@ -2390,7 +2390,9 @@ fn tooltip_element(msg: &str, t: Theme) -> Element {
 
 fn clear_text(el: &mut Element) {
     el.text_layout = None;
-    el.measure_cache.clear();
+    if let Some(c) = &mut el.measure_cache {
+        c.clear();
+    }
     el.reused = false;
     if let Kind::Memo(cell) = &el.kind {
         let mut c = cell.borrow_mut();

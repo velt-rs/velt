@@ -158,11 +158,23 @@ impl GlyphAtlas {
     }
 
     /// Liefert die Glyphe aus dem Cache oder rastert sie genau einmal.
+    ///
+    /// Läuft für jede gezeichnete Glyphe in jedem Frame: der Treffer im Cache wird immer an der
+    /// Aufrufstelle eingesetzt, das seltene Einfügen liegt daneben. Ohne die Aufteilung hing es an
+    /// der Laune des Inliners (Codegen-Einheiten), ob der ganze Weg eingesetzt wurde – ein
+    /// Unterschied von bis zu 10 % der Instruktionen eines Paint-Frames.
+    #[inline]
     pub fn get_or_insert(&mut self, key: u64, rasterize: impl FnOnce() -> Option<GlyphBitmap>) -> Option<AtlasEntry> {
         if let Some(e) = self.map.get(&key) {
             return *e;
         }
-        let entry = match rasterize() {
+        self.insert(key, rasterize())
+    }
+
+    /// Neue Glyphe in den Atlas legen (oder `None` merken, wenn sie leer ist).
+    #[inline(never)]
+    fn insert(&mut self, key: u64, bitmap: Option<GlyphBitmap>) -> Option<AtlasEntry> {
+        let entry = match bitmap {
             None => None,
             Some(b) if b.width == 0 || b.height == 0 => None,
             Some(b) => {

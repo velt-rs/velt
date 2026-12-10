@@ -114,6 +114,42 @@ pub(crate) struct ElementExtra {
     pub change: Option<ChangeSlot>,
 }
 
+/// Selten gesetzte Teile eines Elements: der Rest von [`Visual`] (Verlauf, Schatten, Ring, Glas,
+/// Skalierung, Versatz) und die Bewegung (Feder, Layout-Animation, Erscheinen, Effekt). Liegt
+/// hinter einer Box, weil Builder-Ketten das Element bei jedem Aufruf verschieben; in der
+/// Stressszene braucht sie nur jedes zwanzigste Element.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Rare {
+    /// Verlauf als Fläche (`VisualCore::bg` ist dann `None`).
+    pub gradient: Option<Background>,
+    pub shadows: [Option<Shadow>; 2],
+    pub ring_width: f32,
+    pub ring_color: Color,
+    pub scale: f32,
+    pub offset: Point,
+    pub glass: Option<Glass>,
+    pub transition: Option<Spring>,
+    pub layout_anim: bool,
+    pub enter: Option<Enter>,
+    pub effect: Option<Effect>,
+}
+
+impl Rare {
+    pub const DEFAULT: Rare = Rare {
+        gradient: None,
+        shadows: [None, None],
+        ring_width: 0.0,
+        ring_color: Color::TRANSPARENT,
+        scale: 1.0,
+        offset: Point::ZERO,
+        glass: None,
+        transition: None,
+        layout_anim: false,
+        enter: None,
+        effect: None,
+    };
+}
+
 /// Erscheinungs-Animation: Startwerte, von denen aus das Element einfedert.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Enter {
@@ -173,24 +209,27 @@ pub(crate) enum Kind {
         row_height: f32,
         builder: RowFn,
     },
-    TextInput(InputSpec),
+    /// Boxen: Eingabefelder und Bilder sind selten und größer als Text – so bestimmt `TextSpec`
+    /// die Größe von `Kind` (und damit jedes Elements).
+    TextInput(Box<InputSpec>),
     Canvas(PaintFn),
     /// Inhalt schwebt über allem (Menü, Popover, Dialog) – Kind 0 ist der Inhalt.
     Portal(Box<PortalSpec>),
     Icon(crate::icons::IconSpec),
-    Image(crate::image::ImageSpec),
+    Image(Box<crate::image::ImageSpec>),
     Memo(Rc<RefCell<crate::component::MemoCell>>),
 }
 
 pub struct Element {
     pub(crate) kind: Kind,
     pub(crate) layout: LayoutStyle,
-    pub(crate) visual: Visual,
+    /// Häufige Teile des Aussehens; das vollständige [`Visual`] liefert [`Element::full_visual`].
+    pub(crate) visual: VisualCore,
     pub(crate) text_props: TextProps,
     pub(crate) extra: Option<Box<ElementExtra>>,
-    pub(crate) transition: Option<Spring>,
-    pub(crate) layout_anim: bool,
-    pub(crate) enter: Option<Enter>,
+    /// Selten Gesetztes (Verlauf, Schatten, Ring, Glas, Transform, Federn, Effekt); fehlt die Box,
+    /// gelten die Standardwerte – gelesen wird über [`Element::rare`].
+    pub(crate) rare: Option<Box<Rare>>,
     pub(crate) cursor: Option<Cursor>,
     pub(crate) clip: bool,
     pub(crate) opaque: bool,
@@ -198,7 +237,6 @@ pub struct Element {
     pub(crate) group: bool,
     pub(crate) disabled: bool,
     pub(crate) focusable: bool,
-    pub(crate) effect: Option<Effect>,
     pub(crate) name: Option<&'static str>,
     pub(crate) key: Option<u64>,
     pub(crate) children: Vec<Element>,
@@ -207,7 +245,9 @@ pub struct Element {
     pub(crate) rect: Rect,
     pub(crate) text_layout: Option<Arc<TextLayout>>,
     pub(crate) content: Size,
-    pub(crate) measure_cache: MeasureCache,
+    /// Messungen des letzten Layouts; als Box, weil Builder-Ketten das Element bei jedem Aufruf
+    /// verschieben – entsteht beim ersten Messen und wandert bei `reuse_layout` herüber.
+    pub(crate) measure_cache: Option<Box<MeasureCache>>,
     pub(crate) has_portal: bool,
     /// Teilbaum unverändert aus dem letzten Layout übernommen (`layout::reuse_layout`): Rechtecke,
     /// Ids und Text-Layouts stimmen, solange Id und Rechteck gleich bleiben.
@@ -250,12 +290,10 @@ impl Element {
         Self {
             kind,
             layout: LayoutStyle::default(),
-            visual: Visual::default(),
+            visual: VisualCore::DEFAULT,
             text_props: TextProps::default(),
             extra: None,
-            transition: None,
-            layout_anim: false,
-            enter: None,
+            rare: None,
             cursor: None,
             clip: false,
             opaque: false,
@@ -263,7 +301,6 @@ impl Element {
             group: false,
             disabled: false,
             focusable: false,
-            effect: None,
             name: None,
             key: None,
             children: Vec::new(),
@@ -271,7 +308,7 @@ impl Element {
             rect: Rect::ZERO,
             text_layout: None,
             content: Size::ZERO,
-            measure_cache: MeasureCache::default(),
+            measure_cache: None,
             has_portal: false,
             reused: false,
             subtree: 0,
@@ -284,13 +321,87 @@ impl Element {
         self.extra.get_or_insert_with(|| Box::new(ElementExtra::default()))
     }
 
+    /// Selten Gesetztes – ohne eigene Box die Standardwerte.
+    #[inline]
+    pub(crate) fn rare(&self) -> &Rare {
+        self.rare.as_deref().unwrap_or(&Rare::DEFAULT)
+    }
+
+    #[inline]
+    pub(crate) fn rare_mut(&mut self) -> &mut Rare {
+        self.rare.get_or_insert_with(|| Box::new(Rare::DEFAULT))
+    }
+
+    /// Das vollständige Aussehen (häufige Teile + `rare`) – so sehen es Varianten (`hover` …),
+    /// Federn, Paint und die Devtools.
+    pub(crate) fn full_visual(&self) -> Visual {
+        let c = &self.visual;
+        let r = self.rare();
+        Visual {
+            bg: match r.gradient {
+                Some(g) => Some(g),
+                None => c.bg.map(Background::Solid),
+            },
+            border_width: c.border_width,
+            border_color: c.border_color,
+            border_sides: c.border_sides,
+            radius: c.radius,
+            smoothing: c.smoothing,
+            shadows: r.shadows,
+            ring_width: r.ring_width,
+            ring_color: r.ring_color,
+            opacity: c.opacity,
+            scale: r.scale,
+            offset: r.offset,
+            text_color: c.text_color,
+            glass: r.glass,
+        }
+    }
+
+    /// Gegenstück zu [`Element::full_visual`]: verteilt ein ganzes `Visual` auf `visual` und
+    /// `rare` (die Box entsteht nur, wenn selten Gesetztes vom Standard abweicht).
+    pub(crate) fn set_full_visual(&mut self, v: Visual) {
+        let (bg, gradient) = match v.bg {
+            Some(Background::Solid(c)) => (Some(c), None),
+            other => (None, other),
+        };
+        self.visual = VisualCore {
+            bg,
+            border_width: v.border_width,
+            border_color: v.border_color,
+            border_sides: v.border_sides,
+            radius: v.radius,
+            smoothing: v.smoothing,
+            opacity: v.opacity,
+            text_color: v.text_color,
+        };
+        let d = &Rare::DEFAULT;
+        let rare_default = gradient.is_none()
+            && v.shadows == d.shadows
+            && v.ring_width == d.ring_width
+            && v.ring_color == d.ring_color
+            && v.scale == d.scale
+            && v.offset == d.offset
+            && v.glass.is_none();
+        if self.rare.is_some() || !rare_default {
+            let r = self.rare_mut();
+            r.gradient = gradient;
+            r.shadows = v.shadows;
+            r.ring_width = v.ring_width;
+            r.ring_color = v.ring_color;
+            r.scale = v.scale;
+            r.offset = v.offset;
+            r.glass = v.glass;
+        }
+    }
+
     pub(crate) fn is_portal(&self) -> bool {
         matches!(self.kind, Kind::Portal(_))
     }
 
     /// Nimmt nicht am normalen Fluss teil (absolut, Portal, versteckt).
     pub(crate) fn out_of_flow(&self) -> bool {
-        self.layout.absolute.is_some() || self.layout.hidden || self.is_portal()
+        self.layout.rare().absolute.is_some() || self.layout.hidden || self.is_portal()
     }
 }
 
@@ -319,7 +430,7 @@ pub fn stack() -> Element {
 pub fn grid(cols: u16) -> Element {
     let mut e = Element::new(Kind::Container);
     e.layout.direction = Direction::Grid;
-    e.layout.grid_cols = cols.max(1);
+    e.layout.rare_mut().grid_cols = cols.max(1);
     e
 }
 
@@ -491,7 +602,7 @@ pub fn canvas(paint: impl Fn(&mut CanvasCx) + 'static) -> Element {
 /// Ungestyltes Textfeld (ohne Rahmen, Höhe, Fokusring) – Grundlage für eigene Eingabe-Widgets.
 /// Für normale Formulare `input`/`textarea` aus den Widgets nehmen.
 pub fn raw_input(value: Signal<String>, placeholder: String) -> Element {
-    let mut e = Element::new(Kind::TextInput(InputSpec {
+    let mut e = Element::new(Kind::TextInput(Box::new(InputSpec {
         value,
         placeholder,
         style: TextStyle::default(),
@@ -500,7 +611,7 @@ pub fn raw_input(value: Signal<String>, placeholder: String) -> Element {
         secure: false,
         multiline: false,
         rows: 1,
-    }));
+    })));
     e.cursor = Some(Cursor::Text);
     e.focusable = true;
     e
@@ -631,12 +742,12 @@ impl Element {
     }
     pub fn grid_cols(mut self, n: u16) -> Self {
         self.layout.direction = Direction::Grid;
-        self.layout.grid_cols = n.max(1);
+        self.layout.rare_mut().grid_cols = n.max(1);
         self
     }
     /// Breite im Grid in Spalten.
     pub fn col_span(mut self, n: u16) -> Self {
-        self.layout.col_span = n.max(1);
+        self.layout.rare_mut().col_span = n.max(1);
         self
     }
     /// Kinder umbrechen, wenn die Zeile voll ist.
@@ -700,27 +811,27 @@ impl Element {
     }
     #[track_caller]
     pub fn min_w(mut self, v: f32) -> Self {
-        self.layout.min_w = hot::f32_at(Location::caller(), "min_w", 0, v);
+        self.layout.rare_mut().min_w = hot::f32_at(Location::caller(), "min_w", 0, v);
         self
     }
     #[track_caller]
     pub fn max_w(mut self, v: f32) -> Self {
-        self.layout.max_w = hot::f32_at(Location::caller(), "max_w", 0, v);
+        self.layout.rare_mut().max_w = hot::f32_at(Location::caller(), "max_w", 0, v);
         self
     }
     #[track_caller]
     pub fn min_h(mut self, v: f32) -> Self {
-        self.layout.min_h = hot::f32_at(Location::caller(), "min_h", 0, v);
+        self.layout.rare_mut().min_h = hot::f32_at(Location::caller(), "min_h", 0, v);
         self
     }
     #[track_caller]
     pub fn max_h(mut self, v: f32) -> Self {
-        self.layout.max_h = hot::f32_at(Location::caller(), "max_h", 0, v);
+        self.layout.rare_mut().max_h = hot::f32_at(Location::caller(), "max_h", 0, v);
         self
     }
     /// Seitenverhältnis Breite/Höhe (1.0 = quadratisch).
     pub fn aspect(mut self, ratio: f32) -> Self {
-        self.layout.aspect = Some(ratio);
+        self.layout.rare_mut().aspect = Some(ratio);
         self
     }
     /// Anteil am freien Platz entlang der Eltern-Hauptachse.
@@ -808,70 +919,72 @@ impl Element {
     /// Abstand zwischen umbrochenen Zeilen / Grid-Zeilen.
     #[track_caller]
     pub fn row_gap(mut self, v: f32) -> Self {
-        self.layout.row_gap = Some(hot::f32_at(Location::caller(), "row_gap", 0, v));
+        self.layout.rare_mut().row_gap = Some(hot::f32_at(Location::caller(), "row_gap", 0, v));
         self
     }
 
     // --- Außenabstände ---
     #[track_caller]
     pub fn m(mut self, v: f32) -> Self {
-        self.layout.margin = Edges::all(hot::f32_at(Location::caller(), "m", 0, v));
+        self.layout.rare_mut().margin = Edges::all(hot::f32_at(Location::caller(), "m", 0, v));
         self
     }
     #[track_caller]
     pub fn mx(mut self, v: f32) -> Self {
         let v = hot::f32_at(Location::caller(), "mx", 0, v);
-        self.layout.margin.left = v;
-        self.layout.margin.right = v;
+        let m = &mut self.layout.rare_mut().margin;
+        m.left = v;
+        m.right = v;
         self
     }
     #[track_caller]
     pub fn my(mut self, v: f32) -> Self {
         let v = hot::f32_at(Location::caller(), "my", 0, v);
-        self.layout.margin.top = v;
-        self.layout.margin.bottom = v;
+        let m = &mut self.layout.rare_mut().margin;
+        m.top = v;
+        m.bottom = v;
         self
     }
     #[track_caller]
     pub fn mt(mut self, v: f32) -> Self {
-        self.layout.margin.top = hot::f32_at(Location::caller(), "mt", 0, v);
+        self.layout.rare_mut().margin.top = hot::f32_at(Location::caller(), "mt", 0, v);
         self
     }
     #[track_caller]
     pub fn mr(mut self, v: f32) -> Self {
-        self.layout.margin.right = hot::f32_at(Location::caller(), "mr", 0, v);
+        self.layout.rare_mut().margin.right = hot::f32_at(Location::caller(), "mr", 0, v);
         self
     }
     #[track_caller]
     pub fn mb(mut self, v: f32) -> Self {
-        self.layout.margin.bottom = hot::f32_at(Location::caller(), "mb", 0, v);
+        self.layout.rare_mut().margin.bottom = hot::f32_at(Location::caller(), "mb", 0, v);
         self
     }
     #[track_caller]
     pub fn ml(mut self, v: f32) -> Self {
-        self.layout.margin.left = hot::f32_at(Location::caller(), "ml", 0, v);
+        self.layout.rare_mut().margin.left = hot::f32_at(Location::caller(), "ml", 0, v);
         self
     }
     /// Schiebt das Element ans rechte Ende der Zeile (`ml-auto`).
     pub fn ml_auto(mut self) -> Self {
-        self.layout.margin_auto |= sides::LEFT;
+        self.layout.rare_mut().margin_auto |= sides::LEFT;
         self
     }
     pub fn mr_auto(mut self) -> Self {
-        self.layout.margin_auto |= sides::RIGHT;
+        self.layout.rare_mut().margin_auto |= sides::RIGHT;
         self
     }
     pub fn mt_auto(mut self) -> Self {
-        self.layout.margin_auto |= sides::TOP;
+        self.layout.rare_mut().margin_auto |= sides::TOP;
         self
     }
     pub fn mb_auto(mut self) -> Self {
-        self.layout.margin_auto |= sides::BOTTOM;
+        self.layout.rare_mut().margin_auto |= sides::BOTTOM;
         self
     }
     /// Horizontal zentrieren (`mx-auto`).
     pub fn mx_auto(mut self) -> Self {
-        self.layout.margin_auto |= sides::LEFT | sides::RIGHT;
+        self.layout.rare_mut().margin_auto |= sides::LEFT | sides::RIGHT;
         self
     }
 
@@ -922,7 +1035,7 @@ impl Element {
 
     // --- Absolute Position ---
     fn inset_mut(&mut self) -> &mut Inset {
-        self.layout.absolute.get_or_insert_with(Inset::default)
+        self.layout.rare_mut().absolute.get_or_insert_with(Inset::default)
     }
     pub fn absolute(mut self) -> Self {
         self.inset_mut();
@@ -951,13 +1064,23 @@ impl Element {
 
     // --- Aussehen ---
     pub fn bg(mut self, b: impl Into<Background>) -> Self {
-        self.visual.bg = Some(b.into());
+        match b.into() {
+            Background::Solid(c) => {
+                self.visual.bg = Some(c);
+                if let Some(r) = &mut self.rare {
+                    r.gradient = None;
+                }
+            }
+            g => {
+                self.visual.bg = None;
+                self.rare_mut().gradient = Some(g);
+            }
+        }
         self
     }
     /// Linearer Verlauf in OKLab (Winkel wie CSS: 90° = nach rechts, 180° = nach unten).
-    pub fn gradient(mut self, angle: f32, from: Color, to: Color) -> Self {
-        self.visual.bg = Some(Background::Linear { angle, from, to });
-        self
+    pub fn gradient(self, angle: f32, from: Color, to: Color) -> Self {
+        self.bg(Background::Linear { angle, from, to })
     }
     #[track_caller]
     pub fn radius(mut self, r: f32) -> Self {
@@ -1018,16 +1141,17 @@ impl Element {
     }
     /// Ring außen um das Element (z. B. Fokus, Auswahl).
     pub fn ring(mut self, width: f32, color: Color) -> Self {
-        self.visual.ring_width = width;
-        self.visual.ring_color = color;
+        let r = self.rare_mut();
+        r.ring_width = width;
+        r.ring_color = color;
         self
     }
     pub fn shadow(mut self, s: Shadow) -> Self {
-        self.visual.shadows = [Some(s), None];
+        self.rare_mut().shadows = [Some(s), None];
         self
     }
     pub fn shadows(mut self, s: [Shadow; 2]) -> Self {
-        self.visual.shadows = [Some(s[0]), Some(s[1])];
+        self.rare_mut().shadows = [Some(s[0]), Some(s[1])];
         self
     }
     #[track_caller]
@@ -1036,11 +1160,11 @@ impl Element {
         self
     }
     pub fn scale(mut self, s: f32) -> Self {
-        self.visual.scale = s;
+        self.rare_mut().scale = s;
         self
     }
     pub fn offset(mut self, x: f32, y: f32) -> Self {
-        self.visual.offset = Point::new(x, y);
+        self.rare_mut().offset = Point::new(x, y);
         self
     }
     /// Textfarbe (Text-Elemente direkt, Container vererben sie).
@@ -1053,7 +1177,7 @@ impl Element {
     }
     /// Milchglas: geblurter Hintergrund, eingefärbt mit `tint`.
     pub fn glass(mut self, tint: Color) -> Self {
-        self.visual.glass = Some(Glass { tint, saturation: 1.5 });
+        self.rare_mut().glass = Some(Glass { tint, saturation: 1.5 });
         self
     }
     pub fn clip(mut self) -> Self {
@@ -1061,17 +1185,18 @@ impl Element {
         self
     }
     pub fn visual(mut self, f: impl FnOnce(Visual) -> Visual) -> Self {
-        self.visual = f(self.visual);
+        let v = f(self.full_visual());
+        self.set_full_visual(v);
         self
     }
     /// Pulsierende Deckkraft (Lade-Platzhalter).
     pub fn pulse(mut self) -> Self {
-        self.effect = Some(Effect::Pulse);
+        self.rare_mut().effect = Some(Effect::Pulse);
         self
     }
     /// Dreht sich (für Icons/Canvas, z. B. Lade-Symbol).
     pub fn spin(mut self) -> Self {
-        self.effect = Some(Effect::Spin);
+        self.rare_mut().effect = Some(Effect::Spin);
         self
     }
 
@@ -1208,7 +1333,7 @@ impl Element {
     }
     /// Alle Änderungen (Farbe, Deckkraft, Skalierung, Versatz) federn weich.
     pub fn transition(mut self, spring: Spring) -> Self {
-        self.transition = Some(spring);
+        self.rare_mut().transition = Some(spring);
         self
     }
     pub fn animate(self) -> Self {
@@ -1216,15 +1341,17 @@ impl Element {
     }
     /// Positions-/Größenänderungen durch Layout federn (FLIP-Animation).
     pub fn animate_layout(mut self, spring: Spring) -> Self {
-        self.layout_anim = true;
-        self.transition = Some(spring);
+        let r = self.rare_mut();
+        r.layout_anim = true;
+        r.transition = Some(spring);
         self
     }
     /// Beim ersten Erscheinen einfedern (aus `Enter`-Werten).
     pub fn enter(mut self, e: Enter) -> Self {
-        self.enter = Some(e);
-        if self.transition.is_none() {
-            self.transition = Some(Spring::SMOOTH);
+        let r = self.rare_mut();
+        r.enter = Some(e);
+        if r.transition.is_none() {
+            r.transition = Some(Spring::SMOOTH);
         }
         self
     }
@@ -1574,4 +1701,55 @@ fn capitalize(s: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Häufige Builder (Fläche, Rahmen, Ecken, Abstände, Text) legen keine Box an – nur das
+    /// Seltene. Sonst kostete die Aufteilung beim Bauen ein malloc je Element.
+    #[test]
+    fn common_builders_stay_inline() {
+        let c = Color::rgba(0.2, 0.4, 0.6, 1.0);
+        let e = row().p(8.0).gap(4.0).w(120.0).h_full().grow(1.0).bg(c).hairline(c).squircle(6.0).opacity(0.9);
+        let e = e.color(c).text_sm().items_center().justify_between().clip();
+        assert!(e.rare.is_none() && e.layout.rare.is_none() && e.extra.is_none());
+        let t = text("Hallo").font_size(13.0).semibold().color(c).nowrap();
+        assert!(t.rare.is_none() && t.layout.rare.is_none());
+
+        assert!(col().shadow(Shadow::new(c, 0.0, 1.0, 2.0, 0.0)).rare.is_some());
+        assert!(col().animate().rare.is_some());
+        assert!(col().max_w(200.0).layout.rare.is_some());
+        assert!(col().mt(4.0).layout.rare.is_some());
+    }
+
+    /// `.visual(..)` sieht das ganze `Visual` und schreibt es verlustfrei zurück – auch Verlauf,
+    /// Schatten, Ring, Glas, Skalierung und Versatz in der Box.
+    #[test]
+    fn full_visual_round_trips() {
+        let (a, b) = (Color::rgba(1.0, 0.0, 0.0, 1.0), Color::rgba(0.0, 0.0, 1.0, 0.5));
+        let rich = col()
+            .gradient(90.0, a, b)
+            .border_b(2.0, a)
+            .radius(4.0)
+            .shadows([Shadow::new(a, 0.0, 1.0, 2.0, 0.0), Shadow::new(b, 0.0, 4.0, 8.0, -1.0)])
+            .ring(2.0, b)
+            .glass(a)
+            .scale(0.98)
+            .offset(1.0, 2.0)
+            .opacity(0.5)
+            .color(b);
+        let v = rich.full_visual();
+        assert_eq!(v.bg, Some(Background::Linear { angle: 90.0, from: a, to: b }));
+        assert_eq!((v.ring_width, v.scale, v.offset), (2.0, 0.98, Point::new(1.0, 2.0)));
+        assert_eq!(rich.visual(|v| v).full_visual(), v, "Identität über `.visual(..)`");
+
+        // Vollton ersetzt den Verlauf (und umgekehrt), ohne Reste in der Box.
+        let solid = col().gradient(0.0, a, b).bg(b);
+        assert_eq!(solid.full_visual().bg, Some(Background::Solid(b)));
+        let plain = col().visual(|v| v.bg(a).opacity(0.5));
+        assert!(plain.rare.is_none(), "nur Häufiges geändert: keine Box");
+        assert_eq!(plain.full_visual(), Visual::default().bg(a).opacity(0.5));
+    }
 }

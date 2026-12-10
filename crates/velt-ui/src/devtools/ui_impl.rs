@@ -480,6 +480,7 @@ fn kind_name(k: &Kind) -> &'static str {
 /// Layout-Werte, die vom Standard abweichen (plus Richtung).
 fn layout_json(l: &LayoutStyle) -> Json {
     let d = LayoutStyle::default();
+    let (r, dr) = (l.rare(), crate::style::LayoutRare::DEFAULT);
     let mut o = Json::obj().with("direction", lower(l.direction));
     if l.width != d.width {
         o.set("width", length(l.width));
@@ -487,27 +488,27 @@ fn layout_json(l: &LayoutStyle) -> Json {
     if l.height != d.height {
         o.set("height", length(l.height));
     }
-    for (k, v, dv) in [("min_w", l.min_w, d.min_w), ("max_w", l.max_w, d.max_w), ("min_h", l.min_h, d.min_h)] {
+    for (k, v, dv) in [("min_w", r.min_w, dr.min_w), ("max_w", r.max_w, dr.max_w), ("min_h", r.min_h, dr.min_h)] {
         if v != dv && v.is_finite() {
             o.set(k, r1(v));
         }
     }
-    if l.max_h != d.max_h && l.max_h.is_finite() {
-        o.set("max_h", r1(l.max_h));
+    if r.max_h != dr.max_h && r.max_h.is_finite() {
+        o.set("max_h", r1(r.max_h));
     }
     if l.padding != d.padding {
         o.set("padding", edges(l.padding));
     }
-    if l.margin != d.margin {
-        o.set("margin", edges(l.margin));
+    if r.margin != dr.margin {
+        o.set("margin", edges(r.margin));
     }
-    if l.margin_auto != d.margin_auto {
-        o.set("margin_auto", l.margin_auto);
+    if r.margin_auto != dr.margin_auto {
+        o.set("margin_auto", r.margin_auto);
     }
     if l.gap != d.gap {
         o.set("gap", r1(l.gap));
     }
-    if let Some(g) = l.row_gap {
+    if let Some(g) = r.row_gap {
         o.set("row_gap", r1(g));
     }
     if l.grow != d.grow {
@@ -522,21 +523,21 @@ fn layout_json(l: &LayoutStyle) -> Json {
     if l.align_self != d.align_self {
         o.set("align_self", lower(l.align_self));
     }
-    if let Some(i) = l.absolute {
+    if let Some(i) = r.absolute {
         let side = |v: Option<f32>| v.map(|v| Json::from(r1(v))).unwrap_or(Json::Null);
         o.set("absolute", Json::Arr(vec![side(i.top), side(i.right), side(i.bottom), side(i.left)]));
     }
-    if let Some(a) = l.aspect {
+    if let Some(a) = r.aspect {
         o.set("aspect", r1(a));
     }
     if l.wrap {
         o.set("wrap", true);
     }
-    if l.grid_cols != d.grid_cols {
-        o.set("grid_cols", l.grid_cols);
+    if r.grid_cols != dr.grid_cols {
+        o.set("grid_cols", r.grid_cols);
     }
-    if l.col_span != d.col_span {
-        o.set("col_span", l.col_span);
+    if r.col_span != dr.col_span {
+        o.set("col_span", r.col_span);
     }
     o
 }
@@ -602,7 +603,7 @@ fn element_json(ui: &Ui, el: &Element) -> Json {
     }
     o.set("content_size", Json::Arr(vec![r1(el.content.w).into(), r1(el.content.h).into()]));
     o.set("layout", layout_json(&el.layout));
-    let style = visual_json(&el.visual);
+    let style = visual_json(&el.full_visual());
     if style != Json::obj() {
         o.set("style", style);
     }

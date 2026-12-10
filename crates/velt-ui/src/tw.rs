@@ -386,7 +386,7 @@ fn apply_base(mut el: Element, op: &Op, t: &Theme) -> Element {
         Op::Mb(v) => el.mb(*v),
         Op::Ml(v) => el.ml(*v),
         Op::MarginAuto(mask) => {
-            el.layout.margin_auto |= *mask;
+            el.layout.rare_mut().margin_auto |= *mask;
             el
         }
         Op::Gap(v) => el.gap(*v),
@@ -394,8 +394,8 @@ fn apply_base(mut el: Element, op: &Op, t: &Theme) -> Element {
         Op::GapX(v) => {
             match el.layout.direction {
                 Direction::Row | Direction::Grid => {
-                    if el.layout.row_gap.is_none() {
-                        el.layout.row_gap = Some(el.layout.gap);
+                    if el.layout.rare().row_gap.is_none() {
+                        el.layout.rare_mut().row_gap = Some(el.layout.gap);
                     }
                     el.layout.gap = *v;
                 }
@@ -407,7 +407,7 @@ fn apply_base(mut el: Element, op: &Op, t: &Theme) -> Element {
         Op::GapY(v) => {
             match el.layout.direction {
                 Direction::Column => el.layout.gap = *v,
-                Direction::Row | Direction::Grid => el.layout.row_gap = Some(*v),
+                Direction::Row | Direction::Grid => el.layout.rare_mut().row_gap = Some(*v),
                 Direction::Stack => {}
             }
             el
@@ -450,14 +450,16 @@ fn apply_base(mut el: Element, op: &Op, t: &Theme) -> Element {
             None => el,
         },
         Op::Ring(w) => {
-            let col = if el.visual.ring_color.a > 0.001 { el.visual.ring_color } else { t.ring.fade(0.5) };
+            let ring = el.rare().ring_color;
+            let col = if ring.a > 0.001 { ring } else { t.ring.fade(0.5) };
             el.ring(*w, col)
         }
         Op::RingColor(c) => match c.resolve(t) {
             Some(col) => {
-                el.visual.ring_color = col;
-                if el.visual.ring_width <= 0.0 {
-                    el.visual.ring_width = 2.0;
+                let r = el.rare_mut();
+                r.ring_color = col;
+                if r.ring_width <= 0.0 {
+                    r.ring_width = 2.0;
                 }
                 el
             }
@@ -485,7 +487,9 @@ fn apply_base(mut el: Element, op: &Op, t: &Theme) -> Element {
         }
         Op::Shadow(sk) => {
             if matches!(sk, ShadowKind::None) {
-                el.visual.shadows = [None, None];
+                if let Some(r) = &mut el.rare {
+                    r.shadows = [None, None];
+                }
                 el
             } else {
                 el.shadows(resolve_shadow(*sk, t))
@@ -494,7 +498,7 @@ fn apply_base(mut el: Element, op: &Op, t: &Theme) -> Element {
         Op::Opacity(o) => el.opacity(*o),
         Op::Scale(s) => el.scale(*s),
         Op::OffsetY(dy) => {
-            let x = el.visual.offset.x;
+            let x = el.rare().offset.x;
             el.offset(x, *dy)
         }
         Op::Clip => el.clip(),
@@ -1267,7 +1271,7 @@ mod tests {
         }
         let t = Theme::zinc(true);
         let el = div().tw("bg-sidebar-primary-foreground text-chart-3");
-        assert_eq!(el.visual.bg, Some(t.sidebar_primary_foreground.into()));
+        assert_eq!(el.visual.bg, Some(t.sidebar_primary_foreground));
         assert_eq!(el.visual.text_color, Some(t.chart[2]));
     }
 
@@ -1277,11 +1281,11 @@ mod tests {
         assert_eq!(div().tw("space-y-4 flex-col").layout.gap, 16.0);
         assert_eq!(div().tw("flex flex-col gap-y-2").layout.gap, 8.0);
         let r = row().tw("gap-x-4 gap-y-2 flex-wrap");
-        assert_eq!((r.layout.gap, r.layout.row_gap), (16.0, Some(8.0)));
+        assert_eq!((r.layout.gap, r.layout.rare().row_gap), (16.0, Some(8.0)));
         let r = row().tw("space-x-3");
-        assert_eq!((r.layout.gap, r.layout.row_gap), (12.0, Some(0.0)));
+        assert_eq!((r.layout.gap, r.layout.rare().row_gap), (12.0, Some(0.0)));
         let g = div().tw("grid grid-cols-3 gap-x-6");
-        assert_eq!((g.layout.gap, g.layout.row_gap), (24.0, Some(0.0)));
+        assert_eq!((g.layout.gap, g.layout.rare().row_gap), (24.0, Some(0.0)));
         // waagerechter Abstand in einer Spalte: nichts liegt nebeneinander
         assert_eq!(div().tw("flex-col space-x-4").layout.gap, 0.0);
         assert_eq!(div().tw("inline-flex").layout.direction, Direction::Row);
@@ -1314,10 +1318,10 @@ mod tests {
         let light = Theme::zinc(false);
         crate::theme::set_theme_instant(light);
         let el = div().tw("dark:bg-black bg-white");
-        assert_eq!(el.visual.bg, Some(Color::WHITE.into()));
+        assert_eq!(el.visual.bg, Some(Color::WHITE));
         crate::theme::set_theme_instant(Theme::zinc(true));
         let el = div().tw("dark:bg-black bg-white dark:hover:bg-primary");
-        assert_eq!(el.visual.bg, Some(Color::BLACK.into()));
+        assert_eq!(el.visual.bg, Some(Color::BLACK));
         crate::theme::set_theme_instant(light);
     }
 

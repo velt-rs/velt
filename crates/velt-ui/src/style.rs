@@ -80,38 +80,77 @@ pub mod sides {
     pub const ALL: u8 = 15;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Layout-Stil eines Elements. Das Häufige liegt direkt darin; Mindest-/Höchstmaße, Außenabstand,
+/// absolute Lage, Seitenverhältnis und Raster in [`LayoutRare`] hinter einer Box (Builder-Ketten
+/// verschieben das Element bei jedem Aufruf) – gelesen über [`LayoutStyle::rare`].
+#[derive(Clone, Debug, PartialEq)]
 pub struct LayoutStyle {
     pub direction: Direction,
     pub width: Length,
     pub height: Length,
-    pub min_w: f32,
-    pub max_w: f32,
-    pub min_h: f32,
-    pub max_h: f32,
     pub padding: Edges,
-    /// Außenabstand (CSS-Margin).
-    pub margin: Edges,
-    /// Seiten mit `auto`-Margin (`ml-auto` schiebt nach rechts, `mx-auto` zentriert).
-    pub margin_auto: u8,
     pub gap: f32,
-    /// Abstand zwischen umbrochenen Zeilen / Grid-Zeilen (Standard: `gap`).
-    pub row_gap: Option<f32>,
     pub grow: f32,
     pub align: Align,
     pub justify: Justify,
     pub align_self: Align,
-    pub absolute: Option<Inset>,
-    /// Breite / Höhe (z. B. 1.0 = quadratisch, 16/9 = Video).
-    pub aspect: Option<f32>,
     /// `display: none` – Element wird weder gelayoutet noch gezeichnet.
     pub hidden: bool,
     /// Zeilen umbrechen (`flex-wrap`).
     pub wrap: bool,
+    pub(crate) rare: Option<Box<LayoutRare>>,
+}
+
+/// Selten gesetzter Teil von [`LayoutStyle`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LayoutRare {
+    pub min_w: f32,
+    pub max_w: f32,
+    pub min_h: f32,
+    pub max_h: f32,
+    /// Außenabstand (CSS-Margin).
+    pub margin: Edges,
+    /// Seiten mit `auto`-Margin (`ml-auto` schiebt nach rechts, `mx-auto` zentriert).
+    pub margin_auto: u8,
+    /// Abstand zwischen umbrochenen Zeilen / Grid-Zeilen (Standard: `gap`).
+    pub row_gap: Option<f32>,
+    pub absolute: Option<Inset>,
+    /// Breite / Höhe (z. B. 1.0 = quadratisch, 16/9 = Video).
+    pub aspect: Option<f32>,
     /// Spaltenzahl bei `Direction::Grid`.
     pub grid_cols: u16,
     /// Spaltenbreite eines Kindes im Grid (`col-span-N`).
     pub col_span: u16,
+}
+
+impl LayoutRare {
+    pub const DEFAULT: LayoutRare = LayoutRare {
+        min_w: 0.0,
+        max_w: f32::INFINITY,
+        min_h: 0.0,
+        max_h: f32::INFINITY,
+        margin: Edges::ZERO,
+        margin_auto: 0,
+        row_gap: None,
+        absolute: None,
+        aspect: None,
+        grid_cols: 0,
+        col_span: 1,
+    };
+}
+
+impl LayoutStyle {
+    /// Selten Gesetztes – ohne eigene Box die Standardwerte.
+    #[inline]
+    pub fn rare(&self) -> &LayoutRare {
+        self.rare.as_deref().unwrap_or(&LayoutRare::DEFAULT)
+    }
+
+    /// Selten Gesetztes zum Ändern – legt die Box beim ersten Zugriff an.
+    #[inline]
+    pub fn rare_mut(&mut self) -> &mut LayoutRare {
+        self.rare.get_or_insert_with(|| Box::new(LayoutRare::DEFAULT))
+    }
 }
 
 impl Default for LayoutStyle {
@@ -120,25 +159,15 @@ impl Default for LayoutStyle {
             direction: Direction::Column,
             width: Length::Auto,
             height: Length::Auto,
-            min_w: 0.0,
-            max_w: f32::INFINITY,
-            min_h: 0.0,
-            max_h: f32::INFINITY,
             padding: Edges::ZERO,
-            margin: Edges::ZERO,
-            margin_auto: 0,
             gap: 0.0,
-            row_gap: None,
             grow: 0.0,
             align: Align::Auto,
             justify: Justify::Start,
             align_self: Align::Auto,
-            absolute: None,
-            aspect: None,
             hidden: false,
             wrap: false,
-            grid_cols: 0,
-            col_span: 1,
+            rare: None,
         }
     }
 }
@@ -280,6 +309,36 @@ impl Visual {
         self.ring_color = color;
         self
     }
+}
+
+/// Der häufig gesetzte Teil von [`Visual`], direkt im Element: Fläche (Vollton), Rahmen, Ecken,
+/// Deckkraft, Textfarbe. Verlauf, Schatten, Ring, Glas, Skalierung und Versatz liegen in
+/// `element::Rare` hinter einer Box – Builder-Ketten verschieben das Element bei jedem Aufruf,
+/// jedes Byte hier kostet beim Bauen großer Bäume.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct VisualCore {
+    /// Volltonfläche; ein Verlauf steht in `Rare::gradient` (dann ist das hier `None`).
+    pub bg: Option<Color>,
+    pub border_width: f32,
+    pub border_color: Color,
+    pub border_sides: u8,
+    pub radius: Corners,
+    pub smoothing: f32,
+    pub opacity: f32,
+    pub text_color: Option<Color>,
+}
+
+impl VisualCore {
+    pub const DEFAULT: VisualCore = VisualCore {
+        bg: None,
+        border_width: 0.0,
+        border_color: Color::TRANSPARENT,
+        border_sides: sides::ALL,
+        radius: Corners::ZERO,
+        smoothing: 0.0,
+        opacity: 1.0,
+        text_color: None,
+    };
 }
 
 /// Text-Eigenschaften, die an Kinder **vererbt** werden (wie CSS): `text_sm()` an einer

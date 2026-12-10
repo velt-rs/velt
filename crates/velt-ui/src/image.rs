@@ -206,17 +206,17 @@ fn content_key(tag: u64, data: &Arc<[u8]>) -> u64 {
 }
 
 fn element(src: Src, natural: (f32, f32)) -> Element {
-    let mut e = Element::new(Kind::Image(ImageSpec {
+    let mut e = Element::new(Kind::Image(Box::new(ImageSpec {
         src,
         natural,
         fit: ImageFit::Cover,
         tint: None,
         playing: true,
         frame: None,
-    }));
+    })));
     // Nur eine Kante vorgegeben (`.w(320)`)? Die andere folgt dem Seitenverhältnis.
     if natural.0 > 0.0 && natural.1 > 0.0 {
-        e.layout.aspect = Some(natural.0 / natural.1);
+        e.layout.rare_mut().aspect = Some(natural.0 / natural.1);
     }
     e
 }
@@ -646,7 +646,7 @@ mod tests {
         let e = image_bytes(png);
         let Kind::Image(spec) = &e.kind else { panic!() };
         assert_eq!(spec.natural, (300.0, 150.0));
-        assert_eq!(e.layout.aspect, Some(2.0), "`.w(x)` allein → Höhe folgt");
+        assert_eq!(e.layout.rare().aspect, Some(2.0), "`.w(x)` allein → Höhe folgt");
         assert_eq!(intrinsic_size(spec, Size::new(120.0, f32::INFINITY)), Size::new(120.0, 60.0));
         assert_eq!(intrinsic_size(spec, Size::new(f32::INFINITY, f32::INFINITY)), Size::new(300.0, 150.0));
         let big: &'static [u8] = Box::leak(png_bytes(3000, 1000).into_boxed_slice());
@@ -660,7 +660,10 @@ mod tests {
         let b: Arc<[u8]> = vec![255u8; 2 * 2 * 4].into();
         let c: Arc<[u8]> = vec![0u8; 2 * 2 * 4].into();
         let key = |e: &Element| match &e.kind {
-            Kind::Image(ImageSpec { src: Src::Raster { key, .. }, .. }) => *key,
+            Kind::Image(spec) => match spec.src {
+                Src::Raster { key, .. } => key,
+                _ => panic!(),
+            },
             _ => panic!(),
         };
         let ka = key(&image_rgba(2, 2, a.clone()));
@@ -669,7 +672,7 @@ mod tests {
         assert_ne!(ka, key(&image_rgba(2, 2, c)), "anderer Inhalt");
         assert_ne!(ka, key(&image_rgba(1, 4, vec![255u8; 16])), "andere Form");
         let short = image_rgba(4, 4, vec![0u8; 3]);
-        assert!(matches!(&short.kind, Kind::Image(ImageSpec { src: Src::Broken, .. })));
+        assert!(matches!(&short.kind, Kind::Image(s) if matches!(s.src, Src::Broken)));
     }
 
     #[test]
@@ -698,7 +701,7 @@ mod tests {
         crate::ui::set_error_hook(move |_| seen.set(seen.get() + 1));
         for _ in 0..3 {
             let e = image_rgba(4, 4, vec![0u8; 3]); // jeder Rebuild baut das Element neu
-            assert!(matches!(&e.kind, Kind::Image(ImageSpec { src: Src::Broken, .. })));
+            assert!(matches!(&e.kind, Kind::Image(s) if matches!(s.src, Src::Broken)));
         }
         assert_eq!(n.get(), 1, "derselbe Fehler nur einmal an den Hook");
         let _ = image_rgba(5, 5, vec![0u8; 3]);

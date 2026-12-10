@@ -82,7 +82,7 @@ Frame-CPU deutlich mehr – maßgeblich sind die Instruktionen, die Zeiten zeige
 | Binary (stripped) | Hello / Showcase / Bench-App | 7,84 / 8,84 / 8,14 MB | 7,86 / 8,86 / 8,16 MB | +0,2 % |
 
 ¹ Einzelwerte desselben Binaries liegen zwischen 109 und 384 ms; den Start bestimmen
-`EventLoop::build` und `create_window`, nicht Velt (siehe „Was noch offen ist“, Punkt 6).
+`EventLoop::build` und `create_window`, nicht Velt (siehe „Start bis zum ersten Frame“).
 ² Der wiederverwendete Upload-Ring des Renderers bleibt gemappt (bewusst, spart den Staging-Puffer
 je Frame).
 ³ Ein Lauf: alle vier Fenster (v0.1 und v0.2, je Showcase und Stresstest) gleichzeitig.
@@ -104,7 +104,7 @@ geändert.
 | **Scroll-Position überlebt lange Paint-Phasen** (Fehler gefunden beim Messen): der Store warf Scroll-Zustände nach 240 Frames ohne Layout weg, die Liste sprang an den Anfang. | Showcase „Listen“ nach 400 Frames pixelgleich mit dem Bild nach 60 Frames (vorher 10,9 % der Pixel anders) |
 | **Layout übernimmt unveränderte Teilbäume nach einem Rebuild** (`reuse_layout`): gleiche Art, Layout-Stil, Text und Kinder → Messungen, Rechtecke und Text-Layouts werden übernommen, `arrange` überspringt sie bei gleichem Rechteck. | Tippen in der Stressszene −31 % Instruktionen, Layout 4,2 → 0,06 ms |
 | **Paint: Binärsuche über lange, geordnete Kinderlisten** statt jedes von 2.000 Kindern einzeln zu transformieren und zu verwerfen. | Paint −29…32 %, Stress-Scrollen −15 %, Stress-Repaint −22 % Instruktionen |
-| **`Element` kleiner:** nie gelesenes 44-Byte-Feld entfernt – Builder-Ketten kopieren das Element bei jedem Aufruf. | Voll-Rebuild −3 % Instruktionen; 760 → 720 Byte trotz drei neuer Felder |
+| **`Element` kleiner:** nie gelesenes 44-Byte-Feld entfernt – Builder-Ketten kopieren das Element bei jedem Aufruf. | Voll-Rebuild −3 % Instruktionen; 760 → 720 Byte trotz drei neuer Felder (danach weiter auf 408 Byte, siehe „Element kleiner“) |
 | **Alten Baum im selben Durchgang abräumen.** `reuse_layout` gibt jedes alte Kind frei, sobald sein Teilbaum verglichen ist und es noch im Cache liegt; Text-Layouts wandern herüber statt per `Arc` geklont und gleich wieder freigegeben zu werden. Vorher folgte ein zweiter Durchgang über ≈11 MB kalten Speicher. | Tippen: Takte −11,7 %, Frame-CPU p95 −14 %; Voll-Rebuild: Frame-CPU p95 −15 %; Instruktionen gleich |
 | **Messwerkzeuge:** Thread-CPU je Frame, Instruktionen je Frame, RSS/Footprint, Stressszene, längster Frame, `scripts/bench.sh`, Pixelvergleich `scripts/bench-shots.sh`, Profil `profiling`. | – |
 
@@ -145,8 +145,8 @@ CI-Plattformen):
   **nichts** (zählender globaler Allokator, nur auf dem Test-Thread).
 - Hover und Scrollen sind reine Paint-Frames.
 - Eine echte Änderung baut genau einmal neu.
-- `Element` wird nicht größer als in v0.1 (760 Byte, heute 720): Builder-Ketten kopieren das
-  Element bei jedem Aufruf.
+- `Element` wird nicht größer als 408 Byte (64 Bit; v0.1: 760, vor der Aufteilung 728):
+  Builder-Ketten kopieren das Element bei jedem Aufruf (siehe „Element kleiner“).
 
 Dazu Unit-Tests in `velt-ui` für die neuen Abkürzungen – jeweils gegen das Ergebnis ohne sie:
 
@@ -159,6 +159,9 @@ Dazu Unit-Tests in `velt-ui` für die neuen Abkürzungen – jeweils gegen das E
   exakt dieselbe Szene wie ohne.
 - `state::tests::scroll_state_of_current_tree_survives_paint_only_frames`,
   `velt-text`: `held_layouts_survive_long_paint_only_phases`.
+- `element::tests::common_builders_stay_inline`: häufige Builder (Fläche, Rahmen, Ecken,
+  Innenabstand, Text) legen keine Box an; `element::tests::full_visual_round_trips`:
+  `.visual(..)` gibt das ganze `Visual` verlustfrei zurück.
 
 ## Bilder: Auflösung statt 1000 px (Messung)
 
@@ -257,7 +260,7 @@ Load 5,6–8,8 (für diese Maschine ruhig):
 
 ¹ Ganzer Prozess je Scroll-Schritt, also auch der Script-Schritt selbst (`scroll` sucht sein Ziel
 im ganzen Baum). Der absolute Gewinn (−0,65 Mio.) ist derselbe wie beim reinen Paint (−0,67 Mio.).
-² Build und Layout-Übernahme dominieren diesen Frame (siehe „Was noch offen ist“, Punkt 1 und 3).
+² Build und Layout-Übernahme dominieren diesen Frame (siehe „Element kleiner“ und „Was noch offen ist“, Punkt 1 und 3).
 
 Gegenprobe unter starker Last (Load 32–41, n = 5): Paint −41 / −63 / −62 %, Frame-CPU p50
 −18 / −34 / −32 %, Instruktionen −21 / −36 / −18 % (Übersicht / Stressszene / Scrollen). Im
@@ -386,43 +389,117 @@ Neubau verlinkt das ganze Programm in einer Einheit. Deshalb bleibt `release` sc
 definiert, sonst wie bisher mit `--release`. Der Workspace hier hat dasselbe Profil.
 `opt-level = "s"` bleibt eine Option für Apps, bei denen die Downloadgröße zählt.
 
+## Element kleiner, Allokationen des Baums (Messung)
+
+Stand vorher: jede Builder-Methode nimmt das `Element` per Wert und gibt es zurück. LLVM setzt die
+Methoden inline ein, lässt zwischen den Zwischenwerten aber Kopien stehen – eine Listenzeile der
+Stressszene kopierte das 728-Byte-Element 17-mal, `memmove` war 42 % der Build-Phase. Jetzt liegt
+im Element nur noch, was fast jedes Element setzt; der Rest liegt hinter je einer `Option<Box<_>>`,
+die erst der Builder anlegt, der sie braucht:
+
+| Teil | direkt im Element | hinter einer Box (nur wenn gesetzt) |
+|---|---|---|
+| Aussehen | Vollton-Fläche, Rahmen, Ecken, Glättung, Deckkraft, Textfarbe (88 Byte) | Verlauf, Schatten, Ring, Glas, Skalierung, Versatz, Feder, Layout-Animation, Erscheinen, Effekt (204 Byte) |
+| Layout-Stil | Richtung, Breite, Höhe, Innenabstand, `gap`, `grow`, Ausrichtung, `hidden`, `wrap` (56 statt 132 Byte) | Mindest-/Höchstmaße, Außenabstand, `auto`-Margins, `row_gap`, absolute Lage, Seitenverhältnis, Raster (`LayoutRare`, 88 Byte) |
+| Messungen | – | Mess-Cache (68 Byte): entsteht beim ersten Messen, wandert beim Rebuild ins neue Element und wird bei Änderung geleert weiterbenutzt (kein `malloc`/`free` je Rebuild) |
+| Inhalt | Container, Text, Icon (`Kind` 80 statt 96 Byte) | Eingabefeld, Bild (je 88 Byte) |
+
+`size_of::<Element>()` (64 Bit): **728 → 544 → 408 Byte** (`ea975e6` Aussehen und Bewegung,
+`d2fc43a` Layout-Stil, Messungen; `crates/velt-ui/tests/idle_frames.rs` hält die Grenze). Das
+öffentliche `Visual` bleibt, wie es war: `.visual(|v| ..)`, Paint, Varianten und Devtools sehen über
+`Element::full_visual()` weiter das ganze Visual. `LayoutStyle` hat die seltenen Felder an
+`LayoutRare` abgegeben (`LayoutStyle::rare()`), siehe `docs/research/breaking-0.2.md`.
+
+Nebenbefund: nach dem Aufteilen von `LayoutStyle` brauchten Paint-Frames 8–10 % mehr Instruktionen,
+ohne dass sich an Paint etwas geändert hatte. Der Inliner setzte `GlyphAtlas::get_or_insert` (je
+Glyphe und Frame) bei der neuen Aufteilung der Codegen-Einheiten nicht mehr in `draw_text` ein
+(im Disassembly nachgesehen). Jetzt ist der Treffer `#[inline]` und das seltene Einfügen
+`#[inline(never)]` (`bd3d061`); Paint hängt nicht mehr am Zufall des Inliners.
+
+A/B vorher (`8caab50`) gegen jetzt: `scripts/bench.sh --ab -n 5`, Median, Release-Build, Apple
+Silicon (M1 Air) bei Load 4,9–5,7.
+
+| Szenario | Messwert | vorher | jetzt | Δ |
+|---|---|---:|---:|---:|
+| Stressszene, Rebuild in jedem Frame | Instruktionen/Frame | 38,24 Mio. | 30,93 Mio. | −19,1 % |
+| | Takte/Frame | 13,20 Mio. | 9,30 Mio. | −29,6 % |
+| | Frame-CPU p50 / p95 | 4,82 / 5,06 ms | 3,61 / 3,84 ms | −25 % / −24 % |
+| | davon Build¹ p50 | 4,45 ms | 3,30 ms | −26 % |
+| Stressszene, Tippen | Instruktionen/Frame | 38,74 Mio. | 31,50 Mio. | −18,7 % |
+| | Takte/Frame | 13,16 Mio. | 8,93 Mio. | −32,2 % |
+| | Frame-CPU p50 / p95 | 4,88 / 5,18 ms | 3,72 / 4,19 ms | −24 % / −19 % |
+| Übersicht, Rebuild in jedem Frame | Instruktionen/Frame | 2,38 Mio. | 2,22 Mio. | −6,7 % |
+| | Frame-CPU p50 / p95 | 0,40 / 0,70 ms | 0,34 / 0,55 ms | −16 % / −21 % |
+| Stressszene, nur Paint | Instruktionen/Frame | 1,76 Mio. | 1,62 Mio. | −7,8 % |
+| Übersicht, nur Paint | Instruktionen/Frame | 1,26 Mio. | 1,21 Mio. | −4,2 %² |
+| Stressszene, Scrollen | Instruktionen/Frame | 3,13 Mio. | 2,99 Mio. | −4,7 %³ |
+| Erster Tastendruck nach 700 Paint-Frames | längster Frame (Wanduhr) | 17,1 ms | 9,2 ms | −46 %⁴ |
+| Speicher (Stressszene) | RSS nur Paint / mit Rebuild | 54,4 / 74,5 MB | 47,0 / 58,8 MB | −14 % / −21 % |
+| | Footprint nur Paint / mit Rebuild | 88,5 / 90,9 MB | 81,1 / 92,9 MB | −8 % / +2 %⁵ |
+
+¹ View bauen, Text-Stile auflösen, Layout übernehmen, alten Baum abräumen.
+² Paint-Instruktionen der Übersicht streuen zwischen Läufen desselben Binaries um bis zu ±12 %.
+³ Das Szenario misst zum großen Teil den Bench-Treiber: jeder Scroll-Schritt sucht über die
+Devtools (`scroll x y`) den sichtbaren Scroll-Container und läuft dazu durch alle 16.000 Elemente.
+Die Takte streuen hier stark (Einzelläufe vorher 3,9–4,2, jetzt 3,9–4,9 Mio.).
+⁴ Ein einzelner Frame je Lauf, streut stark (Zwischenmessung nach dem ersten Schritt: 10,0 → 8,0 ms).
+⁵ Nicht untersucht; der Footprint zählt auch Seiten, die der Allokator nach dem Abräumen behält.
+
+Bildgleichheit (`scripts/bench-shots.sh` vorher gegen jetzt, Exit 0): 19 von 27 Bildern
+pixelgleich, 8 weichen nur in den schwankenden Bereichen ab (Übersicht ×4, Komponenten ×1, Glas
+×3) – außerhalb davon 0 Pixel.
+
+Profil der Stressszene beim Voll-Rebuild danach: View bauen 52 % (davon `memmove` 31 % statt 42 %,
+`malloc` ≈ 15 %), Layout übernehmen und alten Baum abräumen 30 % (davon ≈ 30 % `free`, 12 %
+`memcmp`), Text-Stile auflösen 14 %, Zeichnen 4 %.
+
+**Gemessen und nicht übernommen** – jeweils zurückgenommen:
+
+| Versuch | Wirkung (Median, A/B) |
+|---|---|
+| **`Element` als Box um seinen Inhalt** (8 Byte; Builder-Ketten verschieben nur noch einen Zeiger) | gegen 408 Byte inline: Instruktionen +3,8 % / +4,3 % (Rebuild / Tippen), Takte −5,3 % / −4,3 % (7 Läufe, Load ≈ 5). Ein `malloc` und ein `free` je Element kosten mehr, als die kürzeren Kopien sparen. |
+| **Pool für die Knoten** (auf der Box: der abgeräumte Baum gibt seine Knoten an den nächsten Build; einmal sicher mit leerem Element, einmal mit `drop_in_place` + `Box::write`) | Instruktionen −11…13 %, Takte aber +18…28 % (Fassung mit `unsafe`: 7 Läufe, jeder in dieselbe Richtung) |
+| **Pool für Kinder-Vektoren** (der alte Baum gibt seine Kinder-Vektoren nach Größenklassen an `child()`/`children()` zurück) | gegen jetzt: Instruktionen −2,2 % / −2,1 %, Takte +1,5 % / +7,5 %, Frame-CPU p50 +4,6 % / +6,4 % (5 Läufe, Load 5–7) |
+
+Beide Pools sparen Instruktionen und kosten trotzdem Zeit. Vermutlich liegt Speicher aus dem Pool
+in der Reihenfolge des Abräumens verstreut, während frischer Speicher vom Allokator (macOS:
+xzone-Malloc mit Thread-Caches) dichter liegt. Eine Arena je Build würde das umgehen, verlangt aber
+Lebensdauern oder `unsafe` im ganzen Baum – für noch rund 17 % Allokationskosten im
+Rebuild-Frame nicht einfach und sicher genug.
+
 ## Was noch offen ist
 
 Nach erwartetem Gewinn und Aufwand sortiert; die Schätzungen beruhen auf den Profilen der
-Stressszene (`sample` auf `cargo build --profile profiling`) und sind nicht gemessen.
+Stressszene (`sample` auf `cargo build --profile profiling`) und sind nicht gemessen. Erledigt
+(Messungen oben): Glyphen beim Zeichnen, `Element` 728 → 408 Byte, Start-Überlappung,
+Release-Profil `dist`; gemessen und verworfen: Pools/Arena für die Allokationen des Baums.
 
-1. **Build: Elemente nicht mehr durch jede Builder-Methode kopieren.** Ein Rebuild der
-   Stressszene verbringt 42 % der Build-Phase (21 % des Frames) in `memmove`: jede
-   Builder-Methode nimmt das 720-Byte-Element per Wert und gibt es zurück. Die Methoden werden
-   schon inline eingesetzt (im Profil liegen die Kopien direkt in der View-Funktion), LLVM spart
-   die Kopien zwischen den Zwischenwerten aber nicht ein – helfen kann nur ein kleineres
-   `Element`: selten genutzte Teile von `Visual` (Schatten, Verlauf, Rahmen, Übergänge) hinter
-   eine Box, auf Dauer `Element` als Box um seinen Inhalt. Berührt jede Stelle, die Felder liest
-   (auch Inspector/Devtools).
-   Erwartet: Build −25…35 %, Rebuild-Frame der Stressszene −10…15 %.
-2. ~~**Glyphen beim Zeichnen.**~~ Erledigt, siehe „Glyphen beim Zeichnen (Messung)“: Paint
-   −40…80 %, Scroll-Frames −32…52 % Frame-CPU. Was in Paint-Frames bleibt, ist vor allem das
-   Schreiben der Instanzen (160 Byte je Glyphe) – kleinere Glyphen-Instanzen wären der nächste
-   Hebel.
-3. **Text-Stile nur für Geändertes auflösen.** `resolve_text` läuft vor der Layout-Übernahme
-   über den ganzen neuen Baum (15 % des Rebuild-Frames), weil `reuse_layout` die aufgelösten
+1. **Text-Stile nur für Geändertes auflösen.** `resolve_text` läuft vor der Layout-Übernahme
+   über den ganzen neuen Baum (14 % des Rebuild-Frames), weil `reuse_layout` die aufgelösten
    Stile vergleicht. Vergleicht die Übernahme stattdessen die eigenen Text-Eigenschaften plus
    die geerbten des Elternelements, muss nur noch Geändertes aufgelöst werden – in einem
    gemeinsamen Durchgang. Erwartet: −10…13 % im Rebuild-Frame.
-4. **Allokationen des Baums wiederverwenden.** Nach dem Abräumen im selben Durchgang (siehe
-   oben) kosten `malloc` beim Bauen und `free` beim Abräumen zusammen noch rund 19 % des
-   Rebuild-Frames (16.000 Elemente mit eigenen Kinder-Vektoren und Strings). Die Kinder-Vektoren
-   des alten Baums an den Builder zurückgeben oder eine Arena je Build: −5…10 %.
-5. **Layout-Übernahme auch bei verschobenen Kindern.** `reuse_layout` vergleicht Kinder nach
+2. **Layout-Übernahme auch bei verschobenen Kindern.** `reuse_layout` vergleicht Kinder nach
    Index: wird oben eine Zeile eingefügt oder eine Liste gefiltert, wird alles dahinter neu
    vermessen. Abgleich über `key` (und Präfix/Suffix bei Kindern ohne Schlüssel) wie in React:
    beim Filtern großer Listen fällt das Layout auf das Niveau eines unveränderten Rebuilds
    (Stressszene: 4 ms → < 0,1 ms je Frame).
+3. **Element weiter verkleinern.** `memmove` ist noch 31 % des Builds. Im Element liegen noch
+   das Aussehen (88 Byte, vor allem Farben und Ecken), die Text-Eigenschaften (44 Byte, die die
+   meisten Container nicht setzen) und `Kind` (80 Byte, Text inline). 728 → 408 Byte brachten
+   je 100 Byte etwa −5…7 % Instruktionen im Rebuild-Frame; jede neue Box kostet aber ein
+   `malloc` bei den Elementen, die sie brauchen (siehe „Element als Box“ oben).
+   Erwartet bei ≈ 300 Byte: −5…8 %.
+4. **Effekte bündeln.** Velt Check misst in der Szene `effects` (Verläufe, `shadow_lg`,
+   Glas-Panel, 123 Elemente) 91 Draw-Calls statt einem und ≈ 9,5 ms Render-Zeit (Debug-Build,
+   M1): Schatten, Verläufe und Glas brechen die Instanz-Batches auf. Gleiche Pipelines
+   zusammenfassen, wo die Zeichenreihenfolge es erlaubt.
+5. **Kleinere Glyphen-Instanzen.** In Paint-Frames bleibt nach dem Glyphen-Cache vor allem das
+   Schreiben der 160-Byte-Instanz je Glyphe; eine eigene, schmale Glyphen-Instanz würde Paint
+   und GPU-Upload weiter senken.
 6. **Start, Rest.** Erledigt ist die Überlappung, soweit sie geht (siehe „Start bis zum ersten
    Frame“). Offen: (a) Glyphen des ersten Frames parallel rastern – der Stresstest verbringt
    40 ms im CPU-Teil des ersten Frames, großteils beim Setzen und Rastern von Text; braucht einen
    `Send`-fähigen Rasterpfad in velt-text. (b) Unter Windows und Linux messen: der neue Ablauf
    ist dort auf Überlappung mit DX12-/Vulkan-Init ausgelegt, gemessen ist nur macOS (Velt Check
    meldet `process_to_first_frame_ms`).
-7. ~~**Release-Profil für Apps.**~~ Erledigt: `[profile.dist]` in `velt new` und im Workspace,
-   `velt bundle` baut damit (Messung oben).
