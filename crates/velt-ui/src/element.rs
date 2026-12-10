@@ -195,6 +195,8 @@ pub(crate) struct InputSpec {
     pub multiline: bool,
     /// Mindesthöhe in Zeilen (mehrzeilig); darüber wächst das Feld mit dem Text.
     pub rows: u16,
+    /// Mehrzeilig wie ein Chat-Eingabefeld: Enter sendet ab, ⇧Enter fügt einen Umbruch ein.
+    pub submit_on_enter: bool,
 }
 
 pub(crate) enum Kind {
@@ -611,6 +613,7 @@ pub fn raw_input(value: Signal<String>, placeholder: String) -> Element {
         secure: false,
         multiline: false,
         rows: 1,
+        submit_on_enter: false,
     })));
     e.cursor = Some(Cursor::Text);
     e.focusable = true;
@@ -1489,6 +1492,17 @@ impl Element {
                 s.rows = rows.max(1);
             }
             None => warn_no_field("multiline", Location::caller()),
+        }
+        self
+    }
+    /// Enter sendet ab (`on_submit`), ⇧Enter fügt einen Umbruch ein – wie in Chat-Eingaben. Nur
+    /// für mehrzeilige Felder von Bedeutung (`textarea`, `.multiline(..)`); einzeilige senden mit
+    /// Enter ohnehin. Wie `on_submit` auch auf Elementen, die ein Textfeld enthalten.
+    #[track_caller]
+    pub fn submit_on_enter(mut self) -> Self {
+        match self.field_spec() {
+            Some(s) => s.submit_on_enter = true,
+            None => warn_no_field("submit_on_enter", Location::caller()),
         }
         self
     }

@@ -128,8 +128,8 @@ let form = col()
     .child(search_input(query, "Search …"));
 ```
 
-`.on_submit(|text| ..)` (Enter), `.on_change(|text| ..)`, `.secure()` and `.multiline(rows)`
-work on every text field, and on elements that contain one (`search_input`, `form.field`): there
+`.on_submit(|text| ..)` (Enter), `.on_change(|text| ..)`, `.secure()`, `.multiline(rows)` and
+`.submit_on_enter()` (chat input: Enter submits, Shift+Enter breaks the line) work on every text field, and on elements that contain one (`search_input`, `form.field`): there
 they go to the field inside. See
 [Text input and accessibility](https://docs.rs/velt/latest/velt/guide/text_input_and_accessibility/index.html).
 

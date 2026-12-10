@@ -1819,7 +1819,7 @@ impl Ui {
                     self.needs_paint = true;
                     return false;
                 }
-                Key::Enter if ml && !m.primary() => {
+                Key::Enter if ml && !m.primary() && (!info.submit_on_enter || m.shift) => {
                     text.replace_range(a..b, "\n");
                     cur = a + 1;
                     anc = cur;
@@ -3349,6 +3349,41 @@ mod tests {
         }
         let c2 = ui.find_by_test_id("card-2").unwrap();
         assert!((c2.x - (strip.x + 80.0)).abs() < 1.0, "Mausrad scrollt 120 pt nach rechts: {c2:?}");
+    }
+
+    #[test]
+    fn textarea_submit_on_enter_sends_and_shift_enter_breaks() {
+        use crate::widgets::textarea;
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.set_viewport(Size::new(600.0, 400.0), 2.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let draft = Signal::new(String::new());
+        let sent = Signal::new(Vec::<String>::new());
+        let mut view = move |_cx: &mut Cx| {
+            col().full().p(20.0).child(
+                textarea(draft, "Nachricht")
+                    .submit_on_enter()
+                    .test_id("chat")
+                    .on_submit(move |v| sent.update(|s| s.push(v.to_string()))),
+            )
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let r = ui.find_by_test_id("chat").unwrap();
+        ui.pointer_move(r.center());
+        ui.pointer_down(MouseButton::Left);
+        ui.pointer_up(MouseButton::Left);
+        typ(&mut ui, "Zeile 1");
+        key(&mut ui, Key::Enter, true);
+        typ(&mut ui, "Zeile 2");
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(draft.get(), "Zeile 1\nZeile 2", "⇧Enter bricht um");
+        assert!(sent.get().is_empty(), "⇧Enter sendet nicht ab");
+        key(&mut ui, Key::Enter, false);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(sent.get(), vec!["Zeile 1\nZeile 2".to_string()], "Enter sendet den ganzen Text ab");
+        assert_eq!(draft.get(), "Zeile 1\nZeile 2", "Enter fügt keinen Umbruch ein");
     }
 
     #[test]
