@@ -193,9 +193,12 @@ run_one() {
 
 record() { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" >>"$RAW"; }
 
-# Ein Aufwärmlauf je Binary: Plattencache, Shader-Cache, Font-Cache des Systems.
+# Ein Aufwärmlauf je Binary: Plattencache, Shader-Cache, Font-Cache des Systems. Auch die
+# Showcase: der erste Start eines neuen Binaries prüft macOS (Gatekeeper) – sonst landet das als
+# Ausreißer von mehreren 100 ms vor main in der ersten Runde.
 for d in "$DIR_A" $DIR_B; do
     startup "$d/hello" >/dev/null
+    startup "$d/showcase" --page overview >/dev/null
     startup "$d/velt-bench-app" --scene stress >/dev/null
 done
 
