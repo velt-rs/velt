@@ -58,6 +58,8 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
   the PNG itself, which looked blurry.
 - Windows tray: without an icon, the tray shows the icon embedded in the `.exe` instead of a grey
   dot.
+- Windows and Linux: the tray icon appears as soon as the event loop is built, not only after the
+  first frame (which can take over a second on a slow GPU while a tray app shows nothing).
 - Windows tray: `Tray::template(true)` now works on Windows too: the glyph is white on a dark
   taskbar and near-black on a light one, and follows a change of the taskbar color.
 - Windows tray: the context menu follows the app's light or dark mode (`ThemeMode`, and with

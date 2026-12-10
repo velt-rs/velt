@@ -250,8 +250,12 @@ pub(crate) fn queue_startup(tray: Tray) {
 }
 
 /// Die Ereignisschleife läuft (macOS: erst ab hier sind Status-Items erlaubt).
+/// Windows und Linux rufen das schon vor dem ersten Frame (gleich nach dem Bauen der
+/// Ereignisschleife), macOS erst nach `finishLaunching`; ein zweiter Aufruf tut nichts.
 pub(crate) fn start() {
-    STARTED.with(|s| s.set(true));
+    if STARTED.with(|s| s.replace(true)) {
+        return;
+    }
     if let Some(tray) = PENDING.with(|p| p.borrow_mut().take())
         && let Err(e) = apply_tray(tray)
     {

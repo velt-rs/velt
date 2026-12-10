@@ -377,6 +377,11 @@ impl App {
         // Ein festes `App::theme` hat den Modus schon festgelegt; Rezepte und das
         // Standard-Theme folgen hier dem System.
         velt_ui::set_system_dark_instant(system_dark);
+        // Windows/Linux: Tray-Symbol jetzt, nicht erst nach dem ersten Frame – Fenster, Surface und
+        // Swapchain brauchen auf schwachen GPUs über eine Sekunde, und eine Tray-App ohne Fenster
+        // zeigte so lange gar nichts. macOS erlaubt Status-Items erst nach `finishLaunching`.
+        #[cfg(all(feature = "tray", not(target_os = "macos")))]
+        tray::start();
         let mut runner = Runner {
             spec: self.window.size(self.size.0, self.size.1),
             title: self.title,
