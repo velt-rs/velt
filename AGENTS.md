@@ -29,6 +29,7 @@ design decisions: `ARCHITECTURE.md`
 | `examples/hello` | minimal app used by CI click tests |
 | `examples/showcase` | every component on pages (`--page overview|components|motion|lists|typography|glass|kit`) |
 | `examples/good-harness`, `examples/bench-app`, `examples/bench` | larger demo app and benchmarks (not published) |
+| `examples/harness` | Good Harness rebuilt as a real chat app: Claude Code, Codex and Antigravity through their CLIs (`claude`, `codex`, `agy`); `--demo` shows sample chats without starting an agent (not published) |
 | `website/` | static website, `llms.txt`, `llms-full.txt` (generated) |
 | `scripts/build-llms.sh` | regenerates `velt-cli/guide/` and the llms files from the guide |
 | `docs/ai/` | for AI agents: `devtools.md` (endpoint protocol, `velt devtools`), `mcp.md` (`velt mcp` tools), `cloud-agents.md` (containers, CI, software rendering) |

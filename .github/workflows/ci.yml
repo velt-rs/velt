@@ -48,7 +48,7 @@ jobs:
         run: cargo test --workspace --all-features --locked
       - name: crates.io-Paket (Trockenlauf)
         if: runner.os == 'macOS'
-        run: cargo package --workspace --locked --allow-dirty --exclude velt-bench-app --exclude good-harness --exclude showcase --exclude hello --exclude velt-bench
+        run: cargo package --workspace --locked --allow-dirty --exclude velt-bench-app --exclude good-harness --exclude harness --exclude showcase --exclude hello --exclude velt-bench
 
   # Die kleinste unterstützte Rust-Version (rust-version in Cargo.toml) muss alles übersetzen –
   # sonst scheitern Nutzer mit älterem Rust an `cargo install velt-cli` oder ihrer ersten App.

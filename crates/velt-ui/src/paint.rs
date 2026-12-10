@@ -842,6 +842,7 @@ fn paint_input_value(
             text_origin_x: o.x,
             text_origin_y: o.y,
             multiline: ml,
+            submit_on_enter: spec.submit_on_enter,
             empty: value.is_empty(),
             on_submit: spec.on_submit.clone(),
             on_change: spec.on_change.clone(),

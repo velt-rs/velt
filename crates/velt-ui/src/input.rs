@@ -292,6 +292,8 @@ pub(crate) struct InputInfo {
     /// Oberkante des Textes (mehrzeilig, Fensterkoordinaten).
     pub text_origin_y: f32,
     pub multiline: bool,
+    /// Enter sendet ab, ⇧Enter bricht um (`Element::submit_on_enter`).
+    pub submit_on_enter: bool,
     pub empty: bool,
     pub on_submit: Option<crate::element::SubmitFn>,
     pub on_change: Option<crate::element::SubmitFn>,
