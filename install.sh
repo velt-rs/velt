@@ -1,72 +1,144 @@
 #!/bin/sh
-# Velt-Installer für macOS und Linux – installiert die `velt`-CLI.
+# Velt installer for macOS and Linux – installs the `velt` CLI.
 #
 #   curl -fsSL https://github.com/velt-rs/velt/releases/latest/download/install.sh | sh
-#   curl -fsSL …/install.sh | sh -s -- -y      # ohne Rückfragen (installiert bei Bedarf auch Rust)
-#   ./install.sh --from-source                 # aus diesem Checkout bauen (vor dem ersten Release)
+#   curl -fsSL …/install.sh | sh -s -- -y      # never ask (installs Rust if it is missing)
+#   curl -fsSL …/install.sh | sh -s -- --uninstall
+#   ./install.sh --from-source                 # build this checkout instead of downloading
 #
-# Aus einem Checkout gestartet (./install.sh) und noch kein Release da? Dann wird der Checkout
-# gebaut – wie --from-source.
+# Started from a checkout (./install.sh) and there is no release yet? Then it builds the
+# checkout – like --from-source.
 #
-# Ablauf: fertiges Binary für diese Plattform aus den GitHub Releases laden und per SHA-256
-# prüfen; gibt es keins, `cargo install velt-cli --locked`. Fehlt Rust, wird rustup angeboten.
-# Mehrfach ausführen ist unbedenklich (ersetzt velt, trägt den PATH nur einmal ein).
+# What it does: downloads the prebuilt binary for this platform from the GitHub release and
+# checks its SHA-256; without one it runs `cargo install velt-cli --locked`. If Rust is missing it
+# offers rustup. Running it again is safe (replaces velt, adds the PATH line only once).
 #
-# Optionen:
-#   -y, --yes               nicht nachfragen (fehlendes Rust wird über rustup installiert)
-#   --version <v>           bestimmte Version statt der neuesten        (VELT_VERSION)
-#   --dir <ordner>          Zielordner für velt, Vorgabe ~/.cargo/bin   (VELT_INSTALL_DIR)
-#   --from-source [<ordner>]  aus einem Velt-Checkout bauen statt herunterladen
-#   --no-modify-path        Shell-Profile nicht anfassen                (VELT_NO_MODIFY_PATH=1)
-#   --no-rustup             Rust nie installieren
+# Options:
+#   -y, --yes               never ask (installs Rust via rustup if it is missing)   (VELT_YES=1)
+#   --version <v>           a specific version instead of the latest                (VELT_VERSION)
+#   --dir <folder>          install folder, default ~/.cargo/bin                    (VELT_INSTALL_DIR)
+#   --from-source [<dir>]   build from a Velt checkout instead of downloading
+#   --no-modify-path        leave shell profiles alone                              (VELT_NO_MODIFY_PATH=1)
+#   --no-rustup             never install Rust                                      (VELT_NO_RUSTUP=1)
+#   --uninstall             remove velt (and the installer's PATH line, if the folder is then empty)
 #   -h, --help
 #
-# Weitere Umgebung – z. B. zum Proben mit lokalem Spiegel (scripts/release-rehearsal.sh):
-#   VELT_REPO=owner/name      GitHub-Repo der Releases (Vorgabe: DEFAULT_REPO unten)
-#   VELT_INSTALL_BASE=<url>   Release-Dateien von hier statt von GitHub
-#                             (flach: velt-<ziel>.tar.gz, SHA256SUMS, VERSION)
-#   VELT_YES=1  VELT_NO_DOCTOR=1
+# More environment – e.g. for a rehearsal with a local mirror (scripts/release-rehearsal.sh):
+#   VELT_REPO=owner/name      GitHub repository of the releases (default: DEFAULT_REPO below)
+#   VELT_INSTALL_BASE=<url>   release files from here instead of GitHub
+#                             (flat: velt-<target>.tar.gz, SHA256SUMS, VERSION)
+#   VELT_RUSTUP_URL=<url>     rustup-init.sh from here
+#   VELT_NO_DOCTOR=1  VELT_ASCII=1 (plain ASCII output)  NO_COLOR=1
 
 set -eu
 
-# ↓ Muss zu `repository` in Cargo.toml passen – scripts/release.sh prüft das vor jedem Release.
+# ↓ Must match `repository` in Cargo.toml – scripts/release.sh checks this before every release.
 DEFAULT_REPO="velt-rs/velt"
-# ↓ rust-version aus Cargo.toml
+# ↓ rust-version from Cargo.toml
 MSRV="1.89"
+DOCS_URL="https://velt.edgarkessler.de"
+
+# ------------------------------------------------------------------ output
+
+setup_ui() {
+    if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ]; then
+        C_RESET=$(printf '\033[0m')
+        C_DIM=$(printf '\033[2m')
+        C_GREEN=$(printf '\033[32m')
+        C_YELLOW=$(printf '\033[33m')
+        C_RED=$(printf '\033[31m')
+        C_CYAN=$(printf '\033[36m')
+        C_BRAND=$(printf '\033[1;38;5;69m')
+    else
+        C_RESET="" C_DIM="" C_GREEN="" C_YELLOW="" C_RED="" C_CYAN="" C_BRAND=""
+    fi
+    # Unicode marks only for a UTF-8 locale (macOS terminals are always UTF-8).
+    unicode=0
+    if [ -z "${VELT_ASCII:-}" ]; then
+        case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+            *UTF-8* | *utf-8* | *UTF8* | *utf8*) unicode=1 ;;
+        esac
+        if [ "$(uname -s)" = Darwin ]; then unicode=1; fi
+    fi
+    if [ "$unicode" = 1 ]; then
+        M_OK="✓" M_WARN="!" M_FAIL="✗" M_RUN="›" M_ASK="?" DOT="·" ARROW="→"
+    else
+        M_OK="+" M_WARN="!" M_FAIL="x" M_RUN=">" M_ASK="?" DOT="-" ARROW="->"
+    fi
+}
 
 say() { printf '%s\n' "$*"; }
-info() { printf '→ %s\n' "$*"; }
-ok() { printf '✓ %s\n' "$*"; }
-warn() { printf '! %s\n' "$*" >&2; }
-die() {
-    printf 'velt-installer: %s\n' "$*" >&2
+# step <ok|warn|fail|run> <text> [<detail>]
+step() {
+    case "$1" in
+        ok) m="$C_GREEN$M_OK" ;;
+        warn) m="$C_YELLOW$M_WARN" ;;
+        fail) m="$C_RED$M_FAIL" ;;
+        *) m="$C_CYAN$M_RUN" ;;
+    esac
+    if [ -n "${3:-}" ]; then
+        printf '  %s%s %s  %s%s%s\n' "$m" "$C_RESET" "$2" "$C_DIM" "$3" "$C_RESET"
+    else
+        printf '  %s%s %s\n' "$m" "$C_RESET" "$2"
+    fi
+}
+ok() { step ok "$@"; }
+warn() { step warn "$@"; }
+info() { step run "$@"; }
+# A hint below a step: an explanation (gray) or a command to copy (cyan).
+hint() { printf '      %s%s%s\n' "$C_DIM" "$*" "$C_RESET"; }
+hint_cmd() { printf '      %s%s%s\n' "$C_CYAN" "$*" "$C_RESET"; }
+# One clear line of what went wrong, one of what to do – then stop.
+die() { # <message> [<what to do>]
+    printf '\n  %s%s error:%s %s\n' "$C_RED" "$M_FAIL" "$C_RESET" "$1" >&2
+    [ -n "${2:-}" ] && printf '    %s%s %s%s\n' "$C_DIM" "$ARROW" "$2" "$C_RESET" >&2
+    printf '\n' >&2
     exit 1
 }
 
 usage() {
     cat <<'EOF'
-Velt-Installer für macOS und Linux
+Velt installer for macOS and Linux
 
   curl -fsSL https://github.com/velt-rs/velt/releases/latest/download/install.sh | sh
-  curl -fsSL …/install.sh | sh -s -- -y      ohne Rückfragen (installiert bei Bedarf auch Rust)
-  ./install.sh --from-source                 aus einem Checkout bauen
+  curl -fsSL …/install.sh | sh -s -- -y      never ask (installs Rust if it is missing)
+  ./install.sh --from-source                 build from a checkout
 
-Optionen:
-  -y, --yes                 nicht nachfragen (fehlendes Rust wird über rustup installiert)
-  --version <v>             bestimmte Version statt der neuesten        (VELT_VERSION)
-  --dir <ordner>            Zielordner für velt, Vorgabe ~/.cargo/bin   (VELT_INSTALL_DIR)
-  --from-source [<ordner>]  aus einem Velt-Checkout bauen statt herunterladen
-  --no-modify-path          Shell-Profile nicht anfassen                (VELT_NO_MODIFY_PATH=1)
-  --no-rustup               Rust nie installieren
+Options:
+  -y, --yes                 never ask (installs Rust via rustup if it is missing)   (VELT_YES=1)
+  --version <v>             a specific version instead of the latest                (VELT_VERSION)
+  --dir <folder>            install folder, default ~/.cargo/bin                    (VELT_INSTALL_DIR)
+  --from-source [<dir>]     build from a Velt checkout instead of downloading
+  --no-modify-path          leave shell profiles alone                              (VELT_NO_MODIFY_PATH=1)
+  --no-rustup               never install Rust                                      (VELT_NO_RUSTUP=1)
+  --uninstall               remove velt again
+  -h, --help
 
-Umgebung: VELT_REPO=owner/name, VELT_INSTALL_BASE=<url> (Spiegel/Probe statt GitHub Releases),
-          VELT_YES=1, VELT_NO_DOCTOR=1
+Environment: VELT_REPO=owner/name, VELT_INSTALL_BASE=<url> (mirror/rehearsal instead of GitHub),
+             VELT_RUSTUP_URL=<url>, VELT_YES=1, VELT_NO_DOCTOR=1, VELT_ASCII=1, NO_COLOR=1
+Docs: https://velt.edgarkessler.de/docs/start/installation/
 EOF
 }
 
 has() { command -v "$1" >/dev/null 2>&1; }
 
-# ------------------------------------------------------------------ Argumente
+# Seconds since the start (whole seconds; POSIX date has nothing finer).
+elapsed() {
+    s=$(($(date +%s) - START))
+    if [ "$s" -lt 1 ]; then
+        printf '<1s'
+    elif [ "$s" -ge 60 ]; then
+        printf '%dm %02ds' $((s / 60)) $((s % 60))
+    else
+        printf '%ds' "$s"
+    fi
+}
+
+human_size() { # <bytes>
+    awk -v b="$1" 'BEGIN { if (b >= 1048576) printf "%.1f MB", b / 1048576; else printf "%d KB", (b < 1024 ? 1 : b / 1024) }'
+}
+
+# ------------------------------------------------------------------ arguments
 
 parse_args() {
     YES=${VELT_YES:-}
@@ -76,20 +148,21 @@ parse_args() {
     INSTALL_DIR=${VELT_INSTALL_DIR:-}
     MODIFY_PATH=1
     [ -n "${VELT_NO_MODIFY_PATH:-}" ] && MODIFY_PATH=0
-    NO_RUSTUP=""
+    NO_RUSTUP=${VELT_NO_RUSTUP:-}
     FROM_SOURCE=""
     SOURCE_DIR=""
+    UNINSTALL=${VELT_UNINSTALL:-}
     while [ $# -gt 0 ]; do
         case "$1" in
             -y | --yes) YES=1 ;;
             --version)
-                [ $# -gt 1 ] || die "--version braucht einen Wert, z. B. 0.2.0"
+                [ $# -gt 1 ] || die "--version needs a value" "for example: --version 0.2.0"
                 VERSION=$2
                 shift
                 ;;
             --version=*) VERSION=${1#*=} ;;
             --dir)
-                [ $# -gt 1 ] || die "--dir braucht einen Ordner"
+                [ $# -gt 1 ] || die "--dir needs a folder" "for example: --dir ~/.local/bin"
                 INSTALL_DIR=$2
                 shift
                 ;;
@@ -108,11 +181,12 @@ parse_args() {
                 ;;
             --no-modify-path) MODIFY_PATH=0 ;;
             --no-rustup) NO_RUSTUP=1 ;;
+            --uninstall) UNINSTALL=1 ;;
             -h | --help)
                 usage
                 exit 0
                 ;;
-            *) die "Unbekannte Option: $1 (Hilfe: --help)" ;;
+            *) die "Unknown option: $1" "See the options with: sh install.sh --help" ;;
         esac
         shift
     done
@@ -120,7 +194,7 @@ parse_args() {
     [ -n "$VERSION" ] || VERSION=latest
 }
 
-# ------------------------------------------------------------------ Plattform
+# ------------------------------------------------------------------ platform
 
 detect_target() {
     os=$(uname -s)
@@ -133,19 +207,27 @@ detect_target() {
     TARGET=""
     case "$os" in
         Darwin)
-            # Shell unter Rosetta auf Apple Silicon → trotzdem das native arm64-Binary.
+            # Shell under Rosetta on Apple Silicon → still the native arm64 binary.
             if [ "$arch" = x86_64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = 1 ]; then
                 arch=aarch64
             fi
             [ -n "$arch" ] && TARGET="$arch-apple-darwin"
+            OS_LABEL="macOS"
             ;;
         Linux)
-            # Statisch gelinkt (musl): läuft auf jeder Distribution, unabhängig von der glibc.
+            # Statically linked (musl): runs on every distribution, whatever its glibc.
             [ -n "$arch" ] && TARGET="$arch-unknown-linux-musl"
+            OS_LABEL="Linux"
             ;;
         MINGW* | MSYS* | CYGWIN* | Windows_NT)
-            die "Unter Windows bitte in PowerShell: irm $(asset_base)/install.ps1 | iex"
+            die "This is the installer for macOS and Linux" "On Windows, run in PowerShell: irm $(asset_base)/install.ps1 | iex"
             ;;
+        *) OS_LABEL="$os" ;;
+    esac
+    case "$arch" in
+        aarch64) ARCH_LABEL="arm64" ;;
+        x86_64) ARCH_LABEL="x86_64" ;;
+        *) ARCH_LABEL=$(uname -m) ;;
     esac
     PLATFORM="$os/$(uname -m)"
 }
@@ -160,15 +242,17 @@ asset_base() {
     fi
 }
 
-# ------------------------------------------------------------------ Werkzeuge
+# ------------------------------------------------------------------ tools
 
-download() { # <url> <datei>
+# download <url> <file> – sets DL_SECONDS (curl only) for the summary line.
+download() {
+    DL_SECONDS=""
     if has curl; then
-        curl -fsSL --retry 2 -A velt-installer -o "$2" "$1"
+        DL_SECONDS=$(curl -fsSL --retry 2 -A velt-installer -o "$2" -w '%{time_total}' "$1") || return 1
     elif has wget; then
         wget -q -U velt-installer -O "$2" "$1"
     else
-        die "Weder curl noch wget gefunden"
+        die "Neither curl nor wget found" "Install curl (e.g. sudo apt install curl) and run the installer again."
     fi
 }
 
@@ -184,11 +268,11 @@ sha256_of() {
     fi
 }
 
-# Ja/Nein über das Terminal – auch bei `curl … | sh`, wo stdin das Skript ist.
+# Yes/no through the terminal – also with `curl … | sh`, where stdin is the script.
 ask() {
     [ -n "$YES" ] && return 0
     (exec </dev/tty) 2>/dev/null || return 1
-    printf '%s [J/n] ' "$1" >/dev/tty
+    printf '  %s%s%s %s %s[Y/n]%s ' "$C_CYAN" "$M_ASK" "$C_RESET" "$1" "$C_DIM" "$C_RESET" >/dev/tty
     read -r answer </dev/tty || return 1
     case "$answer" in
         "" | [JjYy]*) return 0 ;;
@@ -200,7 +284,7 @@ ask() {
 
 find_cargo() {
     has cargo && return 0
-    # rustup installiert, aber diese Shell kennt ~/.cargo/bin noch nicht
+    # rustup is installed, but this shell does not know ~/.cargo/bin yet
     if [ -f "$CARGO_HOME_DIR/env" ]; then
         # shellcheck disable=SC1091
         . "$CARGO_HOME_DIR/env"
@@ -208,8 +292,10 @@ find_cargo() {
     has cargo
 }
 
+rust_version() { rustc --version 2>/dev/null | awk '{print $2}'; }
+
 rust_version_ok() {
-    v=$(rustc --version 2>/dev/null | awk '{print $2}')
+    v=$(rust_version)
     [ -n "$v" ] || return 1
     major=${v%%.*}
     rest=${v#*.}
@@ -220,92 +306,133 @@ rust_version_ok() {
 }
 
 install_rust() {
-    info "Installiere Rust über rustup (https://rustup.rs) …"
-    download "${VELT_RUSTUP_URL:-https://sh.rustup.rs}" "$TMP/rustup-init.sh" || die "rustup konnte nicht geladen werden"
+    download "${VELT_RUSTUP_URL:-https://sh.rustup.rs}" "$TMP/rustup-init.sh" ||
+        die "Could not download rustup" "Install Rust yourself: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
+    info "Installing Rust with rustup" "(stable, minimal profile – a few minutes)"
+    say ""
     sh "$TMP/rustup-init.sh" -y --default-toolchain stable --profile minimal -c rustfmt -c clippy ||
-        die "rustup-Installation fehlgeschlagen"
+        die "rustup failed (see the output above)" "Install Rust yourself: https://rustup.rs"
+    say ""
     # shellcheck disable=SC1091
     [ -f "$CARGO_HOME_DIR/env" ] && . "$CARGO_HOME_DIR/env"
-    has cargo || die "Rust installiert, aber cargo nicht gefunden"
+    has cargo || die "Rust was installed, but cargo is not on PATH" "Open a new terminal and run the installer again."
     RUSTUP_INSTALLED=1
-    ok "Rust $(rustc --version | awk '{print $2}') installiert"
+    ok "Rust $(rust_version) installed"
 }
 
-# 0 = Rust da (oder jetzt installiert), 1 = kein Rust
+# 0 = Rust is there (or now installed), 1 = no Rust
 ensure_rust() {
     if find_cargo; then
-        if ! rust_version_ok; then
-            warn "Rust $(rustc --version 2>/dev/null | awk '{print $2}') ist zu alt – Velt braucht mindestens $MSRV."
-            if has rustup && ask "Jetzt 'rustup update stable' ausführen?"; then
-                rustup update stable || warn "rustup update fehlgeschlagen – später: rustup update stable"
+        if rust_version_ok; then
+            ok "Rust $(rust_version)"
+        else
+            v=$(rust_version)
+            warn "Rust ${v:-?} is older than $MSRV" "(Velt needs Rust $MSRV or newer)"
+            if has rustup && ask "Run 'rustup update stable' now?"; then
+                if rustup update stable; then
+                    ok "Rust $(rust_version)"
+                else
+                    hint "rustup update failed – later:"
+                    hint_cmd "rustup update stable"
+                fi
             else
-                warn "Bitte später: rustup update stable"
+                hint "Update later:"
+                hint_cmd "rustup update stable"
             fi
         fi
         return 0
     fi
     if [ -n "$NO_RUSTUP" ]; then
-        warn "Rust fehlt (--no-rustup). Velt-Apps bauen geht erst mit Rust: https://rustup.rs"
+        warn "Rust not found" "(not installing it: --no-rustup)"
+        hint "Velt apps are Rust programs. Install Rust later:"
+        hint_cmd "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
         return 1
     fi
-    if ask "Velt-Apps brauchen Rust. Jetzt über rustup installieren (rund 250 MB)?"; then
+    warn "Rust not found" "(Velt apps are Rust programs)"
+    if ask "Install Rust now with rustup? (about 250 MB)"; then
         install_rust
         return 0
     fi
-    warn "Rust wird nicht installiert. Später: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
-    warn "(oder diesen Installer mit -y starten)"
+    hint "Install Rust later (or run this installer with -y):"
+    hint_cmd "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
     return 1
 }
 
-# ------------------------------------------------------------------ velt installieren
-
-place_binary() { # <quelle>
-    mkdir -p "$INSTALL_DIR" || die "Kann $INSTALL_DIR nicht anlegen"
-    PREVIOUS=""
-    if [ -x "$INSTALL_DIR/velt" ]; then
-        PREVIOUS=$("$INSTALL_DIR/velt" --version 2>/dev/null || true)
-    fi
-    # Neue Datei + mv statt Überschreiben: macOS hält die Code-Signatur je Inode fest.
-    tmp_bin="$INSTALL_DIR/.velt.new.$$"
-    if ! { cp "$1" "$tmp_bin" && chmod 755 "$tmp_bin" && mv -f "$tmp_bin" "$INSTALL_DIR/velt"; }; then
-        rm -f "$tmp_bin"
-        die "Kann $INSTALL_DIR/velt nicht schreiben (--dir <ordner> wählen?)"
-    fi
-    INSTALLED=$("$INSTALL_DIR/velt" --version 2>/dev/null || echo "velt ?")
+check_linker() {
+    case "$(uname -s)" in
+        Linux)
+            has cc || has gcc || has clang || {
+                warn "No C linker (cc) found" "(Rust needs one to link)"
+                hint "Debian/Ubuntu: sudo apt install build-essential  $DOT  Fedora: sudo dnf install gcc  $DOT  Arch: sudo pacman -S base-devel"
+            }
+            ;;
+        Darwin)
+            if xcode-select -p >/dev/null 2>&1; then
+                ok "Xcode Command Line Tools"
+            else
+                warn "Xcode Command Line Tools not found" "(Rust needs their linker)"
+                hint_cmd "xcode-select --install"
+            fi
+            ;;
+    esac
 }
 
-check_version() { # <ausgabe von velt --version>
+# ------------------------------------------------------------------ install velt
+
+place_binary() { # <source>
+    mkdir -p "$INSTALL_DIR" 2>/dev/null || die "Cannot create $INSTALL_DIR" "Choose another folder: --dir <folder>"
+    PREVIOUS=""
+    if [ -x "$INSTALL_DIR/velt" ]; then
+        PREVIOUS=$("$INSTALL_DIR/velt" --version 2>/dev/null | sed 's/^velt //' || true)
+    fi
+    # New file + mv instead of overwriting: macOS caches the code signature per inode.
+    tmp_bin="$INSTALL_DIR/.velt.new.$$"
+    if ! { cp "$1" "$tmp_bin" && chmod 755 "$tmp_bin" && mv -f "$tmp_bin" "$INSTALL_DIR/velt"; } 2>/dev/null; then
+        rm -f "$tmp_bin"
+        die "Cannot write $INSTALL_DIR/velt" "Choose a folder you can write to: --dir <folder>"
+    fi
+    INSTALLED=$("$INSTALL_DIR/velt" --version 2>/dev/null | sed 's/^velt //' || echo "?")
+}
+
+check_version() { # <output of velt --version>
     [ "$VERSION" = latest ] && return 0
     case "$1" in
         "velt $VERSION") return 0 ;;
-        *) die "Erwartet velt $VERSION, das Binary meldet '$1' – Abbruch" ;;
+        *) die "Expected velt $VERSION, but the binary says '$1'" "Check the version, or leave out --version for the latest." ;;
     esac
 }
 
 install_prebuilt() {
     if [ -z "$TARGET" ]; then
-        warn "Kein fertiges Binary für $PLATFORM – baue aus den Quellen."
+        warn "No prebuilt binary for $PLATFORM" "(building from source)"
         return 1
     fi
     base=$(asset_base)
     archive="velt-$TARGET.tar.gz"
-    info "Lade $base/$archive"
     if ! download "$base/$archive" "$TMP/$archive" 2>/dev/null; then
-        warn "Kein fertiges Binary unter $base/$archive (noch kein Release?) – baue aus den Quellen."
+        warn "No prebuilt binary found" "(not available: $base/$archive)"
         return 1
     fi
-    download "$base/SHA256SUMS" "$TMP/SHA256SUMS" || die "SHA256SUMS fehlt unter $base – Binary nicht prüfbar, Abbruch"
+    size=$(wc -c <"$TMP/$archive" | tr -d ' ')
+    if [ -n "$DL_SECONDS" ]; then
+        ok "Downloaded $archive" "($(human_size "$size") in $(awk -v s="$DL_SECONDS" 'BEGIN { printf "%.1fs", s }'))"
+    else
+        ok "Downloaded $archive" "($(human_size "$size"))"
+    fi
+    download "$base/SHA256SUMS" "$TMP/SHA256SUMS" 2>/dev/null ||
+        die "SHA256SUMS is missing at $base – cannot verify the download" "Try again later, or report it: https://github.com/$REPO/issues"
     expected=$(awk -v f="$archive" '$2 == f || $2 == "*" f { print $1; exit }' "$TMP/SHA256SUMS")
-    [ -n "$expected" ] || die "$archive fehlt in SHA256SUMS – Abbruch"
-    actual=$(sha256_of "$TMP/$archive") || die "Kein SHA-256-Werkzeug (sha256sum, shasum oder openssl) – Abbruch"
-    [ "$expected" = "$actual" ] || die "SHA-256 stimmt nicht für $archive (erwartet $expected, erhalten $actual) – Abbruch"
-    ok "SHA-256 geprüft ($archive)"
+    [ -n "$expected" ] || die "$archive is not listed in SHA256SUMS – cannot verify the download" "Try again later, or report it: https://github.com/$REPO/issues"
+    actual=$(sha256_of "$TMP/$archive") || die "No SHA-256 tool found (sha256sum, shasum or openssl)" "Install coreutils or openssl and run the installer again."
+    [ "$expected" = "$actual" ] ||
+        die "Checksum mismatch for $archive (expected $expected, got $actual)" "The download was damaged or altered on the way (proxy?). Try again on another network."
+    ok "Verified SHA-256 checksum"
     mkdir -p "$TMP/unpacked"
-    tar -xzf "$TMP/$archive" -C "$TMP/unpacked" || die "Archiv $archive ist defekt"
-    [ -f "$TMP/unpacked/velt" ] || die "Im Archiv fehlt velt"
+    tar -xzf "$TMP/$archive" -C "$TMP/unpacked" 2>/dev/null || die "Cannot unpack $archive" "Try again; if it keeps failing, report it: https://github.com/$REPO/issues"
+    [ -f "$TMP/unpacked/velt" ] || die "velt is missing in $archive" "Report it: https://github.com/$REPO/issues"
     chmod +x "$TMP/unpacked/velt"
     if ! got=$("$TMP/unpacked/velt" --version 2>/dev/null); then
-        warn "Das fertige Binary startet auf diesem System nicht – baue aus den Quellen."
+        warn "The prebuilt binary does not start on this system" "(building from source)"
         return 1
     fi
     check_version "$got"
@@ -314,18 +441,21 @@ install_prebuilt() {
 
 install_with_cargo() {
     if [ "$VERSION" = latest ]; then
-        info "Baue velt aus den Quellen: cargo install velt-cli --locked (1–3 Minuten) …"
+        info "Building velt from source" "(cargo install velt-cli --locked, 1–3 minutes)"
+        say ""
         cargo install velt-cli --locked --force --root "$TMP/cargo-root" ||
-            die "cargo install velt-cli fehlgeschlagen (siehe oben). Vor dem ersten Release: Repo klonen und ./install.sh --from-source"
+            die "cargo install velt-cli failed (see the output above)" "Fix the error cargo shows, or clone the repository and run ./install.sh --from-source"
     else
-        info "Baue velt $VERSION aus den Quellen: cargo install velt-cli --version $VERSION --locked …"
+        info "Building velt $VERSION from source" "(cargo install velt-cli --version $VERSION --locked)"
+        say ""
         cargo install velt-cli --version "$VERSION" --locked --force --root "$TMP/cargo-root" ||
-            die "cargo install velt-cli --version $VERSION fehlgeschlagen (siehe oben)"
+            die "cargo install velt-cli --version $VERSION failed (see the output above)" "Fix the error cargo shows and run the installer again."
     fi
+    say ""
     place_binary "$TMP/cargo-root/bin/velt"
 }
 
-# Läuft das Skript als Datei aus einem Velt-Checkout (./install.sh)? Bei `curl … | sh` nie.
+# Is the script running as a file from a Velt checkout (./install.sh)? Never with `curl … | sh`.
 script_checkout() {
     case "$0" in
         install.sh | */install.sh) ;;
@@ -343,12 +473,15 @@ from_source() {
         dir=${CHECKOUT:-$(pwd)}
     fi
     [ -f "$dir/crates/velt-cli/Cargo.toml" ] ||
-        die "Kein Velt-Checkout unter $dir (crates/velt-cli fehlt) – ./install.sh --from-source <ordner>"
+        die "No Velt checkout at $dir (crates/velt-cli is missing)" "./install.sh --from-source <folder>"
     dir=$(cd "$dir" && pwd -P)
-    info "Baue velt aus $dir (Release, 1–2 Minuten) …"
-    # VELT_BUILD_CHECKOUT: `velt new` nimmt dann diesen Checkout als velt-Quelle (bis es velt auf
-    # crates.io gibt), `velt self-update` nennt den passenden Befehl.
-    (cd "$dir" && VELT_BUILD_CHECKOUT="$dir" cargo build --release -p velt-cli) || die "Build fehlgeschlagen"
+    info "Building velt from $dir" "(release build, 1–2 minutes)"
+    say ""
+    # VELT_BUILD_CHECKOUT: `velt new` then uses this checkout as the velt source (until velt is on
+    # crates.io), `velt self-update` names the matching command.
+    (cd "$dir" && VELT_BUILD_CHECKOUT="$dir" cargo build --release -p velt-cli) ||
+        die "Building velt failed (see the output above)" "Fix the error cargo shows, then run the installer again."
+    say ""
     target_dir=${CARGO_TARGET_DIR:-$dir/target}
     case "$target_dir" in
         /*) ;;
@@ -366,8 +499,8 @@ path_contains() {
     esac
 }
 
-# $HOME/… statt /Users/name/… – die Zeile bleibt lesbar und portabel.
-# shellcheck disable=SC2016 # $HOME soll wörtlich in der Profilzeile stehen
+# $HOME/… instead of /Users/name/… – the line stays readable and portable.
+# shellcheck disable=SC2016 # $HOME is meant literally in the profile line
 pretty_path() {
     case "$1" in
         "$HOME"/*) printf '$HOME/%s' "${1#"$HOME"/}" ;;
@@ -375,25 +508,40 @@ pretty_path() {
     esac
 }
 
-add_line() { # <datei> <zeile>
+# The marker above every line the installer adds (also used by --uninstall).
+MARKER="# velt (Installer)"
+
+# ~/… for messages.
+# shellcheck disable=SC2016 # sed pattern, not a shell variable
+tilde_path() { pretty_path "$1" | sed 's/^\$HOME/~/'; }
+
+add_line() { # <file> <line>
     if [ -f "$1" ] && grep -qxF "$2" "$1" 2>/dev/null; then
         return 0
     fi
     mkdir -p "$(dirname "$1")" 2>/dev/null || return 0
-    printf '\n# velt (Installer)\n%s\n' "$2" >>"$1" 2>/dev/null || return 0
-    # shellcheck disable=SC2016 # sed-Muster, keine Shell-Variable
-    CHANGED="$CHANGED $(pretty_path "$1" | sed 's/^\$HOME/~/')"
+    printf '\n%s\n%s\n' "$MARKER" "$2" >>"$1" 2>/dev/null || return 0
+    CHANGED="$CHANGED $(tilde_path "$1")"
 }
 
 setup_path() {
     PATH_NOTE=""
-    path_contains "$INSTALL_DIR" && return 0
+    if path_contains "$INSTALL_DIR"; then
+        ok "$(tilde_path "$INSTALL_DIR") is on your PATH"
+        return 0
+    fi
     shown=$(pretty_path "$INSTALL_DIR")
     PATH_NOTE="export PATH=\"$shown:\$PATH\""
-    [ "$MODIFY_PATH" = 1 ] || return 0
+    if [ "$MODIFY_PATH" != 1 ]; then
+        warn "$INSTALL_DIR is not on your PATH" "(--no-modify-path)"
+        hint "Add it yourself, or call velt with its full path:"
+        hint_cmd "$PATH_NOTE"
+        return 0
+    fi
     if [ -n "${RUSTUP_INSTALLED:-}" ] && [ "$INSTALL_DIR" = "$CARGO_HOME_DIR/bin" ]; then
-        # rustup hat die Profile schon angepasst (lädt ~/.cargo/env).
+        # rustup already set up the profiles (they load ~/.cargo/env).
         PATH_NOTE=". \"$(pretty_path "$CARGO_HOME_DIR")/env\""
+        ok "PATH set up by rustup" "(~/.cargo/env)"
         return 0
     fi
     CHANGED=""
@@ -408,11 +556,13 @@ setup_path() {
     [ -f "$HOME/.bashrc" ] && add_line "$HOME/.bashrc" "$line"
     [ -f "${ZDOTDIR:-$HOME}/.zshrc" ] && add_line "${ZDOTDIR:-$HOME}/.zshrc" "$line"
     if [ -n "$CHANGED" ]; then
-        ok "PATH eingetragen in:$CHANGED"
+        ok "Added $shown to PATH in:$CHANGED"
+    else
+        ok "PATH line already in your shell profiles"
     fi
 }
 
-# Liegt eine andere velt früher im PATH (z. B. ~/.local/bin/velt vom alten Installer)?
+# Is another velt earlier on PATH (e.g. ~/.local/bin/velt from an old installer)?
 check_shadowing() {
     old_ifs=$IFS
     IFS=:
@@ -421,17 +571,19 @@ check_shadowing() {
         if [ -x "$d/velt" ]; then
             IFS=$old_ifs
             [ "$(cd "$d" && pwd -P)" = "$(cd "$INSTALL_DIR" && pwd -P)" ] && return 0
-            other=$("$d/velt" --version 2>/dev/null || echo "unbekannt")
-            warn "Achtung: $d/velt ($other) steht im PATH vor $INSTALL_DIR und würde gestartet."
-            # Nur auf ausdrückliche Rückfrage löschen – nie unbeaufsichtigt (-y).
-            if [ -z "$YES" ] && ask "Diese andere velt löschen ($d/velt)?"; then
+            other=$("$d/velt" --version 2>/dev/null || echo "unknown version")
+            warn "Another velt comes first on PATH: $d/velt" "($other)"
+            # Only delete after an explicit yes – never unattended (-y).
+            if [ -z "$YES" ] && ask "Delete that other velt ($d/velt)?"; then
                 if rm -f "$d/velt" 2>/dev/null; then
-                    ok "$d/velt gelöscht"
+                    ok "Deleted $d/velt"
                 else
-                    warn "Löschen ging nicht (Rechte?) – bitte selbst: sudo rm \"$d/velt\""
+                    hint "Could not delete it (permissions?) – yourself:"
+                    hint_cmd "sudo rm \"$d/velt\""
                 fi
             else
-                warn "Bitte selbst entfernen: rm \"$d/velt\""
+                hint "Remove it, otherwise \`velt\` starts the old one:"
+                hint_cmd "rm \"$d/velt\""
             fi
             return 0
         fi
@@ -439,40 +591,180 @@ check_shadowing() {
     IFS=$old_ifs
 }
 
-check_linker() {
-    [ "$(uname -s)" = Linux ] || return 0
-    has cc || has gcc || has clang || warn "Kein C-Linker (cc) – Rust kann so nichts linken. Ubuntu/Debian: sudo apt install build-essential · Fedora: sudo dnf install gcc · Arch: sudo pacman -S base-devel"
+# ------------------------------------------------------------------ velt doctor
+
+# Runs `velt doctor --json` and prints a one-line summary plus every warning and problem.
+run_doctor() {
+    report=$(PATH="$INSTALL_DIR:$PATH" "$INSTALL_DIR/velt" doctor --json 2>/dev/null || true)
+    # Flat list: one "<status>\t<title>\t<detail>\t<fix>" line per check (key order does not matter).
+    checks=$(printf '%s\n' "$report" | awk '
+        function val(s) {
+            sub(/^[^:]*:[ \t]*/, "", s); sub(/,[ \t]*$/, "", s)
+            if (s == "null") return ""
+            sub(/^"/, "", s); sub(/"$/, "", s)
+            gsub(/\\"/, "\"", s); gsub(/\\\\/, "\\", s)
+            return s
+        }
+        /"checks"[ \t]*:/ { inside = 1; next }
+        inside && /^[ \t]*\{/ { st = ""; ti = ""; de = ""; fx = ""; next }
+        inside && /^[ \t]*"status"/ { st = val($0); next }
+        inside && /^[ \t]*"title"/ { ti = val($0); next }
+        inside && /^[ \t]*"detail"/ { de = val($0); next }
+        inside && /^[ \t]*"fix"/ { fx = val($0); next }
+        inside && /^[ \t]*\}/ { if (st != "") printf "%s\t%s\t%s\t%s\n", st, ti, de, fx; st = "" }
+        inside && /^[ \t]*\]/ { inside = 0 }
+    ')
+    if [ -z "$checks" ]; then
+        warn "velt doctor did not run" "(check your setup with: velt doctor)"
+        DOCTOR=unknown
+        return 0
+    fi
+    total=$(printf '%s\n' "$checks" | grep -c . || true)
+    nbad=$(printf '%s\n' "$checks" | grep -c '^error' || true)
+    nwarn=$(printf '%s\n' "$checks" | grep -c '^warn' || true)
+    passed=$((total - nbad - nwarn))
+    if [ "$nbad" -gt 0 ]; then
+        if [ "$nbad" = 1 ]; then what="1 problem blocks"; else what="$nbad problems block"; fi
+        step fail "velt doctor: $what building apps" "($passed of $total checks passed)"
+        DOCTOR=blocked
+    elif [ "$nwarn" -gt 0 ]; then
+        if [ "$nwarn" = 1 ]; then what="1 warning"; else what="$nwarn warnings"; fi
+        warn "velt doctor: ready, $what" "($passed of $total checks passed)"
+        DOCTOR=warn
+    else
+        ok "velt doctor: ready to build apps" "(all $total checks passed)"
+        DOCTOR=ok
+    fi
+    tab=$(printf '\t')
+    printf '%s\n' "$checks" | grep -v '^ok' | sort | while IFS="$tab" read -r st ti de fx; do
+        if [ "$st" = error ]; then m="$C_RED$M_FAIL"; else m="$C_YELLOW$M_WARN"; fi
+        printf '      %s%s %s  %s%s%s\n' "$m" "$C_RESET" "$ti" "$C_DIM" "$de" "$C_RESET"
+        if [ -n "$fx" ]; then printf '        %s%s%s %s%s%s\n' "$C_DIM" "$ARROW" "$C_RESET" "$C_CYAN" "$fx" "$C_RESET"; fi
+    done
+    return 0
 }
 
-# ------------------------------------------------------------------ Ablauf
+# ------------------------------------------------------------------ uninstall
+
+remove_profile_lines() { # <file> <line> – drops the installer's marker, that line and the blank before
+    [ -f "$1" ] && grep -qxF "$MARKER" "$1" 2>/dev/null || return 1
+    awk -v m="$MARKER" -v l="$2" '
+        { a[NR] = $0 }
+        END {
+            for (i = 1; i <= NR; i++) {
+                if (a[i] == m && i < NR && a[i + 1] == l) {
+                    drop[i] = 1; drop[i + 1] = 1
+                    if (i > 1 && a[i - 1] == "") drop[i - 1] = 1
+                    i++
+                }
+            }
+            for (i = 1; i <= NR; i++) if (!(i in drop)) print a[i]
+        }
+    ' "$1" >"$1.velt-tmp" 2>/dev/null || {
+        rm -f "$1.velt-tmp"
+        return 1
+    }
+    # Keep the file itself (permissions, symlinks): write the content back instead of moving.
+    cat "$1.velt-tmp" >"$1" && rm -f "$1.velt-tmp"
+}
+
+uninstall() {
+    say ""
+    printf '  %sVelt%s uninstaller  %s%s  %s%s\n\n' "$C_BRAND" "$C_RESET" "$C_DIM" "$DOT" "$INSTALL_DIR" "$C_RESET"
+    if [ ! -e "$INSTALL_DIR/velt" ]; then
+        warn "velt is not installed in $INSTALL_DIR"
+        other=$(command -v velt 2>/dev/null || true)
+        if [ -n "$other" ]; then
+            hint "There is one at $other. To remove that one:"
+            hint_cmd "curl -fsSL $(asset_base)/install.sh | sh -s -- --uninstall --dir \"$(dirname "$other")\""
+        fi
+        say ""
+        return 0
+    fi
+    was=$("$INSTALL_DIR/velt" --version 2>/dev/null || echo velt)
+    rm -f "$INSTALL_DIR/velt" 2>/dev/null || die "Cannot remove $INSTALL_DIR/velt" "Remove it yourself: sudo rm \"$INSTALL_DIR/velt\""
+    ok "Removed $was" "($INSTALL_DIR/velt)"
+    # The PATH line only goes if the folder is now empty – ~/.cargo/bin also holds cargo itself.
+    if [ -d "$INSTALL_DIR" ] && [ -z "$(ls -A "$INSTALL_DIR" 2>/dev/null)" ]; then
+        rmdir "$INSTALL_DIR" 2>/dev/null || true
+        shown=$(pretty_path "$INSTALL_DIR")
+        CHANGED=""
+        for f in "$HOME/.profile" "$HOME/.bash_profile" "$HOME/.bashrc" "${ZDOTDIR:-$HOME}/.zshrc"; do
+            # Only our own line for this folder.
+            line="export PATH=\"$shown:\$PATH\""
+            if [ -f "$f" ] && grep -qxF "$line" "$f" 2>/dev/null && remove_profile_lines "$f" "$line"; then
+                CHANGED="$CHANGED $(tilde_path "$f")"
+            fi
+        done
+        fish="$HOME/.config/fish/conf.d/velt.fish"
+        if [ -f "$fish" ] && grep -qF "\"$INSTALL_DIR\"" "$fish" 2>/dev/null; then
+            rm -f "$fish" && CHANGED="$CHANGED ~/.config/fish/conf.d/velt.fish"
+        fi
+        if [ -n "$CHANGED" ]; then ok "Removed the PATH line from:$CHANGED"; fi
+    elif [ "$INSTALL_DIR" = "$CARGO_HOME_DIR/bin" ]; then
+        ok "Kept $(tilde_path "$INSTALL_DIR") on PATH" "(cargo and your other Rust tools live there)"
+    fi
+    say ""
+    if has rustup || [ -x "$CARGO_HOME_DIR/bin/rustup" ]; then
+        printf '  %sVelt is uninstalled.%s  %sRust stays installed; to remove it too:%s %srustup self uninstall%s\n\n' \
+            "$C_GREEN" "$C_RESET" "$C_DIM" "$C_RESET" "$C_CYAN" "$C_RESET"
+    else
+        printf '  %sVelt is uninstalled.%s\n\n' "$C_GREEN" "$C_RESET"
+    fi
+}
+
+# ------------------------------------------------------------------ main
 
 main() {
+    setup_ui
     parse_args "$@"
+    START=$(date +%s)
     CARGO_HOME_DIR=${CARGO_HOME:-$HOME/.cargo}
     INSTALL_DIR=${INSTALL_DIR:-$CARGO_HOME_DIR/bin}
     case "$INSTALL_DIR" in
         /*) ;;
         *) INSTALL_DIR="$(pwd)/$INSTALL_DIR" ;;
     esac
+    INSTALL_DIR=${INSTALL_DIR%/}
+    if [ -n "$UNINSTALL" ]; then
+        uninstall
+        exit 0
+    fi
     detect_target
     CHECKOUT=$(script_checkout || true)
     TMP=$(mktemp -d 2>/dev/null || mktemp -d -t velt-installer)
     trap 'rm -rf "$TMP"' EXIT
     trap 'rm -rf "$TMP"; exit 130' INT TERM
 
-    if [ "$VERSION" = latest ]; then say "Velt-Installer – velt (neueste Version) für $PLATFORM"; else say "Velt-Installer – velt $VERSION für $PLATFORM"; fi
-
+    # The version for the header: pinned, or what the release says it is (tiny file, best effort).
+    shown=$VERSION
     if [ -n "$FROM_SOURCE" ]; then
-        ensure_rust || die "Zum Bauen aus den Quellen braucht es Rust"
+        shown="(from source)"
+    elif [ "$VERSION" = latest ]; then
+        if download "$(asset_base)/VERSION" "$TMP/VERSION" 2>/dev/null; then
+            shown=$(head -n 1 "$TMP/VERSION" | tr -d ' \r\n' | sed 's/^v//')
+        fi
+        case "$shown" in [0-9]*.[0-9]*) ;; *) shown="(latest)" ;; esac
+    fi
+    say ""
+    printf '  %sVelt%s installer  %s%s  velt %s %s %s %s%s\n\n' "$C_BRAND" "$C_RESET" "$C_DIM" "$DOT" "$shown" "$DOT" "$OS_LABEL" "$ARCH_LABEL" "$C_RESET"
+
+    HAVE_RUST=0
+    if [ -n "$FROM_SOURCE" ]; then
+        ensure_rust || die "Building from source needs Rust" "Install Rust (https://rustup.rs), then run the installer again."
+        HAVE_RUST=1
+        check_linker
         from_source
     else
-        HAVE_RUST=0
-        if ensure_rust; then HAVE_RUST=1; fi
+        if ensure_rust; then
+            HAVE_RUST=1
+            check_linker
+        fi
         if ! install_prebuilt; then
-            [ "$HAVE_RUST" = 1 ] || die "Kein fertiges Binary und kein Rust – erst Rust installieren (https://rustup.rs) oder mit -y starten"
+            [ "$HAVE_RUST" = 1 ] || die "No prebuilt binary and no Rust to build one" "Install Rust first (https://rustup.rs), or run the installer with -y."
             if [ -n "$CHECKOUT" ] && [ "$VERSION" = latest ]; then
-                # ./install.sh aus einem Checkout, aber (noch) kein Release: den Checkout bauen.
-                info "Nehme stattdessen diesen Checkout – wie ./install.sh --from-source"
+                # ./install.sh from a checkout, but no release (yet): build the checkout.
+                info "Using this checkout instead" "(like ./install.sh --from-source)"
                 from_source
             else
                 install_with_cargo
@@ -481,26 +773,49 @@ main() {
     fi
 
     if [ -n "$PREVIOUS" ] && [ "$PREVIOUS" != "$INSTALLED" ]; then
-        ok "$INSTALLED installiert (vorher $PREVIOUS): $INSTALL_DIR/velt"
+        ok "Installed velt $INSTALLED" "$INSTALL_DIR/velt  (updated from $PREVIOUS)"
+    elif [ -n "$PREVIOUS" ]; then
+        ok "Installed velt $INSTALLED" "$INSTALL_DIR/velt  (reinstalled)"
     else
-        ok "$INSTALLED installiert: $INSTALL_DIR/velt"
+        ok "Installed velt $INSTALLED" "$INSTALL_DIR/velt"
     fi
-    check_linker
     setup_path
     check_shadowing
 
+    DOCTOR=""
     if [ -z "${VELT_NO_DOCTOR:-}" ] && has cargo; then
-        say ""
-        PATH="$INSTALL_DIR:$PATH" "$INSTALL_DIR/velt" doctor || true
+        run_doctor
+    fi
+
+    # ---- finish
+    say ""
+    if [ "$DOCTOR" = blocked ]; then
+        printf '  %svelt %s is installed%s %s%s fix the problems marked %s above, then run:%s %svelt doctor%s\n' \
+            "$C_YELLOW" "$INSTALLED" "$C_RESET" "$C_DIM" "$DOT" "$M_FAIL" "$C_RESET" "$C_CYAN" "$C_RESET"
+    elif [ "$HAVE_RUST" != 1 ]; then
+        printf '  %svelt %s is installed%s %s%s install Rust to build apps (below)%s\n' "$C_YELLOW" "$INSTALLED" "$C_RESET" "$C_DIM" "$DOT" "$C_RESET"
+    else
+        printf '  %svelt %s is ready%s %s%s installed in %s%s\n' "$C_GREEN" "$INSTALLED" "$C_RESET" "$C_DIM" "$DOT" "$(elapsed)" "$C_RESET"
     fi
     say ""
-    if [ -n "$PATH_NOTE" ]; then
-        say "Neue Shell öffnen oder in dieser zuerst:  $PATH_NOTE"
-    fi
-    say "Los geht's:"
-    say "  velt new meine-app"
-    say "  cd meine-app"
-    say "  cargo run      # der erste Build lädt und kompiliert 150–250 Crates (ein paar Minuten)"
+    say "  Next steps"
+    # One "<command><tab><comment>" per line, the comments aligned in one column.
+    tab=$(printf '\t')
+    steps=""
+    if [ -n "$PATH_NOTE" ] && [ "$MODIFY_PATH" = 1 ]; then steps="$PATH_NOTE${tab}or open a new terminal
+"; fi
+    if [ "$HAVE_RUST" != 1 ]; then steps="${steps}curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh${tab}install Rust
+"; fi
+    steps="${steps}velt new my-app${tab}create a project
+cd my-app${tab}
+velt dev${tab}run it with live reload (first build: a few minutes)"
+    printf '%s\n' "$steps" | while IFS="$tab" read -r cmd note; do
+        # Short commands share one comment column; long ones just get two spaces.
+        if [ ${#cmd} -le 16 ]; then w=18; else w=$((${#cmd} + 2)); fi
+        printf "    %s%-${w}s%s%s%s%s\n" "$C_CYAN" "$cmd" "$C_RESET" "$C_DIM" "$note" "$C_RESET"
+    done
+    say ""
+    printf '  Docs  %s%s%s  %s%s  offline:%s %svelt docs%s\n\n' "$C_CYAN" "$DOCS_URL" "$C_RESET" "$C_DIM" "$DOT" "$C_RESET" "$C_CYAN" "$C_RESET"
 }
 
 main "$@"

@@ -9,6 +9,22 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 
 ## [Unreleased]
 
+### Added
+
+- `install.sh --uninstall` and `install.ps1 -Uninstall` remove `velt` and, if the folder is then
+  empty, the `PATH` entry the installer added. `VELT_NO_RUSTUP=1` for `irm | iex`.
+
+### Changed
+
+- **Installer: new look, in English.** `install.ps1` and `install.sh` show a short header with the
+  version, one line per step (✓ / ! / ✗, ASCII where the console cannot show them, colors only on a
+  terminal, `NO_COLOR` respected), download size and time, a one-line `velt doctor` summary that
+  lists every open problem with its fix, and a finish block with the next steps. Errors are one line
+  of what went wrong plus one line of what to do – no PowerShell stack traces; a failed install still
+  fails scripts and CI (exit code 1).
+- Windows installer: when the MSVC Build Tools are missing it offers to install them with `winget`
+  (`-InstallBuildTools` / `VELT_INSTALL_BUILD_TOOLS=1` for unattended installs).
+
 ### Fixed
 
 - Windows (and Linux) on integrated graphics: an idle Velt window used about 240 MB of RAM, almost all of
@@ -19,6 +35,8 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 - The 16 MB RGBA color atlas (emoji, images, colored SVGs, gradients) is now created on first use instead
   of at startup. Apps without color glyphs save that memory: the `velt new` template went from 52 to
   36 MB private working set on the same machine.
+- `velt self-update` on Windows: the installer now accepts the `\\?\C:\…` folder that `self-update`
+  passes in `VELT_INSTALL_DIR` (failed before with a `Join-Path` error).
 
 ## [0.2.0] - 2026-12-10
 
