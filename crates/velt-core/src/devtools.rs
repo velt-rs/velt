@@ -142,7 +142,8 @@ pub fn write_private_file(path: &Path, contents: &str) -> io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
-/// Zufälliges Token (128 Bit, hex). Quelle: `/dev/urandom`, sonst die vom Betriebssystem
+/// Zufälliges Token (128 Bit, hex). Quelle: der Zufallsgenerator des Betriebssystems
+/// (`/dev/urandom`, unter Windows `RtlGenRandom`); nur falls der versagt, die vom Betriebssystem
 /// geseedeten SipHash-Schlüssel der Standardbibliothek (`RandomState`).
 pub fn new_token() -> String {
     let mut bytes = [0u8; 16];
@@ -151,7 +152,9 @@ pub fn new_token() -> String {
         use std::io::Read;
         std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut bytes)).is_ok()
     };
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    let filled = os_random_windows(&mut bytes);
+    #[cfg(not(any(unix, windows)))]
     let filled = false;
     if !filled {
         use std::collections::hash_map::RandomState;
@@ -165,6 +168,19 @@ pub fn new_token() -> String {
         }
     }
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Kryptografischer Zufall unter Windows: `RtlGenRandom` (Export `SystemFunction036` aus
+/// advapi32, seit Windows XP vorhanden, ohne zusätzliche Crate).
+#[cfg(windows)]
+fn os_random_windows(buf: &mut [u8]) -> bool {
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        #[link_name = "SystemFunction036"]
+        fn rtl_gen_random(buffer: *mut u8, length: u32) -> u8;
+    }
+    // SAFETY: `buf` ist gültiger, beschreibbarer Speicher genau der übergebenen Länge.
+    unsafe { rtl_gen_random(buf.as_mut_ptr(), buf.len() as u32) != 0 }
 }
 
 /// Vergleich in konstanter Zeit (verrät über die Antwortzeit nichts über das Token).

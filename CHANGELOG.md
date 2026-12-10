@@ -9,11 +9,6 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 
 ## [0.2.0] - UNRELEASED
 
-<!-- ORCHESTRATOR: complete this section before tagging. It was drafted from the git log up to the
-     install/release work stream. Add the entries of the other v0.2 work streams (for example
-     `velt mcp` / `velt devtools`, `velt docs`, website, README), then delete this comment.
-     scripts/release.sh refuses to tag while this marker is present. -->
-
 First public release.
 
 ### Added
@@ -94,6 +89,12 @@ First public release.
   backend and a copyable text report. Velt Check restarts itself to measure the start (Windows: also with DirectX 12 and with
   Vulkan + DirectX 12 together) and puts every phase in the report.
 - Headless runner: scripts are validated before they run, exit codes 0/1/2, right-click, `wait 400ms`.
+- Text fields: `submit_on_enter()` – Enter submits, Shift+Enter inserts a line break (chat inputs).
+- `examples/harness`: a real chat app for Claude Code, Codex and Antigravity through their CLIs, built
+  with Velt (`--demo` shows sample chats without starting an agent).
+- The repository is public at github.com/velt-rs/velt with an English README, contribution guide,
+  security policy (private vulnerability reporting), code of conduct, issue and pull request templates
+  and Dependabot.
 - CI on macOS, Windows and Linux; release workflow that builds, checksums, runs both install one-liners
   against the fresh archives on all three systems and publishes everything from a `v*` tag
   (`.github/workflows/release.yml`, `scripts/release.sh`, `scripts/release-rehearsal.sh`).
@@ -167,5 +168,7 @@ First public release.
   symlink chains, Windows device names and downgrades; the public key can only be overridden from the
   environment in debug builds.
 - The installers refuse binaries whose SHA-256 checksum does not match `SHA256SUMS`.
+- The devtools token comes from the operating system's random generator on Windows too
+  (`RtlGenRandom`), not only on macOS and Linux.
 
 [0.2.0]: https://github.com/velt-rs/velt/releases/tag/v0.2.0
