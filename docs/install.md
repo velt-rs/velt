@@ -36,12 +36,15 @@ cargo run        # the first build downloads and compiles 150-250 crates: a few 
 2. If there is no prebuilt binary for your platform (or it does not start), it builds `velt` with
    `cargo install velt-cli --locked` instead.
 3. If Rust is missing, it asks whether to install it with [rustup](https://rustup.rs). Rust is needed
-   to build Velt apps. With `-y` it installs Rust without asking.
+   to build Velt apps. With `-y` it installs Rust without asking. On Windows it also checks for the
+   Microsoft C++ Build Tools and, if they are missing, shows the `winget` command and offers to run
+   it (never unattended unless you pass `-InstallBuildTools`).
 4. Puts `velt` into `~/.cargo/bin` (Windows: `%USERPROFILE%\.cargo\bin`), next to `cargo`, and makes
    sure that folder is on your `PATH`: on macOS and Linux it adds one line to your shell profile
    (`~/.profile`, `~/.zshrc`, `~/.bashrc`, or fish's `conf.d`) if needed; on Windows it adds the
    folder to your user `PATH`. Open a new terminal afterwards.
-5. Runs `velt doctor`, which tells you if anything else is missing.
+5. Runs `velt doctor` and sums it up in one line, listing anything that is still missing with the
+   command that fixes it.
 
 Running the installer again is safe: it replaces `velt` and never adds a `PATH` line twice.
 
@@ -53,11 +56,15 @@ Running the installer again is safe: it replaces `velt` and never adds a `PATH` 
 | `--version 0.2.0` | `-Version 0.2.0` | `VELT_VERSION` | Install this version instead of the latest |
 | `--dir <folder>` | `-Dir <folder>` | `VELT_INSTALL_DIR` | Install `velt` into another folder |
 | `--no-modify-path` | `-NoModifyPath` | `VELT_NO_MODIFY_PATH=1` | Do not touch shell profiles or the user `PATH` |
-| `--no-rustup` | `-NoRustup` | | Never install Rust |
+| `--no-rustup` | `-NoRustup` | `VELT_NO_RUSTUP=1` | Never install Rust |
+| | `-InstallBuildTools` | `VELT_INSTALL_BUILD_TOOLS=1` | Windows: install missing MSVC Build Tools without asking |
 | `--from-source [<dir>]` | `-FromSource [-SourceDir <dir>]` | | Build from a Velt checkout instead of downloading |
+| `--uninstall` | `-Uninstall` | `VELT_UNINSTALL=1` | Remove `velt` again (see [Updating and uninstalling](#updating-and-uninstalling)) |
 | | | `VELT_REPO=owner/name` | Download from another GitHub repository (forks) |
 | | | `VELT_INSTALL_BASE=<url>` | Download all files from this URL instead of GitHub (mirrors, tests) |
+| | | `VELT_RUSTUP_URL=<url>` | Download rustup-init from this URL |
 | | | `VELT_NO_DOCTOR=1` | Skip `velt doctor` at the end |
+| | | `VELT_ASCII=1`, `NO_COLOR=1` | Plain ASCII marks instead of ✓/✗; no colors |
 
 Options through a pipe:
 
@@ -68,6 +75,8 @@ curl -fsSL https://github.com/velt-rs/velt/releases/latest/download/install.sh |
 ```powershell
 $env:VELT_YES = '1'; $env:VELT_VERSION = '0.2.0'
 irm https://github.com/velt-rs/velt/releases/latest/download/install.ps1 | iex
+# or with parameters:
+& ([scriptblock]::Create((irm https://github.com/velt-rs/velt/releases/latest/download/install.ps1))) -Yes -Version 0.2.0
 ```
 
 For CI: `curl … | sh -s -- -y` with `VELT_NO_MODIFY_PATH=1 VELT_NO_DOCTOR=1`.
@@ -197,8 +206,20 @@ velt self-update           # the same way it was installed: installer, cargo ins
 velt self-update --check   # only check for a newer version
 ```
 
-To uninstall, delete `~/.cargo/bin/velt` (Windows: `%USERPROFILE%\.cargo\bin\velt.exe`) and, if the
-installer added it, the line below `# velt (Installer)` in your shell profile.
+To uninstall, run the installer with `--uninstall` (pass the same `--dir` if you installed elsewhere):
+
+```sh
+curl -fsSL https://github.com/velt-rs/velt/releases/latest/download/install.sh | sh -s -- --uninstall
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/velt-rs/velt/releases/latest/download/install.ps1))) -Uninstall
+```
+
+It deletes `velt`; if the folder is then empty, it also removes the `PATH` entry it added (the line
+below `# velt (Installer)` in your shell profile, or the user `PATH` entry on Windows). The default
+folder `~/.cargo/bin` stays on `PATH` because cargo lives there. Rust itself stays installed:
+`rustup self uninstall` removes it.
 
 ## Troubleshooting
 

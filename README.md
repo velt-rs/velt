@@ -75,7 +75,7 @@ irm https://github.com/velt-rs/velt/releases/latest/download/install.ps1 | iex
 ```
 
 The installer verifies the SHA-256 checksum, puts `velt` next to `cargo`, and offers to install Rust
-if it is missing. You can also run `cargo install velt-cli --locked`. Details: [docs/install.md](docs/install.md).
+(on Windows also the C++ Build Tools) if it is missing. You can also run `cargo install velt-cli --locked`. Details: [docs/install.md](docs/install.md).
 
 ```sh
 velt doctor                              # checks Rust, toolchain, GPU (exit code ≠ 0 if blocked)

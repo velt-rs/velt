@@ -57,7 +57,6 @@
     <h1 id="install-title">Install Velt<br><span>in one line.</span></h1>
     <p class="lead">The installer downloads the <code>velt</code> CLI, puts it next to <code>cargo</code>, offers to install Rust if it is missing, and checks your setup at the end. Then <code>velt new</code> gives you a project.</p>
     <!-- TODO(v0.2-final): the installer behaviour described on this page comes from the unmerged docs/install.md (release branch); verify against the merged installer. -->
-    <!-- TODO(v0.2-final): install.sh / install.ps1 URLs and the repo name velt-rs/velt are placeholders until the installer and the public repo exist (the installer docs in the release branch use https://github.com/velt-rs/velt/releases/latest/download/install.sh and …/install.ps1). -->
     <div class="tabs">
       <div role="tablist" aria-label="Install Velt on" data-sync="os" data-detect="os">
         <button type="button" role="tab" id="inst-tab-unix" aria-controls="inst-panel-unix" aria-selected="true" data-key="unix" data-os="macos linux other">macOS · Linux</button>
@@ -65,10 +64,10 @@
         <button type="button" role="tab" id="inst-tab-cargo" aria-controls="inst-panel-cargo" aria-selected="false" tabindex="-1" data-key="cargo">Cargo</button>
       </div>
       <div role="tabpanel" id="inst-panel-unix" aria-labelledby="inst-tab-unix">
-        <div class="cmd"><code><span class="dim">$ </span>curl -fsSL https://raw.githubusercontent.com/velt-rs/velt/main/install.sh | sh</code><button class="copy" type="button" aria-label="Copy the install command for macOS and Linux"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+        <div class="cmd"><code><span class="dim">$ </span>curl -fsSL https://github.com/velt-rs/velt/releases/latest/download/install.sh | sh</code><button class="copy" type="button" aria-label="Copy the install command for macOS and Linux"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
       </div>
       <div role="tabpanel" id="inst-panel-win" aria-labelledby="inst-tab-win" hidden>
-        <div class="cmd"><code><span class="dim">&gt; </span>irm https://raw.githubusercontent.com/velt-rs/velt/main/install.ps1 | iex</code><button class="copy" type="button" aria-label="Copy the install command for Windows"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+        <div class="cmd"><code><span class="dim">&gt; </span>irm https://github.com/velt-rs/velt/releases/latest/download/install.ps1 | iex</code><button class="copy" type="button" aria-label="Copy the install command for Windows"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
       </div>
       <div role="tabpanel" id="inst-panel-cargo" aria-labelledby="inst-tab-cargo" hidden>
         <div class="cmd"><code><span class="dim">$ </span>cargo binstall velt-cli</code><button class="copy" type="button" aria-label="Copy the cargo binstall command"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
@@ -115,7 +114,7 @@
         </li>
         <li>
           <h3>Run the installer</h3>
-          <div class="cmd"><code><span class="dim">$ </span>curl -fsSL https://raw.githubusercontent.com/velt-rs/velt/main/install.sh | sh</code><button class="copy" type="button" aria-label="Copy the install command for macOS"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+          <div class="cmd"><code><span class="dim">$ </span>curl -fsSL https://github.com/velt-rs/velt/releases/latest/download/install.sh | sh</code><button class="copy" type="button" aria-label="Copy the install command for macOS"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
         </li>
         <li>
           <h3>Open a new terminal and check</h3>
@@ -136,11 +135,11 @@
 <pre><code>winget install Rustlang.Rustup
 winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"</code></pre>
           </div>
-          <p>Rust links with the Microsoft C++ tools. The installer can also set up Rust for you, but not the Build Tools.</p>
+          <p>Rust links with the Microsoft C++ tools. You can also skip this step: the installer sets up Rust for you, and if the Build Tools are missing it shows this <code>winget</code> command and offers to run it.</p>
         </li>
         <li>
           <h3>Run the installer in PowerShell</h3>
-          <div class="cmd"><code><span class="dim">&gt; </span>irm https://raw.githubusercontent.com/velt-rs/velt/main/install.ps1 | iex</code><button class="copy" type="button" aria-label="Copy the install command for Windows"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+          <div class="cmd"><code><span class="dim">&gt; </span>irm https://github.com/velt-rs/velt/releases/latest/download/install.ps1 | iex</code><button class="copy" type="button" aria-label="Copy the install command for Windows"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
         </li>
         <li>
           <h3>Open a new terminal and check</h3>
@@ -193,7 +192,7 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--wait
         </li>
         <li>
           <h3>Run the installer</h3>
-          <div class="cmd"><code><span class="dim">$ </span>curl -fsSL https://raw.githubusercontent.com/velt-rs/velt/main/install.sh | sh</code><button class="copy" type="button" aria-label="Copy the install command for Linux"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+          <div class="cmd"><code><span class="dim">$ </span>curl -fsSL https://github.com/velt-rs/velt/releases/latest/download/install.sh | sh</code><button class="copy" type="button" aria-label="Copy the install command for Linux"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
         </li>
         <li>
           <h3>Open a new terminal and check</h3>
@@ -239,7 +238,6 @@ velt dev</code></pre>
       <p>The window opens after the first build. Change a number or a label in <code>src/main.rs</code> and save: the running app updates. The <a href="/docs.html#quickstart">quickstart</a> walks through the code.</p>
 
       <h2 id="update">Update and uninstall</h2>
-      <!-- TODO(v0.2-final): `velt self-update` and the uninstall steps come from the unmerged docs/install.md; verify both. -->
       <div class="window code">
         <div class="window-bar"><span>Terminal</span><button class="copy" type="button" aria-label="Copy the update commands"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
 <pre><code>velt self-update           <span class="dim"># the same way it was installed</span>
@@ -247,7 +245,13 @@ velt self-update --check   <span class="dim"># only check for a newer version</s
       </div>
       <p>Running the installer again also updates Velt.</p>
       <h3 id="uninstall">Uninstall</h3>
-      <p>Delete <code>~/.cargo/bin/velt</code> (Windows: <code>%USERPROFILE%\.cargo\bin\velt.exe</code>) and, if the installer added it, the line below <code># velt (Installer)</code> in your shell profile.</p>
+      <p>Run the installer with <code>--uninstall</code> (Windows: <code>-Uninstall</code>). It deletes <code>velt</code> and, if the folder is then empty, the <code>PATH</code> entry it added. Rust stays installed; <code>rustup self uninstall</code> removes it.</p>
+      <div class="window code">
+        <div class="window-bar"><span>Terminal</span><button class="copy" type="button" aria-label="Copy the uninstall commands"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+<pre><code>curl -fsSL https://github.com/velt-rs/velt/releases/latest/download/install.sh | sh -s -- --uninstall
+<span class="dim"># Windows (PowerShell)</span>
+&amp; ([scriptblock]::Create((irm https://github.com/velt-rs/velt/releases/latest/download/install.ps1))) -Uninstall</code></pre>
+      </div>
 
       <h2 id="troubleshooting">Troubleshooting</h2>
       <!-- TODO(v0.2-final): several entries come from the unmerged docs/install.md; verify wording against the merged installer. -->
