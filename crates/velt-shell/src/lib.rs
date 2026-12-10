@@ -438,9 +438,11 @@ impl PreGpu {
             }
         }
         let (instance, adapter) = picked?;
-        let (device, queue) = pollster::block_on(
-            adapter.request_device(&wgpu::DeviceDescriptor { label: Some("velt"), ..Default::default() }),
-        )
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("velt"),
+            memory_hints: velt_render::memory_hints(),
+            ..Default::default()
+        }))
         .ok()?;
         mark = clock.phase("GPU-Device anlegen", true, mark);
         // „fx“ und Blur kompiliert ein weiterer Thread parallel zu „ui“ (siehe `Renderer::new_warm`).
@@ -575,9 +577,11 @@ impl Gpu {
                     (gl, surface, adapter)
                 }
             };
-            let (device, queue) = pollster::block_on(
-                adapter.request_device(&wgpu::DeviceDescriptor { label: Some("velt"), ..Default::default() }),
-            )
+            let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                label: Some("velt"),
+                memory_hints: velt_render::memory_hints(),
+                ..Default::default()
+            }))
             .unwrap_or_else(|e| fatal_gpu(&e.to_string()));
             mark = clock.phase("GPU neu wählen (passend zum Fenster)", false, mark);
             (instance, surface, adapter, device, queue, None)
