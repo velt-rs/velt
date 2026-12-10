@@ -5,12 +5,15 @@
 //! - Prüft nach Wunsch automatisch im Hintergrund auf signierte Ed25519-Releases
 //!   und lädt auf Wunsch bsdiff-Deltas direkt im Hintergrund (`auto_download`).
 //! - Atomarer Bundle-Tausch (`renamex_np`) + Ein-Klick-Neustart (`relaunch_app()`).
+//! - Windows: lädt den Installer der neuen Version (Inno Setup aus `velt bundle`), prüft ihn und
+//!   führt ihn nach dem Beenden der App still aus – bei `relaunch_app()` mit Neustart, beim
+//!   normalen Beenden ohne.
 //!
 //! Konfiguration: `App::updater(..)`, sonst die Info.plist des `.app`-Bundles, sonst die Werte,
 //! die `velt bundle --update-url … --update-key …` beim Bauen einbettet (alle Systeme).
-//! Installieren geht nur im macOS-`.app`-Bundle; unter Windows und Linux meldet der Updater neue
-//! Versionen nur (`UpdateStatus::Available`), `install_update()` endet dort mit einem Fehler,
-//! der das sagt.
+//! Installiert wird im macOS-`.app`-Bundle und in Windows-Apps aus dem Installer; unter Linux und
+//! in portablen Windows-Kopien meldet der Updater neue Versionen nur (`UpdateStatus::Available`),
+//! `install_update()` endet dort mit einem Fehler, der das sagt.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -71,6 +74,10 @@ struct GlobalUpdater {
     cfg: Mutex<Option<UpdaterConfig>>,
     status: Mutex<UpdateStatus>,
     auto_download: AtomicBool,
+    /// Windows: geladener, geprüfter Installer – läuft bei `relaunch_app()` oder beim Beenden.
+    staged_installer: Mutex<Option<velt_update::StagedInstaller>>,
+    /// Der letzte Installer-Lauf ist gescheitert: in dieser Sitzung nicht automatisch neu laden.
+    installer_failed: AtomicBool,
 }
 
 static STATE: OnceLock<GlobalUpdater> = OnceLock::new();
@@ -80,6 +87,8 @@ fn state() -> &'static GlobalUpdater {
         cfg: Mutex::new(None),
         status: Mutex::new(UpdateStatus::Idle),
         auto_download: AtomicBool::new(false),
+        staged_installer: Mutex::new(None),
+        installer_failed: AtomicBool::new(false),
     })
 }
 
@@ -164,6 +173,21 @@ pub(crate) fn configure(mut cfg: UpdaterConfig) {
         velt_update::install_crash_hook(&vcfg);
         let _ = velt_update::startup_guard(&vcfg);
     }
+    // Windows: wie lief der Installer beim letzten Beenden? Ein Fehler bleibt sichtbar, statt
+    // dass die App still bei der alten Version bleibt.
+    if cfg!(windows)
+        && let Ok(vcfg) = cfg.to_velt_config()
+        && let Some(outcome) = velt_update::take_installer_outcome(&vcfg)
+    {
+        match outcome.error {
+            Some(err) => {
+                state().installer_failed.store(true, Ordering::Relaxed);
+                eprintln!("velt-update: Update auf {} gescheitert: {err}", outcome.version);
+                set_status(UpdateStatus::Error(format!("Update auf {} gescheitert: {err}", outcome.version)));
+            }
+            None => eprintln!("velt-update: Installer für {} lief durch", outcome.version),
+        }
+    }
 }
 
 /// Konfiguriert aus der `Info.plist` des laufenden `.app`-Bundles oder aus den Werten, die
@@ -190,7 +214,9 @@ pub(crate) fn mark_app_healthy() {
         && let Ok(vcfg) = c.to_velt_config()
     {
         let _ = velt_update::mark_healthy(&vcfg);
-        if c.auto_check {
+        // Nach einem gescheiterten Installer-Lauf bleibt dessen Fehler stehen, statt gleich
+        // wieder „verfügbar“ zu melden – der Nutzer startet das Update selbst neu.
+        if c.auto_check && !state().installer_failed.load(Ordering::Relaxed) {
             // Kurze Pause nach dem ersten Frame, damit der App-Start 0 ms Overhead hat.
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(1200));
@@ -201,6 +227,12 @@ pub(crate) fn mark_app_healthy() {
 }
 
 fn estimate_sizes(vcfg: &velt_update::Config, info: &velt_update::UpdateInfo) -> (u64, u64) {
+    // Windows: geladen wird der ganze Installer.
+    if cfg!(windows)
+        && let Some(i) = velt_update::Updater::new(vcfg.clone()).installer_for(info)
+    {
+        return (i.size, i.size);
+    }
     let bundle_bytes: u64 =
         info.manifest.files.iter().filter(|f| f.kind == velt_update::EntryKind::File).map(|f| f.size).sum();
     let Ok(bundle) = vcfg.bundle() else {
@@ -229,19 +261,46 @@ fn estimate_sizes(vcfg: &velt_update::Config, info: &velt_update::UpdateInfo) ->
     (bundle_bytes, delta)
 }
 
+fn downloading(ver: &str, p: velt_update::Progress) {
+    let pct = (p.fraction() * 100.0).clamp(0.0, 100.0) as u8;
+    set_status(UpdateStatus::Downloading {
+        version: ver.to_string(),
+        percent: pct,
+        done_bytes: p.done,
+        total_bytes: p.total,
+    });
+}
+
+/// Windows: Installer laden und prüfen; gestartet wird er erst beim Beenden bzw. `relaunch_app()`.
+fn run_download_installer(updater: velt_update::Updater, info: velt_update::UpdateInfo) {
+    let ver = info.version.clone();
+    match updater.download_installer(&info, |p| downloading(&ver, p)) {
+        Ok(staged) => {
+            set_status(UpdateStatus::Verifying { version: ver.clone() });
+            let transferred_bytes = staged.size;
+            if let Ok(mut g) = state().staged_installer.lock() {
+                *g = Some(staged);
+            }
+            set_status(UpdateStatus::ReadyToRestart { version: ver, saved_pct: 0, transferred_bytes });
+        }
+        Err(e) => set_status(UpdateStatus::Error(e.to_string())),
+    }
+}
+
 fn run_download_and_install(vcfg: velt_update::Config, info: velt_update::UpdateInfo) {
     let ver = info.version.clone();
-    set_status(UpdateStatus::Downloading { version: ver.clone(), percent: 0, done_bytes: 0, total_bytes: 0 });
     let updater = velt_update::Updater::new(vcfg);
-    match updater.download(&info, |p| {
-        let pct = (p.fraction() * 100.0).clamp(0.0, 100.0) as u8;
-        set_status(UpdateStatus::Downloading {
-            version: ver.clone(),
-            percent: pct,
-            done_bytes: p.done,
-            total_bytes: p.total,
-        });
-    }) {
+    // Ehrlich vorab: portable Windows-Kopie, Linux, Release ohne passenden Installer/Bundle …
+    if let Err(e) = updater.can_install(&info) {
+        set_status(UpdateStatus::Error(e.to_string()));
+        return;
+    }
+    set_status(UpdateStatus::Downloading { version: ver.clone(), percent: 0, done_bytes: 0, total_bytes: 0 });
+    if cfg!(windows) {
+        run_download_installer(updater, info);
+        return;
+    }
+    match updater.download(&info, |p| downloading(&ver, p)) {
         Ok(staged) => {
             let stats = staged.stats.clone();
             set_status(UpdateStatus::Verifying { version: ver.clone() });
@@ -287,9 +346,13 @@ pub fn check_for_updates() {
         let updater = velt_update::Updater::new(vcfg.clone());
         match updater.check() {
             Ok(Some(info)) => {
-                // Automatisch laden nur, wo installiert werden kann (macOS-.app). Unter Windows,
-                // Linux und ohne Bundle bleibt es bei `Available` statt eines Fehlers.
-                if auto_download_enabled() && vcfg.bundle().is_ok() {
+                // Automatisch laden nur, wo installiert werden kann (macOS-.app, Windows-Installation
+                // aus dem Setup). Unter Linux, in portablen Kopien und ohne Bundle bleibt es bei
+                // `Available` statt eines Fehlers – ebenso nach einem gescheiterten Installer-Lauf.
+                if auto_download_enabled()
+                    && !state().installer_failed.load(Ordering::Relaxed)
+                    && updater.can_install(&info).is_ok()
+                {
                     run_download_and_install(vcfg, info);
                 } else {
                     let (bundle_bytes, delta_bytes) = estimate_sizes(&vcfg, &info);
@@ -309,7 +372,9 @@ pub fn check_for_updates() {
     });
 }
 
-/// Lädt das verfügbare Delta-Update herunter, verifiziert Ed25519 + SHA-256 und installiert es atomar.
+/// Lädt das verfügbare Update herunter und verifiziert Ed25519 + SHA-256. macOS: Delta-Update,
+/// atomar installiert. Windows: der Installer der neuen Version, der bei [`relaunch_app`] (oder
+/// beim Beenden der App) still läuft.
 pub fn install_update() {
     let cfg = state().cfg.lock().ok().and_then(|g| g.clone());
     let Some(cfg) = cfg else { return };
@@ -331,8 +396,44 @@ pub fn install_update() {
     });
 }
 
-/// Startet die aktualisierte App sauber neu (auf macOS über `open -n <App.app>`).
+/// Windows: liegt ein geladener Installer bereit, den Helfer starten, der ihn nach dem Ende
+/// dieses Prozesses still ausführt (und mit `relaunch` die App danach neu startet).
+/// `Ok(false)` = kein Installer bereit.
+fn launch_staged_installer(relaunch: Option<&std::path::Path>) -> Result<bool, String> {
+    let staged = state().staged_installer.lock().ok().and_then(|mut g| g.take());
+    let Some(staged) = staged else { return Ok(false) };
+    staged.run_after_exit(relaunch).map(|()| true).map_err(|e| e.to_string())
+}
+
+/// Die App endet (Ereignisschleife zu Ende): ein bereitliegender Installer läuft jetzt still,
+/// ohne die App danach neu zu starten – wie „beim Beenden installieren“.
+pub(crate) fn app_exiting() {
+    if cfg!(windows)
+        && let Err(e) = launch_staged_installer(None)
+    {
+        eprintln!("velt-update: Installer nicht gestartet: {e}");
+    }
+}
+
+/// Startet die aktualisierte App sauber neu (auf macOS über `open -n <App.app>`). Unter Windows
+/// beendet sie sich, der Installer der neuen Version läuft still, danach startet die neue Version.
 pub fn relaunch_app() {
+    if cfg!(windows)
+        && let Ok(exe) = std::env::current_exe()
+    {
+        match launch_staged_installer(Some(&exe)) {
+            Ok(true) => {
+                crate::desktop::exiting();
+                std::process::exit(0);
+            }
+            Ok(false) => {}
+            Err(e) => {
+                // Nichts beenden: die App läuft mit der alten Version weiter.
+                set_status(UpdateStatus::Error(e));
+                return;
+            }
+        }
+    }
     // Fensterzustand sichern, Tray-Symbol weg, Single-Instance freigeben – sonst reicht die neue
     // Instanz ihren Start an diese weiter, die gerade endet.
     crate::desktop::exiting();
