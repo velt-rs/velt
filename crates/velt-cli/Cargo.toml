@@ -36,7 +36,7 @@ pkg-url = "{ repo }/releases/download/v{ version }/velt-aarch64-unknown-linux-mu
 
 [dependencies]
 velt-core.workspace = true
-velt-update = { path = "../velt-update", version = "0.2.0", default-features = false }
+velt-update = { path = "../velt-update", version = "0.2.1", default-features = false }
 serde_json = "1"
 png.workspace = true
 # Archive für `velt bundle` (ZIP, tar.gz, .deb) – beide hängen über png ohnehin schon im Baum.

@@ -9,6 +9,8 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-10
+
 ### Added
 
 - `install.sh --uninstall` and `install.ps1 -Uninstall` remove `velt` and, if the folder is then
@@ -276,3 +278,4 @@ First public release.
 
 [Unreleased]: https://github.com/velt-rs/velt/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/velt-rs/velt/releases/tag/v0.2.0
+[0.2.1]: https://github.com/velt-rs/velt/releases/tag/v0.2.1
