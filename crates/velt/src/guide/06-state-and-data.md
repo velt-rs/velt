@@ -50,9 +50,11 @@ assert_eq!(b.get(), 6);
 
 ### Disposed signals
 
-`use_state` signals are disposed together with their component, and `dispose()` frees a
-signal by hand. A handle that is still around afterwards — typically captured by a timer or a
-background callback — is *stale*:
+A component's `use_state` signals are disposed by the first successful rebuild that no longer
+calls the component (while a mouse button is held down, right after it is released, so drag
+handlers of the old tree can still read them). If the view panics during a rebuild, the last
+successful tree stays on screen and keeps its state. `dispose()` frees a manually created
+signal. A handle that is still around afterwards is *stale*:
 
 - `set` and `update` do nothing (debug builds log it once),
 - `get` and `with` panic with a message that names the cause and the fix,
@@ -180,7 +182,7 @@ The view function must not have side effects. Put them where the change happens:
 | You want | Do it in |
 |---|---|
 | react to a user action | the event handler (`on_click`, `on_change`, `on_submit`, `on_select`) |
-| run something later or repeatedly | `set_timeout(duration, ..)` |
+| run something later or repeatedly | `use_timer()` for a component, `set_timeout(duration, ..)` for the whole app |
 | load data for the view (network, disk, CPU) | `use_resource(key, ..)`: loading, error and result as state |
 | other blocking work, progress, streams | a background thread (`spawn_bg`) + channel |
 | run once when a component first appears | the `use_state` initializer: `use_state(\|\| start_loading())` |
@@ -212,9 +214,13 @@ let seconds = Signal::new(0_u64);
 every(Duration::from_secs(1), Rc::new(move || seconds.update(|s| *s += 1)));
 ```
 
-To stop a repeating timer, check a `Signal<bool>` flag inside `f` and return without
-re-arming. Timers can be started in `main()` before `App::run`, from handlers, or once per
-component in a `use_state` initializer:
+Start app-wide timers in `main()` or in a handler. To stop a repeating `set_timeout`, check a
+`Signal<bool>` inside `f` and return before re-arming.
+
+Use `use_timer()` for a callback tied to a component. Each `start` replaces its previous
+pending callback, so it also works for debouncing. `cancel()` clears a pending callback,
+`is_pending()` reports whether one is scheduled, and removing the component cancels it
+automatically.
 
 ```rust
 use std::time::Duration;
@@ -222,17 +228,20 @@ use velt::prelude::*;
 
 #[track_caller]
 fn saved_hint() -> Element {
-    let visible = use_state(|| true);
-    // Runs once, when the component first appears.
-    use_state(|| set_timeout(Duration::from_secs(3), move || visible.set(false)));
-    text(if visible.get() { "Saved" } else { "" })
+    let visible = use_state(|| false);
+    let hide = use_timer();
+    col()
+        .child(button("Save").on_click(move |_| {
+            visible.set(true);
+            hide.start(Duration::from_secs(3), move || visible.set(false));
+        }))
+        .child(text(if visible.get() { "Saved" } else { "" }))
 }
 # let _ = saved_hint();
 ```
 
-A timer outlives the component that started it. If the component is gone before the timer
-fires, `visible.set(..)` is ignored (its signal is disposed); inside timers, read such signals
-with `try_get()` instead of `get()`.
+App-wide `set_timeout` callbacks still run after their originating component is removed.
+For these callbacks, use `try_get()` to read a signal whose component might be gone.
 
 For smooth continuous animation don't use timers: springs animate on their own
 ([Theming and motion](crate::guide::theming_and_motion)), and `canvas` can call

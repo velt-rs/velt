@@ -104,11 +104,23 @@ impl Cx<'_> {
     }
 }
 
-/// Fälligkeit, Fenster (in dessen Kontext der Timer gestellt wurde), Funktion.
-type Timer = (Instant, u32, Box<dyn FnOnce()>);
+/// Ein gestellter Timer.
+struct TimerEntry {
+    at: Instant,
+    /// Fenster, in dessen Kontext er gestellt wurde.
+    window: u32,
+    /// Komponenten-Timer ([`crate::Timer`]) und Nummer dieses Laufs; 0 bei `set_timeout`.
+    owner: u64,
+    run: u64,
+    f: Box<dyn FnOnce()>,
+}
 
 thread_local! {
-    static TIMERS: RefCell<Vec<Timer>> = const { RefCell::new(Vec::new()) };
+    static TIMERS: RefCell<Vec<TimerEntry>> = const { RefCell::new(Vec::new()) };
+    /// Komponenten-Timer (`use_timer`): Besitzer → Nummer des gestellten Laufs (0 = keiner). Nur
+    /// dieser Lauf darf feuern; fehlt der Besitzer, ist er mit seiner Komponente verschwunden.
+    static OWNED_TIMERS: RefCell<FxHashMap<u64, u64>> = RefCell::new(FxHashMap::default());
+    static NEXT_TIMER_ID: Cell<u64> = const { Cell::new(1) };
     /// Ein Bit je Fenster (Nummer modulo 64): dieses Fenster will den nächsten Frame. Teilen sich
     /// zwei offene Fenster ein Bit, zeichnet eines schlimmstenfalls einen Frame zu viel.
     static WANT_FRAME: Cell<u64> = const { Cell::new(0) };
@@ -156,9 +168,71 @@ pub fn toggle_inspector() {
 /// Funktion nach `after` auf dem UI-Thread ausführen. Ändert sie ein Signal, baut der nächste Frame
 /// neu; die Shell wacht zur Fälligkeit auf (Fenster und headless), auch ohne Eingabe. Läuft im
 /// Kontext des Fensters, in dem sie gestellt wurde ([`crate::current_window`]).
+///
+/// Der Timer gehört der App: Er läuft auch, wenn die Komponente, die ihn gestellt hat, schon
+/// verschwunden ist (Schreiben auf ihren freigegebenen Zustand bleibt dann wirkungslos). Was mit
+/// einer Komponente verfallen oder sich abbrechen lassen soll, stellt [`crate::use_timer`].
 pub fn set_timeout(after: Duration, f: impl FnOnce() + 'static) {
+    push_timer(after, 0, 0, Box::new(f));
+}
+
+fn push_timer(after: Duration, owner: u64, run: u64, f: Box<dyn FnOnce()>) {
     let at = velt_core::clock::now() + after;
-    TIMERS.with(|t| t.borrow_mut().push((at, window::current_raw(), Box::new(f))));
+    let _ = TIMERS.try_with(|t| t.borrow_mut().push(TimerEntry { at, window: window::current_raw(), owner, run, f }));
+}
+
+fn next_timer_id() -> u64 {
+    NEXT_TIMER_ID.with(|n| {
+        let id = n.get();
+        n.set(id + 1);
+        id
+    })
+}
+
+/// Neuer Komponenten-Timer (`use_timer`), noch ohne gestellten Lauf.
+pub(crate) fn new_timer_owner() -> u64 {
+    let id = next_timer_id();
+    OWNED_TIMERS.with(|o| o.borrow_mut().insert(id, 0));
+    id
+}
+
+/// Lauf eines Komponenten-Timers stellen; ein schon gestellter verfällt. Ist der Besitzer schon
+/// abgeräumt (Komponente weg), passiert nichts.
+pub(crate) fn start_owned_timer(owner: u64, after: Duration, f: Box<dyn FnOnce()>) {
+    let run = next_timer_id();
+    let live = OWNED_TIMERS.try_with(|o| o.borrow_mut().get_mut(&owner).map(|r| *r = run).is_some()).unwrap_or(false);
+    if live {
+        let replaced = take_timers_of(owner);
+        push_timer(after, owner, run, f);
+        // Ein `Drop` der alten Captures kann den neuen Lauf erneut ändern.
+        drop(replaced);
+    }
+}
+
+/// Gestellten Lauf eines Komponenten-Timers zurücknehmen.
+pub(crate) fn cancel_owned_timer(owner: u64) {
+    let _ = OWNED_TIMERS.try_with(|o| {
+        if let Some(r) = o.borrow_mut().get_mut(&owner) {
+            *r = 0;
+        }
+    });
+    drop(take_timers_of(owner));
+}
+
+/// Ist ein Lauf dieses Komponenten-Timers gestellt (und noch nicht gelaufen)?
+pub(crate) fn owned_timer_pending(owner: u64) -> bool {
+    OWNED_TIMERS.try_with(|o| o.borrow().get(&owner).is_some_and(|r| *r != 0)).unwrap_or(false)
+}
+
+/// Komponente weg: ihr Timer verfällt für immer, späteres `start` stellt nichts mehr.
+pub(crate) fn retire_timer_owner(owner: u64) {
+    let _ = OWNED_TIMERS.try_with(|o| o.borrow_mut().remove(&owner));
+    drop(take_timers_of(owner));
+}
+
+/// Einträge dieses Besitzers aus der Liste nehmen (ohne Allokation, wenn keiner da ist).
+fn take_timers_of(owner: u64) -> Vec<TimerEntry> {
+    TIMERS.try_with(|t| t.borrow_mut().extract_if(.., |e| e.owner == owner).collect()).unwrap_or_default()
 }
 
 /// Frühester gestellter Timer (aller Fenster). Timer gehören der App, nicht einem Frame: Die Shell
@@ -166,7 +240,7 @@ pub fn set_timeout(after: Duration, f: impl FnOnce() + 'static) {
 /// Fenster bekommt evtl. nie ein `RedrawRequested`.
 #[doc(hidden)]
 pub fn next_timer() -> Option<Instant> {
-    TIMERS.with(|t| t.borrow().iter().map(|(at, ..)| *at).min())
+    TIMERS.with(|t| t.borrow().iter().map(|e| e.at).min())
 }
 
 /// Nächsten Frame anfordern (ohne Rebuild) – für das aktuelle Fenster.
@@ -377,6 +451,10 @@ pub struct Ui {
     hover_tip: Option<(u64, Rc<str>, Rect, Instant)>,
     pointer: Option<Point>,
     pressed: Option<Pressed>,
+    /// Ein gelungener Build wartet aufs Abräumen des Zustands, den er nicht mehr abgefragt hat.
+    /// Solange die Maus gedrückt ist, wartet es weiter: Die Drag-Handler der gedrückten Region
+    /// stammen evtl. aus dem alten Baum und lesen dessen Zustand bis zum Loslassen.
+    sweep_due: bool,
     focused: Option<u64>,
     /// Scrollbereich der laufenden Trackpad-Geste.
     scroll_latch: Option<u64>,
@@ -445,6 +523,7 @@ impl Ui {
             pointer: None,
             pressed: None,
             focused: None,
+            sweep_due: false,
             scroll_latch: None,
             autofocus_now: Vec::new(),
             autofocus_prev: Vec::new(),
@@ -565,7 +644,7 @@ impl Ui {
         let me = self.handle.index();
         self.needs_frame()
             || self.wakeup.is_some_and(|t| t <= now)
-            || TIMERS.with(|t| t.borrow().iter().any(|(at, h, _)| *h == me && *at <= now))
+            || TIMERS.with(|t| t.borrow().iter().any(|e| e.window == me && e.at <= now))
     }
 
     /// Wann soll die Shell spätestens wieder aufwachen (Cursor-Blinken, Timer, Scrollbar)?
@@ -677,10 +756,12 @@ impl Ui {
         self.seen_epoch = epoch;
         self.theme_rev = theme_rev;
         self.stats.rebuilt = rebuild;
+        // Weitere Fenster bauen und layouten mit ihrem eigenen Hook-Zustand (Zeilen einer
+        // `virtual_list` holen ihre Hooks erst im Layout).
+        let hooks = self.hooks.as_ref().map(component::Parked::enter);
+        let mut committed = false;
         if rebuild {
             let t = velt_core::clock::now();
-            // Weitere Fenster bauen mit ihrem eigenen Hook-Zustand.
-            let _hooks = self.hooks.as_ref().map(component::Parked::enter);
             component::begin_build();
             WINDOW_METRICS.with(|w| w.set(self.window));
             let mut cx = Cx { stats: &self.stats, viewport: self.viewport, window: self.window, time };
@@ -692,9 +773,10 @@ impl Ui {
                     root
                 })
             });
+            committed = built.is_some();
             // Neue Hook-Slots eines abgebrochenen Builds gehen gleich wieder, der stehende Baum
             // behält seine.
-            component::finish_view(built.is_some());
+            component::finish_view(committed);
             if let Some(mut el) = built {
                 resolve_text(&mut el, &TextProps::default());
                 // Unveränderte Teilbäume behalten ihre Messungen – das Layout misst nur Geändertes.
@@ -864,6 +946,7 @@ impl Ui {
             self.root = Some(root_el);
         }
 
+        drop(hooks);
         self.update_modal_focus(modal);
         self.apply_focus_requests();
 
@@ -1000,6 +1083,14 @@ impl Ui {
 
         // 4) Hover mit den neuen Regionen abgleichen (Inhalt kann unter der Maus wegscrollen).
         let hover_changed = self.update_hover();
+        // Zustand verschwundener Komponenten gleich mit diesem Build freigeben – auch virtuelle
+        // Zeilen in Portalen sind jetzt gebaut. Eine ruhende App baut evtl. lange nicht mehr.
+        self.sweep_due |= committed;
+        if self.sweep_due {
+            let t = velt_core::clock::now();
+            self.sweep_hooks();
+            self.stats.build_us += velt_core::clock::now().duration_since(t).as_micros() as u32;
+        }
 
         self.store.gc();
         self.text.end_frame();
@@ -1057,12 +1148,26 @@ impl Ui {
 
     fn run_timers(&mut self, now: Instant) {
         // Nur fällige Timer herausnehmen: ohne fälligen Timer wird nichts umkopiert oder alloziert.
-        let mut due: Vec<Timer> = TIMERS.with(|t| t.borrow_mut().extract_if(.., |(at, ..)| *at <= now).collect());
-        due.sort_by_key(|(at, ..)| *at);
-        for (_, handle, f) in due {
+        let mut due: Vec<TimerEntry> = TIMERS.with(|t| t.borrow_mut().extract_if(.., |e| e.at <= now).collect());
+        due.sort_by_key(|e| e.at);
+        for e in due {
+            // Komponenten-Timer: nur der zuletzt gestellte Lauf eines lebenden Besitzers – ein
+            // früherer Timer dieser Runde kann ihn abgebrochen, neu gestellt oder abgeräumt haben.
+            if e.owner != 0 {
+                let current = OWNED_TIMERS.with(|o| match o.borrow_mut().get_mut(&e.owner) {
+                    Some(r) if *r == e.run => {
+                        *r = 0;
+                        true
+                    }
+                    _ => false,
+                });
+                if !current {
+                    continue;
+                }
+            }
             // Im Kontext des Fensters, in dem der Timer gestellt wurde (`current_window`, Aktionen).
-            let _scope = window::Scope::handle_only(handle);
-            guard("Timer", f);
+            let _scope = window::Scope::handle_only(e.window);
+            guard("Timer", e.f);
         }
     }
 
@@ -1253,6 +1358,17 @@ impl Ui {
         true
     }
 
+    /// Zustand freigeben, den der letzte gelungene Build nicht mehr abgefragt hat – sobald keine
+    /// Maustaste mehr gedrückt ist (siehe `sweep_due`).
+    fn sweep_hooks(&mut self) {
+        if !self.sweep_due || self.pressed.is_some() {
+            return;
+        }
+        self.sweep_due = false;
+        let _hooks = self.hooks.as_ref().map(component::Parked::enter);
+        component::sweep();
+    }
+
     fn event(
         &self,
         region: &HitRegion,
@@ -1424,6 +1540,9 @@ impl Ui {
         if inside && let Some(f) = pr.region.handlers.click.clone() {
             guard("Klick-Handler", || f(&ev));
         }
+        drop(pr);
+        // Die Handler des alten Baums sind gelaufen: jetzt darf sein Zustand gehen.
+        self.sweep_hooks();
         self.needs_paint = true;
         self.update_hover();
     }

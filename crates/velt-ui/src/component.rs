@@ -11,18 +11,20 @@
 //! Identität eines Zustands = Aufrufstelle im Quelltext + Reihenfolge der Aufrufe +
 //! umgebende Schlüssel (`with_key`). Wie bei React gilt: Hooks nicht in wechselnden
 //! Bedingungen aufrufen; in Schleifen über veränderliche Listen `with_key(id, || …)`
-//! benutzen. Zustand, den der letzte gelungene Build nicht mehr abgefragt hat, wird vor dem
-//! nächsten Build freigegeben. Ein abgebrochener Build räumt seine neuen Slots auf und lässt die
-//! Slots des weiter sichtbaren Baums stehen.
+//! benutzen. Zustand, den ein gelungener Build (samt Layout seiner virtuellen Listen) nicht mehr
+//! abfragt, wird gleich danach freigegeben. Ein abgebrochener Build räumt seine neuen Slots auf
+//! und lässt die Slots des weiter sichtbaren Baums stehen.
 //!
 //! Hooks: `use_state` (Signal), `use_memo` (abgeleiteter Wert), `use_resource` (Laden im
-//! Hintergrund, `resource.rs`), `use_id`; dazu `memo` für ganze Teilbäume.
+//! Hintergrund, `resource.rs`), `use_timer`, `use_id`; dazu `memo` für ganze Teilbäume.
 
 use std::any::Any;
 use std::cell::RefCell;
 use std::hash::Hash;
+use std::marker::PhantomData;
 use std::panic::Location;
 use std::rc::Rc;
+use std::time::Duration;
 use velt_core::{FxHashMap, Rect, Signal, Size, combine, hash_of};
 
 use crate::element::{Element, Kind};
@@ -45,8 +47,7 @@ struct Hooks {
     /// Offene `memo(...)`-Aufnahmen zum Bewahren innerer `use_state`-Slots beim Cache-Hit.
     touch_stack: Vec<Vec<u64>>,
     epoch: u64,
-    /// Runde des letzten gelungenen Builds: was seitdem nicht mehr abgefragt wurde, räumt
-    /// [`begin_build`].
+    /// Runde des letzten gelungenen Builds: was seitdem nicht mehr abgefragt wurde, räumt [`sweep`].
     committed: u64,
     /// Wurzel aller Schlüssel: 0 im Hauptfenster, je weiterem Fenster eine eigene – gleiche
     /// Komponenten in zwei Fenstern teilen sich so weder Zustand noch `use_id`.
@@ -396,13 +397,11 @@ pub fn with_key<K: Hash, R>(key: K, f: impl FnOnce() -> R) -> R {
     r
 }
 
-/// Vor jedem Build: Zähler zurücksetzen, neue Runde beginnen und den Zustand einsammeln, den der
-/// letzte gelungene Build nicht mehr abgefragt hat. Ein abgebrochener Build zählt dabei nicht:
-/// Sein Baum kam nie auf den Schirm, der stehende Baum samt Handlern ist der des letzten
-/// gelungenen Builds.
+/// Vor jedem Build: Zähler zurücksetzen, neue Runde beginnen. Freigegeben wird hier nichts – erst
+/// [`sweep`], wenn der Build gelungen ist.
 pub(crate) fn begin_build() {
     velt_core::signal::clear_tracking();
-    let dead: Vec<Slot> = HOOKS.with(|h| {
+    HOOKS.with(|h| {
         let mut h = h.borrow_mut();
         h.epoch += 1;
         debug_assert!(h.changes.is_none());
@@ -411,13 +410,7 @@ pub(crate) fn begin_build() {
         h.touch_stack.clear();
         let seed = h.seed;
         h.scopes.push((seed, FxHashMap::default()));
-        let committed = h.committed;
-        h.slots.extract_if(|_, slot| slot.epoch < committed).map(|(_, slot)| slot).collect()
     });
-    // Erst nach dem Ausleihen freigeben: ein `Drop` darf selbst Hooks oder Signals anfassen.
-    for s in dead {
-        dispose_slot(s);
-    }
 }
 
 /// Die View fertigstellen. Bei einem Abbruch die vorherigen Slots wieder einsetzen und neue
@@ -446,6 +439,75 @@ pub(crate) fn finish_view(committed: bool) {
             dispose_slot(slot);
         }
     }
+}
+
+/// Nach einem gelungenen Build samt Layout und Portalen den Zustand räumen, den er nicht mehr
+/// abgefragt hat (Zeilen einer `virtual_list` holen ihre Hooks erst im Layout, auch in
+/// Portal-Inhalten). Gemessen wird am letzten gelungenen Build: Was ein späterer, abgebrochener
+/// Build nicht mehr erreicht hat, gehört noch zum stehenden Baum und bleibt.
+pub(crate) fn sweep() {
+    let dead: Vec<Slot> = HOOKS.with(|h| {
+        let mut h = h.borrow_mut();
+        let committed = h.committed;
+        h.slots.extract_if(|_, slot| slot.epoch < committed).map(|(_, slot)| slot).collect()
+    });
+    // Erst nach dem Ausleihen freigeben: ein `Drop` darf selbst Hooks oder Signals anfassen.
+    for s in dead {
+        dispose_slot(s);
+    }
+}
+
+/// Timer, der einer Komponente gehört ([`use_timer`]). Höchstens ein Lauf ist gestellt: ein neues
+/// [`Timer::start`] ersetzt den laufenden (Entprellen), [`Timer::cancel`] nimmt ihn zurück.
+/// Verschwindet die Komponente, verfällt er – anders als bei [`crate::set_timeout`] läuft dann
+/// nichts mehr, was ihren schon freigegebenen Zustand anfassen will. `Copy` und an den UI-Thread
+/// gebunden, wie ein Signal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Timer {
+    owner: u64,
+    _ui_thread: PhantomData<Rc<()>>,
+}
+
+impl Timer {
+    /// `f` nach `after` auf dem UI-Thread ausführen (im Kontext des aktuellen Fensters, wie
+    /// [`crate::set_timeout`]). Ein noch nicht gelaufener Lauf dieses Timers verfällt dabei. Nach
+    /// dem Verschwinden der Komponente wirkungslos.
+    pub fn start(&self, after: Duration, f: impl FnOnce() + 'static) {
+        crate::ui::start_owned_timer(self.owner, after, Box::new(f));
+    }
+
+    /// Gestellten Lauf zurücknehmen (ohne Lauf: nichts).
+    pub fn cancel(&self) {
+        crate::ui::cancel_owned_timer(self.owner);
+    }
+
+    /// Ist ein Lauf gestellt, der noch nicht gelaufen ist?
+    pub fn is_pending(&self) -> bool {
+        crate::ui::owned_timer_pending(self.owner)
+    }
+}
+
+fn dispose_timer(v: &dyn Any) {
+    if let Some(t) = v.downcast_ref::<Timer>() {
+        crate::ui::retire_timer_owner(t.owner);
+    }
+}
+
+/// Timer dieser Komponente: verfällt mit ihr, lässt sich abbrechen und neu stellen.
+///
+/// ```ignore
+/// let saved = use_state(|| false);
+/// let hide = use_timer();
+/// button("Speichern").on_click(move |_| {
+///     saved.set(true);
+///     hide.start(Duration::from_secs(2), move || saved.set(false));
+/// })
+/// ```
+#[track_caller]
+pub fn use_timer() -> Timer {
+    let (key, epoch) = hook_key(Location::caller());
+    let new = || Timer { owner: crate::ui::new_timer_owner(), _ui_thread: PhantomData };
+    hook_slot(key, epoch, new, dispose_timer).0
 }
 
 /// Anzahl gehaltener Komponenten-Zustände (Inspector).
@@ -494,20 +556,20 @@ mod tests {
         let a2 = widget();
         let b2 = widget();
         assert_eq!((a2.get(), b2.get()), (1, 2));
-        // Abgebrochene Builds geben nichts frei – auch mehrere nicht: Der stehende Baum ist der
-        // vom letzten gelungenen Build.
+        // Abgebrochene Builds geben nichts frei – auch mehrere nicht, auch kein `sweep` danach:
+        // Der stehende Baum ist der vom letzten gelungenen Build.
         begin_build();
         finish_view(false);
         begin_build();
         finish_view(false);
-        begin_build();
-        finish_view(false);
+        sweep();
         assert_eq!(a.try_get(), Some(1));
-        // Ein gelungener Build ohne die Komponenten → vor dem nächsten eingesammelt.
+        // Ein gelungener Build ohne die Komponenten → gleich danach eingesammelt.
         begin_build();
         finish_view(true);
-        begin_build();
+        sweep();
         assert_eq!(a.try_get(), None);
+        begin_build();
         let fresh = widget();
         assert_eq!(fresh.get(), 7);
         // Schlüssel trennen Zustand unabhängig von der Reihenfolge.

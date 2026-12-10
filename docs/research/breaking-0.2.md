@@ -16,6 +16,16 @@ appends a bullet under its area: what changed, the migration in one line, and th
   overtaken (new key, `refetch()`) or its component is gone, so long work can stop early instead
   of running to the end. `refetch()` now also drops a result of the old run that arrives before
   the next build (it used to show up as the previous value). (core-review)
+- Hook state (`use_state`, `use_memo`, `use_resource`, …) of a component that disappears is now
+  freed by the same rebuild that removes it (it used to live until the next rebuild, which an idle
+  app may never do); while a mouse button is held, right after its release. A rebuild whose view
+  panics frees nothing: the last good tree keeps its state. Migration: a `set_timeout` callback
+  that reads such state with `get()` must use `try_get()`, or start it with `use_timer()`.
+  (core-review)
+- New `use_timer()` and `Timer` (prelude): a timer owned by its component, `start(after, f)`
+  replaces the pending call (debounce), `cancel()`, `is_pending()`; it dies with the component.
+  `Timer` is a new prelude name: another `Timer` brought in by a second glob import needs a path.
+  (core-review)
 
 ## Theme
 - `App::theme(t)` now really keeps `t` in windowed mode (before, the start-up light/dark sync
