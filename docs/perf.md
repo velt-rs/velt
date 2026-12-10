@@ -205,6 +205,27 @@ großer Fotos zahlen den Mehrpreis im Cache trotzdem (Stufe 0 bleibt im Speicher
 Dekodiergröße je Anzeigegröße wäre der nächste Schritt. Nicht gemessen: GPU-Upload und
 Frame-Zeit mit großen Bildern.
 
+## Tempo-Runde 2026-12-10 gesamt (Messung)
+
+Alle Maßnahmen dieses Tages zusammen: Stand vor der Runde (`8caab50`) gegen `main` mit
+Glyphen-Cache, kleinerem `Element` und Start-Überlappung (`0ae473c`). `scripts/bench.sh --ab -n 7
+--no-rss`, verschränkt, Release-Profil (nicht `dist`), M1 Air, Load beim Start 30–40, am Ende 4.
+
+| Szenario | Instruktionen/Frame | Takte/Frame | Frame-CPU p50 | Paint p50 |
+|---|---:|---:|---:|---:|
+| Übersicht, nur Paint | 1,28 → 1,01 Mio. (−21 %) | −27 % | 0,209 → 0,125 ms (−40 %) | −62 % |
+| Übersicht, Rebuild je Frame | 2,36 → 2,07 Mio. (−12 %) | −21 % | 0,369 → 0,286 ms (−23 %) | −60 % |
+| Stressszene, nur Paint | 1,76 → 1,08 Mio. (−39 %) | −37 % | 0,362 → 0,128 ms (−65 %) | −82 % |
+| Stressszene, Rebuild je Frame | 38,3 → 30,5 Mio. (−20 %) | −35 % | 4,79 → 3,64 ms (−24 %) | −71 % |
+| Stressszene, Tippen | 39,1 → 31,1 Mio. (−20 %) | −31 % | 4,85 → 3,59 ms (−26 %) | −65 % |
+| Stressszene, Scrollen | 3,13 → 2,49 Mio. (−21 %) | ±0 % | 0,697 → 0,233 ms (−67 %) | −80 % |
+| Längster Frame nach 700 Paint-Frames | – | – | 16,9 → 11,0 ms (−35 %) | – |
+
+Start bis zum sichtbaren Frame unverändert (Hello 106,1 → 105,4 ms, Showcase 105,1 → 105,4 ms,
+Stress 127,7 → 132,0 ms im Median; p95 streut um ±8 %) – auf macOS bestimmt AppKit den Start.
+Footprint beim ersten Frame der Stressszene 92,3 → 85,5 MB (−7 %). Binaries im Release-Profil
++0,6…1,4 %; mit `--profile dist` 15–18 % kleiner (siehe „Release-Profil für Apps“).
+
 ## Glyphen beim Zeichnen (Messung)
 
 Stand vorher: `draw_text` baute für jede Glyphe jedes Texts in jedem Frame einen `CacheKey`
