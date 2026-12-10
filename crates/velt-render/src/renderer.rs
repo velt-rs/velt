@@ -77,9 +77,12 @@ pub struct Renderer {
     format: wgpu::TextureFormat,
     /// Haupt-Pipeline „ui“ (Flächen + Glyphen + Linien) – sofort zum Kaltstart kompiliert.
     ui_pipeline: wgpu::RenderPipeline,
-    /// Lazy-Pipeline „fx“ (Schatten, Glas, Area, Arcs) – erst bei Bedarf oder nach Frame 1 im Hintergrund kompiliert.
+    /// Lazy-Pipeline „fx“ (Schatten, Glas, Area, Arcs) – im Hintergrund kompiliert (parallel zur
+    /// „ui“-Pipeline mit [`Renderer::new_warm`], sonst nach Frame 1) oder bei Bedarf sofort.
     fx_pipeline: Option<wgpu::RenderPipeline>,
     fx_warmup: Option<Receiver<wgpu::RenderPipeline>>,
+    /// Blur-Pipelines aus dem Hintergrund-Thread (nach „fx“ kompiliert), falls angestoßen.
+    blur_warmup: Option<Receiver<BlurPipelines>>,
     bgl: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
     sampler: wgpu::Sampler,
@@ -215,14 +218,23 @@ fn wgpu_color(c: Color) -> wgpu::Color {
 }
 
 impl Renderer {
+    /// Renderer mit sofort kompilierter „ui“-Pipeline; „fx“ und Blur folgen bei Bedarf (oder mit
+    /// [`Renderer::spawn_fx_warmup`] im Hintergrund).
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        Self::build(device, queue, format, false)
+    }
+
+    /// Für den Fensterstart: wie [`Renderer::new`], kompiliert aber „fx“ und danach die
+    /// Blur-Pipelines sofort in einem eigenen Thread – parallel zur „ui“-Pipeline. Der erste Frame
+    /// wartet so auf keinen Shader-Compiler mehr, auch wenn er Schatten oder Glas zeichnet
+    /// (DirectX 12 übersetzt jede Pipeline über FXC/DXC und braucht dafür ein Vielfaches von Metal).
+    pub fn new_warm(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        Self::build(device, queue, format, true)
+    }
+
+    fn build(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat, warm: bool) -> Self {
         let device = device.clone();
         let queue = queue.clone();
-
-        let ui_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("velt-ui-shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/ui.wgsl").into()),
-        });
 
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("velt-linear"),
@@ -279,6 +291,13 @@ impl Renderer {
             bind_group_layouts: &[Some(&bgl)],
             immediate_size: 0,
         });
+        // Erst den Hintergrund-Thread starten, dann „ui“ hier kompilieren: beide Compiler laufen parallel.
+        let (fx_warmup, blur_warmup) =
+            if warm { Self::spawn_warmup(&device, &pipeline_layout, format, true) } else { (None, None) };
+        let ui_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("velt-ui-shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/ui.wgsl").into()),
+        });
         let ui_pipeline = Self::build_pipeline(&device, &pipeline_layout, &ui_shader, "velt-ui", "fs_ui", format);
 
         let t = Self::make_target(&device, &bgl, &sampler, &mask_view, &color_view, &dummy_view);
@@ -290,7 +309,8 @@ impl Renderer {
             format,
             ui_pipeline,
             fx_pipeline: None,
-            fx_warmup: None,
+            fx_warmup,
+            blur_warmup,
             bgl,
             pipeline_layout,
             sampler,
@@ -428,20 +448,39 @@ impl Renderer {
     }
 
     /// Kompiliert die FX-Pipeline (`shadow`/`backdrop`/`area`/`arc`) nach dem ersten sichtbaren Frame
-    /// im Hintergrund, damit weder Kaltstart noch spätere Schatten/Charts ruckeln.
+    /// im Hintergrund, damit weder Kaltstart noch spätere Schatten/Charts ruckeln. Ohne Wirkung,
+    /// wenn sie schon da ist oder läuft ([`Renderer::new_warm`]).
     pub fn spawn_fx_warmup(&mut self) {
         if self.fx_pipeline.is_some() || self.fx_warmup.is_some() {
             return;
         }
-        let device = self.device.clone();
-        let layout = self.pipeline_layout.clone();
-        let format = self.format;
-        let (tx, rx) = mpsc::channel();
-        let _ = std::thread::Builder::new().name("velt-fx-warmup".into()).spawn(move || {
-            let p = Self::build_fx_pipeline(&device, &layout, format);
-            let _ = tx.send(p);
+        let (fx, _) = Self::spawn_warmup(&self.device, &self.pipeline_layout, self.format, false);
+        self.fx_warmup = fx;
+    }
+
+    /// Ein Hintergrund-Thread kompiliert „fx“ und – mit `blur` – danach die Blur-Pipelines; jedes
+    /// Ergebnis kommt über seinen eigenen Kanal, sobald es fertig ist.
+    #[allow(clippy::type_complexity)]
+    fn spawn_warmup(
+        device: &wgpu::Device,
+        layout: &wgpu::PipelineLayout,
+        format: wgpu::TextureFormat,
+        blur: bool,
+    ) -> (Option<Receiver<wgpu::RenderPipeline>>, Option<Receiver<BlurPipelines>>) {
+        let (device, layout) = (device.clone(), layout.clone());
+        let (fx_tx, fx_rx) = mpsc::channel();
+        let (blur_tx, blur_rx) = mpsc::channel();
+        let spawned = std::thread::Builder::new().name("velt-pipelines".into()).spawn(move || {
+            let _ = fx_tx.send(Self::build_fx_pipeline(&device, &layout, format));
+            if blur {
+                let _ = blur_tx.send(Self::build_blur_pipelines(&device, format));
+            }
         });
-        self.fx_warmup = Some(rx);
+        // Kein Thread: alles bleibt bei Bedarf synchron (`ensure_*`).
+        if spawned.is_err() {
+            return (None, None);
+        }
+        (Some(fx_rx), blur.then_some(blur_rx))
     }
 
     fn ensure_fx_pipeline(&mut self) {
@@ -486,23 +525,33 @@ impl Renderer {
         if self.blur.is_some() {
             return;
         }
-        let blur_shader = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        if let Some(rx) = self.blur_warmup.take()
+            && let Ok(b) = rx.recv()
+        {
+            self.blur = Some(b);
+            return;
+        }
+        self.blur = Some(Self::build_blur_pipelines(&self.device, self.format));
+    }
+
+    fn build_blur_pipelines(device: &wgpu::Device, format: wgpu::TextureFormat) -> BlurPipelines {
+        let blur_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("velt-blur-shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shaders/blur.wgsl").into()),
         });
-        let bgl = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("velt-blur-bgl"),
             entries: &[tex_entry(0), sampler_entry(1), uniform_entry(2, wgpu::ShaderStages::FRAGMENT)],
         });
-        let layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("velt-blur-layout"),
             bind_group_layouts: &[Some(&bgl)],
             immediate_size: 0,
         });
-        let down = fullscreen_pipeline(&self.device, "velt-blur-down", &layout, &blur_shader, "fs_down", BLUR_FORMAT);
-        let up = fullscreen_pipeline(&self.device, "velt-blur-up", &layout, &blur_shader, "fs_up", BLUR_FORMAT);
-        let copy = fullscreen_pipeline(&self.device, "velt-copy", &layout, &blur_shader, "fs_copy", self.format);
-        self.blur = Some(BlurPipelines { bgl, down, up, copy });
+        let down = fullscreen_pipeline(device, "velt-blur-down", &layout, &blur_shader, "fs_down", BLUR_FORMAT);
+        let up = fullscreen_pipeline(device, "velt-blur-up", &layout, &blur_shader, "fs_up", BLUR_FORMAT);
+        let copy = fullscreen_pipeline(device, "velt-copy", &layout, &blur_shader, "fs_copy", format);
+        BlurPipelines { bgl, down, up, copy }
     }
 
     fn blur_bind_group(
@@ -596,8 +645,10 @@ impl Renderer {
         });
     }
 
+    /// Neue Glyphen hochladen; zählt die Glyphen, nicht die (zusammengefassten) Kopien.
     fn flush_atlas(&mut self) -> u32 {
-        let uploads = std::mem::take(&mut self.atlas.uploads);
+        let glyphs = self.atlas.uploads.len() as u32;
+        let uploads = self.atlas.take_uploads();
         for u in &uploads {
             let (tex, bpp) = if u.color { (&self.color_tex, 4) } else { (&self.mask_tex, 1) };
             if u.data.len() < (u.w * u.h * bpp) as usize {
@@ -615,7 +666,7 @@ impl Renderer {
                 wgpu::Extent3d { width: u.w, height: u.h, depth_or_array_layers: 1 },
             );
         }
-        uploads.len() as u32
+        glyphs
     }
 
     fn upload_instances(&mut self, encoder: &mut wgpu::CommandEncoder, inst: &[Instance]) {
