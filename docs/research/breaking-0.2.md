@@ -81,6 +81,16 @@ appends a bullet under its area: what changed, the migration in one line, and th
   (value as text); `on_submit`/`on_change`/`secure`/`multiline` on a wrapper such as
   `search_input` or `form.field` now reach the field inside instead of doing nothing. (api-1)
 
+## Layout style (`velt::ui::LayoutStyle`)
+- `LayoutStyle` keeps only the common fields inline (`direction`, `width`, `height`, `padding`,
+  `gap`, `grow`, `align`, `justify`, `align_self`, `hidden`, `wrap`). `min_w`, `max_w`, `min_h`,
+  `max_h`, `margin`, `margin_auto`, `row_gap`, `absolute`, `aspect`, `grid_cols` and `col_span`
+  moved into the new `LayoutRare` behind a box, and `LayoutStyle` is no longer `Copy` (still
+  `Clone`). This shrinks `Element` from 728 to 408 bytes, and builder chains move it on every call.
+  Migration: read `s.min_w` as `s.rare().min_w`, write it with `s.rare_mut().min_w = x`; use
+  `.clone()` where a copy was implied. Builders (`.max_w(..)`, `.mt(..)`, `.tw("col-span-2")` …)
+  are unchanged. (perf-element, `d2fc43a`, `9454e6f`)
+
 ## Images and icons
 - `image_rgba(id, w, h, Arc<Vec<u8>>)` is now `image_rgba(w, h, impl Into<Arc<[u8]>>)`: the content
   is the cache key, no ids. (media)
