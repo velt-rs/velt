@@ -1,0 +1,10 @@
+[package]
+name = "harness"
+description = "Good Harness in Velt – schlichter Chat mit Claude, ChatGPT (Codex) und Antigravity über ihre CLIs"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+velt = { workspace = true, features = ["icons"] }
+serde_json = "1"

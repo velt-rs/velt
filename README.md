@@ -193,6 +193,7 @@ examples/
   showcase      Die Demo-App
   hello         Minimal-Beispiel
   good-harness  Größere Beispiel-App (Editor-Layout, Diff, Updater)
+  harness       Good Harness als echter Chat: Claude, ChatGPT (Codex) und Antigravity über ihre CLIs
   bench-app     Mess-App für die eigenen Frame-Zeiten
   velt-check    Windows-Testprogramm: geführte Prüfungen, Messung, Bericht zum Kopieren
 ```
