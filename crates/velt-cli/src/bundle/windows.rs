@@ -233,7 +233,8 @@ pub fn bundle(ctx: &Ctx) -> Result<Vec<PathBuf>, String> {
         fs::remove_dir_all(&stage).map_err(|e| format!("{}: {e}", stage.display()))?;
     }
     for e in &entries {
-        let rel = e.path.strip_prefix(&format!("{root}/")).unwrap_or(&e.path);
+        // Der Wurzelordner selbst ist `stage` – sonst landet ein leerer `<Name>\<Name>` im Installer.
+        let Some(rel) = e.path.trim_end_matches('/').strip_prefix(&format!("{root}/")) else { continue };
         let target = stage.join(rel);
         match &e.kind {
             archive::Kind::Dir => fs::create_dir_all(&target).map_err(|e| e.to_string())?,
