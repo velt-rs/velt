@@ -334,17 +334,11 @@ fn exchange(a: &Path, b: &Path) -> std::io::Result<()> {
 /// Kann das Dateisystem (oder der Kernel) nicht atomar tauschen? Dann der Weg mit Journal –
 /// andere Fehler (Rechte, fehlender Ordner, anderes Volume) gelten auch für ihn.
 fn exchange_unsupported(e: &std::io::Error) -> bool {
-    if e.kind() == std::io::ErrorKind::Unsupported {
-        return true;
-    }
     #[cfg(unix)]
-    {
-        matches!(e.raw_os_error(), Some(c) if [libc::EINVAL, libc::ENOSYS, libc::ENOTSUP, libc::EOPNOTSUPP].contains(&c))
-    }
+    let os_says_unsupported = matches!(e.raw_os_error(), Some(c) if [libc::EINVAL, libc::ENOSYS, libc::ENOTSUP, libc::EOPNOTSUPP].contains(&c));
     #[cfg(not(unix))]
-    {
-        false
-    }
+    let os_says_unsupported = false;
+    e.kind() == std::io::ErrorKind::Unsupported || os_says_unsupported
 }
 
 /// Tausch ohne Systemunterstützung (siehe [`swap`]): `b` → Zwischenname, `a` → `b`,

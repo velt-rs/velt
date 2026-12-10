@@ -1,4 +1,4 @@
-window "Velt" 1320x840
+window "Velt" 1320x3000
   label "Velt UI"
   label "shadcn · GPU-native"
   label "v0.2.0"

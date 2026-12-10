@@ -1,4 +1,4 @@
-window "Velt" 1320x840
+window "Velt" 1320x3000
   label "Velt UI"
   label "shadcn · GPU-native"
   label "v0.2.0"
@@ -71,6 +71,13 @@ window "Velt" 1320x840
     label "WebP"
     switch [checked]
     label "Play"
+    image
+    image
+    image
+    image
+    image
+    image
+    label "Single frames via .image_frame(n)"
     label "Fit modes"
     label "How an image fills its box, like CSS object-fit."
     image
@@ -84,3 +91,9 @@ window "Velt" 1320x840
     image
     button "Reload"
     label "Cache: 0 images, 0.0 MB"
+    label "Vector paths"
+    label "Béziers, arcs, dashes, even-odd fills and gradients in canvas() – rasterized by tiny-skia."
+    label "Raw pixels"
+    label "image_rgba(w, h, pixels) – the content is the key, no ids."
+    image
+    button "Shuffle"

@@ -10,7 +10,9 @@ mod app;
 use velt::testing::{TestApp, assert_tree_snapshot};
 
 fn showcase() -> TestApp {
-    TestApp::from_main(app::main)
+    // Hoch genug, dass jede Seite ganz hineinpasst: Linux-Schriften laufen etwas höher als die
+    // des Macs, sonst fällt das Ende der Media-Seite aus dem Fenster und der Baum weicht ab.
+    TestApp::from_main(app::main).size(1320.0, 3000.0)
 }
 
 #[test]

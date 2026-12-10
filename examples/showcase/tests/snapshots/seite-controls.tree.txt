@@ -1,4 +1,4 @@
-window "Velt" 1320x840
+window "Velt" 1320x3000
   label "Velt UI"
   label "shadcn · GPU-native"
   label "v0.2.0"
@@ -159,3 +159,157 @@ window "Velt" 1320x840
     slider "Saturation and brightness" value="Saturation 78 %, Brightness 97 %"
     slider "Hue" value="216°"
     slider "Opacity" value="100 %"
+    textbox "Color value" value="#3581f6" placeholder="#000000"
+    label "oklch(62.0% 0.190 259.0)"
+    button "#f05653"
+    button "#dc7100"
+    button "#b88a00"
+    button "#6da600"
+    button "#00ad72"
+    button "#00a7a7"
+    button "#009ce4"
+    button "#5b8bff"
+    button "#a670f3"
+    button "#df58ac"
+    button "#ffffff"
+    button "#d4d4d4"
+    button "#a1a1a1"
+    button "#717171"
+    button "#404040"
+    button "#181818"
+    button "#000000"
+    label "Accent color"
+    colorwell "Color" value="#10b981" [collapsed]
+      label "#10b981"
+    label "Carousel"
+    label "Drag with snapping, arrows, dots, ← → after a click. Two slides per view."
+    group "Carousel" value="Slide 1 of 5"
+      button "Previous slide" [disabled]
+      group
+        group "Slide 1 of 5"
+          label "1"
+          label "Slide 1"
+        group "Slide 2 of 5"
+          label "2"
+          label "Slide 2"
+      button "Next slide"
+      button "Slide 1 of 5" [selected]
+      button "Slide 2 of 5"
+      button "Slide 3 of 5"
+      button "Slide 4 of 5"
+    label "Command"
+    label "Ranked search with groups and shortcuts."
+    group
+      menu "Commands" value=""
+        label "Type a command or search …"
+        scrollview
+          group "Suggestions"
+            label "Suggestions"
+            menuitem "Calendar" [selected]
+            menuitem "Search emoji"
+            menuitem "Calculator"
+          group "Settings"
+            label "Settings"
+            menuitem "Profile"
+            menuitem "Mail"
+            menuitem "Settings"
+    label "Last action: –"
+    label "Toggles & button groups"
+    label "Two-state buttons, joined button groups and key combos."
+    button "Bold" [checked]
+    button "Italic" [unchecked]
+    button "Underline" [unchecked]
+    button "Star" [unchecked]
+    group
+      button "Archive"
+      button "Report"
+      button "Snooze"
+    group
+      button "Top"
+      button "Middle"
+      button "Bottom"
+    label "⌘"
+    label "⇧"
+    label "P"
+    label "Command palette"
+    label "Ctrl"
+    label "B"
+    label "Toggle sidebar"
+    label "Input group"
+    label "Icons, text, keys or buttons inside the field."
+    textbox "Search …" value=""
+    label "⌘"
+    label "K"
+    textbox "example.com" value="velt.dev"
+    label "https://"
+    label ".com"
+    textbox "0.00" value="49.00"
+    label "€"
+    label "EUR"
+    password "Password" value=<verborgen>
+    button "Show"
+    label "Progress & people"
+    label "Progress rings, stacked avatars and a vertical separator."
+    progressbar "25%" value="25 %" range=0.25/0..1
+    progressbar "62%" value="62 %" range=0.62/0..1
+    progressbar "100%" value="100 %" range=1/0..1
+    progressbar value="70 %" range=0.7/0..1
+    group
+      label "EK"
+      label "AL"
+      label "MS"
+      label "JT"
+      label "+1"
+    label "Blog"
+    label "Docs"
+    label "Source"
+    label "Typography & collapsible"
+    label "Lead paragraph, blockquote and a collapsible section."
+    label "A modal dialog that interrupts the user with important content and expects a response."
+    label "“After all,” he said, “everyone enjoys a good joke, so it's only fair that they should pay for the privilege.”"
+    button "@velt starred 3 repositories" [collapsed]
+    label "Dialogs"
+    label "Alert dialog for destructive actions, command palette as an overlay."
+    button "Delete project"
+    button "Open command palette"
+    label "Last action: –"
+    label "File drop zone"
+    label "Dashed target; the app reports hover and takes the dropped files."
+    button "Drop files here" description="or click to browse · PNG, JPG up to 10 MB"
+    switch [unchecked]
+    label "Simulate a file hovering"
+    label "Sidebar"
+    label "Groups, badges, active item – collapses to an icon rail with tooltips."
+    navigation
+      label "V"
+      label "Velt Studio"
+      scrollview
+        list "Workspace"
+          label "Workspace"
+          link "Inbox" [selected]
+          link "Projects"
+          link "Calendar"
+        list "Account"
+          label "Account"
+          link "Profile"
+          link "Settings"
+    button "Toggle sidebar" [expanded]
+    label "The trigger collapses the sidebar to icons."
+    label "Items"
+    label "List and settings rows with media, description and actions."
+    listitem "Two-factor authentication"
+      label "Two-factor authentication"
+      label "Protect your account with a second step at sign-in."
+      button "Enable"
+    listitem "Notifications"
+      label "Notifications"
+      label "Get notified about mentions and replies."
+      switch [checked]
+    listitem "Your profile has been verified."
+      label "Your profile has been verified."
+    label "Navigation menu"
+    label "Hover or click a trigger; ← → after Tab, Esc closes."
+    navigation
+      button "Getting started" [collapsed]
+      button "Components" [collapsed]
+      link "Documentation" [selected]

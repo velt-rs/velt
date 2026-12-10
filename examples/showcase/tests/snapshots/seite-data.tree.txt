@@ -1,4 +1,4 @@
-window "Velt" 1320x840
+window "Velt" 1320x3000
   label "Velt UI"
   label "shadcn · GPU-native"
   label "v0.2.0"
@@ -194,6 +194,551 @@ window "Velt" 1320x840
           label "anna.hoffmann@example.com"
         cell
           label "Open"
+        cell
+          label "Klarna"
+        cell
+          label "12/08/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10010"
+        cell
+          label "Umut Richter"
+          label "umut.richter@example.com"
+        cell
+          label "Paid"
+        cell
+          label "Mastercard"
+        cell
+          label "12/09/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10011"
+        cell
+          label "Yara Müller"
+          label "yara.mueller@example.com"
+        cell
+          label "Shipped"
+        cell
+          label "SEPA"
+        cell
+          label "12/07/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10012"
+        cell
+          label "Klara Schwarz"
+          label "klara.schwarz@example.com"
+        cell
+          label "Paid"
+        cell
+          label "PayPal"
+        cell
+          label "12/07/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10013"
+        cell
+          label "Greta Wagner"
+          label "greta.wagner@example.com"
+        cell
+          label "Shipped"
+        cell
+          label "Klarna"
+        cell
+          label "12/08/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10014"
+        cell
+          label "Klara Klein"
+          label "klara.klein@example.com"
+        cell
+          label "Cancelled"
+        cell
+          label "PayPal"
+        cell
+          label "12/09/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10015"
+        cell
+          label "Klara Schmidt"
+          label "klara.schmidt@example.com"
+        cell
+          label "Paid"
+        cell
+          label "SEPA"
+        cell
+          label "12/08/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10016"
+        cell
+          label "David Koch"
+          label "david.koch@example.com"
+        cell
+          label "Shipped"
+        cell
+          label "Klarna"
+        cell
+          label "12/09/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10017"
+        cell
+          label "Felix Schmidt"
+          label "felix.schmidt@example.com"
+        cell
+          label "Paid"
+        cell
+          label "Visa"
+        cell
+          label "12/09/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10018"
+        cell
+          label "Ida Krüger"
+          label "ida.krueger@example.com"
+        cell
+          label "Paid"
+        cell
+          label "PayPal"
+        cell
+          label "12/07/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10019"
+        cell
+          label "Vera Wolf"
+          label "vera.wolf@example.com"
+        cell
+          label "Shipped"
+        cell
+          label "PayPal"
+        cell
+          label "12/09/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10020"
+        cell
+          label "Ben Richter"
+          label "ben.richter@example.com"
+        cell
+          label "Paid"
+        cell
+          label "Visa"
+        cell
+          label "12/09/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10021"
+        cell
+          label "Felix Schmidt"
+          label "felix.schmidt@example.com"
+        cell
+          label "Shipped"
+        cell
+          label "SEPA"
+        cell
+          label "12/09/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10022"
+        cell
+          label "Hannes Fischer"
+          label "hannes.fischer@example.com"
+        cell
+          label "Paid"
+        cell
+          label "SEPA"
+        cell
+          label "12/09/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10023"
+        cell
+          label "Willi Braun"
+          label "willi.braun@example.com"
+        cell
+          label "Open"
+        cell
+          label "SEPA"
+        cell
+          label "12/08/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10024"
+        cell
+          label "Paul Weber"
+          label "paul.weber@example.com"
+        cell
+          label "Paid"
+        cell
+          label "SEPA"
+        cell
+          label "12/08/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10025"
+        cell
+          label "Hannes Koch"
+          label "hannes.koch@example.com"
+        cell
+          label "Open"
+        cell
+          label "SEPA"
+        cell
+          label "12/08/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10026"
+        cell
+          label "Umut Zimmermann"
+          label "umut.zimmermann@example.com"
+        cell
+          label "Shipped"
+        cell
+          label "SEPA"
+        cell
+          label "12/07/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10027"
+        cell
+          label "Zoe Richter"
+          label "zoe.richter@example.com"
+        cell
+          label "Paid"
+        cell
+          label "Visa"
+        cell
+          label "12/07/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10028"
+        cell
+          label "Umut Krause"
+          label "umut.krause@example.com"
+        cell
+          label "Paid"
+        cell
+          label "Mastercard"
+        cell
+          label "12/08/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10029"
+        cell
+          label "Rosa Wolf"
+          label "rosa.wolf@example.com"
+        cell
+          label "Open"
+        cell
+          label "Klarna"
+        cell
+          label "12/09/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10030"
+        cell
+          label "Zoe Müller"
+          label "zoe.mueller@example.com"
+        cell
+          label "Paid"
+        cell
+          label "SEPA"
+        cell
+          label "12/08/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10031"
+        cell
+          label "Leon Braun"
+          label "leon.braun@example.com"
+        cell
+          label "Paid"
+        cell
+          label "Mastercard"
+        cell
+          label "12/09/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10032"
+        cell
+          label "Willi Becker"
+          label "willi.becker@example.com"
+        cell
+          label "Shipped"
+        cell
+          label "PayPal"
+        cell
+          label "12/09/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10033"
+        cell
+          label "Umut Wagner"
+          label "umut.wagner@example.com"
+        cell
+          label "Open"
+        cell
+          label "PayPal"
+        cell
+          label "12/07/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10034"
+        cell
+          label "Willi Krause"
+          label "willi.krause@example.com"
+        cell
+          label "Paid"
+        cell
+          label "PayPal"
+        cell
+          label "12/07/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10035"
+        cell
+          label "Zoe Müller"
+          label "zoe.mueller@example.com"
+        cell
+          label "Open"
+        cell
+          label "PayPal"
+        cell
+          label "12/09/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10036"
+        cell
+          label "Umut Wagner"
+          label "umut.wagner@example.com"
+        cell
+          label "Paid"
+        cell
+          label "Klarna"
+        cell
+          label "12/07/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10037"
+        cell
+          label "Klara Werner"
+          label "klara.werner@example.com"
+        cell
+          label "Paid"
+        cell
+          label "Mastercard"
+        cell
+          label "12/07/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10038"
+        cell
+          label "Noah Hartmann"
+          label "noah.hartmann@example.com"
+        cell
+          label "Open"
+        cell
+          label "SEPA"
+        cell
+          label "12/06/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10039"
+        cell
+          label "Greta Wagner"
+          label "greta.wagner@example.com"
+        cell
+          label "Shipped"
+        cell
+          label "SEPA"
+        cell
+          label "12/08/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10040"
+        cell
+          label "Noah Becker"
+          label "noah.becker@example.com"
+        cell
+          label "Shipped"
+        cell
+          label "Mastercard"
+        cell
+          label "12/08/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10041"
+        cell
+          label "Hannes Klein"
+          label "hannes.klein@example.com"
+        cell
+          label "Paid"
+        cell
+          label "SEPA"
+        cell
+          label "12/07/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10042"
+        cell
+          label "Vera Neumann"
+          label "vera.neumann@example.com"
+        cell
+          label "Paid"
+        cell
+          label "SEPA"
+        cell
+          label "12/08/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10043"
+        cell
+          label "Greta Neumann"
+          label "greta.neumann@example.com"
+        cell
+          label "Cancelled"
+        cell
+          label "Klarna"
+        cell
+          label "12/08/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10044"
+        cell
+          label "Vera Becker"
+          label "vera.becker@example.com"
+        cell
+          label "Paid"
+        cell
+          label "Klarna"
+        cell
+          label "12/06/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10045"
+        cell
+          label "Tara Hoffmann"
+          label "tara.hoffmann@example.com"
+        cell
+          label "Open"
+        cell
+          label "Visa"
+        cell
+          label "12/08/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10046"
+        cell
+          label "Willi Lange"
+          label "willi.lange@example.com"
+        cell
+          label "Paid"
+        cell
+          label "Mastercard"
+        cell
+          label "12/08/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10047"
+        cell
+          label "Paul Becker"
+          label "paul.becker@example.com"
+        cell
+          label "Paid"
+        cell
+          label "Klarna"
+        cell
+          label "12/08/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10048"
+        cell
+          label "David Lange"
+          label "david.lange@example.com"
+        cell
+          label "Cancelled"
+        cell
+          label "Mastercard"
+        cell
+          label "12/07/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10049"
+        cell
+          label "Rosa Werner"
+          label "rosa.werner@example.com"
+        cell
+          label "Paid"
+        cell
+          label "Mastercard"
+        cell
+          label "12/08/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10050"
+        cell
+          label "Zoe Zimmermann"
+          label "zoe.zimmermann@example.com"
+        cell
+          label "Shipped"
+        cell
+          label "PayPal"
+        cell
+          label "12/07/2026"
+      row
+        checkbox "Select row" [unchecked]
+        cell
+          label "#10051"
+        cell
+          label "Felix Schmidt"
+        cell
+          label "Shipped"
         cell
           label "Klarna"
         cell
