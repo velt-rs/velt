@@ -88,8 +88,12 @@ pub struct Renderer {
     sampler: wgpu::Sampler,
     mask_tex: wgpu::Texture,
     mask_view: wgpu::TextureView,
+    /// Farb-Atlas (RGBA): bis zur ersten farbigen Glyphe (Emoji, Bild, farbiges SVG, Verlauf) nur
+    /// 1×1 – volle Größe kostet 16 MB, auf Grafik im Prozessor direkt Arbeitsspeicher.
     color_tex: wgpu::Texture,
     color_view: wgpu::TextureView,
+    /// Zählt jeden Austausch von `color_tex`; Zeichenziele mit älterem Stand binden neu.
+    color_gen: u32,
     /// Lazy: wird erst kompiliert, wenn tatsächlich eine Glas-Fläche gezeichnet wird (schnellerer Kaltstart).
     blur: Option<BlurPipelines>,
     dummy_view: wgpu::TextureView,
@@ -119,6 +123,8 @@ pub struct RenderTarget {
     globals_written: Option<Globals>,
     instances: wgpu::Buffer,
     instance_cap: usize,
+    /// Stand des Farb-Atlas (`Renderer::color_gen`), auf den `bind_group` zeigt.
+    color_gen: u32,
     offscreen: Option<Offscreen>,
     uploaded: Option<(u64, usize)>,
 }
@@ -256,14 +262,9 @@ impl Renderer {
             MASK_ATLAS_SIZE,
             sampled,
         );
-        let (color_tex, color_view) = texture(
-            &device,
-            "velt-color-atlas",
-            wgpu::TextureFormat::Rgba8Unorm,
-            COLOR_ATLAS_SIZE,
-            COLOR_ATLAS_SIZE,
-            sampled,
-        );
+        // Platzhalter; die volle Größe legt `flush_atlas` bei der ersten farbigen Glyphe an.
+        let (color_tex, color_view) =
+            texture(&device, "velt-color-atlas", wgpu::TextureFormat::Rgba8Unorm, 1, 1, sampled);
         let (_dummy_tex, dummy_view) = texture(&device, "velt-dummy", wgpu::TextureFormat::Rgba8Unorm, 1, 1, sampled);
 
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -300,7 +301,7 @@ impl Renderer {
         });
         let ui_pipeline = Self::build_pipeline(&device, &pipeline_layout, &ui_shader, "velt-ui", "fs_ui", format);
 
-        let t = Self::make_target(&device, &bgl, &sampler, &mask_view, &color_view, &dummy_view);
+        let t = Self::make_target(&device, &bgl, &sampler, &mask_view, &color_view, &dummy_view, 0);
         let belt = wgpu::util::StagingBelt::new(device.clone(), UPLOAD_CHUNK);
 
         Self {
@@ -318,6 +319,7 @@ impl Renderer {
             mask_view,
             color_tex,
             color_view,
+            color_gen: 0,
             blur: None,
             dummy_view,
             t,
@@ -339,6 +341,7 @@ impl Renderer {
         mask_view: &wgpu::TextureView,
         color_view: &wgpu::TextureView,
         dummy_view: &wgpu::TextureView,
+        color_gen: u32,
     ) -> RenderTarget {
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("velt-globals"),
@@ -362,6 +365,7 @@ impl Renderer {
             globals_written: None,
             instances,
             instance_cap,
+            color_gen,
             offscreen: None,
             uploaded: None,
         }
@@ -370,7 +374,15 @@ impl Renderer {
     /// Eigenes Zeichenziel für ein weiteres Fenster: teilt Device, Pipelines und Glyphen-Atlas mit
     /// diesem Renderer. Zeichnen mit [`Renderer::render_to`].
     pub fn new_target(&self) -> RenderTarget {
-        Self::make_target(&self.device, &self.bgl, &self.sampler, &self.mask_view, &self.color_view, &self.dummy_view)
+        Self::make_target(
+            &self.device,
+            &self.bgl,
+            &self.sampler,
+            &self.mask_view,
+            &self.color_view,
+            &self.dummy_view,
+            self.color_gen,
+        )
     }
 
     /// Wie [`Renderer::render`], aber mit dem Zeichenziel eines weiteren Fensters.
@@ -633,6 +645,7 @@ impl Renderer {
             &levels[0].1,
             &self.t.instances,
         );
+        self.t.color_gen = self.color_gen;
         self.t.offscreen = Some(Offscreen {
             width: w,
             height: h,
@@ -649,6 +662,18 @@ impl Renderer {
     fn flush_atlas(&mut self) -> u32 {
         let glyphs = self.atlas.uploads.len() as u32;
         let uploads = self.atlas.take_uploads();
+        if self.color_gen == 0 && uploads.iter().any(|u| u.color) {
+            let sampled = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+            (self.color_tex, self.color_view) = texture(
+                &self.device,
+                "velt-color-atlas",
+                wgpu::TextureFormat::Rgba8Unorm,
+                COLOR_ATLAS_SIZE,
+                COLOR_ATLAS_SIZE,
+                sampled,
+            );
+            self.color_gen = 1;
+        }
         for u in &uploads {
             let (tex, bpp) = if u.color { (&self.color_tex, 4) } else { (&self.mask_tex, 1) };
             if u.data.len() < (u.w * u.h * bpp) as usize {
@@ -669,6 +694,22 @@ impl Renderer {
         glyphs
     }
 
+    /// Bind-Group des aktuellen Zeichenziels neu bauen (nach einem Austausch des Farb-Atlas).
+    fn rebind_target(&mut self) {
+        let backdrop = self.t.offscreen.as_ref().map(|o| &o.levels[0].1).unwrap_or(&self.dummy_view);
+        self.t.bind_group = Self::make_main_bind_group(
+            &self.device,
+            &self.bgl,
+            &self.t.globals,
+            &self.sampler,
+            &self.mask_view,
+            &self.color_view,
+            backdrop,
+            &self.t.instances,
+        );
+        self.t.color_gen = self.color_gen;
+    }
+
     fn upload_instances(&mut self, encoder: &mut wgpu::CommandEncoder, inst: &[Instance]) {
         let bytes: &[u8] = bytemuck::cast_slice(inst);
         if bytes.is_empty() {
@@ -682,17 +723,7 @@ impl Renderer {
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            let backdrop = self.t.offscreen.as_ref().map(|o| &o.levels[0].1).unwrap_or(&self.dummy_view);
-            self.t.bind_group = Self::make_main_bind_group(
-                &self.device,
-                &self.bgl,
-                &self.t.globals,
-                &self.sampler,
-                &self.mask_view,
-                &self.color_view,
-                backdrop,
-                &self.t.instances,
-            );
+            self.rebind_target();
         }
         // Auf Zweierpotenzen aufgerundet: der Ring braucht dann nur wenige Puffergrößen, auch wenn die
         // Instanzzahl von Frame zu Frame schwankt (Scrollen, Tippen).
@@ -865,6 +896,9 @@ impl Renderer {
         let mut encoder =
             self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("velt-frame") });
         stats.uploaded_glyphs = self.flush_atlas();
+        if self.t.color_gen != self.color_gen {
+            self.rebind_target();
+        }
         let g = Globals { viewport: [width as f32, height as f32], text_contrast: self.text_contrast, _pad: 0.0 };
         if self.t.globals_written != Some(g) {
             self.belt
