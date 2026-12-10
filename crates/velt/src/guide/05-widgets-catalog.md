@@ -5,7 +5,8 @@
 All widgets are functions in `velt::prelude` that return an `Element`, so you can keep styling
 them (`.w_full()`, `.tw("…")`, `.test_id("…")`, `.tooltip("…")`). Stateful widgets take a
 `Signal` that holds their value — create it once in `main()` or with `use_state` in a
-component. Kit components (marked *kit*) need the default `kit` feature.
+component. For components marked *kit*, run `velt add kit` or enable `features = ["kit"]`
+on your `velt` dependency.
 
 ## Text
 
@@ -44,6 +45,7 @@ All text helpers take `impl IntoText`: `&str`, `String`, `&String`, `Cow<str>` o
 The kit's `lead(s)` and `blockquote(s)` take a `&str`:
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let intro = col()
@@ -51,6 +53,7 @@ let intro = col()
     .child(lead("A modal dialog that interrupts the user with important content."))
     .child(blockquote("After all, everyone enjoys a good joke."));
 # let _ = intro;
+# }
 ```
 
 ## Buttons
@@ -89,6 +92,7 @@ Labels are `&str`; for computed labels pass `&format!(..)`. Icon-only buttons ne
 ### Toggle buttons and button groups *kit*
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let bold = Signal::new(false);
@@ -99,6 +103,7 @@ let bar = row()
     .child(button_group(vec![button_outline("Archive"), button_outline("Report"), button_outline("Snooze")]))
     .child(button_group_vertical(vec![icon_button_outline(Icon::ChevronUp), icon_button_outline(Icon::ChevronDown)]));
 # let _ = bar;
+# }
 ```
 
 `toggle_button(on, label)` (shadcn Toggle) stays pressed while `on` is `true`. Variants:
@@ -140,6 +145,7 @@ they go to the field inside. See
 ### Input groups and one-time codes *kit*
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let url = Signal::new(String::new());
@@ -150,6 +156,7 @@ let fields = col()
     .child(input_group(Signal::new(String::new()), "Search …").leading_icon(Icon::Search).trailing_text("12 results"))
     .child(input_otp(code, 6).groups(&[3, 3]).on_complete(|c| println!("verify {c}")));
 # let _ = fields;
+# }
 ```
 
 `input_group(value, placeholder)` puts addons inside the field border: `.leading_icon(..)`,
@@ -209,6 +216,7 @@ user picks something: `select` shows "Select …" (translated), `combobox` its `
 choosing the current option of a `combobox` again clears it back to `None`.
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let plan = Signal::new(0_usize);
@@ -231,9 +239,11 @@ let kit_controls = col()
     .child(rating_display(4.5, 5))
     .child(tag_input(tags, "Add a tag"));
 # let _ = kit_controls;
+# }
 ```
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let temperature = Signal::new(21.5_f32);
@@ -243,6 +253,7 @@ let sliders = col()
     .child(slider_with(temperature, 16.0, 28.0, 0.5)) // °C in half steps
     .child(slider_range(price, 0.0, 100.0, 5.0)); // from/to with two thumbs
 # let _ = sliders;
+# }
 ```
 
 Both work with the keyboard: ←/↓ and →/↑ move one step (⇧ ten), PageUp/PageDown ten steps,
@@ -288,6 +299,7 @@ and color pickers …) have no `on_change` yet: read their signal. Building your
 ## Chips *kit*
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let tags = Signal::new(vec![String::from("design"), String::from("gpu")]);
@@ -297,11 +309,13 @@ let chips = row()
     .child(chip_removable("removable", || println!("removed")))
     .child(chip_list(tags)); // removable chips bound to a Vec<String>
 # let _ = chips;
+# }
 ```
 
 ## Color *kit*
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let brand = Signal::new(Color::hex(0x3b82f6));
@@ -313,6 +327,7 @@ let colors = col()
     .child(color_swatches(brand, &[t.chart[0], t.chart[1], t.chart[2], t.chart[3]]))
     .child(color_panel_with(brand, &[], false)); // inline, without swatches and alpha
 # let _ = colors;
+# }
 ```
 
 | Function | Purpose |
@@ -363,14 +378,17 @@ let status = col()
 | `drop_zone(title, description)` *kit* | dashed target for dropped files (below) |
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let empty = empty_state(Icon::Search, "No results", "Try a different search term.")
     .child(button("Clear filters"));
 # let _ = empty;
+# }
 ```
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let team = row()
@@ -381,11 +399,13 @@ let team = row()
     .child(separator_vertical().h(20.0))
     .child(kbd_group(&["⌘", "⇧", "P"]));
 # let _ = team;
+# }
 ```
 
 ### File drop zone *kit*
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let zone = drop_zone("Drop files here", "PNG, JPG or PDF, up to 10 MB")
@@ -394,6 +414,7 @@ let zone = drop_zone("Drop files here", "PNG, JPG or PDF, up to 10 MB")
         let _ = velt::os::pick_file("Choose a file");
     });
 # let _ = Element::from(zone);
+# }
 ```
 
 `drop_zone(title, description)` draws the dashed target and leaves the files to you: pass
@@ -407,13 +428,16 @@ Call the `toast*` functions from anywhere on the UI thread (handlers, timers). T
 appears on top of the app by itself, bottom right; there is nothing to mount:
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let ui = button_primary("Save").on_click(|_| toast_success("Saved"));
 # let _ = ui;
+# }
 ```
 
 ```rust
+# velt::__doc_kit! {
 use std::time::Duration;
 use velt::prelude::*;
 
@@ -427,6 +451,7 @@ Toast::new("File deleted")
     .duration(Duration::from_secs(6))
     .show();
 dismiss_all_toasts();
+# }
 ```
 
 `toast_info`, `toast_warning`, `Toast::error/info/warning/loading`, `.kind(ToastKind::..)`,
@@ -478,6 +503,7 @@ let editor = split_h(inspector_w, 240.0, 520.0, col().p(16.0).child(text("Canvas
 ```
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let open = Signal::new(false);
@@ -489,6 +515,7 @@ let security = item("Two-factor authentication")
     .actions(button_outline("Enable"));
 let video = div().w(320.0).aspect(16.0 / 9.0).bg(theme().muted); // shadcn Aspect Ratio
 # let _ = (details, security, video);
+# }
 ```
 
 `item(title)` (shadcn Item) takes `.description(..)`, `.icon(..)` (in a small tile) or
@@ -499,6 +526,7 @@ ratio, size one axis and add `.aspect(width / height)`.
 ### Resizable panes *kit*
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let sizes = Signal::new(vec![0.25_f32, 0.5, 0.25]); // shares, sum 1
@@ -509,6 +537,7 @@ let panes = vec![
 ];
 let workspace = resizable_h(sizes, panes).with_handle();
 # let _ = Element::from(workspace);
+# }
 ```
 
 `resizable_h(sizes, panes)` (side by side) and `resizable_v(..)` (stacked) share their space by
@@ -521,12 +550,14 @@ two panes with one fixed-size side, `split_h` / `split_v` above are enough.
 ### Carousel *kit*
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let slides: Vec<Element> = (1..=5).map(|i| card().center().child(heading(format!("Slide {i}")))).collect();
 let index = Signal::new(0_usize);
 let gallery = carousel(slides).index(index).per_view(2).height(180.0).looping(true);
 # let _ = Element::from(gallery);
+# }
 ```
 
 `carousel(slides)` pages through elements: dragging snaps to the nearest slide, the arrow buttons
@@ -565,6 +596,7 @@ button, and keeps Tab inside. Add what you need: `.title(..)`, `.description(..)
 ### Alert dialog *kit*
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let open = Signal::new(false);
@@ -573,6 +605,7 @@ let confirm = alert_dialog(open, "Delete this project?", "This permanently remov
     .destructive();
 let ui = col().child(button_destructive("Delete").on_click(move |_| open.set(true))).child(confirm);
 # let _ = ui;
+# }
 ```
 
 `alert_dialog(open, title, description)` asks for a confirmation. Unlike `Dialog` it does not
@@ -606,6 +639,7 @@ when there is no room. For menus with keyboard navigation use `dropdown_menu` (b
 ### Sheet, drawer and hover card *kit*
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let open = Signal::new(false);
@@ -628,6 +662,7 @@ let ui = col()
     )
     .child(hover_card(button_link("@velt"), col().gap(4.0).child(text("Velt")).child(muted("GPU-native UI in Rust"))));
 # let _ = ui;
+# }
 ```
 
 `Sheet::new(open)` slides in from `SheetSide::Right` (default); `.side(..)` picks `Left`, `Top`
@@ -644,6 +679,7 @@ Any element: `.tooltip("Copy to clipboard")` — shown after a short hover.
 ## Menus *kit*
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let menu = dropdown_menu(
@@ -662,6 +698,7 @@ let ctx = context_menu(
     vec![MenuEntry::item("Rename").on_select(|| {}), MenuEntry::item("Duplicate").on_select(|| {})],
 );
 # let _ = (menu, ctx);
+# }
 ```
 
 `dropdown_menu(trigger, entries)` opens on click below the trigger; `context_menu(area, entries)`
@@ -670,6 +707,7 @@ state: `dropdown_menu_with(open, Placement::BottomEnd, trigger, entries)` and
 `context_menu_at(Signal<Option<Point>>, area, entries)`.
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let file = vec![
@@ -680,6 +718,7 @@ let file = vec![
 let edit = vec![MenuEntry::item("Undo").shortcut("⌘Z").on_select(|| {})];
 let bar = menubar(vec![("File", file), ("Edit", edit)]);
 # let _ = bar;
+# }
 ```
 
 `menubar(menus)` is the in-window menu bar of desktop apps (shadcn Menubar): a click opens a
@@ -689,6 +728,7 @@ closes. Shortcuts in entries are labels only — handle the keys yourself with `
 ## Command palette *kit*
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let open = Signal::new(false);
@@ -708,6 +748,7 @@ let app = stack()
         hit
     });
 # let _ = app;
+# }
 ```
 
 `command(items)` (shadcn Command) is a searchable command list: typing filters and ranks the
@@ -722,6 +763,7 @@ above. `CommandItem`: `.group(..)` (heading; items of a group stay together), `.
 ## Navigation *kit*
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let page = Signal::new(1_usize); // 1-based
@@ -740,6 +782,7 @@ let nav = col()
         selected,
     ));
 # let _ = nav;
+# }
 ```
 
 Tabs are `segmented(..)`/`tabs(..)` (above) plus your own `match` on the index; page routing
@@ -748,6 +791,7 @@ with history is `Router` ([Routing, forms and i18n](crate::guide::routing_forms_
 ### Navigation menu
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let docs = col()
@@ -756,6 +800,7 @@ let docs = col()
     .child(nav_link("Installation", "Add Velt to a new or existing project.", || {}));
 let nav = navigation_menu(vec![NavItem::menu("Getting started", docs), NavItem::link("Blog", || {}).active(true)]);
 # let _ = nav;
+# }
 ```
 
 `navigation_menu(items)` (shadcn Navigation Menu) is a website-style top navigation:
@@ -767,6 +812,7 @@ items, Enter or ↓ opens, Escape closes.
 ### Sidebar
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let collapsed = Signal::new(false);
@@ -779,6 +825,7 @@ let nav = sidebar()
     ]);
 let shell = row().full().child(nav).child(col().grow(1.0).p(12.0).child(sidebar_trigger(collapsed)));
 # let _ = shell;
+# }
 ```
 
 `sidebar()` (shadcn Sidebar) is the navigation column of an app: `.group(label, items)` or
@@ -791,6 +838,7 @@ header and footer hide); `sidebar_trigger(signal)` is the matching toggle button
 ## Dates *kit*
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let day = Signal::new(Some(Date::today()));
@@ -800,6 +848,7 @@ let dates = row().gap(16.0).child(calendar(day)).child(date_picker(due, "Pick a 
 let d = Date::ymd(2026, 12, 9);
 assert_eq!(d.iso(), "2026-12-09");
 assert_eq!(d.add_days(30).iso(), "2027-01-08");
+# }
 ```
 
 `Date` is a small calendar date without time zones: `Date::new(y, m, d)` (checked, `Option`),
@@ -809,6 +858,7 @@ assert_eq!(d.add_days(30).iso(), "2027-01-08");
 ### Date ranges and times
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let stay = Signal::new(Some(DateRange::new(Date::ymd(2026, 12, 1), Date::ymd(2026, 12, 14))));
@@ -816,6 +866,7 @@ let report = Signal::new(None::<DateRange>);
 let pickers = col().gap(12.0).child(calendar_range(stay)).child(date_range_picker(report, "Pick a date range"));
 # let _ = pickers;
 assert_eq!(stay.get().map(|r| r.days()), Some(14));
+# }
 ```
 
 `calendar_range(range)` shows two months: the first click sets the start, the second the end,
@@ -826,6 +877,7 @@ that calendar in a popover plus presets (today, last 7 or 30 days, this or last 
 `contains(d)`, `format_short()`, `format_long()`.
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let alarm = Signal::new(Time::new(7, 30));
@@ -834,6 +886,7 @@ let times = row().gap(12.0).child(time_picker(alarm).step(15)).child(time_picker
 # let _ = times;
 assert_eq!(Time::parse("2:05 pm"), Time::new(14, 5));
 assert_eq!(Time::hm(23, 30).add_minutes(45).format_24h(), "00:15");
+# }
 ```
 
 `time_picker(value)` opens hour and minute columns in a popover (↑/↓ change the value, ←/→ or Tab
@@ -845,6 +898,7 @@ switch columns, Enter or Escape close it). `.step(minutes)` sets the minute grid
 ## Tables *kit*
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 #[derive(Clone)]
@@ -860,6 +914,7 @@ let users_table = DataTable::new(users)
     .on_activate(|row| println!("open user {row}"))
     .height(320.0);
 # let _ = Element::from(users_table);
+# }
 ```
 
 `DataTable::new(rows)` (shadcn Data Table) shows a `Signal<Vec<T>>` and builds only the visible
@@ -888,6 +943,7 @@ To read or change selection and sorting from outside, pass a `TableState` with `
 `use_table_state()` in a component, `TableState::new()` elsewhere:
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let state = TableState::new();
@@ -895,6 +951,7 @@ state.set_sort(Some((0, SortDir::Desc)));
 state.set_selected(vec![3, 1]);
 assert_eq!(state.selected(), vec![1, 3]); // indices into `rows`, sorted
 state.clear_selection();
+# }
 ```
 
 It also offers `selected_count()`, `is_selected(i)`, `sort()`, `active()` (the keyboard row),
@@ -902,6 +959,7 @@ It also offers `selected_count()`, `is_selected(i)`, `sort()`, `active()` (the k
 selection, the static `Table` (shadcn Table) is enough:
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let invoices = Table::new(&["Invoice", "Status", "Amount"])
@@ -911,6 +969,7 @@ let invoices = Table::new(&["Invoice", "Status", "Amount"])
     .footer(vec![text("Total"), div(), text("$400.00")])
     .caption("A list of your recent invoices.");
 # let _ = Element::from(invoices);
+# }
 ```
 
 `table(headers, rows)` builds the same in one call.
@@ -935,6 +994,7 @@ last layout.
 ## Toolbar, status bar and property grid *kit*
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let bold = Signal::new(false);
@@ -949,6 +1009,7 @@ let status = status_bar(
     vec![status_item(None, "Ln 12, Col 4"), status_item(None, "UTF-8")],
 );
 # let _ = (tools, status);
+# }
 ```
 
 `toolbar(items)` lays out `toolbar_button(symbol, label)` (30 × 30; the label is tooltip and
@@ -958,6 +1019,7 @@ decides where it sits. `status_bar(left, right)` is the strip along the bottom o
 `status_item(symbol, label)` entries and `status_indicator(color, label)` (dot and text).
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let name = Signal::new(String::from("Header"));
@@ -973,6 +1035,7 @@ let props = PropertyGrid::new()
     .color("Color", fill)
     .text("Type", "Rectangle");
 # let _ = Element::from(props);
+# }
 ```
 
 `PropertyGrid` is the inspector of design tools and IDEs: a label column (`.label_width(0.42)`)
@@ -996,6 +1059,7 @@ light/dark button. See [Theming and motion](crate::guide::theming_and_motion).
 ## Icons and glyphs
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 let t = theme();
@@ -1006,6 +1070,7 @@ let icons = row()
     .child(glyph(Glyph::Trash, 16.0, t.destructive)) // kit
     .child(star(16.0, 0.5, t.warning, t.muted)); // half star (kit)
 # let _ = icons;
+# }
 ```
 
 `Icon` (vector, stroke width via `.icon_stroke(px)`): `Check X Plus Minus Search ChevronRight

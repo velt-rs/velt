@@ -59,14 +59,15 @@ Velt ist schlank, alles Weitere ist ein Paket:
 
 ```bash
 velt search charts       # Velt-Pakete auf crates.io finden (Keyword `velt-plugin`)
-velt add kit             # das Komponenten-Kit (Standard bei neuen Projekten – abwählbar)
+velt add kit             # das optionale Komponenten-Kit aktivieren
 velt add charts          # installiert `velt-charts` per cargo add
 velt add command-palette # Vorlage: Quelltext landet in deinem Projekt (wie shadcn)
 velt list                # alles, was es gibt
 ```
 
-Ohne Kit: `velt = { version = "0.1", default-features = false, features = ["a11y"] }` – dann
-gibt es nur die Grundbausteine und du baust dein eigenes Design-System darauf.
+`velt` bringt Layout, Styling, State und Kern-Widgets mit. Eigene Komponenten sind Rust-Funktionen
+mit `Element` als Rückgabewert. Ein ausführbares Beispiel findest du mit `velt docs components`.
+Das Kit kannst du auch mit `features = ["kit"]` an der `velt`-Abhängigkeit in der Cargo.toml aktivieren.
 
 **Eigenes UI-Paket bauen und veröffentlichen:**
 
@@ -176,7 +177,7 @@ Mehr zum Innenleben: [ARCHITECTURE.md](ARCHITECTURE.md).
 | Feature | Standard | Inhalt |
 |---|---|---|
 | `a11y` | an | Screenreader über AccessKit |
-| `kit` | an | Komponenten-Kit (`velt-kit`) – mit `default-features = false` abwählbar |
+| `kit` | aus | Komponenten-Kit (`velt-kit`) mit Menüs, Datentabellen, Datepickern und Toasts |
 | `cloud` | aus | HTTP-Client (rustls) & JSON-Preferences |
 | `updater` | aus | Eingebauter Delta-Updater |
 | `secrets` | aus | System-Schlüsselbund |
@@ -185,7 +186,7 @@ Mehr zum Innenleben: [ARCHITECTURE.md](ARCHITECTURE.md).
 | `icons` | aus | Lucide-Iconset als `lucide::name()`; enthält `svg` |
 | `gif` / `webp` | aus | GIF bzw. WebP, auch animiert |
 | `media` | aus | `svg` + `icons` + `gif` + `webp` |
-| `full` | aus | `cloud` + `updater` + `secrets` + `media` |
+| `full` | aus | `kit` + `cloud` + `updater` + `secrets` + `media` + `desktop` |
 
 ## Roadmap (ehrlich: was noch fehlt)
 

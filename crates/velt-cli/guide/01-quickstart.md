@@ -42,6 +42,10 @@ container – see [The `velt` CLI](https://docs.rs/velt/latest/velt/guide/cli/in
 
 To add Velt to an existing crate instead: `cargo add velt`.
 
+The standard dependency includes layout, styling, signals and basic widgets such as buttons,
+inputs and dialogs. For menus, date pickers, toasts and other kit components, run
+`velt add kit` in your project or enable `features = ["kit"]` on your `velt` dependency.
+
 ## Your first app
 
 Replace `src/main.rs` with:
@@ -121,5 +125,6 @@ See [Testing and headless](https://docs.rs/velt/latest/velt/guide/testing_and_he
 
 - [Mental model](https://docs.rs/velt/latest/velt/guide/mental_model/index.html) — how a frame works and what triggers a rebuild.
 - [Layout and styling](https://docs.rs/velt/latest/velt/guide/layout_and_styling/index.html) — rows, columns, sizing and `.tw()`.
+- [Components](https://docs.rs/velt/latest/velt/guide/components/index.html) — build a responsive component with local state.
 - [Widgets catalog](https://docs.rs/velt/latest/velt/guide/widgets_catalog/index.html) — everything you can put on screen.
 - [Recipes](https://docs.rs/velt/latest/velt/guide/recipes/index.html) — complete solutions for common app features.

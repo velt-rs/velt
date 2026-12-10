@@ -290,7 +290,7 @@ fn main() {
     <p class="b-cap">CPU time per frame for build, layout, paint and GPU submit; median, release build, MacBook Air (M1). The budget at 120&nbsp;Hz is 8.33&nbsp;ms. <a href="/benchmarks.html">How we measure</a></p>
 
     <h3 id="components">More components</h3>
-    <p>The component kit is now its own crate, <code>velt-kit</code>, and on by default: toasts, context and dropdown menus, combobox, calendar and date picker, sheets and drawers, hover cards, tree view, breadcrumb, pagination, stepper, radio and toggle groups, tag input, number field, rating and empty states. All of them work with the keyboard and expose screen reader roles.</p>
+    <p>The optional <code>velt-kit</code> crate provides toasts, context and dropdown menus, date pickers, sheets, tree views, tables and more. Enable it with <code>velt add kit</code>.</p>
     <!-- TODO(v0.2-final): add the components from the components work stream (data table, more pickers …), one line each. -->
     <p>Around them: a router with typed pages and history, forms with validation rules, i18n with plurals and locale-aware numbers, a multi-line text area with undo and IME input, and images. Apps start in the system language. Browse them all on the <a href="/components.html">components page</a>.</p>
 
@@ -333,7 +333,7 @@ fn main() {
       <li>Install the CLI with the line above. It now lives in <code>~/.cargo/bin</code>. If an older <code>velt</code> from <code>~/.local/bin</code> comes first in your <code>PATH</code>, the installer offers to remove it.</li>
       <li>Point your <code>Cargo.toml</code> at the release instead of your checkout: <code>velt = "0.2"</code>.</li>
       <li>Keep <code>panic = "unwind"</code> in the release profile, as new projects do, so a bug in a click handler shows an error banner instead of ending the app.</li>
-      <li>The kit moved into the <code>velt-kit</code> crate. It is on by default and still part of <code>velt::prelude</code>; if you turned off default features, add the <code>kit</code> feature.</li>
+      <li>If your app uses kit components, run <code>velt add kit</code> or add <code>"kit"</code> to the features of your <code>velt</code> dependency. Kit imports from <code>velt::prelude</code> then keep working.</li>
     </ol>
     <div class="code">
       <div class="code__bar"><span>Cargo.toml</span><button class="copy" type="button" aria-label="Copy the release profile"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>

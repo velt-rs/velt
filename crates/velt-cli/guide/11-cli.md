@@ -90,7 +90,7 @@ velt add analytics kanban     # copy UI packages into src/components/
 velt add data-table --force   # overwrite your edits (backed up as .bak)
 velt add charts-pro           # = cargo add velt-charts-pro (plugin from crates.io)
 velt add --crate serde chrono # any crate (cargo add)
-velt add kit                  # enable the component kit (already on in new projects)
+velt add kit                  # enable the optional component kit
 ```
 
 Built-in packages (`velt list` shows them with a description):
@@ -113,6 +113,9 @@ installed, so running `velt add` again updates untouched files but never overwri
 changes (unless `--force`, which keeps a `.bak`). Names that look like typos of a built-in
 package are rejected instead of installing an unrelated crate; other names resolve to the
 plugin `velt-<name>` on crates.io.
+
+`velt add kit` enables the `kit` feature in `Cargo.toml`, making those components available in
+`velt::prelude` and `velt::kit`. Packages such as `data-table` enable the features they need.
 
 ## `velt list` and `velt search`
 

@@ -70,6 +70,8 @@ For back/forward history use a `Router` instead of a plain signal
 
 ## 2. Modal form with validation
 
+*Uses the optional kit — enable it with `velt add kit`.*
+
 ```rust
 use velt::prelude::*;
 
@@ -116,6 +118,8 @@ a click outside close it. The toast appears on its own.
 
 ## 3. Confirm before deleting
 
+*Uses the optional kit — enable it with `velt add kit`.*
+
 One dialog for the whole list; the row only remembers *what* to delete:
 
 ```rust
@@ -153,6 +157,8 @@ fn file_list(files: Signal<Vec<String>>, confirm_open: Signal<bool>, pending: Si
 ```
 
 ## 4. Toast on save (button and ⌘S)
+
+*Uses the optional kit — enable it with `velt add kit`.*
 
 ```rust
 use velt::prelude::*;
@@ -283,6 +289,8 @@ example the language), compare in the view and act only on a change:
 `let tag = ["en", "de"][s.language.get()]; if i18n::language() != tag { set_locale(tag); }`.
 
 ## 7. Searchable list with an empty state
+
+*Uses the optional kit — enable it with `velt add kit`.*
 
 ```rust
 use velt::prelude::*;
@@ -503,6 +511,8 @@ help.
 
 ## 12. Command palette (⌘K)
 
+*Uses the optional kit — enable it with `velt add kit`.*
+
 ```rust
 use velt::prelude::*;
 
@@ -621,6 +631,8 @@ state that must survive in signals outside.
 
 ## 14. Master–detail
 
+*Uses the optional kit — enable it with `velt add kit`.*
+
 ```rust
 use velt::prelude::*;
 
@@ -664,6 +676,8 @@ let contacts = Signal::new(vec![Contact { id: 1, name: "Ada Lovelace".into(), em
 A resizable divider instead of the fixed width: `split_h(width_signal, min, max, left, right)`.
 
 ## 15. Row actions: "⋯" menu and right-click
+
+*Uses the optional kit — enable it with `velt add kit`.*
 
 ```rust
 use velt::prelude::*;
@@ -758,6 +772,8 @@ fn todo_list(tasks: Signal<Vec<Task>>, draft: Signal<String>, next_id: Signal<u3
 
 ## 17. Multi-step wizard
 
+*Uses the optional kit — enable it with `velt add kit`.*
+
 ```rust
 use velt::prelude::*;
 
@@ -824,6 +840,8 @@ touches `use_state` signals of a component that may disappear, writes are ignore
 gone, and reads need `try_get()` instead of `get()`.
 
 ## 19. Copy to clipboard
+
+*Uses the optional kit — enable it with `velt add kit`.*
 
 ```rust
 use velt::prelude::*;

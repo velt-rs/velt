@@ -524,7 +524,7 @@ pub fn cmd_list() -> Result<(), String> {
     println!("  plugin             Eigenes UI-Paket `velt-<name>` zum Veröffentlichen (lib + examples/demo.rs)");
     println!("\nPlugins (eigene Pakete, wie npm-Pakete):");
     println!("  kit                Komponenten-Kit: Toasts, Menüs, Combobox, Datepicker, Sheets, Tree …");
-    println!("                     (Paket `velt-kit`, bei neuen Projekten schon aktiv)");
+    println!("                     (optionales Paket `velt-kit`, aktivieren mit `velt add kit`)");
     println!("  velt-<name>        Komponenten-Pakete von crates.io: `velt add <name>` installiert `velt-<name>`");
     println!("\nSuchen: `velt search <begriff>` · Beliebige Crates: `velt add --crate reqwest serde`");
     Ok(())
@@ -665,13 +665,13 @@ pub fn cmd_add(args: &[String]) -> Result<(), String> {
     }
 
     let root = Path::new(".");
+    if want_kit {
+        ensure_velt_features(root, &["kit"])?;
+        println!("  ✓ Kit bereit: toast_success(..), combobox(..), date_picker(..) … direkt aus `velt::prelude`");
+    }
     if !pkgs.is_empty() {
         let report = add_packages(root, &pkgs, force)?;
         print_add_report(&report, &pkgs);
-    }
-    if want_kit {
-        ensure_velt_features(root, &["kit"]);
-        println!("  ✓ Kit bereit: toast_success(..), combobox(..), date_picker(..) … direkt aus `velt::prelude`");
     }
     if !plugins.is_empty() {
         let status = Command::new("cargo").arg("add").args(&plugins).status().map_err(|e| format!("cargo add: {e}"))?;
@@ -693,8 +693,10 @@ pub fn cmd_add(args: &[String]) -> Result<(), String> {
             .filter(|(_, on)| *on)
             .map(|(f, _)| f)
             .collect();
-    if !feats.is_empty() {
-        ensure_velt_features(root, &feats);
+    if !feats.is_empty()
+        && let Err(e) = ensure_velt_features(root, &feats)
+    {
+        eprintln!("  ⚠ {e}");
     }
     Ok(())
 }
@@ -1155,7 +1157,7 @@ fn edit_features_array(s: &str, feats: &[&str]) -> Option<Option<String>> {
     let inner = &s[open + 1..close];
     let present: Vec<String> =
         inner.split(',').map(|x| x.trim().trim_matches(['"', '\'']).to_string()).filter(|x| !x.is_empty()).collect();
-    // `full` enthält cloud, updater und secrets – nicht aber z. B. `kit`.
+    // `full` enthält `kit` erst ab Velt 0.2. Für ältere Abhängigkeiten `kit` explizit ergänzen.
     let has_full = present.iter().any(|p| p == "full");
     let missing: Vec<String> = feats
         .iter()
@@ -1203,20 +1205,18 @@ fn edit_velt_table(lines: &[&str], header: usize, feats: &[&str]) -> Option<Feat
     Some(FeatureEdit::Changed(out))
 }
 
-fn ensure_velt_features(root: &Path, feats: &[&str]) {
+fn ensure_velt_features(root: &Path, feats: &[&str]) -> Result<(), String> {
     let cargo_path = root.join("Cargo.toml");
-    let Ok(src) = fs::read_to_string(&cargo_path) else { return };
+    let src = fs::read_to_string(&cargo_path).map_err(|e| format!("{} lesen: {e}", cargo_path.display()))?;
     match add_velt_features(&src, feats) {
         FeatureEdit::Unchanged => {}
-        FeatureEdit::Changed(new_src) => match write_file(&cargo_path, new_src.as_bytes()) {
-            Ok(()) => println!("  ✓ Cargo.toml: velt-Features ({}) aktiviert", feats.join(", ")),
-            Err(e) => eprintln!(
-                "  ⚠ Cargo.toml nicht geändert ({e}) – bitte velt-Features ({}) selbst aktivieren",
-                feats.join(", ")
-            ),
-        },
-        FeatureEdit::Manual(hint) => eprintln!("  ⚠ Cargo.toml: {hint}"),
+        FeatureEdit::Changed(new_src) => {
+            write_file(&cargo_path, new_src.as_bytes())?;
+            println!("  ✓ Cargo.toml: velt-Features ({}) aktiviert", feats.join(", "));
+        }
+        FeatureEdit::Manual(hint) => return Err(format!("Cargo.toml: {hint}")),
     }
+    Ok(())
 }
 
 /// Hilfe für `velt add|list|search --help`.
@@ -1230,7 +1230,7 @@ AUFRUF:
   velt add --crate <crate…>
 
   <paket>            eingebautes Paket (Liste: `velt list`) – der Quellcode landet in src/components/
-  kit                Komponenten-Kit aktivieren (Paket velt-kit)
+  kit                Optionales Komponenten-Kit aktivieren (Paket velt-kit)
   <name>             Plugin velt-<name> von crates.io (Suche: `velt search <begriff>`)
   --force, -f        auch selbst geänderte Dateien ersetzen (Sicherung als .bak)
   --crate <crate…>   beliebige Crates per `cargo add`
@@ -1280,7 +1280,7 @@ pub fn cmd_docs_quick(args: &[String]) -> Result<(), String> {
         ),
         (
             "modal",
-            "MODALS, POPOVERS & OVERLAYS:\n  Dialog::new(open).title(\"Titel\").description(\"Beschreibung\").child(body).footer(button_primary(\"OK\"))\n  Dialog::new(open).width(520.0) …   Sheet::new(open).side(SheetSide::Left) …   Sheet::drawer(open) …\n  popover(open, trigger, Placement::BottomEnd, content)\n  markdown(\"# Titel\\nText mit `inline code` und **fett**\\n```rust\\ncode()\\n```\")",
+            "MODALS, POPOVERS & OVERLAYS:\n  Dialog::new(open).title(\"Titel\").description(\"Beschreibung\").child(body).footer(button_primary(\"OK\"))\n  Dialog::new(open).width(520.0) …\n  Sheet::new(open).side(SheetSide::Left) …   Sheet::drawer(open) …  (velt add kit)\n  popover(open, trigger, Placement::BottomEnd, content)\n  markdown(\"# Titel\\nText mit `inline code` und **fett**\\n```rust\\ncode()\\n```\")",
         ),
         (
             "updater",
@@ -1534,9 +1534,7 @@ fn main() {{
                                     .child(heading("{name}"))
                                     .child(theme_switcher()),
                             )
-                            .child(caption(
-                                "Gebaut mit Velt – GPU-native, 120 FPS & shadcn/ui.",
-                            ))
+                            .child(caption("Gebaut mit Velt – GPU-native Desktop-UI in Rust."))
                             .child(
                                 text(format!("Klicks: {{}}", count.get()))
                                     .font_size(32.0)
@@ -1784,6 +1782,23 @@ mod tests {
         assert_eq!(
             changed(meta, &["cloud"]),
             "[package.metadata.x]\nvelt = \"egal\"\n[dependencies]\nvelt = { version = \"0.1\", features = [\"cloud\"] }\n"
+        );
+    }
+
+    #[test]
+    fn kit_is_enabled_explicitly_without_touching_other_features() {
+        let project = Project::new("opt-in-kit");
+        assert!(ensure_velt_features(&project.0, &["kit"]).is_err());
+        fs::write(
+            project.path("Cargo.toml"),
+            "[dependencies]\nvelt = { path = \"../velt\", features = [\"cloud\"] }\n",
+        )
+        .unwrap();
+        ensure_velt_features(&project.0, &["kit"]).unwrap();
+        ensure_velt_features(&project.0, &["kit"]).unwrap();
+        assert_eq!(
+            project.read("Cargo.toml"),
+            "[dependencies]\nvelt = { path = \"../velt\", features = [\"cloud\", \"kit\"] }\n"
         );
     }
 }

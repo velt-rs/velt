@@ -52,7 +52,7 @@ First public release.
   `VELT_GPU=software` forces them. A dev image (`docker/dev/Dockerfile`) and `scripts/cloud-setup.sh`
   for containers, Codespaces and cloud agents.
 - `velt <command> --help` and `velt help <command>` explain every command and option.
-- `velt-kit`, the component kit, as its own crate (default feature `kit` of `velt`): toasts, context and
+- `velt-kit`, the optional component kit, as its own crate (feature `kit` of `velt`): toasts, context and
   dropdown menus, combobox, calendar and date picker, sheet/drawer, hover card, tree view, breadcrumb,
   pagination, stepper, radio and toggle groups, tag input, number field, rating, empty state.
 - Router with typed pages and history (⌘[ / ⌘]), forms with validation rules (errors are announced to
@@ -78,7 +78,7 @@ First public release.
   Linux `.desktop` `MimeType`).
 - `velt-build`, a build-script helper that puts the app icon and version info into the Windows `.exe`
   (pure Rust, no `rc.exe`); `velt new` adds it as a build dependency with a `build.rs`.
-- Feature flags `a11y` (default), `kit` (default), `cloud`, `updater`, `secrets` and `full`.
+- Feature flags `a11y` (default), `kit`, `cloud`, `updater`, `secrets` and `full`.
 - Headless runner: scripts are validated before they run, exit codes 0/1/2, right-click, `wait 400ms`.
 - CI on macOS, Windows and Linux; release workflow that builds, checksums, runs both install one-liners
   against the fresh archives on all three systems and publishes everything from a `v*` tag
@@ -91,7 +91,9 @@ First public release.
   itself was built with `./install.sh --from-source`.
 - `install.sh` installs into `~/.cargo/bin` (previously `~/.local/bin`) and downloads a release instead of
   always compiling; `./install.sh --from-source` builds the checkout.
-- The component kit moved from `velt-ui` into the new `velt-kit` crate.
+- The component kit moved to `velt-kit` and is opt-in. To keep using its widgets in an existing app,
+  run `velt add kit` or add `"kit"` to the features of its `velt` dependency. The `full` feature
+  includes the kit.
 - Release builds use `panic = "unwind"` so that panics in handlers stay recoverable.
 - The minimum supported Rust version is 1.89 (required by cosmic-text 0.19); a CI job checks it.
 - `velt dev` stops the app and deletes its temporary patch file on Ctrl+C, SIGTERM or a closed

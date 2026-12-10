@@ -1,6 +1,6 @@
 # API index
 
-> Every item in `velt::prelude` with a one-line description, grouped by topic. Items marked *kit* need the default `kit` feature, *updater*, *vector*, *svg* and *icons* the feature of that name, *testing* the `testing` feature (`velt::testing`, outside the prelude).
+> Every item in `velt::prelude` with a one-line description, grouped by topic. Items marked *kit*, *updater*, *vector*, *svg* or *icons* need the feature of that name. *Testing* needs the `testing` feature (`velt::testing`, outside the prelude).
 
 `use velt::prelude::*;` brings all of these into scope. Signatures and details are on the
 item pages of the API reference; the chapters linked per group explain how the pieces fit.

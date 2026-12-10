@@ -7,8 +7,9 @@ Building an *app* with Velt? Read the guide instead: `velt docs`, `crates/velt/s
 
 Velt is a GPU-native desktop UI framework in pure Rust: a view function builds an `Element`
 tree from signals; Velt lays it out, paints it into one GPU scene (wgpu) and rebuilds only when
-state changed. It ships shadcn/ui-style widgets, a Tailwind class parser, springs, a headless
-test runner and a signed delta updater. Background and design decisions: `ARCHITECTURE.md`
+state changed. It has layout primitives, core widgets, a Tailwind class parser, springs and a
+headless test runner. The component kit and signed delta updater are opt-in. Background and
+design decisions: `ARCHITECTURE.md`
 (German).
 
 ## Repository map
@@ -19,7 +20,7 @@ test runner and a signed delta updater. Background and design decisions: `ARCHIT
 | `crates/velt-text` | text shaping and layout cache on cosmic-text, `FontFamily`, `TextAlign` |
 | `crates/velt-render` | wgpu renderer: scene (`scene.rs`), pipelines (`renderer.rs`), glyph atlas, WGSL shaders in `shaders/`, adapter choice for offscreen rendering incl. software GPUs (`offscreen.rs`) |
 | `crates/velt-ui` | the UI runtime: `element.rs` (builder API), `layout.rs`, `paint.rs`, `ui.rs` (frame loop, input, focus, hit-testing, tree dump), `component.rs` (hooks, memo), `widgets.rs` (core widgets), `theme.rs`, `tw.rs` (Tailwind parser), `style.rs`, `overlay.rs` (portals), `charts.rs`, `form.rs`, `router.rs`, `i18n.rs`, `a11y.rs`, `inspector.rs`, `devtools.rs` (selectors, tree text/JSON, logs for the devtools) |
-| `crates/velt-kit` | component kit (feature `kit`, on by default): toasts, menus, pickers (combobox, date), overlays (sheet, drawer, hover card), navigation, inputs, glyphs, `Date` |
+| `crates/velt-kit` | optional component kit (feature `kit`): toasts, menus, pickers (combobox, date), overlays (sheet, drawer, hover card), navigation, inputs, glyphs, `Date` |
 | `crates/velt-shell` | platform layer: `App` + winit event loop (`lib.rs`), headless runner and server (`headless.rs`), one command executor for script steps and live devtools commands (`devtools_exec.rs`), the devtools endpoint (`devtools.rs`), macOS specifics, AccessKit bridge, `cloud`, `os`, `secrets`, in-app updater (`updater.rs`) |
 | `crates/velt-update` | update library: manifest, Ed25519 keys, bsdiff patches, atomic bundle swap, rollback guard (installs into macOS `.app` bundles only; Windows/Linux check only), `build.rs` embeds the config `velt bundle --update-url/--update-key` passes in (`Config::embedded`) |
 | `crates/velt-build` | build-script helper for apps (`velt new` adds it): icon and version info into the Windows `.exe` as a pure-Rust `.res`; no-op elsewhere |
@@ -143,7 +144,7 @@ starts an example of this workspace.
 - The guide in `crates/velt/src/guide/NN-*.md` is the single source for app-developer docs. It
   is compiled into rustdoc as `velt::guide::*` and every Rust code block is a doctest
   (`no_run` for code that opens a window; hidden `# ` lines for setup). Feature-gated samples
-  wrap their code in `# velt::__doc_cloud! {` … `# }` (also `__doc_updater!`, `__doc_secrets!`).
+  wrap their code in `# velt::__doc_cloud! {` … `# }` (also `__doc_kit!`, `__doc_updater!`, `__doc_secrets!`).
 - After editing the guide: `cargo test -p velt --doc`, `cargo test -p velt --doc --features full`,
   then `scripts/build-llms.sh` (regenerates `crates/velt-cli/guide/`, `website/llms.txt`,
   `website/llms-full.txt`) and commit the generated files. A new chapter also needs an entry in

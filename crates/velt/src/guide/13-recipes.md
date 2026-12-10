@@ -71,7 +71,10 @@ For back/forward history use a `Router` instead of a plain signal
 
 ## 2. Modal form with validation
 
+*Uses the optional kit — enable it with `velt add kit`.*
+
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 fn new_project_dialog(open: Signal<bool>, projects: Signal<Vec<String>>) -> Element {
@@ -111,6 +114,7 @@ let page = col()
     .child(button_primary("New project").on_click(move |_| open.set(true)))
     .child(new_project_dialog(open, projects));
 # let _ = page;
+# }
 ```
 
 When the dialog opens, its first text field gets keyboard focus; Tab stays inside, Escape and
@@ -118,9 +122,12 @@ a click outside close it. The toast appears on its own.
 
 ## 3. Confirm before deleting
 
+*Uses the optional kit — enable it with `velt add kit`.*
+
 One dialog for the whole list; the row only remembers *what* to delete:
 
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 fn file_list(files: Signal<Vec<String>>, confirm_open: Signal<bool>, pending: Signal<Option<String>>) -> Element {
@@ -154,11 +161,15 @@ fn file_list(files: Signal<Vec<String>>, confirm_open: Signal<bool>, pending: Si
 }
 
 # let _ = file_list(Signal::new(vec!["a.txt".into()]), Signal::new(false), Signal::new(None));
+# }
 ```
 
 ## 4. Toast on save (button and ⌘S)
 
+*Uses the optional kit — enable it with `velt add kit`.*
+
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 fn editor(doc: Signal<String>, saved: Signal<String>) -> Element {
@@ -196,6 +207,7 @@ fn editor(doc: Signal<String>, saved: Signal<String>) -> Element {
 }
 
 # let _ = editor(Signal::new(String::new()), Signal::new(String::new()));
+# }
 ```
 
 For slow saves show progress in the same toast: `let id = toast_loading("Saving …");` and
@@ -292,7 +304,10 @@ example the language), compare in the view and act only on a change:
 
 ## 7. Searchable list with an empty state
 
+*Uses the optional kit — enable it with `velt add kit`.*
+
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 fn fruit_picker(query: Signal<String>) -> Element {
@@ -319,6 +334,7 @@ fn fruit_picker(query: Signal<String>) -> Element {
 }
 
 # let _ = fruit_picker(Signal::new("an".into()));
+# }
 ```
 
 Filtering in the view is fine for thousands of items. For huge lists combine it with
@@ -517,7 +533,10 @@ help.
 
 ## 12. Command palette (⌘K)
 
+*Uses the optional kit — enable it with `velt add kit`.*
+
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 struct PaletteCommand {
@@ -607,6 +626,7 @@ let root = stack()
     .child(text("⌘K opens the palette"))
     .child(command_palette(open, query, &commands));
 # let _ = root;
+# }
 ```
 
 `viewport_portal` is modal: the input is focused when the palette opens and Tab stays inside.
@@ -638,7 +658,10 @@ state that must survive in signals outside.
 
 ## 14. Master–detail
 
+*Uses the optional kit — enable it with `velt add kit`.*
+
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 #[derive(Clone)]
@@ -677,13 +700,17 @@ fn contacts_view(contacts: Signal<Vec<Contact>>, selected: Signal<Option<u32>>) 
 
 let contacts = Signal::new(vec![Contact { id: 1, name: "Ada Lovelace".into(), email: "ada@example.com".into() }]);
 # let _ = contacts_view(contacts, Signal::new(Some(1)));
+# }
 ```
 
 A resizable divider instead of the fixed width: `split_h(width_signal, min, max, left, right)`.
 
 ## 15. Row actions: "⋯" menu and right-click
 
+*Uses the optional kit — enable it with `velt add kit`.*
+
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 fn file_row(name: String, files: Signal<Vec<String>>) -> Element {
@@ -714,6 +741,7 @@ fn file_row(name: String, files: Signal<Vec<String>>) -> Element {
 let files = Signal::new(vec!["notes.md".to_string(), "todo.txt".to_string()]);
 let list = col().children(files.get().into_iter().map(|f| file_row(f, files)));
 # let _ = list;
+# }
 ```
 
 Both menus support arrow keys, Enter and Escape and close on a click outside.
@@ -779,7 +807,10 @@ fn todo_list(tasks: Signal<Vec<Task>>, draft: Signal<String>, next_id: Signal<u3
 
 ## 17. Multi-step wizard
 
+*Uses the optional kit — enable it with `velt add kit`.*
+
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 fn signup_wizard(step: Signal<usize>, name: Signal<String>, plan: Signal<usize>) -> Element {
@@ -816,6 +847,7 @@ fn signup_wizard(step: Signal<usize>, name: Signal<String>, plan: Signal<usize>)
 }
 
 # let _ = signup_wizard(Signal::new(0), Signal::new(String::new()), Signal::new(0));
+# }
 ```
 
 ## 18. Search as you type (debounced)
@@ -850,7 +882,10 @@ gone, and reads need `try_get()` instead of `get()`.
 
 ## 19. Copy to clipboard
 
+*Uses the optional kit — enable it with `velt add kit`.*
+
 ```rust
+# velt::__doc_kit! {
 use velt::prelude::*;
 
 fn api_key_field(key: &str) -> Element {
@@ -868,6 +903,7 @@ fn api_key_field(key: &str) -> Element {
 }
 
 # let _ = api_key_field("sk-live-1234");
+# }
 ```
 
 ## 20. Remember settings across restarts (feature `cloud`)

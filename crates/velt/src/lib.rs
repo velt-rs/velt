@@ -11,8 +11,9 @@
 //!   handle: move it into any click handler, change it, and the view is rebuilt in the next frame.
 //!   Hooks keep the rest next to the UI that uses it: `use_state` for local state, `use_memo`
 //!   for expensive derived values, `use_resource` to load data on a background thread.
-//! - **shadcn/ui look out of the box.** 60+ widgets, the component kit (toasts, menus, combobox,
-//!   date picker, sheets …), design tokens in OKLCH and an animated light/dark mode.
+//! - **Build your own components.** Compose elements and style them with OKLCH design tokens
+//!   in light and dark mode. Enable the optional `kit` feature for toasts, menus, date pickers,
+//!   sheets and more.
 //! - **Made to be driven by AI agents.** Every Velt app can render itself headless, click through
 //!   a script with assertions and dump its UI tree as JSON — no test harness needed.
 //!
@@ -49,7 +50,7 @@
 //!
 //! ## The guide
 //!
-//! The [`guide`] is part of this crate, and every code sample in it is compiled as a doctest.
+//! The [`guide`] is part of this crate. Its code samples are doctested with the features they use.
 //!
 //! | Chapter | What you learn |
 //! |---|---|
@@ -77,7 +78,7 @@
 //! | Feature | Default | Adds |
 //! |---|---|---|
 //! | `a11y` | yes | Screen reader support (AccessKit) |
-//! | `kit` | yes | The component kit (`velt::kit`): toasts, menus, combobox, calendar, sheets … |
+//! | `kit` | no | The component kit (`velt::kit`): toasts, menus, combobox, calendar, sheets … |
 //! | `fallback-font` | yes | Built-in Inter (~300 KB, OFL) used only when the system has no usable font |
 //! | `cloud` | no | `cloud::http_get`, `cloud::http_post_json`, JSON prefs (`cloud::pref_get_str` …) |
 //! | `updater` | no | Signed Ed25519 + bsdiff delta updater (`App::updater`, `update_status()` …) |
@@ -97,7 +98,7 @@
 //! | `gif` | no | GIF images, animated ones included |
 //! | `webp` | no | WebP images (lossy, lossless, animated) |
 //! | `media` | no | `svg` + `icons` + `gif` + `webp` |
-//! | `full` | no | `cloud` + `updater` + `secrets` + `media` + `desktop` |
+//! | `full` | no | `kit` + `cloud` + `updater` + `secrets` + `media` + `desktop` |
 //! | `testing` | no | UI tests with `cargo test` (`velt::testing`) — enable it under `[dev-dependencies]` |
 //!
 //! ## Crate map
@@ -148,7 +149,7 @@ pub mod guide;
 
 /// Everything a Velt app needs: `use velt::prelude::*;`
 ///
-/// Contains the element builders, all widgets (and the kit with the default `kit` feature),
+/// Contains the element builders, core widgets (plus the components with feature `kit`),
 /// signals, hooks, theme functions, router, forms and i18n. One-line descriptions of every
 /// item: [`guide::api_index`].
 pub mod prelude {
@@ -288,6 +289,20 @@ macro_rules! __doc_media {
 #[macro_export]
 #[cfg(not(feature = "testing"))]
 macro_rules! __doc_testing {
+    ($($t:tt)*) => {};
+}
+
+#[doc(hidden)]
+#[macro_export]
+#[cfg(feature = "kit")]
+macro_rules! __doc_kit {
+    ($($t:tt)*) => { $($t)* };
+}
+
+#[doc(hidden)]
+#[macro_export]
+#[cfg(not(feature = "kit"))]
+macro_rules! __doc_kit {
     ($($t:tt)*) => {};
 }
 

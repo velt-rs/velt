@@ -7,8 +7,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
-velt = { workspace = true, features = ["media"] }
+velt = { workspace = true, features = ["kit", "media"] }
 
 [dev-dependencies]
 # UI-Tests mit `cargo test` (tests/ui.rs): velt::testing.
-velt = { workspace = true, features = ["media", "testing"] }
+velt = { workspace = true, features = ["kit", "media", "testing"] }

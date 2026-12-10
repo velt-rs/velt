@@ -1,6 +1,6 @@
 # Velt: the complete guide
 
-> Velt is a GPU-native desktop UI framework in pure Rust: declarative views built from signals, shadcn/ui components and Tailwind classes, spring animations, a headless test runner with screenshots and UI-tree dumps, and signed delta updates.
+> Velt is a GPU-native desktop UI framework in pure Rust with declarative views built from signals, composable elements, spring animations and a headless test runner. The component kit and signed delta updater are optional.
 
 This is the whole Velt guide as one Markdown file, written for AI coding agents and humans.
 Every Rust sample is compiled as a doctest against the release it ships with.
@@ -26,7 +26,7 @@ Chapters:
 12. Packaging and updates — Release builds, `velt bundle` for every system — macOS `.app`/`.dmg` with Developer ID signing and notarization, a portable `.zip` and a per-user installer on Windows, `.tar.gz`, `.deb` and AppImage on Linux — and the built-in updater: Ed25519-signed delta updates with automatic rollback (installs on macOS, reports new versions on Windows and Linux).
 13. Recipes — Copy-paste solutions for common app features: app shell, modal forms, tables, lists, settings, command palette, toasts, async loading, shortcuts, persistence and more. Every recipe compiles against this version of Velt.
 14. Troubleshooting — The compiler errors you will meet with Velt and their fixes, runtime mistakes that compile but misbehave, and performance pitfalls.
-15. API index — Every item in `velt::prelude` with a one-line description, grouped by topic. Items marked *kit* need the default `kit` feature, *updater*, *vector*, *svg* and *icons* the feature of that name, *testing* the `testing` feature (`velt::testing`, outside the prelude).
+15. API index — Every item in `velt::prelude` with a one-line description, grouped by topic. Items marked *kit*, *updater*, *vector*, *svg* or *icons* need the feature of that name. *Testing* needs the `testing` feature (`velt::testing`, outside the prelude).
 16. Desktop integration — Tray icons, native notifications, single instance, deep links, global shortcuts, launch at login, remembered window state and native dialogs on macOS, Windows and Linux — each an optional feature with a small API on `App` and in `velt::os`.
 17. Images and vector graphics — PNG, JPEG, GIF and WebP (animated too), SVG, the Lucide icon set and vector paths in `canvas`: loading in the background, fit modes, tinting, caching, feature flags and what they cost.
 18. Multiple windows — Settings, inspector and document windows next to the main one: `open_window` gives every window its own view, layout, focus and screen-reader tree, while all windows share signals, theme, language and the GPU — and devtools, scripts and `velt::testing` can drive each of them.
