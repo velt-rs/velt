@@ -79,6 +79,16 @@ First public release.
 - `velt-build`, a build-script helper that puts the app icon and version info into the Windows `.exe`
   (pure Rust, no `rc.exe`); `velt new` adds it as a build dependency with a `build.rs`.
 - Feature flags `a11y` (default), `kit`, `cloud`, `updater`, `secrets` and `full`.
+- Multiple windows: `open_window(...)` returns a `WindowHandle`; every window has its own `Ui` and
+  view, devtools and `velt mcp` address one with `--window`, and `velt::testing` drives them too.
+- `use_timer()` / `Timer`: a component-owned timer (`start` replaces, `cancel`, `is_pending`) that is
+  cancelled when its component goes away.
+- `velt::gpu_info()` / `GpuInfo`: adapter, backend, device type, driver, the present mode actually in
+  use and the surface format. `WGPU_BACKEND=dx12|vulkan|gl|metal` also applies to windows; if the GPU
+  prepared in the background cannot present to the window, Velt picks one that can.
+- `examples/velt-check`: a portable test program (one Windows `.exe`, German UI) with guided checks for
+  rendering, input, scrolling, window, timers and clipboard, frame-time measurements per graphics
+  backend and a copyable text report.
 - Headless runner: scripts are validated before they run, exit codes 0/1/2, right-click, `wait 400ms`.
 - CI on macOS, Windows and Linux; release workflow that builds, checksums, runs both install one-liners
   against the fresh archives on all three systems and publishes everything from a `v*` tag
@@ -95,6 +105,12 @@ First public release.
   run `velt add kit` or add `"kit"` to the features of its `velt` dependency. The `full` feature
   includes the kit.
 - Release builds use `panic = "unwind"` so that panics in handlers stay recoverable.
+- Faster painting: each text layout caches its glyph atlas entries per subpixel position, so scroll
+  and animation frames skip glyph key building and atlas lookups (paint −60…80 %, scroll-frame CPU
+  −32…52 % in the stress scene; identical pixels). Numbers and method: `docs/perf.md`.
+- Images are decoded up to the largest size a frame can draw (at most 2044 px per side and half the
+  image atlas; a 4:3 photo becomes about 1665 × 1249 px instead of 1000 × 750), so photos stay sharp on
+  2× displays. Opaque images skip alpha weighting when scaled.
 - The minimum supported Rust version is 1.89 (required by cosmic-text 0.19); a CI job checks it.
 - `velt dev` stops the app and deletes its temporary patch file on Ctrl+C, SIGTERM or a closed
   terminal, ends when the window is closed, and runs `examples/demo.rs` of UI packages without a
@@ -108,6 +124,12 @@ First public release.
 ### Fixed
 
 - Password fields never reveal their content (copying, tree dumps, screen readers).
+- Runtime fixes from the concurrency review (`docs/research/core-review.md`): a failed rebuild no
+  longer disposes state the last good tree still uses; state of removed components is freed by the
+  build that removes it; a trackpad scroll gesture ends at the region where it started (no stuck
+  overscroll); timers no longer stall behind a pending redraw; fallback fonts always arrive; `refetch()`
+  drops superseded results; a panicking signal update still marks dependents dirty; preference writes
+  no longer lose concurrent edits; the headless server no longer spins during a live command.
 - Focus trap in dialogs, one Esc closes a dialog, nested portals (combobox inside a dialog), Enter and
   Space activate focused buttons, `click-id` after scrolling.
 - `velt add` never overwrites local changes (lock file; `--force` keeps a `.bak` copy).
