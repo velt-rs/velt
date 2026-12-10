@@ -21,6 +21,7 @@
 //! `window <kennung>` bzw. `"window"` einer Devtools-Anfrage wählt, welchem Fenster die Befehle
 //! gelten. `--screenshot` und `--dump-tree` zeigen das am Ende gewählte Fenster.
 
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 use velt_core::Size;
 use velt_render::{RenderTarget, Renderer, Scene, wgpu};
@@ -185,7 +186,12 @@ struct Offscreen {
     focused: WindowHandle,
     /// Gewählt per Script-Schritt `window` bzw. Devtools-Feld `"window"`.
     selected: Option<WindowHandle>,
+    /// `on_open` der Fenster, die seit dem letzten Frame aufgingen – läuft nach ihrem ersten Frame.
+    pending_open: Vec<(WindowHandle, OnOpen)>,
 }
+
+/// Rückruf aus `Window::on_open` / `App::on_open`.
+type OnOpen = Rc<dyn Fn(WindowHandle)>;
 
 impl Offscreen {
     fn index_of(&self, h: WindowHandle) -> Option<usize> {
@@ -238,6 +244,9 @@ impl Offscreen {
 
     fn open(&mut self, handle: WindowHandle, spec: &velt_ui::Window, view: View) {
         let p = spec.parts();
+        if let Some(f) = p.on_open {
+            self.pending_open.push((handle, f.clone()));
+        }
         let max = 8192.0 / self.scale;
         let (w, h) = (p.size.0.clamp(1.0, max), p.size.1.clamp(1.0, max));
         let main = &self.windows[0].ui;
@@ -353,6 +362,12 @@ impl Host for Offscreen {
         for h in close {
             self.close(h);
         }
+        // Wie im Fenster: `on_open` nach dem ersten Frame (nur ohne nativen Griff).
+        for (h, f) in std::mem::take(&mut self.pending_open) {
+            if self.index_of(h).is_some() {
+                crate::desktop::call("on_open", || velt_ui::in_window(h, || f(h)));
+            }
+        }
     }
 
     fn tick(&mut self) {
@@ -431,7 +446,7 @@ fn sleep_until(t: Instant) {
     }
 }
 
-pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32)) {
+pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32), on_open: Option<OnOpen>) {
     // Erst das ganze Script prüfen – kein Frame, keine GPU, solange etwas nicht stimmt.
     let steps = match parse_script(&o.script) {
         Ok(steps) => steps,
@@ -527,6 +542,7 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32)) {
         bench: crate::Bench::from_env().map(crate::Bench::headless),
         focused: WindowHandle::MAIN,
         selected: None,
+        pending_open: on_open.map(|f| (WindowHandle::MAIN, f)).into_iter().collect(),
     };
     host.frame();
 

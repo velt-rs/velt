@@ -112,6 +112,38 @@ Other windows remember their state too when they have a stable id
 window with a fixed size (`resizable(false)`) keeps the size from the code and only remembers
 its position.
 
+## App icon, screens and idle time
+
+```rust,no_run
+use velt::prelude::*;
+# let icon_png: &[u8] = &[]; // include_bytes!("../assets/icon.png")
+
+App::new(|_cx| {
+    let idle = os::idle_time().unwrap_or_default();
+    text(format!("{} screen(s), idle for {} s", os::monitors().len(), idle.as_secs()))
+})
+.icon(icon_png) // title bar, taskbar, Dock
+.monitor(1)     // the second screen, if there is one; otherwise the last
+.centered()
+.run();
+```
+
+- `App::icon(png)` sets the app's icon from PNG or JPEG bytes (256 × 256 px works everywhere):
+  title bar, taskbar and Alt+Tab on Windows, the window list on X11, the Dock icon on macOS. A
+  bundled macOS app already has its icon; there it mostly matters during `cargo run`. Windows
+  without `App::icon` use the icon `velt bundle` / `velt-build` embeds in the `.exe` (resource
+  1), so a bundled app never shows the blank default icon in its title bar.
+- `os::monitors()` lists the screens with their bounds, work area (without taskbar, Dock and menu
+  bar) and scale, primary first. `App::monitor(i)`, `centered()` and `position(x, y)` place the
+  main window before it is first shown; [Multiple windows](crate::guide::multiple_windows)
+  describes them and the same options on `Window`.
+- `os::idle_time()` tells how long the user has not touched mouse, keyboard or touch screen —
+  system-wide, not only in this app. Break reminders and "away" status use it. It is
+  `GetLastInputInfo` on Windows and `CGEventSourceSecondsSinceLastEventType` on macOS; Linux
+  returns `None`. Poll it from a timer (`set_timeout`) every few seconds; it costs a system call.
+- `App::always_on_top(true)` keeps the main window above other apps' windows;
+  `WindowHandle::MAIN.set_always_on_top(..)` switches it at runtime.
+
 ## Dialogs
 
 On by default (`dialogs`). All dialogs are modal and block until the user answers — call them
@@ -443,6 +475,10 @@ this launch came from it.
 | Deep links | needs an app bundle with `CFBundleURLTypes` (`velt bundle --url-scheme`) | yes | yes; Flatpak/Snap via manifest |
 | Global shortcuts | yes | yes | X11 only |
 | Launch at login | yes | yes | yes; not in Flatpak/Snap |
+| App icon (`App::icon`) | Dock icon | title bar, taskbar, Alt+Tab; default: the `.exe` icon | X11 window list; Wayland uses the `.desktop` file |
+| Screens, placement | yes, with work area | yes, with work area | X11 (work area = whole screen); Wayland cannot place windows |
+| Always on top | yes | yes | X11; Wayland depends on the compositor |
+| Idle time | yes | yes | no (`None`) |
 
 Things that cannot work fail loudly: the runtime functions return `Err` with a readable reason,
 and builder options that cannot be honored write one line to the log instead of panicking.

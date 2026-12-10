@@ -13,6 +13,27 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 
 - `install.sh --uninstall` and `install.ps1 -Uninstall` remove `velt` and, if the folder is then
   empty, the `PATH` entry the installer added. `VELT_NO_RUSTUP=1` for `irm | iex`.
+- **Window placement.** `os::monitors()` lists the screens (primary first, then left to right) with
+  `bounds`, `work_area` (without taskbar, Dock and menu bar), `scale` and `primary`; on Windows and
+  macOS also before `App::run`. `Window::monitor(i)`, `centered()` and `position(x, y)` – and the same
+  on `App` for the main window – place a window before it is first shown, centered with its real
+  frame size. An index past the last screen means the last one. A remembered window state still wins.
+- **Always on top.** `Window::always_on_top(true)`, `App::always_on_top(true)` and
+  `WindowHandle::set_always_on_top(..)` / `is_always_on_top()` keep a window above other apps'
+  windows. `WindowHandle::focus()` is documented to bring a window in front of other apps.
+- **Icons.** `App::icon(png)` and `Window::icon(png)` set the window icon (title bar, taskbar,
+  Alt+Tab, X11 window list); on macOS `App::icon` sets the Dock icon. On Windows, windows without one
+  now show the icon embedded in the `.exe` by `velt bundle` / `velt-build` instead of the blank
+  default icon.
+- **Native handles.** `WindowHandle::raw_window_handle()` and `raw_display_handle()` (raw-window-handle
+  0.6, re-exported as `velt::raw_window_handle`) for system calls Velt does not wrap.
+- `Window::on_open(f)` / `App::on_open(f)`: runs once when the window is created, drawn and visible.
+- `Window::decorations(false)`, `skip_taskbar(true)` (Windows) and `fullscreen(true)` (borderless, on
+  the chosen screen), also on `App`.
+- `os::idle_time()`: time since the last user input, system-wide (Windows, macOS; `None` on Linux).
+- Testing: `os::monitors()` returns a virtual 1920 × 1080 pt screen headless and in `velt::testing`;
+  `TestApp::monitors(..)` / `TestApp::with_monitors(..)` set others, `TestApp::is_always_on_top()`
+  asks the window in front, and `velt devtools list` shows `always_on_top`.
 
 ### Changed
 
@@ -37,6 +58,14 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
   36 MB private working set on the same machine.
 - `velt self-update` on Windows: the installer now accepts the `\\?\C:\…` folder that `self-update`
   passes in `VELT_INSTALL_DIR` (failed before with a `Join-Path` error).
+- Windows (and Linux) on integrated graphics: an idle Velt window used about 240 MB of RAM, almost all of
+  it GPU memory that wgpu reserves up front in 128 MB and 64 MB blocks (`MemoryHints::Performance`); on
+  an iGPU that memory is system RAM. Velt now asks for `MemoryHints::MemoryUsage`: measured on a Ryzen 5
+  4600G (Radeon Vega, Vulkan) 244 → 52 MB private working set. `VELT_GPU_MEMORY=performance` restores the
+  old behaviour for comparison.
+- The 16 MB RGBA color atlas (emoji, images, colored SVGs, gradients) is now created on first use instead
+  of at startup. Apps without color glyphs save that memory: the `velt new` template went from 52 to
+  36 MB private working set on the same machine.
 
 ## [0.2.0] - 2026-12-10
 
