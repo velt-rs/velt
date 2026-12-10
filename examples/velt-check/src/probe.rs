@@ -25,6 +25,8 @@ pub struct Probes {
     last_size: Option<Size>,
     pub maximized_seen: bool,
     pub restored_after_max: bool,
+    /// Vollbild (F11) kam vor.
+    pub fullscreen_seen: bool,
 }
 
 thread_local! {
@@ -68,10 +70,11 @@ pub fn note_scroll(offset: f32, viewport: f32, row_height: f32, rows: usize) {
     });
 }
 
-/// Fenstergröße eines Builds; `maximized` nur, wo das System es verrät.
-pub fn note_window(size: Size, maximized: Option<bool>) {
+/// Fenstergröße eines Builds; `maximized` nur, wenn es zählt (Schritt „Fenster“).
+pub fn note_window(size: Size, maximized: Option<bool>, fullscreen: bool) {
     PROBES.with(|p| {
         let mut p = p.borrow_mut();
+        p.fullscreen_seen |= fullscreen;
         if p.last_size != Some(size) {
             p.last_size = Some(size);
             p.sizes_seen += 1;
@@ -108,14 +111,15 @@ mod tests {
     #[test]
     fn fenstergroessen_und_maximieren() {
         PROBES.with(|p| *p.borrow_mut() = Probes::default());
-        note_window(Size::new(900.0, 600.0), Some(false));
-        note_window(Size::new(900.0, 600.0), Some(false));
-        note_window(Size::new(1900.0, 1000.0), Some(true));
-        note_window(Size::new(700.0, 520.0), Some(false));
+        note_window(Size::new(900.0, 600.0), Some(false), false);
+        note_window(Size::new(900.0, 600.0), Some(false), false);
+        note_window(Size::new(1900.0, 1000.0), Some(true), false);
+        note_window(Size::new(700.0, 520.0), Some(false), false);
         let p = get();
         assert_eq!(p.sizes_seen, 3);
         assert_eq!(p.min_size, Some(Size::new(700.0, 520.0)));
         assert_eq!(p.max_size, Some(Size::new(1900.0, 1000.0)));
         assert!(p.maximized_seen && p.restored_after_max);
+        assert!(!p.fullscreen_seen);
     }
 }

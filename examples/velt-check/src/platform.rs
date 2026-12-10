@@ -58,11 +58,6 @@ pub fn monitors() -> Vec<Monitor> {
     imp::monitors()
 }
 
-/// Ist das Fenster maximiert? (nur Windows)
-pub fn is_maximized() -> Option<bool> {
-    imp::is_maximized()
-}
-
 /// Sekunden seit dem Hochfahren des PCs (Windows, Linux) – zeigt, ob ein Start der erste nach dem
 /// Einschalten war (kalte Treiber- und Dateicaches).
 pub fn uptime_s() -> Option<u64> {
@@ -118,8 +113,9 @@ mod imp {
         GetThreadDpiAwarenessContext, MDT_EFFECTIVE_DPI,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumThreadWindows, GetSystemMetrics, IsWindowVisible, IsZoomed, MB_ICONERROR, MB_OK, MB_SETFOREGROUND,
-        MB_TOPMOST, MONITORINFOF_PRIMARY, MessageBoxW, SM_REMOTESESSION, SPI_GETWORKAREA, SystemParametersInfoW,
+        EnumThreadWindows, GWL_EXSTYLE, GetSystemMetrics, GetWindowLongPtrW, IsWindowVisible, MB_ICONERROR, MB_OK,
+        MB_SETFOREGROUND, MB_TOPMOST, MONITORINFOF_PRIMARY, MessageBoxW, SM_REMOTESESSION, SPI_GETWORKAREA,
+        SystemParametersInfoW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
     };
 
     #[link(name = "ntdll")]
@@ -286,30 +282,33 @@ mod imp {
         static MAIN_WINDOW: Cell<HWND> = const { Cell::new(0) };
     }
 
-    /// Das sichtbare Fenster dieses Threads (Velts Hauptfenster; winit hat daneben ein unsichtbares).
+    /// Velts Hauptfenster: sichtbar und kein Werkzeugfenster. winit legt auf demselben Thread ein
+    /// Hilfsfenster für Ereignisse an, das als „sichtbar“ gilt (WS_VISIBLE, aber durchsichtig und
+    /// als Werkzeugfenster) – nur nach Sichtbarkeit zu suchen, fand mitunter dieses.
     fn main_window() -> Option<HWND> {
-        unsafe extern "system" fn found(hwnd: HWND, out: LPARAM) -> BOOL {
-            // `out` zeigt auf das HWND im Aufrufer; es lebt, solange EnumThreadWindows läuft.
+        fn is_app_window(hwnd: HWND) -> bool {
+            // SAFETY: reine Abfragen an ein Fensterhandle; ungültige Handles liefern 0.
             unsafe {
-                if IsWindowVisible(hwnd) != 0 {
-                    *(out as *mut HWND) = hwnd;
-                    return 0;
-                }
+                IsWindowVisible(hwnd) != 0
+                    && (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & (WS_EX_TOOLWINDOW | WS_EX_LAYERED)) == 0
+            }
+        }
+        unsafe extern "system" fn found(hwnd: HWND, out: LPARAM) -> BOOL {
+            if is_app_window(hwnd) {
+                // SAFETY: `out` zeigt auf das HWND im Aufrufer; es lebt, solange EnumThreadWindows läuft.
+                unsafe { *(out as *mut HWND) = hwnd };
+                return 0;
             }
             1
         }
         let cached = MAIN_WINDOW.with(Cell::get);
-        if cached != 0 && unsafe { IsWindowVisible(cached) } != 0 {
+        if cached != 0 && is_app_window(cached) {
             return Some(cached);
         }
         let mut hwnd: HWND = 0;
         unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(found), &mut hwnd as *mut HWND as LPARAM) };
         MAIN_WINDOW.with(|c| c.set(hwnd));
         (hwnd != 0).then_some(hwnd)
-    }
-
-    pub fn is_maximized() -> Option<bool> {
-        main_window().map(|hwnd| unsafe { IsZoomed(hwnd) } != 0)
     }
 
     pub fn monitors() -> Vec<Monitor> {
@@ -443,10 +442,6 @@ mod imp {
         None
     }
 
-    pub fn is_maximized() -> Option<bool> {
-        None
-    }
-
     pub fn work_area_pt() -> Option<(f32, f32)> {
         None
     }
@@ -501,10 +496,6 @@ mod imp {
     pub fn uptime_s() -> Option<u64> {
         let text = std::fs::read_to_string("/proc/uptime").ok()?;
         text.split_whitespace().next()?.parse::<f64>().ok().map(|s| s as u64)
-    }
-
-    pub fn is_maximized() -> Option<bool> {
-        None
     }
 
     pub fn work_area_pt() -> Option<(f32, f32)> {

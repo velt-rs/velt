@@ -195,6 +195,7 @@ pub fn collect(s: Session, window: Option<WindowFacts>) -> Facts {
         ("min_pt", size(p.min_size)),
         ("max_pt", size(p.max_size)),
         ("maximized", format!("{} (restored: {})", yes_no(p.maximized_seen), yes_no(p.restored_after_max))),
+        ("fullscreen_seen", yes_no(p.fullscreen_seen)),
     ];
 
     let timers = s.timer.get();

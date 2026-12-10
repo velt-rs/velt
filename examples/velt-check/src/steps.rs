@@ -17,7 +17,8 @@ const LIST_ROW: f32 = 28.0;
 
 pub fn app(cx: &Cx, s: Session) -> Element {
     let size = cx.viewport();
-    probe::note_window(size, if s.current() == Step::Window { platform::is_maximized() } else { None });
+    let win = cx.window();
+    probe::note_window(size, (s.current() == Step::Window).then_some(win.maximized), win.fullscreen);
     let live_phase = live::frame(cx, s.live);
     // Nach der Messung im Fenster folgt die Messung ohne Fenster.
     if s.live.with(|l| matches!(l, live::State::Done(_))) && s.bench.with(|b| matches!(b, bench::State::Idle)) {
@@ -825,13 +826,20 @@ fn window_page(cx: &Cx, s: Session, cols: u16) -> Element {
     let size = cx.viewport();
     let p = probe::get();
     let scale = if p.scale > 0.0 { p.scale } else { 1.0 };
-    let maximized = platform::is_maximized();
+    let win = cx.window();
     let rows: Vec<(&str, String)> = vec![
         ("Fenstergröße", format!("{:.0} × {:.0} pt", size.w, size.h)),
         ("In Pixeln", format!("{:.0} × {:.0} px", size.w * scale, size.h * scale)),
         ("Skalierung", format!("{:.0} %", scale * 100.0)),
         ("Bildwiederholrate", format!("{} Hz", cx.window().refresh_rate_hz)),
-        ("Maximiert", maximized.map_or_else(|| "–".into(), |m| if m { "ja".into() } else { "nein".into() })),
+        (
+            "Maximiert",
+            match (win.fullscreen, win.maximized) {
+                (true, _) => "Vollbild".into(),
+                (false, true) => "ja".into(),
+                (false, false) => "nein".into(),
+            },
+        ),
         ("Verschiedene Größen", p.sizes_seen.to_string()),
     ];
     let columns = ((size.w - 300.0) / 110.0).clamp(2.0, 8.0) as usize;
