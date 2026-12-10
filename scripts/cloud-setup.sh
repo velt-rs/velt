@@ -31,7 +31,7 @@ MSRV="1.89"
 # Systempakete (Ubuntu 22.04+/Debian 12+). Eine Liste für Cloud-Setup, CI und docker/dev/Dockerfile.
 PKGS_BUILD=(ca-certificates curl git jq build-essential pkg-config)
 # Fenster, Tastatur, Screenreader – wie in .github/workflows/ci.yml.
-PKGS_LINUX=(libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libdbus-1-dev)
+PKGS_LINUX=(libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libdbus-1-dev)
 # Software-Rendering ohne GPU: lavapipe (Vulkan) und llvmpipe (EGL/GLES, ohne X11 über „surfaceless“).
 PKGS_MESA=(mesa-vulkan-drivers libvulkan1 vulkan-tools libegl1 libegl-mesa0 libgl1-mesa-dri)
 # Schriften, die velt-text unter Linux sucht (Inter → Noto Sans → DejaVu) plus Fallback für Symbole,
