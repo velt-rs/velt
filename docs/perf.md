@@ -529,3 +529,12 @@ Release-Profil `dist`; gemessen und verworfen: Pools/Arena für die Allokationen
    DirectX 12, Vulkan + DirectX 12 gemeinsam). Schon geändert: die Hintergrund-GPU fragt unter
    Windows erst Vulkan allein, DirectX 12 nur ohne Vulkan – die gemeinsame Instanz legte für jede
    Karte zusätzlich ein DirectX-12-Probedevice an (~150 ms auf der AMD-iGPU). Linux ist ungemessen.
+7. **Fenstergröße ziehen unter Windows.** Gemeldet von derselben AMD-iGPU: „nicht so smooth“.
+   Geändert: Nach jeder Größenänderung schickt Windows noch WM_PAINT; Velt zeichnete das Bild
+   derselben Größe ein zweites Mal (ein weiteres Swapchain-Bild, ggf. Warten auf VSync). Jetzt
+   fällt dieses Bild weg, wenn sich nichts geändert hat (macOS unverändert). Gemessen wird jeder
+   Schritt in `velt::resize_stats()` (Swapchain anpassen, zeichnen, anzeigen, Abstand), Velt Check
+   schreibt ihn in den Bericht und zieht das Fenster in einem Neustart selbst (`VELT_BENCH_RESIZE=1`,
+   Standard und DirectX 12). Verdacht: Vulkan legt die Swapchain bei jeder Größe neu an (beim Start
+   ~40 ms auf dieser Karte), DirectX 12 passt nur die Puffer an (`ResizeBuffers`). Entscheidung
+   über die Schnittstelle unter Windows, sobald der nächste Bericht die Zahlen zeigt.

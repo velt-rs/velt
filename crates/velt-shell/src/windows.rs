@@ -11,6 +11,7 @@
 //!   Größenänderungen betreffen ein Fenster; eine Signal-Änderung baut jedes Fenster einmal neu.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use velt_render::{GlyphAtlas, RenderTarget, Scene};
 use velt_text::TextSystem;
@@ -45,6 +46,15 @@ pub(crate) struct Slot {
     /// keine Zeichenfläche). Wird das Fenster wieder sichtbar, zeichnet es neu, sonst bliebe der
     /// alte Inhalt stehen, bis sich zufällig etwas ändert.
     pub(crate) missed_frame: bool,
+    /// Diese Größe ist im `Resized`-Zweig schon gezeichnet und gezeigt. Windows schickt danach noch
+    /// WM_PAINT (→ `RedrawRequested`); ohne Neues wäre das ein zweites, gleiches Bild, das ein
+    /// weiteres Swapchain-Bild kostet und auf den Bildschirmtakt warten kann.
+    pub(crate) resize_presented: bool,
+    /// Zeitpunkt der letzten Größenänderung (Abstand der Schritte beim Ziehen).
+    pub(crate) last_resize: Option<Instant>,
+    /// Vom letzten `present`: Warten auf das Swapchain-Bild und das Anzeigen selbst (µs).
+    pub(crate) last_acquire_us: u32,
+    pub(crate) last_present_us: u32,
     #[cfg(target_os = "macos")]
     last_appearance: Option<(bool, velt_core::Color)>,
     /// IME (Chinesisch/Japanisch/Koreanisch …) ist nur aktiv, solange ein Textfeld Fokus hat.
@@ -81,6 +91,10 @@ impl Slot {
             last_maximized: false,
             last_live_resize: false,
             missed_frame: false,
+            resize_presented: false,
+            last_resize: None,
+            last_acquire_us: 0,
+            last_present_us: 0,
             #[cfg(target_os = "macos")]
             last_appearance: None,
             ime_allowed: false,

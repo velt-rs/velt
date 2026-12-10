@@ -34,6 +34,7 @@ mod layout;
 mod macros;
 mod overlay;
 mod paint;
+mod resize;
 mod resource;
 pub mod router;
 mod scroll_handle;
@@ -80,10 +81,12 @@ pub use input::{
 };
 pub use overlay::{Anchor, Placement, PortalSpec, anchored_portal, point_portal, portal, viewport_portal};
 pub use paint::CanvasCx;
+pub use resize::record_resize;
+#[doc(hidden)]
+pub use resize::{ResizeSample, ResizeStats, resize_stats};
 pub use resource::{Resource, ResourceState, resource_cancelled, use_resource};
 pub use router::Router;
 pub use scroll_handle::{ScrollHandle, use_scroll_handle};
-#[doc(hidden)]
 pub use startup::record_startup_phase;
 pub use startup::{StartupPhase, startup_phases};
 pub use style::{

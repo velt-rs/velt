@@ -29,7 +29,8 @@ pub(crate) fn has_thread_clock() -> bool {
 pub(crate) struct Memory {
     /// Resident Set Size (wie `ps -o rss`).
     pub rss_kb: u64,
-    /// Physischer Footprint (macOS: wie Aktivitätsanzeige/`footprint`; sonst = RSS).
+    /// Physischer Footprint (macOS: wie Aktivitätsanzeige/`footprint`; Windows: private Bytes, also
+    /// der eigene Speicher ohne geteilte Seiten von Treibern und Systembibliotheken; sonst = RSS).
     pub footprint_kb: u64,
 }
 
@@ -148,7 +149,9 @@ mod sys {
     use super::Memory;
     use std::mem::{size_of, zeroed};
     use windows_sys::Win32::Foundation::FILETIME;
-    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+    };
     use windows_sys::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 
@@ -157,19 +160,21 @@ mod sys {
         None
     }
 
-    /// Working Set (wie „Arbeitssatz“ im Task-Manager); Footprint = Working Set wie unter Linux.
+    /// Working Set (wie „Arbeitssatz“ im Task-Manager); Footprint = private Bytes („Zugesicherte
+    /// Größe“) – das Working Set zählt auch geteilte Seiten von GPU-Treiber und System mit.
     pub fn memory() -> Option<Memory> {
-        // SAFETY: `mem` ist ein gültiger, beschreibbarer Puffer der angegebenen Größe; das
+        // SAFETY: `mem` ist ein gültiger, beschreibbarer Puffer der angegebenen Größe (die
+        // erweiterte Struktur beginnt mit der einfachen, `cb` sagt Windows, welche es ist); das
         // Pseudo-Handle von `GetCurrentProcess` muss nicht geschlossen werden.
         unsafe {
-            let mut mem: PROCESS_MEMORY_COUNTERS = zeroed();
-            let cb = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+            let mut mem: PROCESS_MEMORY_COUNTERS_EX = zeroed();
+            let cb = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
             mem.cb = cb;
-            if K32GetProcessMemoryInfo(GetCurrentProcess(), &mut mem, cb) == 0 {
+            let ptr = (&mut mem as *mut PROCESS_MEMORY_COUNTERS_EX).cast::<PROCESS_MEMORY_COUNTERS>();
+            if K32GetProcessMemoryInfo(GetCurrentProcess(), ptr, cb) == 0 {
                 return None;
             }
-            let kb = mem.WorkingSetSize as u64 / 1024;
-            Some(Memory { rss_kb: kb, footprint_kb: kb })
+            Some(Memory { rss_kb: mem.WorkingSetSize as u64 / 1024, footprint_kb: mem.PrivateUsage as u64 / 1024 })
         }
     }
 

@@ -11,6 +11,9 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 
 ### Added
 
+- `resize_stats()`: the last 256 window resizes with swapchain configure, draw + present, acquire
+  and present times and the interval between resizes while dragging. `VELT_BENCH_RESIZE=1` resizes
+  the main window 40 times by itself after the first frame, prints each step and exits.
 - `WindowMetrics::maximized` (`cx.window().maximized`): the window is maximized (zoomed on macOS);
   changes rebuild the view, e.g. for the restore icon of a custom title bar.
 
@@ -20,6 +23,9 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
   under the pointer and keeps the arrow cursor. On Windows and Linux it also shows while the pointer
   moves over a scroll area. Before, it was only a thin indicator while scrolling (reported from
   Windows, where dragging the bar is expected).
+- Resizing on Windows and Linux draws each size once: the redraw the system requests right after a
+  resize no longer presents the same frame a second time (one more swapchain image and possibly a
+  vsync wait per step while dragging the window edge).
 - Pressing a button no longer blurs or shifts its label and icon: under small scales (press, pop-in,
   hover) text and icons keep their full size on whole pixels and only their center follows. Before,
   glyph bitmaps were stretched onto fractional pixels in every frame of the spring (reported from

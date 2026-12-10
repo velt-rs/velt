@@ -162,8 +162,8 @@ pub mod prelude {
     };
     pub use velt_text::{FontFamily, TextAlign};
     pub use velt_ui::{
-        A11yAction, A11yNode, A11yTree, GpuInfo, Role, StartupPhase, gpu_info, report_error, set_error_hook,
-        startup_phases,
+        A11yAction, A11yNode, A11yTree, GpuInfo, ResizeSample, ResizeStats, Role, StartupPhase, gpu_info, report_error,
+        resize_stats, set_error_hook, startup_phases,
     };
     // Bilder & Vektorgrafik.
     #[cfg(feature = "icons")]

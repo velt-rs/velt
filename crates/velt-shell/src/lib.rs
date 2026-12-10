@@ -53,6 +53,7 @@ mod macos;
 mod notify;
 pub mod os;
 mod perf;
+mod resize_bench;
 #[cfg(feature = "secrets")]
 pub mod secrets;
 #[cfg(feature = "global-shortcut")]
@@ -382,6 +383,7 @@ impl App {
             main_a11y: None,
             last_focused: WindowHandle::MAIN,
             devtools_window: None,
+            resize_bench: None,
             bench: Bench::from_env(),
         };
         // Auf macOS: Fenster + Metal-Surface + 1. Frame sofort nach `EventLoop::build` erzeugen,
@@ -897,6 +899,8 @@ struct Runner {
     last_focused: WindowHandle,
     /// Für den laufenden Devtools-Auftrag gewähltes Fenster (`None`: zuletzt fokussiertes).
     devtools_window: Option<WindowHandle>,
+    /// `VELT_BENCH_RESIZE`: zieht das Hauptfenster selbst größer und kleiner und misst.
+    resize_bench: Option<resize_bench::ResizeBench>,
 }
 
 impl Runner {
@@ -999,6 +1003,7 @@ impl Runner {
             startup::print_phases();
             std::process::exit(0);
         }
+        self.resize_bench = resize_bench::ResizeBench::from_env(&window, self.min_size);
         #[cfg(feature = "updater")]
         updater::mark_app_healthy();
         if let Some(gpu) = &mut self.gpu {
@@ -1011,9 +1016,10 @@ impl Runner {
     }
 
     /// Einen Frame des Fensters an Stelle `i` bauen, zeichnen und anzeigen.
-    fn render(&mut self, i: usize) {
-        let Some(gpu) = &mut self.gpu else { return };
-        let Some(s) = self.windows.get_mut(i) else { return };
+    /// Zeichnen und anzeigen; `true`, wenn das Bild auf dem Bildschirm ist.
+    fn render(&mut self, i: usize) -> bool {
+        let Some(gpu) = &mut self.gpu else { return false };
+        let Some(s) = self.windows.get_mut(i) else { return false };
         // Gemessen wird das Hauptfenster (`VELT_BENCH`).
         let cpu0 = if i == 0 && self.bench.is_some() { perf::thread_cpu_us() } else { 0 };
         #[cfg(feature = "a11y")]
@@ -1021,22 +1027,24 @@ impl Runner {
             velt_core::mark_dirty();
         }
         let atlas_cleared = windows::paint_frame(&mut s.ui, &mut s.view, &mut s.scene, &mut gpu.renderer.atlas);
-        self.present(i, cpu0);
+        let shown = self.present(i, cpu0);
         if atlas_cleared {
             self.invalidate_others(i);
         }
+        shown
     }
 
     /// Die gezeichnete Szene des Fensters an Stelle `i` auf die GPU bringen und anzeigen.
     /// `cpu0`: Thread-CPU-Zeit zu Beginn des Frames (`VELT_BENCH`).
-    fn present(&mut self, i: usize, cpu0: u64) {
-        let Some(gpu) = &mut self.gpu else { return };
-        let Some(s) = self.windows.get_mut(i) else { return };
+    fn present(&mut self, i: usize, cpu0: u64) -> bool {
+        let Some(gpu) = &mut self.gpu else { return false };
+        let Some(s) = self.windows.get_mut(i) else { return false };
         let mut bench = if i == 0 { self.bench.as_mut() } else { None };
         // Erster Frame des Hauptfensters: Teile als Startphasen eintragen (Swapchain, GPU, Anzeige).
         let start_clock = (!self.startup_done && i == 0).then_some(self.clock);
         let t_acquire = Instant::now();
         let acquired = s.surface.surface.get_current_texture();
+        s.last_acquire_us = t_acquire.elapsed().as_micros() as u32;
         if let Some(c) = start_clock {
             c.phase("Swapchain-Bild holen", false, t_acquire);
         }
@@ -1077,6 +1085,7 @@ impl Runner {
             let t_present = Instant::now();
             s.window.pre_present_notify();
             gpu.queue.present(frame);
+            s.last_present_us = t_present.elapsed().as_micros() as u32;
             if let Some(c) = start_clock {
                 c.phase("erster Frame (present)", false, t_present);
             }
@@ -1089,7 +1098,9 @@ impl Runner {
                 a.update(&mut s.ui, &s.title, s.window.scale_factor() as f32);
             }
             s.sync_appearance();
+            return true;
         }
+        false
     }
 }
 
@@ -1259,14 +1270,38 @@ impl ApplicationHandler<UserEvent> for Runner {
         match event {
             WindowEvent::CloseRequested => self.request_close(el, i),
             WindowEvent::Resized(size) => {
+                let now = Instant::now();
                 let s = &mut self.windows[i];
                 s.sync_live_resize(system_dark);
+                let t = Instant::now();
                 if let Some(gpu) = &self.gpu {
                     s.surface.resize(&gpu.device, size.width, size.height);
                 }
+                let configure_us = t.elapsed().as_micros() as u32;
+                let gap_us = s.last_resize.map_or(0, |l| now.duration_since(l).as_micros() as u32);
                 // Kein AppKit-Overhead pro Resize-Pixel: nur Viewport neu setzen & sofort zeichnen.
                 s.sync_viewport(system_dark, false);
-                self.render(i);
+                let t = Instant::now();
+                let shown = self.render(i);
+                let frame_us = t.elapsed().as_micros() as u32;
+                let s = &mut self.windows[i];
+                s.resize_presented = shown;
+                // Minimieren (0 × 0) ist kein Schritt beim Ziehen.
+                if size.width > 0 && size.height > 0 {
+                    s.last_resize = Some(now);
+                    velt_ui::record_resize(velt_ui::ResizeSample {
+                        configure_us,
+                        frame_us,
+                        acquire_us: s.last_acquire_us,
+                        present_us: s.last_present_us,
+                        gap_us,
+                    });
+                    if i == 0
+                        && let Some(b) = &mut self.resize_bench
+                    {
+                        b.resized();
+                    }
+                }
             }
             WindowEvent::ScaleFactorChanged { .. } => {
                 self.windows[i].sync_viewport(system_dark, true);
@@ -1296,7 +1331,19 @@ impl ApplicationHandler<UserEvent> for Runner {
                     s.window.request_redraw();
                 }
             }
-            WindowEvent::RedrawRequested => self.render(i),
+            WindowEvent::RedrawRequested => {
+                // Windows (und Wayland) fordern nach jeder Größenänderung ein Neuzeichnen an; das
+                // Bild dieser Größe ist dann schon gezeigt. Ein zweites, gleiches Bild kostete ein
+                // weiteres Swapchain-Bild samt Warten auf den Bildschirmtakt – beim Ziehen an der
+                // Fensterecke halbierte das die Schritte. macOS zeichnet beim Ziehen eigens (Metal-
+                // Ebene mit der Fenster-Transaktion) und bleibt, wie es ist.
+                let s = &mut self.windows[i];
+                let already = std::mem::take(&mut s.resize_presented);
+                if cfg!(not(target_os = "macos")) && already && !s.ui.needs_frame() {
+                    return;
+                }
+                self.render(i);
+            }
             // Wieder sichtbar: was verdeckt gezeichnet wurde, kam nie an – jetzt nachholen.
             WindowEvent::Occluded(false) => {
                 let s = &self.windows[i];
@@ -1488,6 +1535,17 @@ impl ApplicationHandler<UserEvent> for Runner {
             s.window.request_redraw();
         }
         el.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+        if let Some(b) = &mut self.resize_bench
+            && let Some(main) = self.windows.first()
+        {
+            match b.drive(&main.window) {
+                resize_bench::Drive::WaitUntil(t) => {
+                    let t = wake.map_or(t, |w| w.min(t));
+                    el.set_control_flow(ControlFlow::WaitUntil(t));
+                }
+                resize_bench::Drive::Done => std::process::exit(0),
+            }
+        }
     }
 }
 
