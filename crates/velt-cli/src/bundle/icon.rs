@@ -122,9 +122,9 @@ fn decode_png(bytes: &[u8]) -> Result<Image, String> {
     let px = (w * h) as usize;
     let rgba = match info.color_type {
         png::ColorType::Rgba => buf[..px * 4].to_vec(),
-        png::ColorType::Rgb => buf[..px * 3].chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
+        png::ColorType::Rgb => buf[..px * 3].as_chunks::<3>().0.iter().flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
         png::ColorType::GrayscaleAlpha => {
-            buf[..px * 2].chunks_exact(2).flat_map(|c| [c[0], c[0], c[0], c[1]]).collect()
+            buf[..px * 2].as_chunks::<2>().0.iter().flat_map(|c| [c[0], c[0], c[0], c[1]]).collect()
         }
         png::ColorType::Grayscale => buf[..px].iter().flat_map(|&g| [g, g, g, 255]).collect(),
         png::ColorType::Indexed => return Err("PNG: Palette nicht expandiert".into()),
@@ -179,7 +179,7 @@ fn decode_dib(d: &[u8]) -> Result<Image, String> {
     let mut rgba = vec![0u8; row * h as usize];
     for y in 0..h as usize {
         let src = &px[(h as usize - 1 - y) * row..][..row];
-        for (o, s) in rgba[y * row..][..row].chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+        for (o, s) in rgba[y * row..][..row].as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
             o.copy_from_slice(&[s[2], s[1], s[0], s[3]]);
         }
     }
@@ -247,7 +247,9 @@ fn resample(img: &Image, w: u32, h: u32) -> Image {
     // Vormultipliziert in f32, sonst färben transparente Pixel die Kanten ein.
     let src: Vec<f32> = img
         .rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .flat_map(|p| {
             let a = p[3] as f32 / 255.0;
             [p[0] as f32 * a, p[1] as f32 * a, p[2] as f32 * a, p[3] as f32]
@@ -441,12 +443,12 @@ mod tests {
         let small = img.resized(16);
         assert_eq!((small.w, small.h, small.rgba.len()), (16, 16, 16 * 16 * 4));
         // Transparente blaue Pixel dürfen das Rot nicht einfärben (vormultipliziertes Alpha).
-        for p in small.rgba.chunks_exact(4).filter(|p| p[3] > 0) {
+        for p in small.rgba.as_chunks::<4>().0.iter().filter(|p| p[3] > 0) {
             assert!(p[0] > 200 && p[2] < 40, "Farbsaum: {p:?}");
         }
         // Einfarbig bleibt einfarbig, auch beim Vergrößern.
         let flat = Image { w: 10, h: 10, rgba: [12, 34, 56, 255].repeat(100) };
-        assert!(flat.resized(48).rgba.chunks_exact(4).all(|p| p == [12, 34, 56, 255]));
+        assert!(flat.resized(48).rgba.as_chunks::<4>().0.iter().all(|p| *p == [12, 34, 56, 255]));
     }
 
     #[test]

@@ -607,7 +607,7 @@ mod imp {
         fn icon_pixmap(&self) -> Vec<ksni::Icon> {
             let (rgba, w, h) = &self.spec.icon;
             // SNI erwartet ARGB32 in Netzwerk-Bytereihenfolge.
-            let data = rgba.chunks_exact(4).flat_map(|p| [p[3], p[0], p[1], p[2]]).collect();
+            let data = rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[3], p[0], p[1], p[2]]).collect();
             vec![ksni::Icon { width: *w as i32, height: *h as i32, data }]
         }
 

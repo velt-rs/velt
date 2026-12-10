@@ -169,7 +169,7 @@ fn rasterize(tree: &usvg::Tree, w: u32, h: u32, deg: f32, mask: bool) -> Option<
     }
     resvg::render(tree, ts, &mut pm.as_mut());
     Some(if mask {
-        pm.data().chunks_exact(4).map(|p| p[3]).collect()
+        pm.data().as_chunks::<4>().0.iter().map(|p| p[3]).collect()
     } else {
         let mut px = pm.take_demultiplied();
         crate::decode::bleed(w, h, &mut px);

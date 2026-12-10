@@ -789,7 +789,7 @@ pub(crate) mod reg {
 
     pub(crate) fn get_string(subkey: &str, name: Option<&str>) -> Option<String> {
         let bytes = get(subkey, name, RRF_RT_REG_SZ)?;
-        let wide: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let wide: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
         let end = wide.iter().position(|&c| c == 0).unwrap_or(wide.len());
         Some(String::from_utf16_lossy(&wide[..end]))
     }

@@ -485,7 +485,7 @@ mod tests {
     }
 
     fn text(value: &[u8]) -> String {
-        let units: Vec<u16> = value.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = value.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         String::from_utf16(units.strip_suffix(&[0]).expect("mit Null am Ende")).unwrap()
     }
 

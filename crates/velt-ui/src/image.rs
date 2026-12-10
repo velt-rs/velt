@@ -524,7 +524,7 @@ fn placeholder(cx: &mut PaintCx, p: &ImagePaint, alpha: f32, pulse: bool) {
 /// Pixel einer Mip-Stufe für den Atlas: mit Rand ([`padded`]), als Maske nur Alpha.
 fn pixels(level: &crate::image_cache::Level, mask: bool) -> Vec<u8> {
     if mask {
-        let a: Vec<u8> = level.px.chunks_exact(4).map(|p| p[3]).collect();
+        let a: Vec<u8> = level.px.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
         decode::pad_edges(level.w, level.h, &a, 1)
     } else {
         decode::pad_edges(level.w, level.h, &level.px, 4)

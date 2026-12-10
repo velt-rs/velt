@@ -124,7 +124,7 @@ fn fill_polygon(c: &mut CanvasCx, pts: &[Point], split_x: f32, left: Color, righ
             }
         }
         xs.sort_by(|a, b| a.total_cmp(b));
-        for pair in xs.chunks_exact(2) {
+        for pair in xs.as_chunks::<2>().0 {
             let (x0, x1) = (pair[0], pair[1]);
             let h = row * 1.6;
             if x0 < split_x {

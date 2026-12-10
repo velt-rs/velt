@@ -294,9 +294,9 @@ fn decode_png(bytes: &[u8]) -> Result<Frames, String> {
     let px = (w * h) as usize;
     let rgba = match info.color_type {
         png::ColorType::Rgba => buf[..px * 4].to_vec(),
-        png::ColorType::Rgb => buf[..px * 3].chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
+        png::ColorType::Rgb => buf[..px * 3].as_chunks::<3>().0.iter().flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
         png::ColorType::GrayscaleAlpha => {
-            buf[..px * 2].chunks_exact(2).flat_map(|c| [c[0], c[0], c[0], c[1]]).collect()
+            buf[..px * 2].as_chunks::<2>().0.iter().flat_map(|c| [c[0], c[0], c[0], c[1]]).collect()
         }
         png::ColorType::Grayscale => buf[..px].iter().flat_map(|&g| [g, g, g, 255]).collect(),
         png::ColorType::Indexed => return Err("PNG: Palette nicht expandiert".into()),
@@ -447,7 +447,7 @@ fn decode_webp(bytes: &[u8]) -> Result<Frames, String> {
     let alpha = dec.has_alpha();
     let size = dec.output_buffer_size().ok_or("WebP: zu groß")?;
     let to_rgba = |buf: &[u8]| -> Vec<u8> {
-        if alpha { buf.to_vec() } else { buf.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect() }
+        if alpha { buf.to_vec() } else { buf.as_chunks::<3>().0.iter().flat_map(|c| [c[0], c[1], c[2], 255]).collect() }
     };
     if !dec.is_animated() {
         let mut buf = vec![0; size];
@@ -492,7 +492,7 @@ pub(crate) fn downscale(w: u32, h: u32, rgba: Vec<u8>, max: u32) -> (u32, u32, V
 
 /// Alle Pixel deckend? Dann entfällt das Alpha-Gewichten (gleiches Ergebnis, weniger Rechnen).
 fn rgba_opaque(px: &[u8]) -> bool {
-    px.chunks_exact(4).all(|p| p[3] == 255)
+    px.as_chunks::<4>().0.iter().all(|p| p[3] == 255)
 }
 
 pub(crate) fn downscale_with(
@@ -627,7 +627,7 @@ pub(crate) fn mip_chain(w: u32, h: u32, px: Vec<u8>) -> Vec<(u32, u32, Vec<u8>)>
 /// Farbe voll transparenter Pixel aus deckenden Nachbarn übernehmen („Alpha bleeding“):
 /// Der Atlas wird bilinear gefiltert – ohne das entstünden dunkle Säume an Kanten.
 pub(crate) fn bleed(w: u32, h: u32, px: &mut [u8]) {
-    if px.len() < (w * h * 4) as usize || !px.chunks_exact(4).any(|p| p[3] == 0) {
+    if px.len() < (w * h * 4) as usize || !px.as_chunks::<4>().0.iter().any(|p| p[3] == 0) {
         return;
     }
     let src = px.to_vec();
@@ -834,7 +834,7 @@ pub(crate) mod tests {
         let (w, h) = (301u32, 197u32);
         let mut px = vec![0u8; (w * h * 4) as usize];
         let mut st = 12345u32;
-        for p in px.chunks_exact_mut(4) {
+        for p in px.as_chunks_mut::<4>().0 {
             for c in &mut p[..3] {
                 st = st.wrapping_mul(1664525).wrapping_add(1013904223);
                 *c = (st >> 24) as u8;
@@ -968,7 +968,7 @@ pub(crate) mod tests {
         assert_eq!(pad_edges(2, 1, &[1, 2], 1), vec![1, 1, 2, 2, 1, 1, 2, 2, 1, 1, 2, 2]);
         let rgba = pad_edges(1, 1, &[9, 8, 7, 6], 4);
         assert_eq!(rgba.len(), 3 * 3 * 4);
-        assert!(rgba.chunks_exact(4).all(|p| p == [9, 8, 7, 6]));
+        assert!(rgba.as_chunks::<4>().0.iter().all(|p| *p == [9, 8, 7, 6]));
         assert_eq!(pad_edges(2, 2, &[0; 3], 1), vec![0; 16], "zu wenig Daten: leer statt Panik");
     }
 }
@@ -1028,7 +1028,7 @@ mod bench {
     fn psnr(a: &[u8], b: &[u8]) -> f64 {
         let mut se = 0f64;
         let mut n = 0f64;
-        for (p, q) in a.chunks_exact(4).zip(b.chunks_exact(4)) {
+        for (p, q) in a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0) {
             for c in 0..3 {
                 let d = p[c] as f64 - q[c] as f64;
                 se += d * d;

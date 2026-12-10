@@ -982,7 +982,7 @@ impl Renderer {
             let data = buf.get_mapped_range(..).expect("readback buffer gemappt");
             for y in 0..height {
                 let row = &data[(y * bpr) as usize..][..(width * 4) as usize];
-                for px in row.chunks_exact(4) {
+                for px in row.as_chunks::<4>().0 {
                     if bgra {
                         out.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
                     } else {

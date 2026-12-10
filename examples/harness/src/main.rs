@@ -5,6 +5,8 @@
 //!
 //! Starten: `cargo run --release -p harness` (im Ordner, in dem die Agenten arbeiten sollen).
 //! Ohne Agenten ansehen: `harness --demo` (Beispiel-Chats, nichts wird gestartet).
+// Beispiel im Aufbau: Icons und Freigabe-Arten für die nächsten Schritte sind schon angelegt.
+#![allow(dead_code)]
 
 mod agents;
 mod icons;

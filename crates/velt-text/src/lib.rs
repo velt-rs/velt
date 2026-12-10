@@ -694,7 +694,9 @@ impl TextSystem {
         let (color, data) = match img.content {
             SwashContent::Mask => (false, img.data),
             SwashContent::Color => (true, img.data),
-            SwashContent::SubpixelMask => (false, img.data.chunks_exact(4).map(|p| p[0].max(p[1]).max(p[2])).collect()),
+            SwashContent::SubpixelMask => {
+                (false, img.data.as_chunks::<4>().0.iter().map(|p| p[0].max(p[1]).max(p[2])).collect())
+            }
         };
         Some(RasterGlyph {
             left: img.placement.left,
