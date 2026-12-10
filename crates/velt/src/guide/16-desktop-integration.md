@@ -302,8 +302,9 @@ handler — as long as the app is running.
   shows the text through `osascript` and logs once that clicks and buttons are unavailable.
 - Windows shows a toast. The sender is the app id; Velt writes its display name — `App::name`,
   or `App::title` without it — to `HKCU\Software\Classes\AppUserModelId\<app-id>` (no admin
-  rights needed). Windows remembers the name per app id: after renaming an app that has
-  already shown notifications, the new name appears after the next sign-in.
+  rights needed). Windows caches the name per app id: an app that has already shown
+  notifications under an old name may keep it until Windows refreshes the cache (typically at the
+  next sign-in).
 - Linux talks to `org.freedesktop.Notifications` (GNOME, KDE, XFCE, mako, dunst …).
 
 ## Single instance
