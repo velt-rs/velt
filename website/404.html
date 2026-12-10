@@ -1,161 +1,87 @@
 <!doctype html>
 <html lang="en" data-theme="dark">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Page not found · Velt</title>
-<meta name="description" content="This page does not exist. Find the Velt docs, install instructions, components and packages from here.">
-<meta name="robots" content="noindex">
-<!-- TODO(v0.2-final): https://velt.example is a placeholder origin. Replace it on every page (canonical, og:url, og:image, twitter:image) and in sitemap.xml and robots.txt. -->
-<link rel="canonical" href="https://velt.example/404.html">
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="Velt">
-<meta property="og:title" content="Page not found · Velt">
-<meta property="og:description" content="This page does not exist. Find the Velt docs, install instructions, components and packages from here.">
-<meta property="og:url" content="https://velt.example/404.html">
-<meta property="og:image" content="https://velt.example/assets/brand/og-image.png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="The Velt logo and wordmark">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Page not found · Velt">
-<meta name="twitter:description" content="This page does not exist. Find the Velt docs, install instructions, components and packages from here.">
-<meta name="twitter:image" content="https://velt.example/assets/brand/og-image.png">
-<meta name="theme-color" content="#09090b">
-<meta name="color-scheme" content="dark light">
-<link rel="icon" href="/assets/brand/favicon.ico" sizes="32x32">
-<link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
-<link rel="manifest" href="/site.webmanifest">
-<link rel="stylesheet" href="/assets/site.css">
-<script>try{var q=/[?&]theme=(light|dark)/.exec(location.search),t=q?q[1]:localStorage.getItem('velt-theme');document.documentElement.dataset.theme=t==='light'?'light':'dark'}catch(e){}</script>
-<script type="speculationrules">{"prerender":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
-<script src="/assets/site.js" defer></script>
-<style>
-/* 404.html: page-only styles (l-) */
-.l-wrap { overflow: clip; }
-.lost { position: relative; isolation: isolate; }
-.lost::before { content: ""; position: absolute; z-index: -1; left: calc(var(--gutter) - 160px); top: 50%; width: 720px; height: 560px; transform: translateY(-66%); background: radial-gradient(closest-side, var(--glow), transparent); pointer-events: none; }
-.lost__code { background: linear-gradient(180deg, var(--ink) 30%, color-mix(in oklab, var(--ink) 35%, transparent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.l-title { font-size: clamp(1.75rem, 1.2rem + 1.6vw, 2.5rem); letter-spacing: -0.03em; }
-.lost .lead { max-width: 32em; }
-.lost .hero__buttons { margin-top: 10px; }
-.l-links { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 18px 0 0; padding: 18px 0 0; border-top: 1px solid var(--line); list-style: none; color: var(--ink-4); font-size: var(--fs-sm); }
-.l-links li:first-child { width: 100%; color: var(--ink-4); }
-.l-links a { color: var(--ink-3); }
-.l-links a:hover { color: var(--ink); }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Page not found · Velt</title>
+  <meta name="description" content="This page does not exist. Find the Velt docs, install instructions, components and packages from here.">
+  <meta name="robots" content="noindex">
+  <link rel="canonical" href="https://velt.edgarkessler.de/404.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Velt">
+  <meta property="og:title" content="Page not found · Velt">
+  <meta property="og:description" content="This page does not exist. Find the Velt docs, install instructions, components and packages from here.">
+  <meta property="og:url" content="https://velt.edgarkessler.de/404.html">
+  <meta property="og:image" content="https://velt.edgarkessler.de/assets/brand/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The Velt logo and wordmark">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Page not found · Velt">
+  <meta name="twitter:description" content="This page does not exist. Find the Velt docs, install instructions, components and packages from here.">
+  <meta name="twitter:image" content="https://velt.edgarkessler.de/assets/brand/og-image.png">
+  <meta name="theme-color" content="#08090a">
+  <meta name="color-scheme" content="dark light">
+  <link rel="icon" href="/assets/brand/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <script>
+    const themeOverride = new URLSearchParams(location.search).get('theme');
+    let theme = 'dark';
+    try { theme = localStorage.getItem('velt-theme') || theme; } catch {}
+    document.documentElement.dataset.theme = ['light', 'dark'].includes(themeOverride) ? themeOverride : theme;
+  </script>
+  <link rel="stylesheet" href="/assets/home.css?v=20261210">
+  <script src="/assets/home.js?v=20261210" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="nav">
-  <div class="wrap nav__in">
-    <a class="brand" href="/" aria-label="Velt, home">
-      <img class="brand__logo only-dark" src="/assets/brand/lockup-dark.svg" alt="Velt" width="84" height="24" onerror="this.parentNode.setAttribute('data-fallback','')">
-      <img class="brand__logo only-light" src="/assets/brand/lockup-light.svg" alt="Velt" width="84" height="24" onerror="this.parentNode.setAttribute('data-fallback','')">
-      <span class="brand__word">Velt</span>
-    </a>
-    <nav class="nav__links" aria-label="Main">
-      <a href="/docs.html">Docs</a>
+<header class="wrap site-header">
+  <a class="logo" href="/" aria-label="Velt, home">
+    <svg viewBox="14.57 0 1495.2 1000" aria-hidden="true"><path d="M450 250C697.18 44.020 817.63 0 1050 0L1450 0C1567.78 0 1490.58 35.71 1398 100C1086 316.67 886.67 533.33 800 750C715.52 961.2 759.69 1000 500 1000L250 1000C81.12 1000 -51.66 1004.16 50 750C116.67 583.33 250 416.67 450 250Z"/></svg>
+    <span>Velt</span>
+  </a>
+  <nav aria-label="Main">
+    <a href="/docs/">Docs</a>
+    <a href="/ai.html">AI guide</a>
+    <a class="wide-link" href="/benchmarks.html">Benchmarks</a>
+  </nav>
+  <button class="icon" type="button" aria-label="Dark theme" aria-pressed="true" data-theme-toggle>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg>
+  </button>
+</header>
+
+<main id="main" class="page">
+  <section class="wrap page-head lost" aria-labelledby="lost-title" data-enter>
+    <p class="lost-code" aria-hidden="true">404</p>
+    <h1 id="lost-title">This page<br><span>doesn't exist.</span></h1>
+    <p class="lead">The link may be old, or the address has a typo. Everything else is still here.</p>
+    <div class="actions">
+      <a class="btn" href="/">Back to the home page</a>
+      <a class="btn btn-outline" href="/docs/">Read the docs</a>
+    </div>
+    <nav class="jump" aria-label="Popular pages">
+      <a href="/docs.html#quickstart">Quickstart</a>
+      <a href="/install.html">Install</a>
       <a href="/components.html">Components</a>
       <a href="/packages.html">Packages</a>
       <a href="/ai.html">AI agents</a>
-      <a class="nav__optional" href="/benchmarks.html">Benchmarks</a>
-      <a class="nav__optional" href="/blog/velt-0-2.html">Blog</a>
+      <a href="/blog/velt-0-2.html">Introducing Velt 0.2</a>
     </nav>
-    <div class="nav__end">
-      <a class="icon-btn nav__gh" href="https://github.com/velt-rs/velt" aria-label="Velt on GitHub"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.7 1.7.3 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg></a>
-      <button class="icon-btn theme-toggle" type="button" aria-label="Switch to light theme"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg></button>
-      <a class="btn btn--primary btn--sm nav__install" href="/install.html">Install</a>
-      <details class="menu">
-        <summary class="icon-btn" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
-        <nav class="menu__panel" aria-label="Main, mobile">
-          <a href="/docs.html">Docs</a>
-          <a href="/components.html">Components</a>
-          <a href="/packages.html">Packages</a>
-          <a href="/ai.html">AI agents</a>
-          <a href="/benchmarks.html">Benchmarks</a>
-          <a href="/blog/velt-0-2.html">Blog</a>
-          <a href="https://github.com/velt-rs/velt">GitHub</a>
-          <a class="btn btn--primary" href="/install.html">Install Velt</a>
-        </nav>
-      </details>
-    </div>
-  </div>
-</header>
-
-<main id="main">
-<div class="l-wrap">
-  <section class="wrap lost" aria-labelledby="lost-title">
-    <p class="lost__code" aria-hidden="true">404</p>
-    <h1 class="l-title" id="lost-title">This page doesn't exist.</h1>
-    <p class="lead">The link may be old, or the address has a typo. Everything else is still here.</p>
-    <div class="hero__buttons">
-      <a class="btn btn--primary btn--lg" href="/">Back to the home page <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
-      <a class="btn btn--ghost btn--lg" href="/docs.html">Read the docs</a>
-    </div>
-    <ul class="l-links" aria-label="Popular pages">
-      <li>Popular pages</li>
-      <li><a href="/docs.html#quickstart">Quickstart</a></li>
-      <li><a href="/install.html">Install</a></li>
-      <li><a href="/components.html">Components</a></li>
-      <li><a href="/packages.html">Packages</a></li>
-      <li><a href="/ai.html">AI agents</a></li>
-      <li><a href="/blog/velt-0-2.html">Introducing Velt 0.2</a></li>
-    </ul>
   </section>
-</div>
 </main>
 
-<footer class="footer">
-  <div class="wrap">
-    <div class="footer__grid">
-      <div class="footer__about">
-        <a class="brand" href="/" aria-label="Velt, home">
-          <img class="brand__logo only-dark" src="/assets/brand/lockup-dark.svg" alt="Velt" width="84" height="24" loading="lazy" onerror="this.parentNode.setAttribute('data-fallback','')">
-          <img class="brand__logo only-light" src="/assets/brand/lockup-light.svg" alt="Velt" width="84" height="24" loading="lazy" onerror="this.parentNode.setAttribute('data-fallback','')">
-          <span class="brand__word">Velt</span>
-        </a>
-        <p>Desktop UI in pure Rust, drawn on the GPU. A project by Edgar Kessler and contributors.</p>
-      </div>
-      <div>
-        <h2>Learn</h2>
-        <ul>
-          <li><a href="/docs.html">Docs</a></li>
-          <li><a href="/install.html">Install</a></li>
-          <li><a href="/benchmarks.html">Benchmarks</a></li>
-          <li><a href="/blog/velt-0-2.html">Blog</a></li>
-        </ul>
-      </div>
-      <div>
-        <h2>Build</h2>
-        <ul>
-          <li><a href="/components.html">Components</a></li>
-          <li><a href="/packages.html">Packages</a></li>
-          <li><a href="/ai.html">AI agents</a></li>
-          <li><a href="/llms.txt">llms.txt</a></li>
-        </ul>
-      </div>
-      <div>
-        <h2>Project</h2>
-        <ul>
-          <li><a href="https://github.com/velt-rs/velt">GitHub</a></li>
-          <li><a href="https://github.com/velt-rs/velt/releases">Releases</a></li>
-          <li><a href="https://docs.rs/velt">API on docs.rs</a></li>
-          <li><a href="https://crates.io/crates/velt">crates.io</a></li>
-        </ul>
-      </div>
-      <div>
-        <h2>Legal</h2>
-        <ul>
-          <li><a href="https://edgarkessler.de/impressum">Legal notice</a></li>
-          <li><a href="https://edgarkessler.de/datenschutz">Privacy</a></li>
-        </ul>
-      </div>
-    </div>
-    <div class="footer__base"><span>© 2026 Velt contributors · MIT or Apache-2.0</span><span>No cookies. No tracking. No third-party requests unless you ask.</span></div>
-  </div>
+<footer class="wrap site-footer">
+  <p>Velt · MIT or Apache-2.0</p>
+  <nav aria-label="Footer">
+    <a href="/blog/velt-0-2.html">Velt 0.2</a>
+    <a href="/packages.html">Packages</a>
+    <a href="/llms.txt">llms.txt</a>
+    <a href="https://edgarkessler.de/impressum">Legal notice</a>
+    <a href="https://edgarkessler.de/datenschutz">Privacy</a>
+  </nav>
 </footer>
 </body>
 </html>

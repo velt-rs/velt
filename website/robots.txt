@@ -1,5 +1,5 @@
-# TODO(v0.2-final): replace the placeholder origin https://velt.example.
 User-agent: *
 Allow: /
 
-Sitemap: https://velt.example/sitemap.xml
+Sitemap: https://velt.edgarkessler.de/sitemap.xml
+Sitemap: https://velt.edgarkessler.de/docs/sitemap-index.xml

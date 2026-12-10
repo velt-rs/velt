@@ -1,0 +1,373 @@
+<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>MCP server · Velt</title><link rel="canonical" href="https://velt.edgarkessler.de/docs/ai/mcp/"/><link rel="sitemap" href="/docs/sitemap-index.xml"/><link rel="alternate" type="text/plain" title="llms.txt" href="/docs/llms.txt"/><link rel="shortcut icon" href="/docs/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.4.14"/><meta name="generator" content="Starlight v0.43.2"/><meta property="og:title" content="MCP server"/><meta property="og:type" content="article"/><meta property="og:url" content="https://velt.edgarkessler.de/docs/ai/mcp/"/><meta property="og:locale" content="en"/><meta property="og:description" content="`velt mcp` is a Model Context Protocol server over stdio: setup, the app session, every `velt_*` tool with example arguments, results, recipes, protocol, troubleshooting and security."/><meta property="og:site_name" content="Velt"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="`velt mcp` is a Model Context Protocol server over stdio: setup, the app session, every `velt_*` tool with example arguments, results, recipes, protocol, troubleshooting and security."/><meta name="theme-color" content="#08090a"/><script>
+	(() => {
+		let theme = 'dark';
+		try {
+			theme = localStorage.getItem('velt-theme') || theme;
+		} catch {}
+		const override = new URLSearchParams(location.search).get('theme');
+		if (override === 'light' || override === 'dark') theme = override;
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/docs/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/docs/_astro/index.BnSoI5fL.css"><style>@layer starlight.components.icon{svg[data-astro-cid-hkc32dio]{color:var(--sl-icon-color);font-size:var(--sl-icon-size,1em);width:1em;height:1em;overflow:visible}}
+</style><script type="module" src="/docs/_astro/page.cNngjUgL.js"></script></head><body data-astro-cid-g5ptsecz><a class="sl-skip-link" href="#_top" data-astro-cid-qb7clj6f>Skip to content</a><div class="page sl-flex" data-astro-cid-yntsjkba><header class="header" data-astro-cid-yntsjkba><div class="header" data-astro-cid-by6fddyj><div class="title-wrapper sl-flex" data-astro-cid-by6fddyj><a href="/docs/" class="site-title sl-flex" data-astro-cid-6rvad3va><img alt="Velt" src="/docs/_astro/mark.Bu6bTV5M.svg" width="1495" height="1000" data-astro-cid-6rvad3va><span translate="no" data-astro-cid-6rvad3va>Velt</span></a></div><div class="sl-flex print:hidden" data-astro-cid-by6fddyj><site-search data-translations="{&quot;placeholder&quot;:&quot;Search docs&quot;}" data-astro-cid-b5kgnn7o="true"><button data-open-modal disabled aria-label="Search docs" aria-keyshortcuts="Control+K" data-astro-cid-b5kgnn7o><svg data-astro-cid-b5kgnn7o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-b5kgnn7o>Search docs</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-b5kgnn7o><kbd data-astro-cid-b5kgnn7o>Ctrl</kbd><kbd data-astro-cid-b5kgnn7o>K</kbd></kbd></button><dialog style="padding: 0" aria-label="Search docs" data-astro-cid-b5kgnn7o><div class="dialog-frame sl-flex" data-astro-cid-b5kgnn7o><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-b5kgnn7o>Cancel</button><div class="search-container" data-astro-cid-b5kgnn7o><div id="starlight__search" data-astro-cid-b5kgnn7o></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/docs/_astro/Search.astro_astro_type_script_index_0_lang.BMNgCeLw.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-by6fddyj><div class="sl-flex social-icons" data-astro-cid-by6fddyj><nav class="site-links" aria-label="Velt website" data-astro-cid-o2gh7vpa><a href="/" data-astro-cid-o2gh7vpa>Home</a><a href="/ai.html" data-astro-cid-o2gh7vpa>AI guide</a><a href="/install.html" data-astro-cid-o2gh7vpa>Install</a></nav><a href="https://github.com/velt-rs/velt" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><velt-theme-toggle data-astro-cid-phv4pw7f="true"><button type="button" class="theme-toggle" aria-label="Dark theme" aria-pressed="true" data-astro-cid-phv4pw7f><svg viewBox="0 0 24 24" aria-hidden="true" class="moon" data-astro-cid-phv4pw7f><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" data-astro-cid-phv4pw7f></path></svg><svg viewBox="0 0 24 24" aria-hidden="true" class="sun" data-astro-cid-phv4pw7f><circle cx="12" cy="12" r="4" data-astro-cid-phv4pw7f></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" data-astro-cid-phv4pw7f></path></svg></button></velt-theme-toggle><script type="module">var e=class extends HTMLElement{connectedCallback(){let e=this.querySelector(`button`),t=()=>e.setAttribute(`aria-pressed`,String(document.documentElement.dataset.theme===`dark`));t(),e.addEventListener(`click`,()=>{let e=document.documentElement.dataset.theme===`dark`?`light`:`dark`;document.documentElement.dataset.theme=e,document.querySelector(`meta[name="theme-color"]`)?.setAttribute(`content`,e===`dark`?`#08090a`:`#ffffff`);try{localStorage.setItem(`velt-theme`,e)}catch{}t()})}};customElements.define(`velt-theme-toggle`,e);</script><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></header><nav class="sidebar print:hidden" aria-label="Main" data-astro-cid-yntsjkba><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-r2osgdlg><svg class="open-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-r2osgdlg>Menu</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-yntsjkba="true"><div class="sidebar-content sl-flex" data-astro-cid-yntsjkba><sl-sidebar-state-persist data-hash="0oqyfqk" data-astro-cid-ipdry5cl="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/" class="large" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Overview</span></a></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Start</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/start/installation/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Installation</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/start/quickstart/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Quickstart</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/start/mental-model/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Mental model</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Guides</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Building UI</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="2"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/guide/layout-and-styling/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Layout and styling</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/components/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Components</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/widgets-catalog/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Widgets catalog</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/theming-and-motion/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Theming and motion</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/images-and-vector/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Images and vector graphics</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>State and input</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="3"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/guide/state-and-data/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>State and data</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/routing-forms-i18n/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Routing, forms and i18n</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/text-input-and-accessibility/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Text input and accessibility</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Desktop apps</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="4"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/guide/multiple-windows/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Multiple windows</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/desktop-integration/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Desktop integration</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/packaging-and-updates/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Packaging and updates</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Testing</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="5"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/guide/testing-and-headless/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Testing and headless</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/recipes/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Recipes</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>AI agents</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="6"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/ai/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Overview</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/ai/mcp/" aria-current="page" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MCP server</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/ai/devtools/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>DevTools</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/ai/cloud-agents/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Cloud agents and CI</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Reference</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="7"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/reference/api-index/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>API index</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/reference/cli/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>The velt CLI</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/reference/troubleshooting/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Troubleshooting</span></a></li><li data-astro-cid-rmhv4bp6><a href="https://docs.rs/velt/latest/velt/" target="_blank" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Rust API on docs.rs</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/reference/llms/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Docs for LLMs</span></a></li></ul></details></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-p4azlveh><div class="social-icons" data-astro-cid-p4azlveh><nav class="site-links" aria-label="Velt website" data-astro-cid-o2gh7vpa><a href="/" data-astro-cid-o2gh7vpa>Home</a><a href="/ai.html" data-astro-cid-o2gh7vpa>AI guide</a><a href="/install.html" data-astro-cid-o2gh7vpa>Install</a></nav><a href="https://github.com/velt-rs/velt" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><velt-theme-toggle data-astro-cid-phv4pw7f="true"><button type="button" class="theme-toggle" aria-label="Dark theme" aria-pressed="true" data-astro-cid-phv4pw7f><svg viewBox="0 0 24 24" aria-hidden="true" class="moon" data-astro-cid-phv4pw7f><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" data-astro-cid-phv4pw7f></path></svg><svg viewBox="0 0 24 24" aria-hidden="true" class="sun" data-astro-cid-phv4pw7f><circle cx="12" cy="12" r="4" data-astro-cid-phv4pw7f></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" data-astro-cid-phv4pw7f></path></svg></button></velt-theme-toggle></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-yntsjkba><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-lrzkfocr><aside class="right-sidebar-container print:hidden" data-astro-cid-lrzkfocr><div class="right-sidebar" data-astro-cid-lrzkfocr><div class="lg:sl-hidden" data-astro-cid-qok35upx><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-66cqc7ze="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-66cqc7ze><details id="starlight__mobile-toc" data-astro-cid-66cqc7ze><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-66cqc7ze><span class="toggle sl-flex" data-astro-cid-66cqc7ze>On this page<svg class="caret" data-astro-cid-66cqc7ze="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-66cqc7ze></span></summary><div class="dropdown" data-astro-cid-66cqc7ze><ul class="isMobile" style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#setup" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Setup</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-app-session" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The app session</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#tools" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Tools</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#results" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Results</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#recipes" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Recipes</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#protocol" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Protocol</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#troubleshooting" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Troubleshooting</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#security" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Security</span></a></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/docs/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.C3fM4Kra.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-qok35upx><div class="sl-container" data-astro-cid-qok35upx><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">On this page</h2><ul style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#setup" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Setup</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-app-session" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The app session</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#tools" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Tools</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#results" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Results</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#recipes" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Recipes</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#protocol" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Protocol</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#troubleshooting" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Troubleshooting</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#security" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Security</span></a></li></ul></nav></starlight-toc><script type="module" src="/docs/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-lrzkfocr><main data-pagefind-body lang="en" dir="ltr" data-astro-cid-g5ptsecz><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="velt-title" data-astro-cid-u72m6wot><h1 id="_top" data-astro-cid-u72m6wot>MCP server</h1><div class="velt-md print:hidden" data-md-href="/docs/ai/mcp.md" data-astro-cid-u72m6wot><button type="button" class="velt-md__btn" data-copy-md data-astro-cid-u72m6wot><svg viewBox="0 0 24 24" aria-hidden="true" data-astro-cid-u72m6wot><rect x="8" y="8" width="12" height="12" rx="2" data-astro-cid-u72m6wot></rect><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" data-astro-cid-u72m6wot></path></svg><span data-label data-astro-cid-u72m6wot>Copy page</span></button><a class="velt-md__btn" href="/docs/ai/mcp.md" title="This page as Markdown, for LLMs" data-astro-cid-u72m6wot><svg viewBox="0 0 24 24" aria-hidden="true" data-astro-cid-u72m6wot><path d="M14 3h7v7M21 3l-9 9M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" data-astro-cid-u72m6wot></path></svg><span data-astro-cid-u72m6wot>.md</span></a></div></div><p class="velt-lead" data-astro-cid-u72m6wot><code data-astro-cid-u72m6wot>velt mcp</code> is a Model Context Protocol server over stdio: setup, the app session, every <code data-astro-cid-u72m6wot>velt_*</code> tool with example arguments, results, recipes, protocol, troubleshooting and security.</p><script type="module">for(let e of document.querySelectorAll(`[data-md-href]`)){let t=e.querySelector(`[data-copy-md]`),n=t.querySelector(`[data-label]`);t.addEventListener(`click`,async()=>{try{let t=await fetch(e.dataset.mdHref);if(!t.ok)throw Error(String(t.status));await navigator.clipboard.writeText(await t.text()),n.textContent=`Copied`}catch{n.textContent=`Copy failed`}setTimeout(()=>n.textContent=`Copy page`,1800)})}</script></div></div><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="sl-markdown-content"><!-- Erzeugt von docs-site/scripts/sync-guide.mjs aus docs/ai/mcp.md – dort ändern, nicht hier. -->
+<p><code dir="auto">velt mcp</code> is a <a href="https://modelcontextprotocol.io">Model Context Protocol</a> server over stdio. It
+gives an AI agent the loop a developer has: build the app and read compiler errors, start it,
+look at it (screenshots and a semantic UI tree), click, type and scroll like a user, wait for
+results, read errors with the element that caused them, measure performance and run tests.</p>
+<p>It is a thin layer over two things: <strong>cargo</strong> for building and testing, and the app’s
+<strong>devtools endpoint</strong> (<a href="/docs/ai/devtools/">devtools.md</a>) for everything that happens inside the running
+app.</p>
+<div class="expressive-code"><link rel="stylesheet" href="/docs/_astro/ec.u4pv7.css"><script type="module" src="/docs/_astro/ec.0vx5m.js"></script><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">agent ⇄ stdio (JSON-RPC 2.0) ⇄ velt mcp ─┬─ cargo build / test (compact diagnostics)</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#24292e">                                          </span></span><span style="--0:#e6edf3;--1:#24292e">└─ devtools socket ⇄ the app (window or headless)</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="agent ⇄ stdio (JSON-RPC 2.0) ⇄ velt mcp ─┬─ cargo build / test (compact diagnostics)                                          └─ devtools socket ⇄ the app (window or headless)"><div></div></button></div></figure></div>
+<div class="sl-heading-wrapper level-h2"><h2 id="setup">Setup</h2><a class="sl-anchor-link" href="#setup"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Setup”</span></a></div>
+<p><code dir="auto">velt new</code> puts this <code dir="auto">.mcp.json</code> next to the project’s <code dir="auto">Cargo.toml</code> (template:
+<code dir="auto">crates/velt-cli/templates/project-extras/.mcp.json</code>); add it by hand to older projects:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="json"><code><div class="ec-line"><div class="code"><span style="--0:#E6EDF3;--1:#24292E">{</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7EE787;--1:#005CC5">"mcpServers"</span><span style="--0:#E6EDF3;--1:#24292E">: {</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7EE787;--1:#005CC5">"velt"</span><span style="--0:#E6EDF3;--1:#24292E">: {</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7EE787;--1:#005CC5">"type"</span><span style="--0:#E6EDF3;--1:#24292E">: </span><span style="--0:#A5D6FF;--1:#032F62">"stdio"</span><span style="--0:#E6EDF3;--1:#24292E">,</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7EE787;--1:#005CC5">"command"</span><span style="--0:#E6EDF3;--1:#24292E">: </span><span style="--0:#A5D6FF;--1:#032F62">"velt"</span><span style="--0:#E6EDF3;--1:#24292E">,</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7EE787;--1:#005CC5">"args"</span><span style="--0:#E6EDF3;--1:#24292E">: [</span><span style="--0:#A5D6FF;--1:#032F62">"mcp"</span><span style="--0:#E6EDF3;--1:#24292E">],</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7EE787;--1:#005CC5">"env"</span><span style="--0:#E6EDF3;--1:#24292E">: {}</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#E6EDF3;--1:#24292E">    </span></span><span style="--0:#E6EDF3;--1:#24292E">}</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#E6EDF3;--1:#24292E">  </span></span><span style="--0:#E6EDF3;--1:#24292E">}</span></div></div><div class="ec-line"><div class="code"><span style="--0:#E6EDF3;--1:#24292E">}</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="{  &quot;mcpServers&quot;: {    &quot;velt&quot;: {      &quot;type&quot;: &quot;stdio&quot;,      &quot;command&quot;: &quot;velt&quot;,      &quot;args&quot;: [&quot;mcp&quot;],      &quot;env&quot;: {}    }  }}"><div></div></button></div></figure></div>
+<p>Clients that read a project <code dir="auto">.mcp.json</code> (Claude Code, Cursor, …) pick it up automatically; for
+other clients register a stdio server with the command <code dir="auto">velt</code> and the argument <code dir="auto">mcp</code> (Claude Code
+without the file: <code dir="auto">claude mcp add velt -- velt mcp</code>). The server works in the directory it is
+started in.</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">velt mcp [--project &lt;dir&gt;] [--headless]</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">--project &lt;dir&gt;   project directory (default: current directory)</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">--headless        always start apps without a window (default: a window if a display is available)</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="velt mcp [--project <dir>] [--headless]--project <dir>   project directory (default: current directory)--headless        always start apps without a window (default: a window if a display is available)"><div></div></button></div></figure></div>
+<p>Requirements: <code dir="auto">velt</code> on <code dir="auto">PATH</code>, and cargo – found via <code dir="auto">$CARGO</code>, <code dir="auto">PATH</code> or <code dir="auto">~/.cargo/bin</code>
+(set <code dir="auto">"env": {"CARGO": "/path/to/cargo"}</code> if the client starts servers with a minimal <code dir="auto">PATH</code>).</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="the-app-session">The app session</h2><a class="sl-anchor-link" href="#the-app-session"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “The app session”</span></a></div>
+<p>Every app tool works on one app session:</p>
+<ol>
+<li><strong>Attach.</strong> If an app of this project already runs with devtools – typically the developer’s
+<code dir="auto">velt dev</code> window – the server attaches to it (<code dir="auto">velt dev</code> windows first, then the newest app).
+The agent then sees and drives the same window the developer sees, and <code dir="auto">velt dev</code>’s hot
+patching keeps working.</li>
+<li><strong>Start.</strong> Otherwise the server builds the app and starts it with <code dir="auto">VELT_DEVTOOLS=1</code>: in a window
+when a display is available (macOS, Windows, Linux with X11/Wayland), else <strong>headless</strong>
+(offscreen, identical rendering). <code dir="auto">velt_run</code> chooses explicitly: <code dir="auto">{"headless": true}</code>,
+<code dir="auto">{"size": "1280x800"}</code>, <code dir="auto">{"bin": "showcase"}</code>, <code dir="auto">{"args": ["--page", "kit"]}</code>.</li>
+<li><strong>Auto-start.</strong> Any app tool (<code dir="auto">velt_tree</code>, <code dir="auto">velt_click</code>, …) attaches or starts the app if no
+session exists, so <code dir="auto">velt_run</code> is only needed to pick options. In a workspace with several apps
+the error lists them – then call <code dir="auto">velt_run {"bin": "…"}</code>. A UI package without a binary
+(<code dir="auto">velt new --template plugin</code>) runs its demo, <code dir="auto">examples/demo.rs</code>.</li>
+</ol>
+<p>An app started by the server has its stdout/stderr captured (last 2000 lines); <code dir="auto">velt_logs</code> shows
+new lines together with the app’s log, and a crash report includes the last lines of output. After
+a code change <code dir="auto">velt_run {"restart": true}</code> rebuilds and restarts it; an attached <code dir="auto">velt dev</code> window
+is reloaded instead (it restarts on its own after Rust changes).</p>
+<p><code dir="auto">velt_stop</code> ends an app the server started and only <strong>detaches</strong> from an attached one (the
+developer’s window keeps running) unless <code dir="auto">{"quit": true}</code>. When the client closes stdin the server
+quits the apps it started; a headless app also exits by itself when <code dir="auto">velt mcp</code> disappears.</p>
+<p><code dir="auto">project</code> (on <code dir="auto">velt_build</code>, <code dir="auto">velt_run</code>, <code dir="auto">velt_test</code>, <code dir="auto">velt_add</code>) switches the server to another
+directory, e.g. after <code dir="auto">velt_new</code>; the current session is closed first.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="tools">Tools</h2><a class="sl-anchor-link" href="#tools"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Tools”</span></a></div>
+<p>Selectors are the same for all element tools: <code dir="auto">id</code> (test_id – most robust), <code dir="auto">text</code> (visible text
+or accessible name), <code dir="auto">role</code>, <code dir="auto">node</code> (from <code dir="auto">velt_tree</code>) or <code dir="auto">x</code>+<code dir="auto">y</code> in logical points.
+Action tools (<code dir="auto">velt_click</code>, <code dir="auto">velt_type</code>, <code dir="auto">velt_press</code>, <code dir="auto">velt_scroll</code>) wait until the UI settled,
+report handler errors in their result, and accept <code dir="auto">"screenshot": true</code> to return an image of the
+result in the same call.</p>
+<p><strong>Several windows.</strong> An app may open more windows (<code dir="auto">velt::open_window</code>). The app tools
+(<code dir="auto">velt_screenshot</code>, <code dir="auto">velt_tree</code>, <code dir="auto">velt_click</code>, <code dir="auto">velt_type</code>, <code dir="auto">velt_press</code>, <code dir="auto">velt_scroll</code>,
+<code dir="auto">velt_wait</code>, <code dir="auto">velt_inspect</code>, <code dir="auto">velt_perf</code>, <code dir="auto">velt_run_script</code>, <code dir="auto">velt_command</code>) take an optional
+<code dir="auto">window</code>: <code dir="auto">"main"</code>, the <code dir="auto">Window::id</code> (<code dir="auto">"settings"</code>), the title or the number (<code dir="auto">"#1"</code>). Without it
+they work on the focused window – a newly opened window comes to the front, so after a click that
+opens one, the next tool already sees it. An action that opens or closes a window lists the open
+windows in its result; <code dir="auto">velt_command {"cmd": "info"}</code> lists them at any time.</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Does</th>
+<th>Example arguments</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">velt_build</code></td>
+<td><code dir="auto">cargo build</code>, compact errors/warnings (<code dir="auto">file:line:col</code> + snippet), executable paths</td>
+<td><code dir="auto">{}</code> · <code dir="auto">{"bin": "showcase"}</code> · <code dir="auto">{"release": true}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">velt_run</code></td>
+<td>attach or build + start; returns app info and the UI tree</td>
+<td><code dir="auto">{}</code> · <code dir="auto">{"headless": true, "size": "1280x800"}</code> · <code dir="auto">{"restart": true}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">velt_stop</code></td>
+<td>stop (own app) or detach (attached app)</td>
+<td><code dir="auto">{}</code> · <code dir="auto">{"quit": true}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">velt_screenshot</code></td>
+<td>PNG image (default max. 1280 px wide), optionally cropped to an element and saved</td>
+<td><code dir="auto">{}</code> · <code dir="auto">{"id": "settings-dialog", "pad": 16}</code> · <code dir="auto">{"path": "shots/home.png"}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">velt_tree</code></td>
+<td>the visible UI as text: role, name, <code dir="auto">#test_id</code>, value, states, bounds</td>
+<td><code dir="auto">{}</code> · <code dir="auto">{"format": "json"}</code> · <code dir="auto">{"max_nodes": 1000}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">velt_click</code></td>
+<td>click; <code dir="auto">button</code> left/right/middle, <code dir="auto">count</code> 2 = double click</td>
+<td><code dir="auto">{"id": "save"}</code> · <code dir="auto">{"text": "New chat"}</code> · <code dir="auto">{"x": 120, "y": 340, "button": "right"}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">velt_type</code></td>
+<td>type into the focused field or <code dir="auto">id</code>/<code dir="auto">node</code>/<code dir="auto">into</code>; <code dir="auto">clear</code>, <code dir="auto">submit</code></td>
+<td><code dir="auto">{"text": "Ada", "id": "name"}</code> · <code dir="auto">{"text": "velt", "into": {"text": "Search"}, "submit": true}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">velt_press</code></td>
+<td>key or shortcut; <code dir="auto">primary</code> = ⌘ on macOS, Ctrl elsewhere</td>
+<td><code dir="auto">{"key": "escape"}</code> · <code dir="auto">{"key": "primary+s"}</code> · <code dir="auto">{"key": "tab", "repeat": 3}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">velt_scroll</code></td>
+<td>scroll over an element/point (positive <code dir="auto">dy</code> = down)</td>
+<td><code dir="auto">{"id": "message-list", "dy": 600}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">velt_wait</code></td>
+<td>wait for an element to appear/disappear (<code dir="auto">timeout_ms</code>, default 5000), or a fixed time (<code dir="auto">ms</code>) or number of frames (<code dir="auto">frames</code>)</td>
+<td><code dir="auto">{"text": "Saved"}</code> · <code dir="auto">{"id": "spinner", "gone": true, "timeout_ms": 15000}</code> · <code dir="auto">{"frames": 30}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">velt_inspect</code></td>
+<td>layout rect, padding/gap, colors, handlers, role, states, path of one element</td>
+<td><code dir="auto">{"id": "save"}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">velt_logs</code></td>
+<td>log entries (errors with element path + hint) and new process output; incremental via <code dir="auto">since</code></td>
+<td><code dir="auto">{}</code> · <code dir="auto">{"level": "error"}</code> · <code dir="auto">{"since": 42}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">velt_perf</code></td>
+<td>CPU frame times p50/p95/max, fps, rebuilds vs. relayouts, element/GPU counts, hints</td>
+<td><code dir="auto">{"reset": true}</code> → act → <code dir="auto">{}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">velt_run_script</code></td>
+<td>many steps in one call; <code dir="auto">mode: "fresh"</code> runs a clean headless instance like CI and returns its final screenshot</td>
+<td><code dir="auto">{"script": "click-text +1; click-text +1; assert-text 2"}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">velt_test</code></td>
+<td><code dir="auto">cargo test</code> summary: counts, failing tests with their panic messages, or compile errors</td>
+<td><code dir="auto">{}</code> · <code dir="auto">{"filter": "login"}</code> · <code dir="auto">{"package": "my-app"}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">velt_new</code></td>
+<td>new project (<code dir="auto">minimal</code>, <code dir="auto">dashboard</code>, <code dir="auto">ai-chat</code>, <code dir="auto">plugin</code>) incl. AGENTS.md, CLAUDE.md, <code dir="auto">.mcp.json</code>, CI workflow and dev container</td>
+<td><code dir="auto">{"name": "notes"}</code> · <code dir="auto">{"name": "crm", "template": "dashboard"}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">velt_add</code></td>
+<td><code dir="auto">velt add</code> packages (<code dir="auto">kit</code>, components, plugins)</td>
+<td><code dir="auto">{"packages": ["kit"]}</code> · <code dir="auto">{"packages": ["data-table", "command-palette"]}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">velt_doctor</code></td>
+<td><code dir="auto">velt doctor</code>: Rust vs. minimum version, C toolchain, system libraries, GPU, PATH</td>
+<td><code dir="auto">{}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">velt_docs</code></td>
+<td>search the Velt guide (same search as <code dir="auto">velt docs --search</code>), read a chapter, or list the chapters</td>
+<td><code dir="auto">{"query": "modal form"}</code> · <code dir="auto">{"chapter": "recipes"}</code> · <code dir="auto">{}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">velt_command</code></td>
+<td>any other devtools command: <code dir="auto">hover</code>, <code dir="auto">focus</code>, <code dir="auto">drag</code>, <code dir="auto">assert</code>, <code dir="auto">resize</code>, <code dir="auto">theme</code>, <code dir="auto">locale</code>, <code dir="auto">state</code>, <code dir="auto">reload</code>, <code dir="auto">info</code>, …</td>
+<td><code dir="auto">{"cmd": "theme", "args": {"mode": "dark"}}</code> · <code dir="auto">{"cmd": "state"}</code></td>
+</tr>
+</tbody>
+</table>
+<p>Each tool description in <code dir="auto">tools/list</code> repeats this with examples, so the model learns the usage
+from the server itself; <code dir="auto">initialize</code>/<code dir="auto">server/discover</code> also return short workflow instructions.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="results">Results</h3><a class="sl-anchor-link" href="#results"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Results”</span></a></div>
+<ul>
+<li><strong>Text</strong> results are compact JSON (<code dir="auto">{"target": {"x": 479, "y": 379.3, "bounds": […], "role": "button", "name": "+1", …}}</code>)
+or, for <code dir="auto">velt_tree</code>, the tree text.</li>
+<li><strong>Images</strong> are MCP image content (<code dir="auto">{"type": "image", "mimeType": "image/png", "data": "…"}</code>)
+followed by a caption such as <code dir="auto">1320×900 px, px_per_pt 1 – point = pixel / 1</code>. Clicks use points:
+<code dir="auto">x_pt = origin_x + x_px / px_per_pt</code> (<code dir="auto">origin</code> is set for cropped screenshots).</li>
+<li><strong>Failures</strong> are tool results with <code dir="auto">isError: true</code> and an explanation the agent can act on:
+what was not found, similar names (<code dir="auto">Ähnlich: "Speichern"</code>), that a modal dialog is open, the
+compiler errors of a failed build, or the exit status and last output of a crashed app. Runtime
+messages from the app are German (Velt’s diagnostic language); tool descriptions and the
+server’s own messages are English.</li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="recipes">Recipes</h2><a class="sl-anchor-link" href="#recipes"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Recipes”</span></a></div>
+<p><strong>Fix a UI bug.</strong></p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">velt_build                          → compiler errors with file:line:col, or "Build OK"</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">velt_run                            → app info + UI tree</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">velt_click {"text": "Speichern"}    → result, or "errors": [{"element": "… › button \"Speichern\"", "hint": …}]</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">velt_logs {"level": "error"}        → the panic with element path and hint</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">(edit the code)</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">velt_build → velt_run {"restart": true} → velt_click … → velt_screenshot</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="velt_build                          → compiler errors with file:line:col, or &quot;Build OK&quot;velt_run                            → app info + UI treevelt_click {&quot;text&quot;: &quot;Speichern&quot;}    → result, or &quot;errors&quot;: [{&quot;element&quot;: &quot;… › button \&quot;Speichern\&quot;&quot;, &quot;hint&quot;: …}]velt_logs {&quot;level&quot;: &quot;error&quot;}        → the panic with element path and hint(edit the code)velt_build → velt_run {&quot;restart&quot;: true} → velt_click … → velt_screenshot"><div></div></button></div></figure></div>
+<p><strong>Check visuals.</strong> Navigate with <code dir="auto">velt_tree</code> (cheap, exact), judge with <code dir="auto">velt_screenshot</code>; crop
+to one element (<code dir="auto">{"id": "card-3", "pad": 16}</code>) to see details at full resolution; switch theme or
+language with <code dir="auto">velt_command {"cmd": "theme", "args": {"mode": "light"}}</code> /
+<code dir="auto">{"cmd": "locale", "args": {"locale": "en-US"}}</code>.</p>
+<p><strong>Regression flow.</strong> <code dir="auto">velt_run_script</code> with <code dir="auto">"mode": "fresh"</code> builds the app, runs the steps in a
+new headless instance exactly like CI (<code dir="auto">--script</code>) and returns pass/fail plus the final
+screenshot. The same script can go into CI unchanged.</p>
+<p><strong>Pair with a developer.</strong> The developer runs <code dir="auto">velt dev</code>; the agent attaches to that window,
+drives it and sees the same state. Code edits hot-patch (or restart) the window by themselves;
+<code dir="auto">velt_run {"restart": true}</code> reloads it.</p>
+<p><strong>Performance.</strong> <code dir="auto">velt_perf {"reset": true}</code>, perform the interaction, <code dir="auto">velt_perf {}</code>. Debug builds
+are 5–20× slower (<code dir="auto">debug_build: true</code>); measure with <code dir="auto">velt_run {"release": true}</code>.</p>
+<p><strong>A second window.</strong> <code dir="auto">velt_click {"text": "Settings …"}</code> → the result lists <code dir="auto">"windows"</code>;
+<code dir="auto">velt_tree {}</code> now shows the settings window; <code dir="auto">velt_screenshot {"window": "main"}</code> looks at the
+main window in between; <code dir="auto">velt_click {"text": "Done", "window": "settings"}</code> closes it again.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="protocol">Protocol</h2><a class="sl-anchor-link" href="#protocol"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Protocol”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Generation</th>
+<th>How</th>
+<th>Versions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>handshake</td>
+<td><code dir="auto">initialize</code> → <code dir="auto">notifications/initialized</code>; the requested version is echoed if supported, else <code dir="auto">2025-11-25</code></td>
+<td><code dir="auto">2025-11-25</code>, <code dir="auto">2025-06-18</code>, <code dir="auto">2025-03-26</code>, <code dir="auto">2024-11-05</code></td>
+</tr>
+<tr>
+<td>per request</td>
+<td><code dir="auto">_meta["io.modelcontextprotocol/protocolVersion"]</code> and <code dir="auto">…/clientCapabilities</code> on every request; <code dir="auto">server/discover</code> lists versions and capabilities; results carry <code dir="auto">resultType: "complete"</code> and <code dir="auto">_meta["io.modelcontextprotocol/serverInfo"]</code></td>
+<td><code dir="auto">2026-07-28</code></td>
+</tr>
+</tbody>
+</table>
+<p>Methods: <code dir="auto">initialize</code>, <code dir="auto">ping</code>, <code dir="auto">server/discover</code>, <code dir="auto">tools/list</code>, <code dir="auto">tools/call</code>. Capabilities:
+<code dir="auto">tools</code> only (no resources, prompts or sampling). Notifications are accepted and never answered;
+batches (older revisions) are answered as batches. Requests are handled one at a time – a build
+blocks the next call until it is done.</p>
+<table>
+<thead>
+<tr>
+<th>JSON-RPC error</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">-32700</code></td>
+<td>the line is not JSON</td>
+</tr>
+<tr>
+<td><code dir="auto">-32600</code></td>
+<td>not a JSON-RPC request object</td>
+</tr>
+<tr>
+<td><code dir="auto">-32601</code></td>
+<td>unknown method</td>
+</tr>
+<tr>
+<td><code dir="auto">-32602</code></td>
+<td>unknown tool, <code dir="auto">arguments</code> not an object, or per-request <code dir="auto">_meta</code> without client capabilities</td>
+</tr>
+<tr>
+<td><code dir="auto">-32022</code></td>
+<td>unsupported per-request protocol version (<code dir="auto">data.supported</code> lists the versions)</td>
+</tr>
+</tbody>
+</table>
+<p>Invalid tool <em>arguments</em> (e.g. <code dir="auto">velt_type</code> without <code dir="auto">text</code>) are tool results with <code dir="auto">isError: true</code>,
+so the model sees and fixes them.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="troubleshooting">Troubleshooting</h2><a class="sl-anchor-link" href="#troubleshooting"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Troubleshooting”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Cause and fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">cargo not found</code></td>
+<td>the client started <code dir="auto">velt mcp</code> with a minimal <code dir="auto">PATH</code> – set <code dir="auto">CARGO</code> in the server’s <code dir="auto">env</code></td>
+</tr>
+<tr>
+<td><code dir="auto">several apps in … – choose one with "bin"</code></td>
+<td>workspace with several binaries – <code dir="auto">velt_run {"bin": "…"}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">the app exited during startup</code></td>
+<td>the message contains the exit status and the last output lines; headless rendering needs a working GPU adapter (wgpu)</td>
+</tr>
+<tr>
+<td><code dir="auto">kein sichtbares Element …</code> (<code dir="auto">not_found</code>)</td>
+<td>the element is not visible: check <code dir="auto">velt_tree</code>, follow the suggestions, scroll it into view, or <code dir="auto">velt_wait</code> for it</td>
+</tr>
+<tr>
+<td>clicks on visible elements fail</td>
+<td>a modal dialog is open (the tree header says so) – close it (<code dir="auto">velt_press {"key": "escape"}</code>) or act inside it; or something covers the element (<code dir="auto">occluded</code> names it)</td>
+</tr>
+<tr>
+<td><code dir="auto">"settled": false</code></td>
+<td>something animates continuously (spinner); the result is valid, the screen may still move</td>
+</tr>
+<tr>
+<td>the app does not show the code change</td>
+<td>an app started by the server keeps its build: <code dir="auto">velt_run {"restart": true}</code></td>
+</tr>
+<tr>
+<td>several MCP clients on one project</td>
+<td>each attaches to the same <code dir="auto">velt dev</code> window or starts its own app; apps started by one server are attached to by others like any running app</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="security">Security</h2><a class="sl-anchor-link" href="#security"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Security”</span></a></div>
+<ul>
+<li><code dir="auto">velt mcp</code> talks only over stdio; it opens no network port. It reaches apps through their
+devtools endpoints (local socket or loopback TCP with a per-app token, see
+<a href="/docs/ai/devtools/#security">devtools.md</a>); the token is never shown to the agent.</li>
+<li>The tools act with the rights of the user who started the client: <code dir="auto">velt_build</code>/<code dir="auto">velt_test</code>/
+<code dir="auto">velt_run</code> run cargo, which executes the project’s build scripts, tests and app; <code dir="auto">velt_new</code> and
+<code dir="auto">velt_add</code> write files (<code dir="auto">velt_add</code> installs plugins and crates from crates.io); <code dir="auto">velt_screenshot</code>
+with <code dir="auto">path</code> writes a PNG relative to the project. Give the agent the same trust you would give
+it for <code dir="auto">cargo run</code>, and use the client’s approval settings for these tools. Read-only tools are
+marked with <code dir="auto">readOnlyHint</code> (<code dir="auto">velt_screenshot</code>, <code dir="auto">velt_tree</code>, <code dir="auto">velt_wait</code>, <code dir="auto">velt_inspect</code>,
+<code dir="auto">velt_logs</code>, <code dir="auto">velt_perf</code>, <code dir="auto">velt_doctor</code>, <code dir="auto">velt_docs</code>).</li>
+<li>Password fields are masked in trees, inspections, typing results and state; the agent cannot
+read a secret that is already in the UI.</li>
+</ul>
+</div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/velt-rs/velt/edit/main/docs/ai/mcp.md" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit on GitHub</a></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/docs/ai/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Overview</span></span></a><a href="/docs/ai/devtools/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>DevTools</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>

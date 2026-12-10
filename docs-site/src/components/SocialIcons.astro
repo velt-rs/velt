@@ -1,0 +1,28 @@
+---
+// Kopfzeile rechts: zurück zur Website und zur KI-Seite, dann die GitHub-Verknüpfung.
+import Default from '@astrojs/starlight/components/SocialIcons.astro';
+---
+
+<nav class="site-links" aria-label="Velt website">
+	<a href="/">Home</a>
+	<a href="/ai.html">AI guide</a>
+	<a href="/install.html">Install</a>
+</nav>
+<Default />
+
+<style>
+	.site-links {
+		display: flex;
+		gap: 1.25rem;
+		margin-inline-end: 0.25rem;
+	}
+	.site-links a {
+		color: var(--sl-color-gray-3);
+		font-size: var(--sl-text-sm);
+		text-decoration: none;
+		white-space: nowrap;
+	}
+	.site-links a:hover {
+		color: var(--sl-color-white);
+	}
+</style>

@@ -1,0 +1,56 @@
+# Velt
+
+> Velt is a GPU-native desktop UI framework in pure Rust for macOS, Windows and Linux: declarative views built from signals, shadcn/ui components and Tailwind classes, spring animations, a headless test runner (screenshots, scripted clicks, UI-tree dumps) and signed delta updates.
+
+- Start a project with `cargo install velt-cli && velt new my-app && cd my-app && velt dev`, or add the library with `cargo add velt`.
+- Everything an app needs is in `use velt::prelude::*;`. The UI is a function of signals: handlers change a `Signal`, Velt rebuilds the view.
+- Every app binary can test itself without a window: `--screenshot shot.png`, `--script "click-id save; assert-text Saved"`, `--dump-tree`.
+- Offline docs that match the installed CLI: `velt docs`, `velt docs --search "<terms>"`, `velt docs --llms`.
+- Every page is also available as Markdown: append `.md` to its URL without the trailing slash, e.g. https://velt.edgarkessler.de/docs/guide/components.md.
+
+Pages (Markdown versions):
+
+- [Velt documentation](https://velt.edgarkessler.de/docs/index.md): Velt is a GPU-native desktop UI framework in pure Rust for macOS, Windows and Linux. Start here for installation, the guides, the AI agent tools and the reference.
+- [Installation](https://velt.edgarkessler.de/docs/start/installation.md) (Start): Install the `velt` CLI and a Rust toolchain with one command on macOS, Linux or Windows, other ways to install, prerequisites per system, updating and troubleshooting.
+- [Quickstart](https://velt.edgarkessler.de/docs/start/quickstart.md) (Start): Install the `velt` CLI, create a project, run it with live reload and check it headless with a screenshot — in five minutes.
+- [Mental model](https://velt.edgarkessler.de/docs/start/mental-model.md) (Start): One view function builds the whole UI from your state; Velt lays it out, paints it into one GPU scene, and repeats that work only when something actually changed.
+- [Layout and styling](https://velt.edgarkessler.de/docs/guide/layout-and-styling.md) (Building UI): Rows, columns, stacks and grids; sizing, spacing and alignment; colors, borders, shadows and typography — with builder methods or Tailwind classes via `.tw()`, including the complete class table.
+- [Components](https://velt.edgarkessler.de/docs/guide/components.md) (Building UI): A component is a plain function that returns an `Element`. Give it parameters for data, signals for two-way binding, closures for events, hooks (`use_state`, `use_memo`, `use_resource`) for local state — and keys when it appears in a list.
+- [Widgets catalog](https://velt.edgarkessler.de/docs/guide/widgets-catalog.md) (Building UI): Every built-in widget and every kit component with a short example: text styles, buttons and button groups, inputs, sliders, color pickers, feedback, cards, split panes, carousel, overlays, command palette, menus, navigation, sidebar, dates and times, data tables, toolbar, status bar, property grid, charts, images and canvas.
+- [Theming and motion](https://velt.edgarkessler.de/docs/guide/theming-and-motion.md) (Building UI): Themes are sets of shadcn design tokens in OKLCH; light/dark mode follows the OS and cross-fades smoothly. Every visual property can animate with springs: transitions, enter animations and layout (FLIP) animations.
+- [Images and vector graphics](https://velt.edgarkessler.de/docs/guide/images-and-vector.md) (Building UI): PNG, JPEG, GIF and WebP (animated too), SVG, the Lucide icon set and vector paths in `canvas`: loading in the background, fit modes, tinting, caching, feature flags and what they cost.
+- [State and data](https://velt.edgarkessler.de/docs/guide/state-and-data.md) (State and input): Signals hold state; derived values are computed in the view (cached with `use_memo` when expensive); data is loaded in the background with `use_resource`; side effects belong in handlers, timers and threads that report back. Plus persistence, secrets, files and the clipboard.
+- [Routing, forms and i18n](https://velt.edgarkessler.de/docs/guide/routing-forms-i18n.md) (State and input): Type-safe page navigation with back/forward history, validated forms with inline errors, and translations with placeholders, plurals and locale-aware number formats.
+- [Text input and accessibility](https://velt.edgarkessler.de/docs/guide/text-input-and-accessibility.md) (State and input): Text fields bound to signals, submit/change events, passwords and multi-line editing; keyboard focus, Tab order and global shortcuts; and the semantic tree that screen readers see.
+- [Multiple windows](https://velt.edgarkessler.de/docs/guide/multiple-windows.md) (Desktop apps): Settings, inspector and document windows next to the main one: `open_window` gives every window its own view, layout, focus and screen-reader tree, while all windows share signals, theme, language and the GPU — and devtools, scripts and `velt::testing` can drive each of them.
+- [Desktop integration](https://velt.edgarkessler.de/docs/guide/desktop-integration.md) (Desktop apps): Tray icons, native notifications, single instance, deep links, global shortcuts, launch at login, remembered window state and native dialogs on macOS, Windows and Linux — each an optional feature with a small API on `App` and in `velt::os`.
+- [Packaging and updates](https://velt.edgarkessler.de/docs/guide/packaging-and-updates.md) (Desktop apps): Release builds, `velt bundle` for every system — macOS `.app`/`.dmg` with Developer ID signing and notarization, a portable `.zip` and a per-user installer on Windows, `.tar.gz`, `.deb` and AppImage on Linux — and the built-in updater: Ed25519-signed delta updates with automatic rollback (installs on macOS, reports new versions on Windows and Linux).
+- [Testing and headless](https://velt.edgarkessler.de/docs/guide/testing-and-headless.md) (Testing): UI tests with plain `cargo test` (`velt::testing`: clicks, typing, assertions, tree and image snapshots, no window), and every app binary runs headless too: screenshots, scripts with assertions and the UI tree as JSON, with exit codes for CI and coding agents.
+- [Recipes](https://velt.edgarkessler.de/docs/guide/recipes.md) (Guides): Copy-paste solutions for common app features: app shell, modal forms, tables, lists, settings, command palette, toasts, async loading, shortcuts, persistence and more. Every recipe compiles against this version of Velt.
+- [AI agents and MCP](https://velt.edgarkessler.de/docs/ai.md) (AI agents): Give your coding agent eyes and hands. With `velt mcp`, Claude Code, Codex and Cursor build your app, run it, take screenshots, click, type and read the UI tree, then prove the fix with a script.
+- [MCP server](https://velt.edgarkessler.de/docs/ai/mcp.md) (AI agents): `velt mcp` is a Model Context Protocol server over stdio: setup, the app session, every `velt_*` tool with example arguments, results, recipes, protocol, troubleshooting and security.
+- [DevTools](https://velt.edgarkessler.de/docs/ai/devtools.md) (AI agents): See and drive a running Velt app: turning the devtools endpoint on, discovery, the protocol, selectors, commands, the UI tree, logs, headless scripts and the `velt devtools` command.
+- [Cloud agents and CI](https://velt.edgarkessler.de/docs/ai/cloud-agents.md) (AI agents): Build, test and screenshot Velt apps without GPU or display: what a Linux machine needs, the Velt dev image, Claude Code on the web, Codex cloud, Codespaces, GitHub Actions and known limits.
+- [API index](https://velt.edgarkessler.de/docs/reference/api-index.md) (Reference): Every item in `velt::prelude` with a one-line description, grouped by topic. Items marked *kit*, *updater*, *vector*, *svg* or *icons* need the feature of that name. *Testing* needs the `testing` feature (`velt::testing`, outside the prelude).
+- [The velt CLI](https://velt.edgarkessler.de/docs/reference/cli.md) (Reference): One tool for the whole app lifecycle: create projects, run them with live hot-patching, add UI packages, read these docs offline, let you and AI agents drive the running app, package it for macOS, Windows and Linux, and publish signed delta updates.
+- [Troubleshooting](https://velt.edgarkessler.de/docs/reference/troubleshooting.md) (Reference): The compiler errors you will meet with Velt and their fixes, runtime mistakes that compile but misbehave, and performance pitfalls.
+- [Docs for LLMs](https://velt.edgarkessler.de/docs/reference/llms.md) (Reference): The Velt documentation in the forms a model reads fastest — `llms.txt`, the whole docs in one Markdown file, every page as Markdown, and offline search with the `velt` CLI.
+
+## Documentation Sets
+
+- [Abridged documentation](https://velt.edgarkessler.de/docs/llms-small.txt): a compact version of the documentation for Velt, with non-essential content removed
+- [Complete documentation](https://velt.edgarkessler.de/docs/llms-full.txt): the full documentation for Velt
+- [Start](https://velt.edgarkessler.de/docs/_llms-txt/start.txt): installation, quickstart and the mental model
+- [Guides](https://velt.edgarkessler.de/docs/_llms-txt/guides.txt): every guide chapter: layout, components, widgets, state, routing, input, theming, images, windows, desktop integration, testing, packaging, recipes
+- [AI agents](https://velt.edgarkessler.de/docs/_llms-txt/ai-agents.txt): velt mcp, the devtools protocol and cloud/CI setups for coding agents
+- [Reference](https://velt.edgarkessler.de/docs/_llms-txt/reference.txt): API index, CLI and troubleshooting
+
+## Notes
+
+- The complete documentation includes all content from the official documentation
+- The content is automatically generated from the same source as the official documentation
+
+## Optional
+
+- [API reference](https://docs.rs/velt/latest/velt/): crate documentation on docs.rs
+- [Source code](https://github.com/velt-rs/velt): repository with examples and the guide sources (crates/velt/src/guide/)

@@ -1,0 +1,1799 @@
+<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>API index · Velt</title><link rel="canonical" href="https://velt.edgarkessler.de/docs/reference/api-index/"/><link rel="sitemap" href="/docs/sitemap-index.xml"/><link rel="alternate" type="text/plain" title="llms.txt" href="/docs/llms.txt"/><link rel="shortcut icon" href="/docs/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.4.14"/><meta name="generator" content="Starlight v0.43.2"/><meta property="og:title" content="API index"/><meta property="og:type" content="article"/><meta property="og:url" content="https://velt.edgarkessler.de/docs/reference/api-index/"/><meta property="og:locale" content="en"/><meta property="og:description" content="Every item in `velt::prelude` with a one-line description, grouped by topic. Items marked *kit*, *updater*, *vector*, *svg* or *icons* need the feature of that name. *Testing* needs the `testing` feature (`velt::testing`, outside the prelude)."/><meta property="og:site_name" content="Velt"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="Every item in `velt::prelude` with a one-line description, grouped by topic. Items marked *kit*, *updater*, *vector*, *svg* or *icons* need the feature of that name. *Testing* needs the `testing` feature (`velt::testing`, outside the prelude)."/><meta name="theme-color" content="#08090a"/><script>
+	(() => {
+		let theme = 'dark';
+		try {
+			theme = localStorage.getItem('velt-theme') || theme;
+		} catch {}
+		const override = new URLSearchParams(location.search).get('theme');
+		if (override === 'light' || override === 'dark') theme = override;
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/docs/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/docs/_astro/index.BnSoI5fL.css"><style>@layer starlight.components.icon{svg[data-astro-cid-hkc32dio]{color:var(--sl-icon-color);font-size:var(--sl-icon-size,1em);width:1em;height:1em;overflow:visible}}
+</style><script type="module" src="/docs/_astro/page.cNngjUgL.js"></script></head><body data-astro-cid-g5ptsecz><a class="sl-skip-link" href="#_top" data-astro-cid-qb7clj6f>Skip to content</a><div class="page sl-flex" data-astro-cid-yntsjkba><header class="header" data-astro-cid-yntsjkba><div class="header" data-astro-cid-by6fddyj><div class="title-wrapper sl-flex" data-astro-cid-by6fddyj><a href="/docs/" class="site-title sl-flex" data-astro-cid-6rvad3va><img alt="Velt" src="/docs/_astro/mark.Bu6bTV5M.svg" width="1495" height="1000" data-astro-cid-6rvad3va><span translate="no" data-astro-cid-6rvad3va>Velt</span></a></div><div class="sl-flex print:hidden" data-astro-cid-by6fddyj><site-search data-translations="{&quot;placeholder&quot;:&quot;Search docs&quot;}" data-astro-cid-b5kgnn7o="true"><button data-open-modal disabled aria-label="Search docs" aria-keyshortcuts="Control+K" data-astro-cid-b5kgnn7o><svg data-astro-cid-b5kgnn7o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-b5kgnn7o>Search docs</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-b5kgnn7o><kbd data-astro-cid-b5kgnn7o>Ctrl</kbd><kbd data-astro-cid-b5kgnn7o>K</kbd></kbd></button><dialog style="padding: 0" aria-label="Search docs" data-astro-cid-b5kgnn7o><div class="dialog-frame sl-flex" data-astro-cid-b5kgnn7o><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-b5kgnn7o>Cancel</button><div class="search-container" data-astro-cid-b5kgnn7o><div id="starlight__search" data-astro-cid-b5kgnn7o></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/docs/_astro/Search.astro_astro_type_script_index_0_lang.BMNgCeLw.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-by6fddyj><div class="sl-flex social-icons" data-astro-cid-by6fddyj><nav class="site-links" aria-label="Velt website" data-astro-cid-o2gh7vpa><a href="/" data-astro-cid-o2gh7vpa>Home</a><a href="/ai.html" data-astro-cid-o2gh7vpa>AI guide</a><a href="/install.html" data-astro-cid-o2gh7vpa>Install</a></nav><a href="https://github.com/velt-rs/velt" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><velt-theme-toggle data-astro-cid-phv4pw7f="true"><button type="button" class="theme-toggle" aria-label="Dark theme" aria-pressed="true" data-astro-cid-phv4pw7f><svg viewBox="0 0 24 24" aria-hidden="true" class="moon" data-astro-cid-phv4pw7f><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" data-astro-cid-phv4pw7f></path></svg><svg viewBox="0 0 24 24" aria-hidden="true" class="sun" data-astro-cid-phv4pw7f><circle cx="12" cy="12" r="4" data-astro-cid-phv4pw7f></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" data-astro-cid-phv4pw7f></path></svg></button></velt-theme-toggle><script type="module">var e=class extends HTMLElement{connectedCallback(){let e=this.querySelector(`button`),t=()=>e.setAttribute(`aria-pressed`,String(document.documentElement.dataset.theme===`dark`));t(),e.addEventListener(`click`,()=>{let e=document.documentElement.dataset.theme===`dark`?`light`:`dark`;document.documentElement.dataset.theme=e,document.querySelector(`meta[name="theme-color"]`)?.setAttribute(`content`,e===`dark`?`#08090a`:`#ffffff`);try{localStorage.setItem(`velt-theme`,e)}catch{}t()})}};customElements.define(`velt-theme-toggle`,e);</script><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></header><nav class="sidebar print:hidden" aria-label="Main" data-astro-cid-yntsjkba><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-r2osgdlg><svg class="open-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-r2osgdlg>Menu</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-yntsjkba="true"><div class="sidebar-content sl-flex" data-astro-cid-yntsjkba><sl-sidebar-state-persist data-hash="0oqyfqk" data-astro-cid-ipdry5cl="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/" class="large" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Overview</span></a></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Start</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/start/installation/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Installation</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/start/quickstart/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Quickstart</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/start/mental-model/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Mental model</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Guides</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Building UI</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="2"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/guide/layout-and-styling/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Layout and styling</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/components/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Components</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/widgets-catalog/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Widgets catalog</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/theming-and-motion/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Theming and motion</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/images-and-vector/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Images and vector graphics</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>State and input</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="3"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/guide/state-and-data/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>State and data</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/routing-forms-i18n/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Routing, forms and i18n</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/text-input-and-accessibility/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Text input and accessibility</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Desktop apps</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="4"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/guide/multiple-windows/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Multiple windows</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/desktop-integration/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Desktop integration</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/packaging-and-updates/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Packaging and updates</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Testing</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="5"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/guide/testing-and-headless/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Testing and headless</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/recipes/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Recipes</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>AI agents</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="6"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/ai/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Overview</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/ai/mcp/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MCP server</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/ai/devtools/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>DevTools</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/ai/cloud-agents/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Cloud agents and CI</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Reference</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="7"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/reference/api-index/" aria-current="page" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>API index</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/reference/cli/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>The velt CLI</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/reference/troubleshooting/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Troubleshooting</span></a></li><li data-astro-cid-rmhv4bp6><a href="https://docs.rs/velt/latest/velt/" target="_blank" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Rust API on docs.rs</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/reference/llms/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Docs for LLMs</span></a></li></ul></details></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-p4azlveh><div class="social-icons" data-astro-cid-p4azlveh><nav class="site-links" aria-label="Velt website" data-astro-cid-o2gh7vpa><a href="/" data-astro-cid-o2gh7vpa>Home</a><a href="/ai.html" data-astro-cid-o2gh7vpa>AI guide</a><a href="/install.html" data-astro-cid-o2gh7vpa>Install</a></nav><a href="https://github.com/velt-rs/velt" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><velt-theme-toggle data-astro-cid-phv4pw7f="true"><button type="button" class="theme-toggle" aria-label="Dark theme" aria-pressed="true" data-astro-cid-phv4pw7f><svg viewBox="0 0 24 24" aria-hidden="true" class="moon" data-astro-cid-phv4pw7f><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" data-astro-cid-phv4pw7f></path></svg><svg viewBox="0 0 24 24" aria-hidden="true" class="sun" data-astro-cid-phv4pw7f><circle cx="12" cy="12" r="4" data-astro-cid-phv4pw7f></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" data-astro-cid-phv4pw7f></path></svg></button></velt-theme-toggle></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-yntsjkba><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-lrzkfocr><aside class="right-sidebar-container print:hidden" data-astro-cid-lrzkfocr><div class="right-sidebar" data-astro-cid-lrzkfocr><div class="lg:sl-hidden" data-astro-cid-qok35upx><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-66cqc7ze="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-66cqc7ze><details id="starlight__mobile-toc" data-astro-cid-66cqc7ze><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-66cqc7ze><span class="toggle sl-flex" data-astro-cid-66cqc7ze>On this page<svg class="caret" data-astro-cid-66cqc7ze="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-66cqc7ze></span></summary><div class="dropdown" data-astro-cid-66cqc7ze><ul class="isMobile" style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#app-and-runtime" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>App and runtime</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#state-and-hooks" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>State and hooks</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#layout-and-elements" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Layout and elements</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#styling" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Styling</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#theme" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Theme</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#motion" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Motion</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#text" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Text</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#buttons" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Buttons</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#inputs-and-selection" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Inputs and selection</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#display-and-feedback" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Display and feedback</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#cards-and-layout-helpers" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Cards and layout helpers</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#overlays-and-menus" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overlays and menus</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#toasts-kit" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Toasts kit</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#navigation" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Navigation</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#tables-kit" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Tables kit</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#desktop-app-building-blocks-kit" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Desktop app building blocks kit</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#charts" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Charts</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#forms" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Forms</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#translations" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Translations</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#input-events" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Input events</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#accessibility" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Accessibility</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#desktop-integration" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Desktop integration</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#updates-updater" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Updates updater</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#ui-tests-testing" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>UI tests testing</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#outside-the-prelude" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Outside the prelude</span></a></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/docs/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.C3fM4Kra.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-qok35upx><div class="sl-container" data-astro-cid-qok35upx><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">On this page</h2><ul style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#app-and-runtime" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>App and runtime</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#state-and-hooks" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>State and hooks</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#layout-and-elements" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Layout and elements</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#styling" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Styling</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#theme" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Theme</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#motion" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Motion</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#text" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Text</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#buttons" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Buttons</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#inputs-and-selection" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Inputs and selection</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#display-and-feedback" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Display and feedback</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#cards-and-layout-helpers" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Cards and layout helpers</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#overlays-and-menus" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overlays and menus</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#toasts-kit" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Toasts kit</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#navigation" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Navigation</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#tables-kit" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Tables kit</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#desktop-app-building-blocks-kit" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Desktop app building blocks kit</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#charts" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Charts</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#forms" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Forms</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#translations" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Translations</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#input-events" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Input events</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#accessibility" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Accessibility</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#desktop-integration" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Desktop integration</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#updates-updater" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Updates updater</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#ui-tests-testing" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>UI tests testing</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#outside-the-prelude" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Outside the prelude</span></a></li></ul></nav></starlight-toc><script type="module" src="/docs/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-lrzkfocr><main data-pagefind-body lang="en" dir="ltr" data-astro-cid-g5ptsecz><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="velt-title" data-astro-cid-u72m6wot><h1 id="_top" data-astro-cid-u72m6wot>API index</h1><div class="velt-md print:hidden" data-md-href="/docs/reference/api-index.md" data-astro-cid-u72m6wot><button type="button" class="velt-md__btn" data-copy-md data-astro-cid-u72m6wot><svg viewBox="0 0 24 24" aria-hidden="true" data-astro-cid-u72m6wot><rect x="8" y="8" width="12" height="12" rx="2" data-astro-cid-u72m6wot></rect><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" data-astro-cid-u72m6wot></path></svg><span data-label data-astro-cid-u72m6wot>Copy page</span></button><a class="velt-md__btn" href="/docs/reference/api-index.md" title="This page as Markdown, for LLMs" data-astro-cid-u72m6wot><svg viewBox="0 0 24 24" aria-hidden="true" data-astro-cid-u72m6wot><path d="M14 3h7v7M21 3l-9 9M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" data-astro-cid-u72m6wot></path></svg><span data-astro-cid-u72m6wot>.md</span></a></div></div><p class="velt-lead" data-astro-cid-u72m6wot>Every item in <code data-astro-cid-u72m6wot>velt::prelude</code> with a one-line description, grouped by topic. Items marked *kit*, *updater*, *vector*, *svg* or *icons* need the feature of that name. *Testing* needs the <code data-astro-cid-u72m6wot>testing</code> feature (<code data-astro-cid-u72m6wot>velt::testing</code>, outside the prelude).</p><script type="module">for(let e of document.querySelectorAll(`[data-md-href]`)){let t=e.querySelector(`[data-copy-md]`),n=t.querySelector(`[data-label]`);t.addEventListener(`click`,async()=>{try{let t=await fetch(e.dataset.mdHref);if(!t.ok)throw Error(String(t.status));await navigator.clipboard.writeText(await t.text()),n.textContent=`Copied`}catch{n.textContent=`Copy failed`}setTimeout(()=>n.textContent=`Copy page`,1800)})}</script></div></div><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="sl-markdown-content"><!-- Erzeugt von docs-site/scripts/sync-guide.mjs aus crates/velt/src/guide/15-api-index.md – dort ändern, nicht hier. -->
+<p><code dir="auto">use velt::prelude::*;</code> brings all of these into scope. Signatures and details are on the
+item pages of the API reference; the chapters linked per group explain how the pieces fit.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="app-and-runtime">App and runtime</h2><a class="sl-anchor-link" href="#app-and-runtime"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “App and runtime”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">App</code></td>
+<td>the application: <code dir="auto">App::new(view).title(..).size(w, h).min_size(w, h).locale(..).theme_recipe(f).run()</code>; <code dir="auto">.theme(t)</code> pins one fixed theme</td>
+</tr>
+<tr>
+<td><code dir="auto">Cx</code></td>
+<td>context passed to the view: <code dir="auto">viewport()</code>, <code dir="auto">window()</code>, <code dir="auto">time()</code>, <code dir="auto">theme()</code>, <code dir="auto">stats()</code></td>
+</tr>
+<tr>
+<td><code dir="auto">wake_ui()</code></td>
+<td>wake the UI thread and rebuild; callable from any thread, windowed and headless</td>
+</tr>
+<tr>
+<td><code dir="auto">spawn_bg(f)</code></td>
+<td>run <code dir="auto">f</code> on a background thread, then <code dir="auto">wake_ui()</code>; no feature needed</td>
+</tr>
+<tr>
+<td><code dir="auto">request_rebuild()</code></td>
+<td>rebuild the view on the next frame</td>
+</tr>
+<tr>
+<td><code dir="auto">request_frame()</code></td>
+<td>repaint the next frame without rebuilding</td>
+</tr>
+<tr>
+<td><code dir="auto">set_timeout(after, f)</code></td>
+<td>run <code dir="auto">f</code> once on the UI thread after a delay; a signal changed in <code dir="auto">f</code> rebuilds on time, also when idle</td>
+</tr>
+<tr>
+<td><code dir="auto">window_metrics()</code></td>
+<td>current <code dir="auto">WindowMetrics</code> (of the window being built)</td>
+</tr>
+<tr>
+<td><code dir="auto">WindowMetrics</code></td>
+<td>safe area, title bar height, traffic-light rect, fullscreen, maximized, focus, system dark/accent, refresh rate, reduce motion</td>
+</tr>
+<tr>
+<td><code dir="auto">window_action(a)</code></td>
+<td>ask the window (the one whose handler runs) to drag, maximize, enter fullscreen, minimize or close</td>
+</tr>
+<tr>
+<td><code dir="auto">WindowAction</code></td>
+<td><code dir="auto">Drag</code>, <code dir="auto">ToggleMaximize</code>, <code dir="auto">ToggleFullscreen</code>, <code dir="auto">Minimize</code>, <code dir="auto">Close</code></td>
+</tr>
+<tr>
+<td><code dir="auto">ControlsSide</code></td>
+<td>which side the window controls are on</td>
+</tr>
+<tr>
+<td><code dir="auto">toggle_inspector()</code></td>
+<td>show/hide the inspector overlay of the current window (also ⌘⇧I / Ctrl+Shift+I / F12)</td>
+</tr>
+<tr>
+<td><code dir="auto">open_window(window, view)</code></td>
+<td>open another window with its own view; returns its <code dir="auto">WindowHandle</code> (<a href="/docs/guide/multiple-windows/">Multiple windows</a>)</td>
+</tr>
+<tr>
+<td><code dir="auto">Window</code></td>
+<td>settings for <code dir="auto">open_window</code>: <code dir="auto">new(title)</code>, <code dir="auto">size(w, h)</code>, <code dir="auto">min_size(w, h)</code>, <code dir="auto">resizable(bool)</code>, <code dir="auto">id("settings")</code> (at most one, remembered state)</td>
+</tr>
+<tr>
+<td><code dir="auto">WindowHandle</code></td>
+<td><code dir="auto">Copy</code> handle of a window: <code dir="auto">close()</code>, <code dir="auto">focus()</code>, <code dir="auto">set_title(..)</code>, <code dir="auto">is_open()</code>, <code dir="auto">is_main()</code>; <code dir="auto">WindowHandle::MAIN</code></td>
+</tr>
+<tr>
+<td><code dir="auto">current_window()</code></td>
+<td>the window whose view, handler or timer is running: <code dir="auto">current_window().close()</code></td>
+</tr>
+<tr>
+<td><code dir="auto">FrameStats</code></td>
+<td>timings of the last frame (build, layout, paint, fps)</td>
+</tr>
+<tr>
+<td><code dir="auto">report_error(msg)</code></td>
+<td>show an error banner and pass the message to the error hook</td>
+</tr>
+<tr>
+<td><code dir="auto">set_error_hook(f)</code></td>
+<td>receive caught panics, reported errors and fatal startup errors</td>
+</tr>
+<tr>
+<td><code dir="auto">gpu_info()</code></td>
+<td>the GPU the app draws with (<code dir="auto">GpuInfo</code>), <code dir="auto">None</code> before the first window has one</td>
+</tr>
+<tr>
+<td><code dir="auto">GpuInfo</code></td>
+<td>adapter name, backend (<code dir="auto">Vulkan</code>, <code dir="auto">Dx12</code>, <code dir="auto">Metal</code>, <code dir="auto">Gl</code>), device type, driver, PCI ids, present mode(s), surface format</td>
+</tr>
+<tr>
+<td><code dir="auto">startup_phases()</code></td>
+<td>where the app start spent its time: one <code dir="auto">StartupPhase</code> (name, ms, end, background thread or not) per step up to the first visible frame</td>
+</tr>
+<tr>
+<td><code dir="auto">StartupPhase</code></td>
+<td><code dir="auto">name</code>, <code dir="auto">ms</code>, <code dir="auto">end_ms</code> (since <code dir="auto">App::run</code>), <code dir="auto">background</code></td>
+</tr>
+<tr>
+<td><code dir="auto">cloud</code></td>
+<td>module: <code dir="auto">spawn_bg</code> (same as above), and with feature <code dir="auto">cloud</code>: <code dir="auto">http_get</code>, <code dir="auto">http_get_bytes</code>, <code dir="auto">http_post_json</code>, <code dir="auto">image_url</code>, <code dir="auto">pref_*</code>, <code dir="auto">prefs_*</code></td>
+</tr>
+<tr>
+<td><code dir="auto">os</code></td>
+<td>module: native dialogs, window control, <code dir="auto">open_path</code>, dropped files, <code dir="auto">haptic</code> and the desktop integration below</td>
+</tr>
+<tr>
+<td><code dir="auto">clipboard</code></td>
+<td>module: <code dir="auto">set(text)</code>, <code dir="auto">get()</code> → <code dir="auto">Option&lt;String&gt;</code>; plain text, <code dir="auto">None</code> without a display</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="state-and-hooks">State and hooks</h2><a class="sl-anchor-link" href="#state-and-hooks"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “State and hooks”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">Signal&lt;T&gt;</code></td>
+<td><code dir="auto">Copy</code> handle to reactive state: <code dir="auto">get</code>, <code dir="auto">with</code>, <code dir="auto">try_get</code>, <code dir="auto">try_with</code>, <code dir="auto">set</code>, <code dir="auto">update</code>, <code dir="auto">set_if_changed</code>, <code dir="auto">toggle</code>, <code dir="auto">dispose</code></td>
+</tr>
+<tr>
+<td><code dir="auto">use_state(init)</code></td>
+<td>component-local signal, identified by call site</td>
+</tr>
+<tr>
+<td><code dir="auto">use_timer()</code>, <code dir="auto">Timer</code></td>
+<td>component-owned timer: <code dir="auto">start(after, f)</code> replaces the pending call, <code dir="auto">cancel()</code> clears it, <code dir="auto">is_pending()</code> queries it</td>
+</tr>
+<tr>
+<td><code dir="auto">use_memo(deps, compute)</code></td>
+<td>cached derived value; recomputed only when <code dir="auto">deps</code> or a signal read inside changes</td>
+</tr>
+<tr>
+<td><code dir="auto">use_resource(key, work)</code></td>
+<td>run blocking <code dir="auto">work</code> on a background thread; reruns when <code dir="auto">key</code> changes</td>
+</tr>
+<tr>
+<td><code dir="auto">resource_cancelled()</code></td>
+<td>inside <code dir="auto">use_resource</code> work: <code dir="auto">true</code> once the run is overtaken (new key, <code dir="auto">refetch</code>) or its component is gone — stop early</td>
+</tr>
+<tr>
+<td><code dir="auto">Resource&lt;T, E&gt;</code></td>
+<td>result of <code dir="auto">use_resource</code>: <code dir="auto">get</code>, <code dir="auto">with</code>, <code dir="auto">value</code>, <code dir="auto">is_loading</code>, <code dir="auto">refetch</code></td>
+</tr>
+<tr>
+<td><code dir="auto">ResourceState&lt;T, E&gt;</code></td>
+<td><code dir="auto">Loading(previous value)</code>, <code dir="auto">Ready(value)</code>, <code dir="auto">Error(error)</code></td>
+</tr>
+<tr>
+<td><code dir="auto">with_key(key, f)</code></td>
+<td>run hooks in <code dir="auto">f</code> under a stable key (lists, conditionals)</td>
+</tr>
+<tr>
+<td><code dir="auto">memo(key, build)</code></td>
+<td>cache a subtree until the key or a signal read inside changes</td>
+</tr>
+<tr>
+<td><code dir="auto">use_id()</code></td>
+<td>stable <code dir="auto">u64</code> id per call site (for your own state maps)</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="layout-and-elements">Layout and elements</h2><a class="sl-anchor-link" href="#layout-and-elements"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Layout and elements”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">row()</code></td>
+<td>horizontal flex container</td>
+</tr>
+<tr>
+<td><code dir="auto">col()</code></td>
+<td>vertical flex container</td>
+</tr>
+<tr>
+<td><code dir="auto">stack()</code></td>
+<td>children on top of each other (z-axis)</td>
+</tr>
+<tr>
+<td><code dir="auto">grid(cols)</code></td>
+<td>grid with <code dir="auto">cols</code> equal columns</td>
+</tr>
+<tr>
+<td><code dir="auto">div()</code></td>
+<td>plain container (vertical); also the empty element</td>
+</tr>
+<tr>
+<td><code dir="auto">scroll()</code></td>
+<td>vertical scroll area with momentum</td>
+</tr>
+<tr>
+<td><code dir="auto">scroll_x()</code></td>
+<td>horizontal scroll area (children in a row)</td>
+</tr>
+<tr>
+<td><code dir="auto">virtual_list(count, row_h, build)</code></td>
+<td>scroll list that builds only visible rows</td>
+</tr>
+<tr>
+<td><code dir="auto">ScrollHandle</code></td>
+<td>scroll a <code dir="auto">scroll()</code>, <code dir="auto">scroll_x()</code> or <code dir="auto">virtual_list</code> from code (<code dir="auto">.scroll_handle(h)</code>): <code dir="auto">scroll_to</code>, <code dir="auto">scroll_to_bottom</code>, <code dir="auto">reveal</code>, <code dir="auto">reveal_row</code>, <code dir="auto">offset</code> …</td>
+</tr>
+<tr>
+<td><code dir="auto">use_scroll_handle()</code></td>
+<td>component-local <code dir="auto">ScrollHandle</code></td>
+</tr>
+<tr>
+<td><code dir="auto">spacer()</code></td>
+<td>flexible empty space</td>
+</tr>
+<tr>
+<td><code dir="auto">vstack![..]</code>, <code dir="auto">hstack![..]</code>, <code dir="auto">zstack![..]</code></td>
+<td><code dir="auto">col()</code>, <code dir="auto">row()</code>, <code dir="auto">stack()</code> with children</td>
+</tr>
+<tr>
+<td><code dir="auto">card_box![..]</code></td>
+<td><code dir="auto">card()</code> with children</td>
+</tr>
+<tr>
+<td><code dir="auto">canvas(draw)</code></td>
+<td>custom drawing with a <code dir="auto">CanvasCx</code></td>
+</tr>
+<tr>
+<td><code dir="auto">CanvasCx</code></td>
+<td>drawing API: <code dir="auto">fill</code>, <code dir="auto">circle</code>, <code dir="auto">line</code>, <code dir="auto">arc</code>, <code dir="auto">smooth_curve</code>, <code dir="auto">time</code>, <code dir="auto">request_frame</code> …</td>
+</tr>
+<tr>
+<td><code dir="auto">Element</code></td>
+<td>the UI node; all builder methods live here</td>
+</tr>
+<tr>
+<td><code dir="auto">IntoText</code></td>
+<td>anything usable as text: <code dir="auto">&amp;str</code>, <code dir="auto">String</code>, <code dir="auto">Cow</code>, <code dir="auto">Signal&lt;T: Display&gt;</code></td>
+</tr>
+<tr>
+<td><code dir="auto">Visual</code></td>
+<td>style patch used in <code dir="auto">.hover(..)</code>, <code dir="auto">.active(..)</code>, <code dir="auto">.focused(..)</code> closures</td>
+</tr>
+<tr>
+<td><code dir="auto">Length</code></td>
+<td>axis size: <code dir="auto">Auto</code>, <code dir="auto">Px</code>, <code dir="auto">Fill</code>, <code dir="auto">Percent</code></td>
+</tr>
+<tr>
+<td><code dir="auto">Direction</code></td>
+<td>how children are laid out: <code dir="auto">Column</code> (default), <code dir="auto">Row</code>, <code dir="auto">Stack</code>, grid</td>
+</tr>
+<tr>
+<td><code dir="auto">Align</code></td>
+<td>cross-axis alignment</td>
+</tr>
+<tr>
+<td><code dir="auto">Justify</code></td>
+<td>main-axis distribution</td>
+</tr>
+<tr>
+<td><code dir="auto">Edges</code></td>
+<td>per-side values (<code dir="auto">.padding(Edges)</code>, safe area)</td>
+</tr>
+<tr>
+<td><code dir="auto">Corners</code></td>
+<td>per-corner radii (<code dir="auto">.radii(Corners)</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">sides</code></td>
+<td>bit flags <code dir="auto">TOP</code>, <code dir="auto">RIGHT</code>, <code dir="auto">BOTTOM</code>, <code dir="auto">LEFT</code>, <code dir="auto">ALL</code> (for <code dir="auto">.border_sides(..)</code>, <code dir="auto">.border_only(..)</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">Point</code>, <code dir="auto">Size</code>, <code dir="auto">Rect</code></td>
+<td>geometry in pt</td>
+</tr>
+<tr>
+<td><code dir="auto">HAIRLINE</code></td>
+<td>border width meaning “exactly one physical pixel”</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="styling">Styling</h2><a class="sl-anchor-link" href="#styling"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Styling”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">Color</code></td>
+<td>linear RGBA color: <code dir="auto">hex</code>, <code dir="auto">hexa</code>, <code dir="auto">rgb</code>, <code dir="auto">rgba</code>, <code dir="auto">oklch</code>, <code dir="auto">fade</code>, <code dir="auto">TRANSPARENT</code>, <code dir="auto">WHITE</code>, <code dir="auto">BLACK</code></td>
+</tr>
+<tr>
+<td><code dir="auto">palette(name, shade)</code></td>
+<td>Tailwind palette color, e.g. <code dir="auto">palette("blue", 500)</code></td>
+</tr>
+<tr>
+<td><code dir="auto">Background</code></td>
+<td>solid color or linear gradient</td>
+</tr>
+<tr>
+<td><code dir="auto">Shadow</code></td>
+<td>one box shadow; <code dir="auto">Shadow::NONE</code></td>
+</tr>
+<tr>
+<td><code dir="auto">Effect</code></td>
+<td>GPU-clock effects: <code dir="auto">Pulse</code>, <code dir="auto">Spin</code></td>
+</tr>
+<tr>
+<td><code dir="auto">Cursor</code></td>
+<td>mouse cursor shape for <code dir="auto">.cursor(..)</code></td>
+</tr>
+<tr>
+<td><code dir="auto">FontFamily</code></td>
+<td><code dir="auto">Sans</code>, <code dir="auto">Rounded</code>, <code dir="auto">Serif</code>, <code dir="auto">Mono</code></td>
+</tr>
+<tr>
+<td><code dir="auto">TextAlign</code></td>
+<td>text alignment</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="theme">Theme</h2><a class="sl-anchor-link" href="#theme"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Theme”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">Theme</code></td>
+<td>all shadcn tokens plus helpers (<code dir="auto">radius_lg()</code>, <code dir="auto">shadow_md()</code>, <code dir="auto">token(..)</code>, <code dir="auto">from_css(..)</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">theme()</code></td>
+<td>the current (possibly fading) theme</td>
+</tr>
+<tr>
+<td><code dir="auto">target_theme()</code></td>
+<td>the theme a running fade ends at</td>
+</tr>
+<tr>
+<td><code dir="auto">ThemeMode</code></td>
+<td><code dir="auto">System</code>, <code dir="auto">Light</code>, <code dir="auto">Dark</code></td>
+</tr>
+<tr>
+<td><code dir="auto">theme_mode()</code> / <code dir="auto">set_theme_mode(m)</code></td>
+<td>read / set the mode (animated)</td>
+</tr>
+<tr>
+<td><code dir="auto">is_dark()</code> / <code dir="auto">set_dark(bool)</code></td>
+<td>dark mode shortcut</td>
+</tr>
+<tr>
+<td><code dir="auto">set_system_dark(bool)</code></td>
+<td>report the OS appearance (the shells call this)</td>
+</tr>
+<tr>
+<td><code dir="auto">set_theme(t)</code> / <code dir="auto">set_theme_instant(t)</code></td>
+<td>apply one fixed theme (animated / immediately)</td>
+</tr>
+<tr>
+<td><code dir="auto">set_theme_recipe(f)</code></td>
+<td>build the theme for light and dark from a function (survives mode switches)</td>
+</tr>
+<tr>
+<td><code dir="auto">BaseColor</code></td>
+<td>shadcn base scheme: <code dir="auto">Neutral</code>, <code dir="auto">Zinc</code>, <code dir="auto">Slate</code>, <code dir="auto">Stone</code>, <code dir="auto">Gray</code></td>
+</tr>
+<tr>
+<td><code dir="auto">base_color()</code> / <code dir="auto">set_base_color(b)</code></td>
+<td>read / switch the base scheme</td>
+</tr>
+<tr>
+<td><code dir="auto">watch_theme_file(path)</code></td>
+<td>reload a shadcn CSS theme file on change</td>
+</tr>
+<tr>
+<td><code dir="auto">theme_switcher()</code></td>
+<td>System / Light / Dark segmented control</td>
+</tr>
+<tr>
+<td><code dir="auto">theme_switcher_width(cell_w)</code></td>
+<td>the same with a custom cell width</td>
+</tr>
+<tr>
+<td><code dir="auto">theme_toggle()</code></td>
+<td>compact light/dark icon button</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="motion">Motion</h2><a class="sl-anchor-link" href="#motion"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Motion”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">Spring</code></td>
+<td>spring parameters: <code dir="auto">SNAPPY</code>, <code dir="auto">SMOOTH</code>, <code dir="auto">BOUNCY</code>, <code dir="auto">GENTLE</code>, <code dir="auto">INTERACTIVE</code>, <code dir="auto">new(response, damping)</code></td>
+</tr>
+<tr>
+<td><code dir="auto">Enter</code></td>
+<td>enter animation: <code dir="auto">FADE</code>, <code dir="auto">POP</code>, <code dir="auto">slide(dx, dy)</code> or custom opacity/scale/offset</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="text">Text</h2><a class="sl-anchor-link" href="#text"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Text”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">text(s)</code></td>
+<td>plain text</td>
+</tr>
+<tr>
+<td><code dir="auto">display(s)</code></td>
+<td>largest heading (32 pt bold)</td>
+</tr>
+<tr>
+<td><code dir="auto">title(s)</code></td>
+<td>page title</td>
+</tr>
+<tr>
+<td><code dir="auto">heading(s)</code></td>
+<td>section heading</td>
+</tr>
+<tr>
+<td><code dir="auto">subheading(s)</code></td>
+<td>smaller heading</td>
+</tr>
+<tr>
+<td><code dir="auto">body(s)</code></td>
+<td>body text</td>
+</tr>
+<tr>
+<td><code dir="auto">muted(s)</code></td>
+<td>secondary text in <code dir="auto">muted_foreground</code></td>
+</tr>
+<tr>
+<td><code dir="auto">caption(s)</code></td>
+<td>small secondary text</td>
+</tr>
+<tr>
+<td><code dir="auto">label(s)</code></td>
+<td>medium-weight label</td>
+</tr>
+<tr>
+<td><code dir="auto">field_label(s)</code></td>
+<td>label above a form field</td>
+</tr>
+<tr>
+<td><code dir="auto">code_inline(s)</code></td>
+<td>inline code</td>
+</tr>
+<tr>
+<td><code dir="auto">markdown(src)</code></td>
+<td>renders headings, lists, emphasis, links and code blocks</td>
+</tr>
+<tr>
+<td><code dir="auto">kbd(keys)</code></td>
+<td>keyboard key cap, e.g. <code dir="auto">kbd("⌘K")</code></td>
+</tr>
+<tr>
+<td><code dir="auto">kbd_group(keys)</code></td>
+<td><em>kit</em> key sequence from single caps, e.g. <code dir="auto">kbd_group(&amp;["⌘", "⇧", "P"])</code></td>
+</tr>
+<tr>
+<td><code dir="auto">lead(s)</code></td>
+<td><em>kit</em> larger, muted introduction paragraph</td>
+</tr>
+<tr>
+<td><code dir="auto">blockquote(s)</code></td>
+<td><em>kit</em> quotation with a rule on the left</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="buttons">Buttons</h2><a class="sl-anchor-link" href="#buttons"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Buttons”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">button(label)</code></td>
+<td>outline button (the neutral default)</td>
+</tr>
+<tr>
+<td><code dir="auto">button_primary(label)</code></td>
+<td>filled primary button</td>
+</tr>
+<tr>
+<td><code dir="auto">button_secondary(label)</code></td>
+<td>secondary button</td>
+</tr>
+<tr>
+<td><code dir="auto">button_outline(label)</code></td>
+<td>outline button (same as <code dir="auto">button</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">button_ghost(label)</code></td>
+<td>borderless button</td>
+</tr>
+<tr>
+<td><code dir="auto">button_destructive(label)</code></td>
+<td>red button for destructive actions</td>
+</tr>
+<tr>
+<td><code dir="auto">button_danger(label)</code></td>
+<td>alias of <code dir="auto">button_destructive</code></td>
+</tr>
+<tr>
+<td><code dir="auto">button_link(label)</code></td>
+<td>text link style</td>
+</tr>
+<tr>
+<td><code dir="auto">button_icon(icon, label)</code></td>
+<td>button with icon and label</td>
+</tr>
+<tr>
+<td><code dir="auto">button_outline_icon(icon, label)</code></td>
+<td>outline button with icon and label</td>
+</tr>
+<tr>
+<td><code dir="auto">icon_button(symbol)</code></td>
+<td>square button with a text symbol</td>
+</tr>
+<tr>
+<td><code dir="auto">icon_button_vec(icon)</code></td>
+<td>square button with a vector <code dir="auto">Icon</code></td>
+</tr>
+<tr>
+<td><code dir="auto">icon_button_outline(icon)</code></td>
+<td>square outline button with an <code dir="auto">Icon</code></td>
+</tr>
+<tr>
+<td><code dir="auto">toggle_button(on, label)</code></td>
+<td><em>kit</em> button that stays pressed while <code dir="auto">on</code> is true (<code dir="auto">Signal&lt;bool&gt;</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">Toggle</code></td>
+<td><em>kit</em> builder of <code dir="auto">toggle_button</code>: <code dir="auto">icon</code>, <code dir="auto">icon_only</code>, <code dir="auto">outline</code>, <code dir="auto">small</code>, <code dir="auto">large</code></td>
+</tr>
+<tr>
+<td><code dir="auto">button_group(buttons)</code></td>
+<td><em>kit</em> joins buttons into one bar</td>
+</tr>
+<tr>
+<td><code dir="auto">button_group_vertical(buttons)</code></td>
+<td><em>kit</em> joins buttons vertically</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="inputs-and-selection">Inputs and selection</h2><a class="sl-anchor-link" href="#inputs-and-selection"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Inputs and selection”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">input(value, placeholder)</code></td>
+<td>single-line text field bound to <code dir="auto">Signal&lt;String&gt;</code></td>
+</tr>
+<tr>
+<td><code dir="auto">text_input(value, placeholder)</code></td>
+<td>same as <code dir="auto">input</code></td>
+</tr>
+<tr>
+<td><code dir="auto">textarea(value, placeholder)</code></td>
+<td>multi-line text field</td>
+</tr>
+<tr>
+<td><code dir="auto">search_input(value, placeholder)</code></td>
+<td>text field with a search icon</td>
+</tr>
+<tr>
+<td><code dir="auto">input_group(value, placeholder)</code></td>
+<td><em>kit</em> text field with addons (icon, text, button) inside the border</td>
+</tr>
+<tr>
+<td><code dir="auto">InputGroup</code></td>
+<td><em>kit</em> builder: <code dir="auto">leading</code>, <code dir="auto">trailing</code>, <code dir="auto">leading_icon</code>, <code dir="auto">leading_text</code>, <code dir="auto">trailing_text</code>, <code dir="auto">secure</code>, <code dir="auto">on_submit</code></td>
+</tr>
+<tr>
+<td><code dir="auto">input_otp(value, length)</code></td>
+<td><em>kit</em> one-time code boxes over a real text field</td>
+</tr>
+<tr>
+<td><code dir="auto">InputOtp</code></td>
+<td><em>kit</em> builder: <code dir="auto">groups</code>, <code dir="auto">alphanumeric</code>, <code dir="auto">invalid</code>, <code dir="auto">label</code>, <code dir="auto">on_complete</code></td>
+</tr>
+<tr>
+<td><code dir="auto">raw_input(value, placeholder: String)</code></td>
+<td>unstyled text field, the base for your own input widgets</td>
+</tr>
+<tr>
+<td><code dir="auto">checkbox(checked, label)</code></td>
+<td>checkbox with label (<code dir="auto">Signal&lt;bool&gt;</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">switch(on)</code></td>
+<td>on/off switch (<code dir="auto">Signal&lt;bool&gt;</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">toggle(on)</code></td>
+<td>same as <code dir="auto">switch</code></td>
+</tr>
+<tr>
+<td><code dir="auto">slider(value)</code></td>
+<td>slider for <code dir="auto">Signal&lt;f32&gt;</code> in 0.0–1.0</td>
+</tr>
+<tr>
+<td><code dir="auto">slider_with(value, min, max, step)</code></td>
+<td><em>kit</em> slider over your own range, snapping to <code dir="auto">step</code></td>
+</tr>
+<tr>
+<td><code dir="auto">slider_range(value, min, max, step)</code></td>
+<td><em>kit</em> slider with two thumbs (<code dir="auto">Signal&lt;(f32, f32)&gt;</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">select(options, selected)</code></td>
+<td>dropdown select (<code dir="auto">Signal&lt;usize&gt;</code>, or <code dir="auto">Signal&lt;Option&lt;usize&gt;&gt;</code> to start empty)</td>
+</tr>
+<tr>
+<td><code dir="auto">segmented(options, selected)</code></td>
+<td>segmented control (<code dir="auto">Signal&lt;usize&gt;</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">tabs(options, selected)</code></td>
+<td>tab bar (<code dir="auto">Signal&lt;usize&gt;</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">combobox(options, selected, placeholder)</code></td>
+<td><em>kit</em> searchable select (<code dir="auto">Signal&lt;Option&lt;usize&gt;&gt;</code>, or <code dir="auto">Signal&lt;usize&gt;</code> that never clears)</td>
+</tr>
+<tr>
+<td><code dir="auto">SelectedIndex</code></td>
+<td>what <code dir="auto">select</code> and <code dir="auto">combobox</code> accept: <code dir="auto">Signal&lt;usize&gt;</code> or <code dir="auto">Signal&lt;Option&lt;usize&gt;&gt;</code></td>
+</tr>
+<tr>
+<td><code dir="auto">number_input(value, min, max, step)</code></td>
+<td><em>kit</em> number field with − / + (<code dir="auto">Signal&lt;f64&gt;</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">stepper(value, min, max, step)</code></td>
+<td><em>kit</em> same as <code dir="auto">number_input</code></td>
+</tr>
+<tr>
+<td><code dir="auto">radio_group(options, selected)</code></td>
+<td><em>kit</em> radio buttons (<code dir="auto">Signal&lt;usize&gt;</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">radio_cards(options, selected)</code></td>
+<td><em>kit</em> radio choices as cards with title and description</td>
+</tr>
+<tr>
+<td><code dir="auto">toggle_group(options, selected)</code></td>
+<td><em>kit</em> single-choice toggle buttons</td>
+</tr>
+<tr>
+<td><code dir="auto">toggle_group_icons(icons, selected)</code></td>
+<td><em>kit</em> single-choice toggle buttons with icons</td>
+</tr>
+<tr>
+<td><code dir="auto">toggle_group_multi(options, selected)</code></td>
+<td><em>kit</em> multi-choice toggle buttons (<code dir="auto">Signal&lt;Vec&lt;usize&gt;&gt;</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">rating(value, max)</code></td>
+<td><em>kit</em> clickable stars (<code dir="auto">Signal&lt;u8&gt;</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">rating_display(value, max)</code></td>
+<td><em>kit</em> read-only stars, half stars allowed</td>
+</tr>
+<tr>
+<td><code dir="auto">star(size, fill, on, off)</code></td>
+<td><em>kit</em> one star shape (fill 0–1)</td>
+</tr>
+<tr>
+<td><code dir="auto">tag_input(tags, placeholder)</code></td>
+<td><em>kit</em> tag entry with removable chips (<code dir="auto">Signal&lt;Vec&lt;String&gt;&gt;</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">date_picker(selected, placeholder)</code></td>
+<td><em>kit</em> date field with calendar popover</td>
+</tr>
+<tr>
+<td><code dir="auto">calendar(selected)</code></td>
+<td><em>kit</em> month calendar (<code dir="auto">Signal&lt;Option&lt;Date&gt;&gt;</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">Date</code></td>
+<td><em>kit</em> calendar date: <code dir="auto">ymd</code>, <code dir="auto">today</code>, <code dir="auto">add_days</code>, <code dir="auto">iso</code>, <code dir="auto">weekday</code> …</td>
+</tr>
+<tr>
+<td><code dir="auto">calendar_range(range)</code></td>
+<td><em>kit</em> two-month calendar for a <code dir="auto">Signal&lt;Option&lt;DateRange&gt;&gt;</code></td>
+</tr>
+<tr>
+<td><code dir="auto">date_range_picker(range, placeholder)</code></td>
+<td><em>kit</em> date range field with calendar popover and presets</td>
+</tr>
+<tr>
+<td><code dir="auto">DateRange</code></td>
+<td><em>kit</em> <code dir="auto">start ..= end</code>: <code dir="auto">new</code>, <code dir="auto">days</code>, <code dir="auto">contains</code>, <code dir="auto">format_short</code>, <code dir="auto">format_long</code></td>
+</tr>
+<tr>
+<td><code dir="auto">time_picker(value)</code></td>
+<td><em>kit</em> time field with hour and minute columns (<code dir="auto">Signal&lt;Option&lt;Time&gt;&gt;</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">TimePicker</code></td>
+<td><em>kit</em> builder: <code dir="auto">placeholder</code>, <code dir="auto">step</code>, <code dir="auto">hour12</code></td>
+</tr>
+<tr>
+<td><code dir="auto">Time</code></td>
+<td><em>kit</em> time of day: <code dir="auto">new</code>, <code dir="auto">hm</code>, <code dir="auto">parse</code>, <code dir="auto">add_minutes</code>, <code dir="auto">format_24h</code>, <code dir="auto">format_12h</code>, <code dir="auto">iso</code></td>
+</tr>
+<tr>
+<td><code dir="auto">color_picker(value)</code></td>
+<td><em>kit</em> color field with picker popover (<code dir="auto">Signal&lt;Color&gt;</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">color_panel(value)</code></td>
+<td><em>kit</em> inline color picker: area, hue, alpha, text field, swatches</td>
+</tr>
+<tr>
+<td><code dir="auto">color_panel_with(value, swatches, alpha)</code></td>
+<td><em>kit</em> inline picker with your own swatches and optional alpha</td>
+</tr>
+<tr>
+<td><code dir="auto">color_input(value)</code></td>
+<td><em>kit</em> text field for a CSS color with preview</td>
+</tr>
+<tr>
+<td><code dir="auto">color_swatches(value, colors)</code></td>
+<td><em>kit</em> clickable color swatches</td>
+</tr>
+<tr>
+<td><code dir="auto">color_swatch(color, size)</code></td>
+<td><em>kit</em> static color square</td>
+</tr>
+<tr>
+<td><code dir="auto">.on_change(|value| ..)</code></td>
+<td>after the user changed a text field or a selection widget (<code dir="auto">switch</code>, <code dir="auto">checkbox</code>, <code dir="auto">slider</code>, <code dir="auto">select</code>, <code dir="auto">tabs</code>, <code dir="auto">segmented</code>, <code dir="auto">radio_group</code>, <code dir="auto">toggle_group</code>, <code dir="auto">combobox</code> …); <code dir="auto">value</code> is the text, the chosen label, <code dir="auto">"true"</code>/<code dir="auto">"false"</code> or the number</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="display-and-feedback">Display and feedback</h2><a class="sl-anchor-link" href="#display-and-feedback"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Display and feedback”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">badge(label, color)</code></td>
+<td>badge in any color</td>
+</tr>
+<tr>
+<td><code dir="auto">badge_primary(label)</code> / <code dir="auto">badge_secondary(label)</code> / <code dir="auto">badge_outline(label)</code> / <code dir="auto">badge_destructive(label)</code></td>
+<td>shadcn badge variants</td>
+</tr>
+<tr>
+<td><code dir="auto">chip(label)</code></td>
+<td><em>kit</em> small pill</td>
+</tr>
+<tr>
+<td><code dir="auto">chip_removable(label, on_remove)</code></td>
+<td><em>kit</em> pill with a remove button</td>
+</tr>
+<tr>
+<td><code dir="auto">chip_list(tags)</code></td>
+<td><em>kit</em> wrapping list of removable chips for <code dir="auto">Signal&lt;Vec&lt;String&gt;&gt;</code></td>
+</tr>
+<tr>
+<td><code dir="auto">alert(icon, title, description)</code></td>
+<td>callout card</td>
+</tr>
+<tr>
+<td><code dir="auto">alert_destructive(title, description)</code></td>
+<td>red callout card</td>
+</tr>
+<tr>
+<td><code dir="auto">progress(value)</code></td>
+<td>progress bar (0.0–1.0)</td>
+</tr>
+<tr>
+<td><code dir="auto">spinner(size)</code></td>
+<td>loading spinner (runs without rebuilds)</td>
+</tr>
+<tr>
+<td><code dir="auto">skeleton(w, h)</code></td>
+<td>pulsing placeholder</td>
+</tr>
+<tr>
+<td><code dir="auto">avatar(initials, hue, size)</code></td>
+<td>round avatar with initials</td>
+</tr>
+<tr>
+<td><code dir="auto">empty_state(icon, title, description)</code></td>
+<td><em>kit</em> placeholder for empty lists and results</td>
+</tr>
+<tr>
+<td><code dir="auto">progress_circle(value, size)</code></td>
+<td><em>kit</em> circular progress (0.0–1.0) with percentage</td>
+</tr>
+<tr>
+<td><code dir="auto">avatar_group(people, size, max)</code></td>
+<td><em>kit</em> overlapping avatars with “+N”</td>
+</tr>
+<tr>
+<td><code dir="auto">separator_vertical()</code></td>
+<td><em>kit</em> vertical hairline separator</td>
+</tr>
+<tr>
+<td><code dir="auto">drop_zone(title, description)</code></td>
+<td><em>kit</em> dashed target for dropped files</td>
+</tr>
+<tr>
+<td><code dir="auto">DropZone</code></td>
+<td><em>kit</em> builder: <code dir="auto">active</code>, <code dir="auto">icon</code>, <code dir="auto">on_browse</code>, <code dir="auto">height</code></td>
+</tr>
+<tr>
+<td><code dir="auto">item(title)</code></td>
+<td><em>kit</em> list or settings row with media, description and actions</td>
+</tr>
+<tr>
+<td><code dir="auto">Item</code></td>
+<td><em>kit</em> builder: <code dir="auto">description</code>, <code dir="auto">icon</code>, <code dir="auto">media</code>, <code dir="auto">actions</code>, <code dir="auto">outline</code>, <code dir="auto">muted</code>, <code dir="auto">on_click</code></td>
+</tr>
+<tr>
+<td><code dir="auto">icon(icon)</code></td>
+<td>vector icon element (<code dir="auto">.icon_size(..)</code>, <code dir="auto">.color(..)</code>, <code dir="auto">.spin()</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">Icon</code></td>
+<td>built-in vector icons (<code dir="auto">Check</code>, <code dir="auto">X</code>, <code dir="auto">Plus</code>, <code dir="auto">Search</code>, <code dir="auto">Settings</code>, <code dir="auto">Copy</code> …)</td>
+</tr>
+<tr>
+<td><code dir="auto">glyph(g, size, color)</code></td>
+<td><em>kit</em> extra icon (folder, file, trash, user, mail …)</td>
+</tr>
+<tr>
+<td><code dir="auto">Glyph</code></td>
+<td><em>kit</em> the extra icon set</td>
+</tr>
+<tr>
+<td><code dir="auto">Symbol</code></td>
+<td><em>kit</em> an <code dir="auto">Icon</code> or a <code dir="auto">Glyph</code> (parameters take <code dir="auto">impl Into&lt;Symbol&gt;</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">image_file(path)</code></td>
+<td>image from disk (PNG, JPEG; GIF, WebP, SVG with their features), reloaded when the file changes</td>
+</tr>
+<tr>
+<td><code dir="auto">image_bytes(bytes)</code></td>
+<td>embedded image (<code dir="auto">include_bytes!</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">image_data(bytes)</code></td>
+<td>encoded image bytes from memory (<code dir="auto">Vec&lt;u8&gt;</code>, <code dir="auto">Arc&lt;[u8]&gt;</code> …); the content is the key</td>
+</tr>
+<tr>
+<td><code dir="auto">image_rgba(w, h, pixels)</code></td>
+<td>image from raw RGBA8 pixels; the content is the key</td>
+</tr>
+<tr>
+<td><code dir="auto">image_loader(key, load)</code></td>
+<td>image from a slow source, loaded on a worker thread behind a placeholder</td>
+</tr>
+<tr>
+<td><code dir="auto">ImageFit</code></td>
+<td>how an image fills its box: <code dir="auto">.fit(ImageFit::Cover / Contain / Fill)</code>; also <code dir="auto">.tint(..)</code>, <code dir="auto">.playing(..)</code>, <code dir="auto">.image_frame(n)</code></td>
+</tr>
+<tr>
+<td><code dir="auto">svg(source)</code>, <code dir="auto">svg_bytes(bytes)</code>, <code dir="auto">svg_file(path)</code></td>
+<td><em>svg</em> SVG image, rasterized at the size on screen</td>
+</tr>
+<tr>
+<td><code dir="auto">lucide</code></td>
+<td><em>icons</em> the Lucide icon set: <code dir="auto">icon(lucide::house())</code></td>
+</tr>
+<tr>
+<td><code dir="auto">VectorPath</code></td>
+<td><em>vector</em> lines, Béziers, arcs and shapes for <code dir="auto">c.fill_path</code> / <code dir="auto">c.stroke_path</code> in <code dir="auto">canvas</code></td>
+</tr>
+<tr>
+<td><code dir="auto">Stroke</code>, <code dir="auto">StrokeCap</code>, <code dir="auto">StrokeJoin</code></td>
+<td><em>vector</em> stroke width, caps, joins and dashes</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="cards-and-layout-helpers">Cards and layout helpers</h2><a class="sl-anchor-link" href="#cards-and-layout-helpers"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Cards and layout helpers”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">card()</code></td>
+<td>bordered surface with padding and shadow</td>
+</tr>
+<tr>
+<td><code dir="auto">card_header(title, description)</code></td>
+<td>title block for a card</td>
+</tr>
+<tr>
+<td><code dir="auto">card_footer()</code></td>
+<td>right-aligned action row for a card</td>
+</tr>
+<tr>
+<td><code dir="auto">stat_card(label, value, delta, icon)</code></td>
+<td>KPI card</td>
+</tr>
+<tr>
+<td><code dir="auto">accordion(title, content)</code></td>
+<td>collapsible section</td>
+</tr>
+<tr>
+<td><code dir="auto">accordion_with(open, title, content)</code></td>
+<td>collapsible section with your <code dir="auto">Signal&lt;bool&gt;</code></td>
+</tr>
+<tr>
+<td><code dir="auto">collapsible(open, trigger, content)</code></td>
+<td><em>kit</em> content shown while <code dir="auto">open</code>; the trigger toggles it</td>
+</tr>
+<tr>
+<td><code dir="auto">carousel(slides)</code></td>
+<td><em>kit</em> slides with snapping, arrows, dots and keyboard</td>
+</tr>
+<tr>
+<td><code dir="auto">Carousel</code></td>
+<td><em>kit</em> builder: <code dir="auto">index</code>, <code dir="auto">height</code>, <code dir="auto">per_view</code>, <code dir="auto">gap</code>, <code dir="auto">looping</code>, <code dir="auto">arrows</code>, <code dir="auto">dots</code>, <code dir="auto">label</code></td>
+</tr>
+<tr>
+<td><code dir="auto">divider()</code> / <code dir="auto">separator()</code></td>
+<td>hairline separator</td>
+</tr>
+<tr>
+<td><code dir="auto">titlebar_spacer()</code></td>
+<td>draggable strip as tall as the macOS title bar</td>
+</tr>
+<tr>
+<td><code dir="auto">controls_spacer()</code></td>
+<td>horizontal room for the macOS traffic lights</td>
+</tr>
+<tr>
+<td><code dir="auto">split_h(width, min, max, left, right)</code></td>
+<td>horizontal split with a draggable divider</td>
+</tr>
+<tr>
+<td><code dir="auto">split_v(height, min, max, top, bottom)</code></td>
+<td>vertical split with a draggable divider</td>
+</tr>
+<tr>
+<td><code dir="auto">resizable_h(sizes, panes)</code></td>
+<td><em>kit</em> any number of resizable panes side by side (<code dir="auto">Signal&lt;Vec&lt;f32&gt;&gt;</code> fractions)</td>
+</tr>
+<tr>
+<td><code dir="auto">resizable_v(sizes, panes)</code></td>
+<td><em>kit</em> resizable panes stacked</td>
+</tr>
+<tr>
+<td><code dir="auto">Pane</code></td>
+<td><em>kit</em> one pane: <code dir="auto">new(content)</code>, <code dir="auto">min</code>, <code dir="auto">max</code></td>
+</tr>
+<tr>
+<td><code dir="auto">Resizable</code></td>
+<td><em>kit</em> a pane group; <code dir="auto">with_handle()</code> shows grips</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="overlays-and-menus">Overlays and menus</h2><a class="sl-anchor-link" href="#overlays-and-menus"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Overlays and menus”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">Dialog</code></td>
+<td>modal dialog: <code dir="auto">Dialog::new(open).title(..).description(..).child(..).footer(..).width(..)</code></td>
+</tr>
+<tr>
+<td><code dir="auto">alert_dialog(open, title, description)</code></td>
+<td><em>kit</em> confirmation dialog that ignores clicks outside</td>
+</tr>
+<tr>
+<td><code dir="auto">AlertDialog</code></td>
+<td><em>kit</em> builder: <code dir="auto">action</code>, <code dir="auto">cancel</code>, <code dir="auto">destructive</code></td>
+</tr>
+<tr>
+<td><code dir="auto">command(items)</code></td>
+<td><em>kit</em> searchable command list</td>
+</tr>
+<tr>
+<td><code dir="auto">command_dialog(open, items)</code></td>
+<td><em>kit</em> command palette in a modal (bind ⌘K in your app)</td>
+</tr>
+<tr>
+<td><code dir="auto">CommandItem</code></td>
+<td><em>kit</em> command: <code dir="auto">new(label, action)</code>, <code dir="auto">group</code>, <code dir="auto">icon</code>, <code dir="auto">shortcut</code>, <code dir="auto">keywords</code>, <code dir="auto">disabled</code></td>
+</tr>
+<tr>
+<td><code dir="auto">popover(open, trigger, placement, content)</code></td>
+<td>floating panel next to a trigger; the trigger toggles it, click outside / Escape close it</td>
+</tr>
+<tr>
+<td><code dir="auto">menu_item(icon, label, shortcut)</code></td>
+<td>row for menus and popovers</td>
+</tr>
+<tr>
+<td><code dir="auto">Sheet</code></td>
+<td><em>kit</em> panel sliding in from a side: <code dir="auto">Sheet::new(open).side(..).width(..)</code> / <code dir="auto">.height(..)</code>, then <code dir="auto">title</code>, <code dir="auto">description</code>, <code dir="auto">child</code>, <code dir="auto">footer</code></td>
+</tr>
+<tr>
+<td><code dir="auto">SheetSide</code></td>
+<td><em>kit</em> <code dir="auto">Right</code>, <code dir="auto">Left</code>, <code dir="auto">Top</code>, <code dir="auto">Bottom</code></td>
+</tr>
+<tr>
+<td><code dir="auto">Sheet::drawer(open)</code></td>
+<td><em>kit</em> bottom sheet with handle</td>
+</tr>
+<tr>
+<td><code dir="auto">hover_card(trigger, content)</code></td>
+<td><em>kit</em> card shown while hovering the trigger</td>
+</tr>
+<tr>
+<td><code dir="auto">dropdown_menu(trigger, entries)</code></td>
+<td><em>kit</em> menu opening below a trigger, keyboard navigable</td>
+</tr>
+<tr>
+<td><code dir="auto">dropdown_menu_with(open, placement, trigger, entries)</code></td>
+<td><em>kit</em> dropdown menu with your own open state</td>
+</tr>
+<tr>
+<td><code dir="auto">context_menu(area, entries)</code></td>
+<td><em>kit</em> right-click menu at the pointer</td>
+</tr>
+<tr>
+<td><code dir="auto">context_menu_at(open_at, area, entries)</code></td>
+<td><em>kit</em> context menu with your own state</td>
+</tr>
+<tr>
+<td><code dir="auto">menubar(menus)</code></td>
+<td><em>kit</em> in-window menu bar (<code dir="auto">Vec&lt;(&amp;str, Vec&lt;MenuEntry&gt;)&gt;</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">MenuEntry</code></td>
+<td><em>kit</em> menu entry: <code dir="auto">item</code>, <code dir="auto">label</code>, <code dir="auto">separator</code> + <code dir="auto">icon</code>, <code dir="auto">glyph</code>, <code dir="auto">shortcut</code>, <code dir="auto">checked</code>, <code dir="auto">disabled</code>, <code dir="auto">destructive</code>, <code dir="auto">on_select</code></td>
+</tr>
+<tr>
+<td><code dir="auto">portal(content)</code></td>
+<td>render above everything, positioned at the parent</td>
+</tr>
+<tr>
+<td><code dir="auto">anchored_portal(placement, offset, content)</code></td>
+<td>portal placed next to its parent</td>
+</tr>
+<tr>
+<td><code dir="auto">point_portal(pos, content)</code></td>
+<td>portal at a window position</td>
+</tr>
+<tr>
+<td><code dir="auto">viewport_portal(content)</code></td>
+<td>full-window portal, modal by default</td>
+</tr>
+<tr>
+<td><code dir="auto">Placement</code></td>
+<td><code dir="auto">BottomStart</code>, <code dir="auto">BottomCenter</code>, <code dir="auto">BottomEnd</code>, <code dir="auto">TopStart</code>, <code dir="auto">TopCenter</code>, <code dir="auto">TopEnd</code>, <code dir="auto">RightStart</code>, <code dir="auto">RightCenter</code>, <code dir="auto">RightEnd</code>, <code dir="auto">LeftStart</code>, <code dir="auto">LeftCenter</code>, <code dir="auto">LeftEnd</code> (flips to the other side when there is no room)</td>
+</tr>
+<tr>
+<td><code dir="auto">Anchor</code></td>
+<td>portal positioning: <code dir="auto">Parent</code>, <code dir="auto">Point</code>, <code dir="auto">Viewport</code></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="toasts-kit">Toasts <em>kit</em></h2><a class="sl-anchor-link" href="#toasts-kit"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Toasts kit”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">toast(title)</code></td>
+<td>neutral toast</td>
+</tr>
+<tr>
+<td><code dir="auto">toast_success(title)</code> / <code dir="auto">toast_error(title)</code> / <code dir="auto">toast_info(title)</code> / <code dir="auto">toast_warning(title)</code></td>
+<td>colored toasts</td>
+</tr>
+<tr>
+<td><code dir="auto">toast_loading(title)</code></td>
+<td>toast with spinner that stays until updated</td>
+</tr>
+<tr>
+<td><code dir="auto">update_toast(id, toast)</code></td>
+<td>replace a shown toast (e.g. loading → success)</td>
+</tr>
+<tr>
+<td><code dir="auto">dismiss_toast(id)</code> / <code dir="auto">dismiss_all_toasts()</code></td>
+<td>close toasts</td>
+</tr>
+<tr>
+<td><code dir="auto">Toast</code></td>
+<td>toast builder: <code dir="auto">description</code>, <code dir="auto">action</code>, <code dir="auto">duration</code>, <code dir="auto">persistent</code>, <code dir="auto">kind</code>, <code dir="auto">show</code></td>
+</tr>
+<tr>
+<td><code dir="auto">ToastId</code></td>
+<td>handle returned by the toast functions</td>
+</tr>
+<tr>
+<td><code dir="auto">ToastKind</code></td>
+<td><code dir="auto">Default</code>, <code dir="auto">Success</code>, <code dir="auto">Error</code>, <code dir="auto">Info</code>, <code dir="auto">Warning</code>, <code dir="auto">Loading</code></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="navigation">Navigation</h2><a class="sl-anchor-link" href="#navigation"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Navigation”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">Router&lt;R&gt;</code></td>
+<td>page state with back/forward history: <code dir="auto">current</code>, <code dir="auto">push</code>, <code dir="auto">replace</code>, <code dir="auto">back</code>, <code dir="auto">forward</code>, <code dir="auto">go</code>, <code dir="auto">handle_key</code></td>
+</tr>
+<tr>
+<td><code dir="auto">breadcrumb(items, on_select)</code></td>
+<td><em>kit</em> breadcrumb trail</td>
+</tr>
+<tr>
+<td><code dir="auto">pagination(page, total)</code></td>
+<td><em>kit</em> page selector (1-based <code dir="auto">Signal&lt;usize&gt;</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">steps(labels, current)</code></td>
+<td><em>kit</em> step indicator</td>
+</tr>
+<tr>
+<td><code dir="auto">steps_detailed(items, current)</code></td>
+<td><em>kit</em> step indicator with descriptions</td>
+</tr>
+<tr>
+<td><code dir="auto">tree_view(nodes, selected)</code></td>
+<td><em>kit</em> expandable tree (<code dir="auto">Signal&lt;Option&lt;String&gt;&gt;</code> of node ids)</td>
+</tr>
+<tr>
+<td><code dir="auto">TreeNode</code></td>
+<td><em>kit</em> tree node: <code dir="auto">new(id, label)</code>, <code dir="auto">children</code>, <code dir="auto">expanded</code>, <code dir="auto">badge</code></td>
+</tr>
+<tr>
+<td><code dir="auto">navigation_menu(items)</code></td>
+<td><em>kit</em> top navigation with panels that open on hover</td>
+</tr>
+<tr>
+<td><code dir="auto">NavItem</code></td>
+<td><em>kit</em> entry of <code dir="auto">navigation_menu</code>: <code dir="auto">link(label, f)</code>, <code dir="auto">menu(label, content)</code>, <code dir="auto">active</code></td>
+</tr>
+<tr>
+<td><code dir="auto">nav_link(title, description, f)</code></td>
+<td><em>kit</em> two-line link for navigation panels</td>
+</tr>
+<tr>
+<td><code dir="auto">sidebar()</code></td>
+<td><em>kit</em> app sidebar with groups, badges and an icon-rail mode</td>
+</tr>
+<tr>
+<td><code dir="auto">Sidebar</code></td>
+<td><em>kit</em> builder: <code dir="auto">header</code>, <code dir="auto">group</code>, <code dir="auto">items</code>, <code dir="auto">footer</code>, <code dir="auto">collapsed</code>, <code dir="auto">width</code></td>
+</tr>
+<tr>
+<td><code dir="auto">SidebarItem</code></td>
+<td><em>kit</em> sidebar entry: <code dir="auto">new(label)</code>, <code dir="auto">icon</code>, <code dir="auto">badge</code>, <code dir="auto">active</code>, <code dir="auto">on_click</code></td>
+</tr>
+<tr>
+<td><code dir="auto">sidebar_trigger(collapsed)</code></td>
+<td><em>kit</em> button that collapses and expands the sidebar</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="tables-kit">Tables <em>kit</em></h2><a class="sl-anchor-link" href="#tables-kit"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Tables kit”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">DataTable</code></td>
+<td>virtualized table over <code dir="auto">Signal&lt;Vec&lt;T&gt;&gt;</code>: <code dir="auto">column</code>, <code dir="auto">state</code>, <code dir="auto">selection</code>, <code dir="auto">checkboxes</code>, <code dir="auto">search</code>, <code dir="auto">filter</code>, <code dir="auto">on_activate</code>, <code dir="auto">loading</code>, <code dir="auto">empty</code>, <code dir="auto">height</code> …</td>
+</tr>
+<tr>
+<td><code dir="auto">Column</code></td>
+<td>column: <code dir="auto">text(title, get)</code>, <code dir="auto">new(title, cell)</code>, <code dir="auto">width</code>, <code dir="auto">min_width</code>, <code dir="auto">grow</code>, <code dir="auto">align_end</code>, <code dir="auto">sort_by_key</code>, <code dir="auto">search_text</code> …</td>
+</tr>
+<tr>
+<td><code dir="auto">TableState</code></td>
+<td>selection, sorting, column widths and scrolling of a <code dir="auto">DataTable</code> (<code dir="auto">Copy</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">use_table_state()</code></td>
+<td>component-local <code dir="auto">TableState</code></td>
+</tr>
+<tr>
+<td><code dir="auto">SelectionMode</code></td>
+<td><code dir="auto">None</code>, <code dir="auto">Single</code>, <code dir="auto">Multi</code></td>
+</tr>
+<tr>
+<td><code dir="auto">SortDir</code></td>
+<td><code dir="auto">Asc</code>, <code dir="auto">Desc</code></td>
+</tr>
+<tr>
+<td><code dir="auto">Table</code></td>
+<td>static table: <code dir="auto">new(headers)</code>, <code dir="auto">row</code>, <code dir="auto">rows</code>, <code dir="auto">align_end</code>, <code dir="auto">footer</code>, <code dir="auto">caption</code></td>
+</tr>
+<tr>
+<td><code dir="auto">table(headers, rows)</code></td>
+<td>static table in one call</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="desktop-app-building-blocks-kit">Desktop app building blocks <em>kit</em></h2><a class="sl-anchor-link" href="#desktop-app-building-blocks-kit"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Desktop app building blocks kit”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">toolbar(items)</code></td>
+<td>row of tool buttons, separators and other controls</td>
+</tr>
+<tr>
+<td><code dir="auto">toolbar_button(symbol, label)</code></td>
+<td>30 × 30 icon button; <code dir="auto">label</code> is tooltip and accessible name</td>
+</tr>
+<tr>
+<td><code dir="auto">toolbar_toggle(on, symbol, label)</code></td>
+<td>tool button with pressed state (<code dir="auto">Signal&lt;bool&gt;</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">toolbar_separator()</code></td>
+<td>vertical separator between tool groups</td>
+</tr>
+<tr>
+<td><code dir="auto">status_bar(left, right)</code></td>
+<td>status strip along the bottom of a window</td>
+</tr>
+<tr>
+<td><code dir="auto">status_item(symbol, label)</code></td>
+<td>status bar entry (<code dir="auto">Option&lt;Symbol&gt;</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">status_indicator(color, label)</code></td>
+<td>colored dot with text</td>
+</tr>
+<tr>
+<td><code dir="auto">PropertyGrid</code></td>
+<td>inspector list: <code dir="auto">section</code>, <code dir="auto">text</code>, <code dir="auto">string</code>, <code dir="auto">number</code>, <code dir="auto">toggle</code>, <code dir="auto">choice</code>, <code dir="auto">color</code>, <code dir="auto">row</code></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="charts">Charts</h2><a class="sl-anchor-link" href="#charts"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Charts”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">line_chart(points, height)</code></td>
+<td>line chart of labeled values</td>
+</tr>
+<tr>
+<td><code dir="auto">area_chart(series, labels, height)</code></td>
+<td>stacked smooth area chart</td>
+</tr>
+<tr>
+<td><code dir="auto">bar_chart(bars, height)</code></td>
+<td>bar chart</td>
+</tr>
+<tr>
+<td><code dir="auto">donut_chart(slices, size, caption, value)</code></td>
+<td>donut with center text</td>
+</tr>
+<tr>
+<td><code dir="auto">ring_gauge(value, size, label, color)</code></td>
+<td>circular gauge (0.0–1.0)</td>
+</tr>
+<tr>
+<td><code dir="auto">sparkline(values, color)</code></td>
+<td>tiny line chart (<code dir="auto">Vec&lt;f32&gt;</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">sparkline_curve(values, color)</code></td>
+<td>tiny smooth line chart (<code dir="auto">&amp;[f32]</code>)</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="forms">Forms</h2><a class="sl-anchor-link" href="#forms"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Forms”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">use_form()</code></td>
+<td>form state (errors shown after edit or submit)</td>
+</tr>
+<tr>
+<td><code dir="auto">Form</code></td>
+<td><code dir="auto">field(label, value, placeholder, rules)</code>, <code dir="auto">submit(fields)</code>, <code dir="auto">reset()</code>, <code dir="auto">was_submitted()</code></td>
+</tr>
+<tr>
+<td><code dir="auto">Rule</code></td>
+<td><code dir="auto">Required</code>, <code dir="auto">MinLen</code>, <code dir="auto">MaxLen</code>, <code dir="auto">Email</code>, <code dir="auto">Number</code>, <code dir="auto">Range</code>, <code dir="auto">Custom</code></td>
+</tr>
+<tr>
+<td><code dir="auto">validate(value, rules)</code></td>
+<td>check one value: <code dir="auto">Ok(())</code> or the error message</td>
+</tr>
+<tr>
+<td><code dir="auto">form_valid(fields)</code></td>
+<td><code dir="auto">true</code> if all fields pass, without showing errors</td>
+</tr>
+<tr>
+<td><code dir="auto">parse_number(text)</code></td>
+<td>number from user input: <code dir="auto">1.234,5</code>, <code dir="auto">1234.5</code>, <code dir="auto">1 234,5</code> → <code dir="auto">Some(1234.5)</code></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="translations">Translations</h2><a class="sl-anchor-link" href="#translations"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Translations”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">i18n</code></td>
+<td>module: <code dir="auto">load_translations</code>, <code dir="auto">set_fallback_locale</code>, <code dir="auto">language</code>, <code dir="auto">locale_rev</code> …</td>
+</tr>
+<tr>
+<td><code dir="auto">t!(key, name = value, ..)</code></td>
+<td>translated text with placeholders</td>
+</tr>
+<tr>
+<td><code dir="auto">tr(key)</code></td>
+<td>translated text</td>
+</tr>
+<tr>
+<td><code dir="auto">tr_n(key, n)</code></td>
+<td>translated text with plural forms</td>
+</tr>
+<tr>
+<td><code dir="auto">locale()</code> / <code dir="auto">set_locale(tag)</code></td>
+<td>read / switch the UI language (rebuilds)</td>
+</tr>
+<tr>
+<td><code dir="auto">format_number(value, decimals)</code></td>
+<td>number with the locale’s separators</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="input-events">Input events</h2><a class="sl-anchor-link" href="#input-events"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Input events”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">EventCx</code></td>
+<td>pointer event data: <code dir="auto">pos</code>, <code dir="auto">local</code>, <code dir="auto">rect</code>, <code dir="auto">delta</code>, <code dir="auto">total</code>, <code dir="auto">phase</code>, <code dir="auto">modifiers</code>, <code dir="auto">click_count</code></td>
+</tr>
+<tr>
+<td><code dir="auto">DragPhase</code></td>
+<td><code dir="auto">Start</code>, <code dir="auto">Move</code>, <code dir="auto">End</code></td>
+</tr>
+<tr>
+<td><code dir="auto">KeyEvent</code></td>
+<td>key press: <code dir="auto">key</code>, <code dir="auto">text</code>, <code dir="auto">modifiers</code>, <code dir="auto">repeat</code>, <code dir="auto">is_char(..)</code></td>
+</tr>
+<tr>
+<td><code dir="auto">Key</code></td>
+<td><code dir="auto">Char(String)</code>, <code dir="auto">Enter</code>, <code dir="auto">Escape</code>, arrows, <code dir="auto">Tab</code>, <code dir="auto">F(n)</code> …</td>
+</tr>
+<tr>
+<td><code dir="auto">Modifiers</code></td>
+<td><code dir="auto">shift</code>, <code dir="auto">ctrl</code>, <code dir="auto">alt</code>, <code dir="auto">cmd</code>; <code dir="auto">primary()</code> = ⌘ on macOS, Ctrl elsewhere; <code dir="auto">word()</code>, <code dir="auto">types_text()</code></td>
+</tr>
+<tr>
+<td><code dir="auto">KeyScheme</code></td>
+<td><code dir="auto">Mac</code> / <code dir="auto">Pc</code> keyboard conventions: <code dir="auto">current()</code>, <code dir="auto">shortcut_label(shift, key)</code>, <code dir="auto">set_for_thread(..)</code></td>
+</tr>
+<tr>
+<td><code dir="auto">focus(test_id)</code></td>
+<td>move keyboard focus to the element with that <code dir="auto">.test_id(..)</code> (or the first focusable one inside it) on the next frame; <code dir="auto">.autofocus()</code> focuses an element when it appears</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="accessibility">Accessibility</h2><a class="sl-anchor-link" href="#accessibility"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Accessibility”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">Role</code></td>
+<td>semantic role for <code dir="auto">.role(..)</code> (<code dir="auto">Button</code>, <code dir="auto">CheckBox</code>, <code dir="auto">Dialog</code>, <code dir="auto">Heading</code>, <code dir="auto">Grid</code>, <code dir="auto">Row</code>, <code dir="auto">ColumnHeader</code>, <code dir="auto">MenuBar</code>, <code dir="auto">Toolbar</code>, <code dir="auto">Splitter</code>, <code dir="auto">Status</code>, <code dir="auto">Navigation</code>, <code dir="auto">SpinButton</code>, <code dir="auto">ColorWell</code> …)</td>
+</tr>
+<tr>
+<td><code dir="auto">A11yTree</code></td>
+<td>the semantic tree of a window (built while a screen reader runs)</td>
+</tr>
+<tr>
+<td><code dir="auto">A11yNode</code></td>
+<td>one node of that tree</td>
+</tr>
+<tr>
+<td><code dir="auto">A11yAction</code></td>
+<td>action requested by assistive technology (click, focus …)</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="desktop-integration">Desktop integration</h2><a class="sl-anchor-link" href="#desktop-integration"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Desktop integration”</span></a></div>
+<p><code dir="auto">App</code> builder methods and <code dir="auto">velt::os</code> items from <a href="/docs/guide/desktop-integration/">Desktop integration</a>.
+<code dir="auto">dialogs</code> and <code dir="auto">window-state</code> are default features; <code dir="auto">desktop</code> turns on all of them.</p>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Feature</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">App::app_id(id)</code></td>
+<td></td>
+<td>stable id for config folder, single-instance lock, autostart entry, notification sender</td>
+</tr>
+<tr>
+<td><code dir="auto">App::hide_on_close(bool)</code></td>
+<td></td>
+<td>the close button only hides the main window; the app keeps running</td>
+</tr>
+<tr>
+<td><code dir="auto">App::start_hidden(bool)</code></td>
+<td></td>
+<td>open no window at start (tray apps, launch at login)</td>
+</tr>
+<tr>
+<td><code dir="auto">App::remember_window_state()</code></td>
+<td><code dir="auto">window-state</code></td>
+<td>restore size, position and maximized state on the next start; also for windows with <code dir="auto">Window::id</code></td>
+</tr>
+<tr>
+<td><code dir="auto">App::tray(os::Tray)</code></td>
+<td><code dir="auto">tray</code></td>
+<td>tray / menu bar icon with menu</td>
+</tr>
+<tr>
+<td><code dir="auto">App::single_instance(f)</code></td>
+<td><code dir="auto">single-instance</code></td>
+<td>a second launch hands its arguments to <code dir="auto">f</code> and exits</td>
+</tr>
+<tr>
+<td><code dir="auto">App::on_open_url(f)</code></td>
+<td><code dir="auto">deep-link</code></td>
+<td><code dir="auto">myapp://…</code> links, at launch and while running</td>
+</tr>
+<tr>
+<td><code dir="auto">App::global_shortcut(accel, f)</code></td>
+<td><code dir="auto">global-shortcut</code></td>
+<td>system-wide shortcut such as <code dir="auto">"CmdOrCtrl+Shift+K"</code></td>
+</tr>
+<tr>
+<td><code dir="auto">os::show_window()</code>, <code dir="auto">os::hide_window()</code>, <code dir="auto">os::quit()</code></td>
+<td></td>
+<td>bring the main window back, hide it, quit cleanly; any thread</td>
+</tr>
+<tr>
+<td><code dir="auto">os::app_id()</code></td>
+<td></td>
+<td>the app id in use</td>
+</tr>
+<tr>
+<td><code dir="auto">os::pick_file</code>, <code dir="auto">os::pick_files</code>, <code dir="auto">os::pick_folder</code>, <code dir="auto">os::save_file</code></td>
+<td><code dir="auto">dialogs</code></td>
+<td>file and folder dialogs in one call</td>
+</tr>
+<tr>
+<td><code dir="auto">os::FileDialog</code></td>
+<td><code dir="auto">dialogs</code></td>
+<td><code dir="auto">title</code>, <code dir="auto">filter</code>, <code dir="auto">directory</code>, <code dir="auto">file_name</code>, then <code dir="auto">pick_file</code>, <code dir="auto">pick_files</code>, <code dir="auto">pick_folder</code> or <code dir="auto">save_file</code></td>
+</tr>
+<tr>
+<td><code dir="auto">os::message</code>, <code dir="auto">os::confirm</code>, <code dir="auto">os::ask</code></td>
+<td><code dir="auto">dialogs</code></td>
+<td>OK, OK / Cancel and Yes / No message boxes</td>
+</tr>
+<tr>
+<td><code dir="auto">os::MessageDialog</code>, <code dir="auto">os::MessageKind</code></td>
+<td><code dir="auto">dialogs</code></td>
+<td>message box with <code dir="auto">Info</code>, <code dir="auto">Warning</code> or <code dir="auto">Error</code> icon</td>
+</tr>
+<tr>
+<td><code dir="auto">os::Tray</code></td>
+<td><code dir="auto">tray</code></td>
+<td><code dir="auto">icon</code> (PNG bytes), <code dir="auto">template</code>, <code dir="auto">tooltip</code>, <code dir="auto">title</code>, <code dir="auto">menu</code>, <code dir="auto">on_click</code></td>
+</tr>
+<tr>
+<td><code dir="auto">os::TrayMenu</code></td>
+<td><code dir="auto">tray</code></td>
+<td><code dir="auto">item</code>, <code dir="auto">label</code>, <code dir="auto">check</code>, <code dir="auto">separator</code>, <code dir="auto">submenu</code></td>
+</tr>
+<tr>
+<td><code dir="auto">os::set_tray</code>, <code dir="auto">os::remove_tray</code></td>
+<td><code dir="auto">tray</code></td>
+<td>replace or remove the tray icon at runtime</td>
+</tr>
+<tr>
+<td><code dir="auto">os::set_tray_icon</code>, <code dir="auto">os::set_tray_tooltip</code>, <code dir="auto">os::set_tray_title</code></td>
+<td><code dir="auto">tray</code></td>
+<td>update the tray icon from any thread</td>
+</tr>
+<tr>
+<td><code dir="auto">os::notify(title, body)</code></td>
+<td><code dir="auto">notifications</code></td>
+<td>simple notification; any thread</td>
+</tr>
+<tr>
+<td><code dir="auto">os::Notification</code></td>
+<td><code dir="auto">notifications</code></td>
+<td><code dir="auto">body</code>, <code dir="auto">action(label, f)</code>, <code dir="auto">on_click(f)</code>, <code dir="auto">show()</code></td>
+</tr>
+<tr>
+<td><code dir="auto">os::global_shortcut</code>, <code dir="auto">os::remove_global_shortcut</code></td>
+<td><code dir="auto">global-shortcut</code></td>
+<td>register or release a shortcut at runtime, with errors</td>
+</tr>
+<tr>
+<td><code dir="auto">os::set_autostart(bool)</code>, <code dir="auto">os::autostart_enabled()</code></td>
+<td><code dir="auto">autostart</code></td>
+<td>launch at login on or off; current state</td>
+</tr>
+<tr>
+<td><code dir="auto">os::autostarted()</code></td>
+<td><code dir="auto">autostart</code></td>
+<td>was this launch started at login (<code dir="auto">--autostart</code>)?</td>
+</tr>
+<tr>
+<td><code dir="auto">os::register_url_scheme</code>, <code dir="auto">os::unregister_url_scheme</code></td>
+<td><code dir="auto">deep-link</code></td>
+<td>register <code dir="auto">myapp://</code> on Windows and Linux; macOS checks the bundle</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="updates-updater">Updates <em>updater</em></h2><a class="sl-anchor-link" href="#updates-updater"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Updates updater”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">UpdateStatus</code></td>
+<td><code dir="auto">Idle</code>, <code dir="auto">Checking</code>, <code dir="auto">UpToDate</code>, <code dir="auto">Available</code>, <code dir="auto">Downloading</code>, <code dir="auto">Verifying</code>, <code dir="auto">ReadyToRestart</code>, <code dir="auto">Error</code></td>
+</tr>
+<tr>
+<td><code dir="auto">update_status()</code></td>
+<td>current updater status</td>
+</tr>
+<tr>
+<td><code dir="auto">check_for_updates()</code></td>
+<td>check the feed now (background)</td>
+</tr>
+<tr>
+<td><code dir="auto">install_update()</code></td>
+<td>download, verify and install (macOS <code dir="auto">.app</code> only; on Windows and Linux it reports an error)</td>
+</tr>
+<tr>
+<td><code dir="auto">relaunch_app()</code></td>
+<td>restart into the new version</td>
+</tr>
+<tr>
+<td><code dir="auto">dismiss_update()</code></td>
+<td>reset the status to <code dir="auto">Idle</code></td>
+</tr>
+<tr>
+<td><code dir="auto">set_auto_download(bool)</code> / <code dir="auto">auto_download_enabled()</code></td>
+<td>download updates without asking</td>
+</tr>
+<tr>
+<td><code dir="auto">update_configured()</code></td>
+<td>is an updater configured?</td>
+</tr>
+<tr>
+<td><code dir="auto">update_current_version()</code></td>
+<td>the configured running version</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="ui-tests-testing">UI tests <em>testing</em></h2><a class="sl-anchor-link" href="#ui-tests-testing"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “UI tests testing”</span></a></div>
+<p>Not in the prelude: <code dir="auto">use velt::testing::{TestApp, assert_snapshot, assert_tree_snapshot};</code>
+with the feature <code dir="auto">testing</code> under <code dir="auto">[dev-dependencies]</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">TestApp</code></td>
+<td>a headless app for <code dir="auto">cargo test</code>: <code dir="auto">new(view)</code>, <code dir="auto">from_main(main)</code>, <code dir="auto">from_app(app)</code>; builders <code dir="auto">size</code>, <code dir="auto">scale</code>, <code dir="auto">light</code>, <code dir="auto">dark</code>, <code dir="auto">locale</code>, <code dir="auto">title</code>, <code dir="auto">font_dir</code></td>
+</tr>
+<tr>
+<td><code dir="auto">TestApp</code> actions</td>
+<td><code dir="auto">click</code>, <code dir="auto">double_click</code>, <code dir="auto">right_click</code>, <code dir="auto">hover</code>, <code dir="auto">focus</code>, <code dir="auto">type_text</code>, <code dir="auto">type_into</code>, <code dir="auto">fill</code>, <code dir="auto">press("CmdOrCtrl+S")</code>, <code dir="auto">scroll</code>, <code dir="auto">scroll_by</code>, <code dir="auto">drag</code>, <code dir="auto">resize</code>, <code dir="auto">set_dark</code>, <code dir="auto">set_locale</code>, <code dir="auto">run_script</code></td>
+</tr>
+<tr>
+<td><code dir="auto">TestApp</code> waiting</td>
+<td><code dir="auto">settle</code>, <code dir="auto">wait_frames</code>, <code dir="auto">wait_ms</code> (virtual time), <code dir="auto">wait_for</code>, <code dir="auto">wait_gone</code>, <code dir="auto">wait_until</code>, <code dir="auto">try_wait_until</code></td>
+</tr>
+<tr>
+<td><code dir="auto">TestApp</code> queries</td>
+<td><code dir="auto">find</code>, <code dir="auto">try_find</code>, <code dir="auto">exists</code>, <code dir="auto">find_all</code>, <code dir="auto">text</code>, <code dir="auto">focused</code>, <code dir="auto">tree</code>, <code dir="auto">tree_text</code>, <code dir="auto">state</code>, <code dir="auto">inspect</code>, <code dir="auto">errors</code>, <code dir="auto">screenshot</code>, <code dir="auto">viewport</code>, <code dir="auto">closed</code></td>
+</tr>
+<tr>
+<td><code dir="auto">TestApp</code> windows</td>
+<td><code dir="auto">window(target)</code>, <code dir="auto">main_window()</code> pick the window for actions and queries; <code dir="auto">windows()</code>, <code dir="auto">has_window(target)</code></td>
+</tr>
+<tr>
+<td><code dir="auto">TestApp</code> assertions</td>
+<td><code dir="auto">assert_text</code>, <code dir="auto">assert_text_contains</code>, <code dir="auto">assert_visible</code>, <code dir="auto">assert_gone</code>, <code dir="auto">assert_focused</code>, <code dir="auto">assert_no_errors</code></td>
+</tr>
+<tr>
+<td><code dir="auto">assert_snapshot!(app, "name", ..)</code></td>
+<td>PNG golden in <code dir="auto">tests/snapshots/</code> with a perceptual diff and tolerance</td>
+</tr>
+<tr>
+<td><code dir="auto">assert_tree_snapshot!(app, "name")</code></td>
+<td>the semantic tree as a text golden, the same on every system</td>
+</tr>
+<tr>
+<td><code dir="auto">SnapshotOptions</code></td>
+<td><code dir="auto">threshold</code>, <code dir="auto">max_diff_ratio</code>, <code dir="auto">count_antialiasing</code>, <code dir="auto">per_os</code>, <code dir="auto">skip_without_gpu</code>, <code dir="auto">same_renderer_only</code></td>
+</tr>
+<tr>
+<td><code dir="auto">Node</code></td>
+<td>a found element: <code dir="auto">role</code>, <code dir="auto">name</code>, <code dir="auto">text</code>, <code dir="auto">test_id</code>, <code dir="auto">value</code>, <code dir="auto">bounds</code>, <code dir="auto">focused</code>, <code dir="auto">disabled</code>, <code dir="auto">checked</code> …</td>
+</tr>
+<tr>
+<td><code dir="auto">Image</code></td>
+<td>RGBA screenshot: <code dir="auto">width</code>, <code dir="auto">height</code>, <code dir="auto">pixel</code>, <code dir="auto">save_png</code>, <code dir="auto">load_png</code></td>
+</tr>
+<tr>
+<td><code dir="auto">gpu_available()</code>, <code dir="auto">renderer_info()</code></td>
+<td>is there a GPU or software renderer for pictures, and which</td>
+</tr>
+<tr>
+<td><code dir="auto">DevTree</code>, <code dir="auto">DevNode</code>, <code dir="auto">Json</code></td>
+<td>the <code dir="auto">velt devtools</code> tree and JSON values returned by <code dir="auto">tree()</code>, <code dir="auto">state()</code>, <code dir="auto">inspect()</code></td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="outside-the-prelude">Outside the prelude</h2><a class="sl-anchor-link" href="#outside-the-prelude"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Outside the prelude”</span></a></div>
+<p><code dir="auto">velt::paths</code> (per-OS config/data/state/cache folders, <code dir="auto">write_atomic</code>),
+<code dir="auto">velt::ui::ChangeSlot</code> and <code dir="auto">.change_slot(..)</code> (<code dir="auto">.on_change</code> for your own selection widgets),
+<code dir="auto">velt::ui::add_root_layer</code> (a layer on top of every app, like the toast stack),
+<code dir="auto">velt::ui::decode_image</code> (pixels of an encoded image),
+<code dir="auto">velt::ui::set_image_cache_budget</code> and <code dir="auto">velt::ui::image_cache_usage</code> (image memory),
+<code dir="auto">velt::secrets</code> (feature <code dir="auto">secrets</code>), <code dir="auto">velt::update</code>
+(feature <code dir="auto">updater</code>: the low-level update crate), <code dir="auto">velt::kit</code> (the whole component kit),
+and the engine crates <code dir="auto">velt::core</code>, <code dir="auto">velt::ui</code>, <code dir="auto">velt::render</code>, <code dir="auto">velt::text_engine</code>.</p>
+</div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/velt-rs/velt/edit/main/crates/velt/src/guide/15-api-index.md" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit on GitHub</a></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/docs/ai/cloud-agents/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Cloud agents and CI</span></span></a><a href="/docs/reference/cli/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>The velt CLI</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>

@@ -1,0 +1,221 @@
+<SYSTEM>Start: installation, quickstart and the mental model</SYSTEM>
+
+# Installation
+
+> Install the `velt` CLI and a Rust toolchain with one command on macOS, Linux or Windows, other ways to install, prerequisites per system, updating and troubleshooting.
+
+Velt apps are Rust programs. Installing Velt means installing the `velt` command-line tool (`velt new`, `velt dev`, `velt add`, `velt bundle`, `velt doctor`) and a Rust toolchain to build your apps. The installer takes care of both. ## One command [Section titled “One command”](#one-command) **macOS and Linux** 
+```sh
+curl -fsSL https://github.com/velt-rs/velt/releases/latest/download/install.sh | sh
+```
+ **Windows** (PowerShell) 
+```powershell
+irm https://github.com/velt-rs/velt/releases/latest/download/install.ps1 | iex
+```
+ Then create and run your first app: 
+```sh
+velt new my-app
+cd my-app
+cargo run        # the first build downloads and compiles 150-250 crates: a few minutes
+```
+ `velt dev` runs the app with live updates for spacing, colors and texts while you edit. ### What the installer does [Section titled “What the installer does”](#what-the-installer-does) 1. Detects your platform and downloads the matching `velt` archive from the latest [GitHub Release](https://github.com/velt-rs/velt/releases), together with `SHA256SUMS`. It refuses to install if the checksum does not match. 2. If there is no prebuilt binary for your platform (or it does not start), it builds `velt` with `cargo install velt-cli --locked` instead. 3. If Rust is missing, it asks whether to install it with [rustup](https://rustup.rs). Rust is needed to build Velt apps. With `-y` it installs Rust without asking. 4. Puts `velt` into `~/.cargo/bin` (Windows: `%USERPROFILE%\.cargo\bin`), next to `cargo`, and makes sure that folder is on your `PATH`: on macOS and Linux it adds one line to your shell profile (`~/.profile`, `~/.zshrc`, `~/.bashrc`, or fish’s `conf.d`) if needed; on Windows it adds the folder to your user `PATH`. Open a new terminal afterwards. 5. Runs `velt doctor`, which tells you if anything else is missing. Running the installer again is safe: it replaces `velt` and never adds a `PATH` line twice. ### Options [Section titled “Options”](#options) | `install.sh` | `install.ps1` | Environment | Meaning | | ----------------------- | -------------------------------- | ------------------------- | ------------------------------------------------------------------- | | `-y`, `--yes` | `-Yes` | `VELT_YES=1` | Never ask; install Rust if it is missing | | `--version 0.2.0` | `-Version 0.2.0` | `VELT_VERSION` | Install this version instead of the latest | | `--dir <folder>` | `-Dir <folder>` | `VELT_INSTALL_DIR` | Install `velt` into another folder | | `--no-modify-path` | `-NoModifyPath` | `VELT_NO_MODIFY_PATH=1` | Do not touch shell profiles or the user `PATH` | | `--no-rustup` | `-NoRustup` | | Never install Rust | | `--from-source [<dir>]` | `-FromSource [-SourceDir <dir>]` | | Build from a Velt checkout instead of downloading | | | | `VELT_REPO=owner/name` | Download from another GitHub repository (forks) | | | | `VELT_INSTALL_BASE=<url>` | Download all files from this URL instead of GitHub (mirrors, tests) | | | | `VELT_NO_DOCTOR=1` | Skip `velt doctor` at the end | Options through a pipe: 
+```sh
+curl -fsSL https://github.com/velt-rs/velt/releases/latest/download/install.sh | sh -s -- -y --version 0.2.0
+```
+ 
+```powershell
+$env:VELT_YES = '1'; $env:VELT_VERSION = '0.2.0'
+irm https://github.com/velt-rs/velt/releases/latest/download/install.ps1 | iex
+```
+ For CI: `curl … | sh -s -- -y` with `VELT_NO_MODIFY_PATH=1 VELT_NO_DOCTOR=1`. ## Other ways to install [Section titled “Other ways to install”](#other-ways-to-install) **With cargo-binstall** (prebuilt, uses the same release archives): 
+```sh
+cargo binstall velt-cli
+```
+ **With cargo** (compiles `velt`, 1–3 minutes): 
+```sh
+cargo install velt-cli --locked
+```
+ **By hand.** Download the archive for your platform and `SHA256SUMS` from the [latest release](https://github.com/velt-rs/velt/releases/latest): | Platform | Archive | | --------------------------------------------------- | ---------------------------------------- | | macOS, Apple Silicon | `velt-aarch64-apple-darwin.tar.gz` | | macOS, Intel | `velt-x86_64-apple-darwin.tar.gz` | | Linux x86_64 (any distribution, statically linked) | `velt-x86_64-unknown-linux-musl.tar.gz` | | Linux aarch64 (any distribution, statically linked) | `velt-aarch64-unknown-linux-musl.tar.gz` | | Windows x86_64 (also runs on Windows 11 ARM) | `velt-x86_64-pc-windows-msvc.zip` | Verify and unpack: 
+```sh
+shasum -a 256 -c SHA256SUMS --ignore-missing      # Linux: sha256sum -c SHA256SUMS --ignore-missing
+tar -xzf velt-aarch64-apple-darwin.tar.gz
+mv velt ~/.cargo/bin/                              # or any folder on your PATH
+```
+ 
+```powershell
+(Get-FileHash velt-x86_64-pc-windows-msvc.zip -Algorithm SHA256).Hash   # compare with SHA256SUMS
+Expand-Archive velt-x86_64-pc-windows-msvc.zip -DestinationPath velt
+Move-Item velt\velt.exe $env:USERPROFILE\.cargo\bin\
+```
+ **From a checkout** (contributors, or before a release exists): 
+```sh
+git clone https://github.com/velt-rs/velt && cd velt
+./install.sh --from-source          # Windows: .\install.ps1 -FromSource
+```
+ A `velt` built this way uses that checkout for new projects (`velt = { path = "…" }`), so changes to the framework show up in your apps immediately. Run `./install.sh` without `--from-source` inside a checkout and it installs the latest release, or builds the checkout if there is no release yet. ## Prerequisites [Section titled “Prerequisites”](#prerequisites) `velt doctor` checks all of this for you and prints the exact command for anything that is missing. ### macOS [Section titled “macOS”](#macos) * macOS 11 or newer, Apple Silicon or Intel. * A current stable Rust (`rustup update stable`; `velt doctor` checks the minimum version). * Xcode Command Line Tools: `xcode-select --install`. * `velt bundle` builds `.app` and `.dmg` bundles with the tools that come with them; signing and notarization need an Apple Developer ID. ### Windows [Section titled “Windows”](#windows) * Windows 10 or 11, x86_64. On Windows 11 ARM, `velt` runs through x64 emulation and Rust builds your apps natively. * A current stable Rust: `winget install Rustlang.Rustup` (or the installer above). * Microsoft C++ Build Tools, which Rust needs for linking: 
+  ```powershell
+  winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+  ```
+ * A GPU with Direct3D 12 or Vulkan drivers. * `velt bundle` builds a portable `.zip` with nothing extra. For the installer (`-setup.exe`, per user, no admin rights) it also needs Inno Setup 6.3 or newer: `winget install JRSoftware.InnoSetup`. Without it, `velt bundle` skips the installer and says so. ### Linux [Section titled “Linux”](#linux) * x86_64 or aarch64, any distribution (the `velt` binary is statically linked). * A current stable Rust and a C linker. * The libraries Velt apps load at run time: xkbcommon, Wayland and/or X11, Vulkan or EGL, plus a GPU driver (Mesa is fine). D-Bus is used for screen readers and the keychain. Debian, Ubuntu: 
+  ```sh
+  sudo apt install build-essential libxkbcommon0 libwayland-client0 libx11-6 libx11-xcb1 libxcursor1 libxrandr2 libxi6 libxkbcommon-x11-0 libvulkan1 mesa-vulkan-drivers libegl1
+  ```
+ Fedora: 
+  ```sh
+  sudo dnf install gcc libxkbcommon libwayland-client libX11 libX11-xcb libXcursor libXrandr libXi libxkbcommon-x11 vulkan-loader mesa-vulkan-drivers libglvnd-egl
+  ```
+ Arch: 
+  ```sh
+  sudo pacman -S --needed base-devel libxkbcommon wayland libx11 libxcursor libxrandr libxi libxkbcommon-x11 vulkan-icd-loader libglvnd
+  ```
+ Plus a Vulkan driver for your GPU on Arch: `vulkan-radeon`, `vulkan-intel` or `nvidia-utils`. * `velt bundle` builds a `.tar.gz` and a `.deb` with nothing extra (no `dpkg-deb` needed). For an AppImage it also needs [`appimagetool`](https://github.com/AppImage/appimagetool/releases) on the `PATH`; without it, `velt bundle` skips the AppImage and says so. ## Checking your setup [Section titled “Checking your setup”](#checking-your-setup) 
+```sh
+velt doctor          # human-readable, with a fix for every problem
+velt doctor --json   # for scripts
+```
+ The exit code is non-zero if something would stop you from building an app (for example no Rust, no linker or missing build tools). Warnings, such as a missing GPU driver, do not change the exit code. ## Updating and uninstalling [Section titled “Updating and uninstalling”](#updating-and-uninstalling) 
+```sh
+velt self-update           # the same way it was installed: installer, cargo install or checkout
+velt self-update --check   # only check for a newer version
+```
+ To uninstall, delete `~/.cargo/bin/velt` (Windows: `%USERPROFILE%\.cargo\bin\velt.exe`) and, if the installer added it, the line below `# velt (Installer)` in your shell profile. ## Troubleshooting [Section titled “Troubleshooting”](#troubleshooting) **`velt: command not found` right after installing.** Open a new terminal. Or, in the current one: `export PATH="$HOME/.cargo/bin:$PATH"` (if the installer also installed Rust: `. "$HOME/.cargo/env"`). **An old `velt` runs** (`velt --version` shows an old version). Another `velt` comes earlier in your `PATH`, for example `~/.local/bin/velt` from an earlier installer. `which -a velt` (Windows: `where.exe velt`) lists them; delete the old one. The installer warns about this. **“SHA-256 does not match”.** The download was damaged or altered on the way (proxy, captive portal). Try again on another network. Do not work around the check. **No prebuilt binary for your system** (other architectures or BSDs). The installer compiles `velt` with cargo instead; that needs Rust and takes a few minutes. **Corporate proxy.** `curl`, `cargo` and `rustup` honor `HTTPS_PROXY`; PowerShell uses the system proxy. **The first `cargo run` takes long.** It compiles the whole framework and its dependencies once (about 140 crates on macOS and Windows, 230 on Linux). Later builds only recompile your code. `velt dev` avoids most rebuilds. **Linux: `linker 'cc' not found`.** Install the build tools: `build-essential` (Debian/Ubuntu), `gcc` (Fedora) or `base-devel` (Arch). **Linux: the window does not open.** Usually a missing library or GPU driver; `velt doctor` names it. Over SSH or without a desktop session there is no display to open a window on. **Windows: `link.exe` not found.** The C++ Build Tools are missing; see [Windows](#windows). **Windows: running a downloaded `install.ps1` is blocked.** `irm … | iex` is not affected by the execution policy. For the file: `powershell -ExecutionPolicy Bypass -File .\install.ps1`. **macOS: `xcrun: error: invalid active developer path`.** Install the Command Line Tools: `xcode-select --install`. If Xcode asks you to accept its license: `sudo xcodebuild -license accept`. **A new project uses the wrong Velt.** `velt new` prints where `velt` comes from (crates.io, a path or git). Choose explicitly with `--velt-version 0.2`, `--velt-path ~/src/velt`, `--velt-git https://github.com/velt-rs/velt` (plus `--velt-branch`/`--velt-tag`/`--velt-rev`) or the `VELT_SOURCE` environment variable (`crates`, `path:<dir>`, `git:<url>#branch=<name>`).
+
+# Mental model
+
+> One view function builds the whole UI from your state; Velt lays it out, paints it into one GPU scene, and repeats that work only when something actually changed.
+
+## The frame [Section titled “The frame”](#the-frame) 
+```text
+input event / timer / wake_ui() / resize
+  └─ your handler changes a Signal ─────────► UI marked dirty
+next frame:
+  1. build   view(&mut Cx) returns a fresh Element tree     (only if dirty)
+  2. layout  flex / grid / stack, text shaping              (only after build, resize, virtual scroll)
+  3. paint   one Scene of GPU instances, springs advance, hit regions recorded
+  4. render  one render pass, presented with vsync
+nothing changed and nothing animating → no frame at all (0 % CPU while idle)
+```
+ Hover, press and focus effects, springs, scroll momentum and spinners run in step 3 — they repaint without calling your view function again. ## The view function [Section titled “The view function”](#the-view-function) 
+```rust
+use velt::prelude::*;
+
+
+fn main() {
+    let name = Signal::new(String::from("Ada"));
+    App::new(move |_cx| {
+        // Read state, return elements. No side effects, no I/O, no Signal::new here.
+        col().p(24.0).gap(8.0).child(heading(format!("Hello, {}!", name.get()))).child(input(name, "Your name"))
+    })
+    .run();
+}
+```
+ * `App::new` takes `FnMut(&mut Cx) -> Element`. It runs on the UI thread, once at start and then after every change — never “every frame” unless something keeps changing. * It returns a **fresh tree each time**. Elements are plain structs, so rebuilding the whole tree is the normal case, not an exception. * Velt matches the new tree against the previous one by **position** (or by `.key(..)`), so animations, scroll positions, text cursors and focus survive rebuilds. * `Cx` gives you the viewport size (`cx.viewport()`), window metrics (`cx.window()`), the current theme (`cx.theme()`), elapsed seconds (`cx.time()`) and frame stats (`cx.stats()`). ## Elements [Section titled “Elements”](#elements) Everything on screen is an `Element`, created by a function and configured with chained methods that take and return `self`: 
+```rust
+use velt::prelude::*;
+
+
+let card_el = col()
+    .p(16.0)
+    .gap(8.0)
+    .bg(theme().card)
+    .radius(12.0)
+    .child(text("Title").semibold())
+    .child(muted("Some description"));
+```
+ * Containers: `col()`, `row()`, `stack()`, `grid(n)`, `scroll()`, `scroll_x()`, `virtual_list(..)`. * Content: `text(..)`, `icon(..)`, `image_*(..)`, `canvas(..)` and all widgets (`button_primary`, `input`, `checkbox`, …) which are just functions returning styled elements. * `Element` is not `Clone`. To reuse a piece of UI, write a function that returns it. ## State lives in signals [Section titled “State lives in signals”](#state-lives-in-signals) 
+```rust
+use velt::prelude::*;
+
+
+let count = Signal::new(0);       // create
+let c = count;                    // Copy — no clone(), no Rc<RefCell<..>>
+c.set(5);                         // write → marks the UI dirty
+count.update(|n| *n += 1);        // modify in place
+assert_eq!(count.get(), 6);       // read (clones the value)
+let len = count.with(|n| n.to_string().len()); // read by reference
+assert_eq!(len, 1);
+```
+ There are three places for state: | Kind | Create with | Lives | | ---------------------------------------------------------- | ----------------------------------------------------- | --------------------------------------------------------- | | App state (data, settings, current page) | `Signal::new(..)` in `main()` before `App::new` | for the whole app | | Component state (an open flag, a draft text) | `use_state(\|\| ..)` inside a view/component function | as long as the component is built | | Element state (scroll offset, focus, springs, text cursor) | automatic | as long as the element exists at the same position or key | Never call `Signal::new` inside the view function: it would create a new signal on every rebuild (resetting the value and leaking the old slot). Use `use_state` there — debug builds log a warning with the call site when a view creates signals. ## What triggers a rebuild [Section titled “What triggers a rebuild”](#what-triggers-a-rebuild) | Trigger | Rebuild (view runs) | Repaint only | | -------------------------------------------------------------------------------------------------------------------------- | ---------------------------- | ------------ | | `Signal::set` / `update` / `toggle` / `set_if_changed` (if different) — in a handler, a `set_timeout` callback or the view | yes | | | `request_rebuild()` | yes | | | A `use_resource` result arrives | yes | | | Theme change or theme fade (`set_theme*`, `set_dark`, `set_theme_mode`, OS appearance) | yes, every frame of the fade | | | `set_locale(..)`, loading translations | yes | | | Window resize, scale change, window metrics (fullscreen, maximized, focus) | yes | | | `wake_ui()` from another thread (also after `spawn_bg`) | yes | | | Live patch from `velt dev` | yes | | | Hover, press, focus ring, tooltip | | yes | | Springs (`.transition`, `.enter`, `.animate_layout`), scrolling, `spinner()`, `.pulse()` | | yes | | `request_frame()` | | yes | A rebuild always runs the **whole** view function. Two tools keep that cheap for big UIs: `memo(key, || ..)` reuses a subtree until a signal read inside it changes, and `virtual_list(..)` builds only the visible rows. See [Components](/docs/guide/components/). ## Event handlers [Section titled “Event handlers”](#event-handlers) Handlers are `'static` closures. Capture signals by `move` (they are `Copy`): 
+```rust
+use velt::prelude::*;
+
+
+let open = Signal::new(false);
+let ui = row()
+    .gap(8.0)
+    .child(button("Toggle").on_click(move |_| open.toggle()))
+    .child(button("Close").on_click(open.set_to(false)))
+    .child(text(if open.get() { "open" } else { "closed" }));
+```
+ `on_click` receives an `&EventCx` (position, modifiers, click count) — write `|_|` when you don’t need it. Handlers run on the UI thread while the input is processed; the rebuild they cause happens in the next frame. A panic inside a handler or the view is caught and shown as a small error banner (with `panic = "unwind"`, the default and what `velt new` configures), the app keeps running. ## Threads [Section titled “Threads”](#threads) Everything UI-related — signals, hooks, theme, elements — lives on the UI thread (thread-local, `!Send`). Load data with `use_resource`, which runs a closure on a background thread and rebuilds when the result is there. For other blocking work, send results back through a channel; `spawn_bg` runs a closure in the background and wakes the UI afterwards. See [State and data](/docs/guide/state-and-data/). ## Coordinates and units [Section titled “Coordinates and units”](#coordinates-and-units) All sizes are in **points** (pt), like CSS pixels: 1 pt = 2 physical pixels on a Retina display. Colors are `Color` values (sRGB with alpha, mixed in OKLab). Layout is flexbox-like: `col()` stacks vertically, `row()` horizontally, `stack()` on top of each other.
+
+# Quickstart
+
+> Install the `velt` CLI, create a project, run it with live reload and check it headless with a screenshot — in five minutes.
+
+## Requirements [Section titled “Requirements”](#requirements) * Rust 1.89 or newer (`rustup update stable`). * macOS, Windows or Linux with a GPU driver for Metal, DirectX 12 or Vulkan. * Linux only: the windowing development packages. On Debian/Ubuntu: 
+```sh
+sudo apt-get install libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev \
+  libxrandr-dev libxi-dev libdbus-1-dev pkg-config
+```
+ ## Install the CLI [Section titled “Install the CLI”](#install-the-cli) 
+```sh
+cargo install velt-cli   # installs the `velt` binary
+velt doctor              # checks Rust, the C toolchain, GPU and the environment
+```
+ Every GitHub release also has prebuilt binaries and a one-line installer (`install.sh`, `install.ps1`) that sets up Rust as well. The CLI is optional — Velt is a normal crate (`cargo add velt`) — but it creates projects, rebuilds on save, patches literals live, lets you and AI agents drive the running app (`velt devtools`, `velt mcp`), bundles `.app`/`.dmg` files and prints this guide (`velt docs`). ## Create a project [Section titled “Create a project”](#create-a-project) 
+```sh
+velt new my-app                          # minimal counter app
+velt new my-dash --template dashboard    # other templates: ai-chat, plugin
+cd my-app
+velt dev                                 # run; rebuild on save, live-patch literals
+```
+ `velt new` writes `Cargo.toml` (with the `velt` dependency and tuned build profiles), `src/main.rs`, `README.md`, a `.gitignore`, `AGENTS.md`/`CLAUDE.md` with instructions for coding agents, `.mcp.json` for `velt mcp`, a CI workflow with headless screenshots and a dev container – see [The `velt` CLI](/docs/reference/cli/). To add Velt to an existing crate instead: `cargo add velt`. The standard dependency includes layout, styling, signals and basic widgets such as buttons, inputs and dialogs. For menus, date pickers, toasts and other kit components, run `velt add kit` in your project or enable `features = ["kit"]` on your `velt` dependency. ## Your first app [Section titled “Your first app”](#your-first-app) Replace `src/main.rs` with: 
+```rust
+use velt::prelude::*;
+
+
+fn main() {
+    // App state: a signal created once, before the window opens.
+    let count = Signal::new(0);
+
+
+    App::new(move |_cx| {
+        // The view function. It runs again whenever a signal it uses changes.
+        col()
+            .full()
+            .center()
+            .gap(12.0)
+            .child(titlebar_spacer())
+            .child(title("Counter"))
+            .child(text(count).font_size(48.0).bold().tabular())
+            .child(
+                row()
+                    .gap(8.0)
+                    .child(button("-1").test_id("dec").on_click(move |_| count.update(|n| *n -= 1)))
+                    .child(button_primary("+1").test_id("inc").on_click(move |_| count.update(|n| *n += 1))),
+            )
+    })
+    .title("Counter")
+    .size(480.0, 320.0)
+    .run();
+}
+```
+ What happens here: 1. `Signal::new(0)` creates a reactive value. A `Signal` is a tiny `Copy` handle, so the `move` closures can all capture it without `clone()`. 2. `App::new(view)` takes the *view function*: it builds the whole UI as a tree of `Element`s from the current state. It is not called every frame — only when something changed. 3. `count.update(..)` in the click handler changes the value and marks the UI dirty; the next frame calls the view again and the label shows the new number. 4. `.test_id("inc")` gives the button a stable name for scripts and agents. 5. `titlebar_spacer()` keeps content clear of the macOS traffic lights (Velt draws under the transparent title bar; on Windows/Linux the spacer has zero height). ## Run it [Section titled “Run it”](#run-it) 
+```sh
+cargo run              # or: velt dev
+```
+ `velt dev` watches your sources. Changing a literal such as a padding, a font size, a button label or a `.tw("…")` class string is patched into the running window in milliseconds — state, focus and scroll positions stay. Anything else triggers a normal rebuild and restart. Press **⌘⇧I** (Ctrl+Shift+I, or F12) in a running app to open the inspector with frame timings. ## Check it without a screen [Section titled “Check it without a screen”](#check-it-without-a-screen) Every Velt app understands a few command-line flags. They make the app render headless — no window — which is how agents and CI look at a UI: 
+```sh
+# Screenshot (PNG, 2x scale by default)
+cargo run -- --screenshot shot.png --size 480x320
+
+
+# Click through a script with assertions; the exit code is 0 only if every step passed
+cargo run -- --script "click-id inc; click-id inc; assert-text 2" --screenshot after.png
+
+
+# The whole UI tree as JSON (texts, test ids, roles, rectangles)
+cargo run -- --dump-tree tree.json
+```
+ See [Testing and headless](/docs/guide/testing-and-headless/) for the full script language. ## Where to go next [Section titled “Where to go next”](#where-to-go-next) * [Mental model](/docs/start/mental-model/) — how a frame works and what triggers a rebuild. * [Layout and styling](/docs/guide/layout-and-styling/) — rows, columns, sizing and `.tw()`. * [Components](/docs/guide/components/) — build a responsive component with local state. * [Widgets catalog](/docs/guide/widgets-catalog/) — everything you can put on screen. * [Recipes](/docs/guide/recipes/) — complete solutions for common app features.

@@ -1,836 +1,166 @@
 <!doctype html>
 <html lang="en" data-theme="dark">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Velt for AI agents: let your coding agent see and drive your app</title>
-<meta name="description" content="Set up the Velt MCP server for Claude Code, Codex or Cursor. Your agent builds and runs the app, takes screenshots, clicks, types, reads the UI tree and proves its fixes with headless scripts, also in the cloud without a GPU.">
-<!-- TODO(v0.2-final): https://velt.example is a placeholder origin. Replace it on every page (canonical, og:url, og:image, twitter:image) and in sitemap.xml and robots.txt. -->
-<link rel="canonical" href="https://velt.example/ai.html">
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="Velt">
-<meta property="og:title" content="Velt for AI agents: let your coding agent see and drive your app">
-<meta property="og:description" content="Set up the Velt MCP server for Claude Code, Codex or Cursor. Your agent builds and runs the app, takes screenshots, clicks, types, reads the UI tree and proves its fixes with headless scripts, also in the cloud without a GPU.">
-<meta property="og:url" content="https://velt.example/ai.html">
-<meta property="og:image" content="https://velt.example/assets/brand/og-image.png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="The Velt logo and wordmark">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Velt for AI agents: let your coding agent see and drive your app">
-<meta name="twitter:description" content="Set up the Velt MCP server for Claude Code, Codex or Cursor. Your agent builds and runs the app, takes screenshots, clicks, types, reads the UI tree and proves its fixes with headless scripts, also in the cloud without a GPU.">
-<meta name="twitter:image" content="https://velt.example/assets/brand/og-image.png">
-<meta name="theme-color" content="#09090b">
-<meta name="color-scheme" content="dark light">
-<link rel="icon" href="/assets/brand/favicon.ico" sizes="32x32">
-<link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
-<link rel="manifest" href="/site.webmanifest">
-<link rel="stylesheet" href="/assets/site.css">
-<style>
-/* ai.html only */
-.ai-head__grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-  gap: clamp(32px, 5vw, 72px);
-  align-items: center;
-}
-.ai-head__grid h1 {
-  font-size: clamp(2.4rem, 1.3rem + 2.9vw, 3.75rem);
-}
-.ai-head__grid .lead {
-  max-width: 34em;
-}
-.ai-session .session__tools .r {
-  white-space: normal;
-}
-@media (min-width: 561px) {
-  .ai-session .session__tools li {
-    grid-template-columns: 16px minmax(0, 16ch) minmax(0, 1fr);
-  }
-}
-.ai-jump {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: clamp(40px, 5vw, 56px) 0 0;
-  padding: 0;
-  list-style: none;
-}
-.ai-jump a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 32px;
-  padding: 0 13px;
-  border-radius: 999px;
-  box-shadow: inset 0 0 0 1px var(--line-2);
-  color: var(--ink-3);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  transition: color 150ms, box-shadow 150ms, background-color 150ms;
-}
-.ai-jump a:hover {
-  color: var(--ink);
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--line-3);
-}
-@media (max-width: 960px) {
-  .ai-head__grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-/* the loop: write, build, look, prove */
-.ai-loop {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  counter-reset: loop;
-}
-.ai-loop > li {
-  position: relative;
-  display: grid;
-  align-content: start;
-  gap: 10px;
-  padding: 22px 22px 24px;
-  border-radius: var(--r-xl);
-  background: linear-gradient(to bottom, var(--surface-2), var(--surface));
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.ai-loop > li::before {
-  counter-increment: loop;
-  content: counter(loop);
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  margin-bottom: 4px;
-  border-radius: 10px;
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px var(--accent-line);
-  color: var(--accent-text);
-  font: 600 0.8125rem/1 var(--font);
-}
-.ai-loop > li + li::after {
-  content: "";
-  position: absolute;
-  left: -13px;
-  top: 33px;
-  width: 9px;
-  height: 9px;
-  border-top: 1.5px solid var(--line-3);
-  border-right: 1.5px solid var(--line-3);
-  transform: rotate(45deg);
-}
-.ai-loop h3 {
-  font-size: 1.0625rem;
-}
-.ai-loop p {
-  color: var(--ink-3);
-  font-size: var(--fs-sm);
-}
-.ai-loop__again {
-  margin-top: 20px;
-  color: var(--ink-4);
-  font-size: var(--fs-sm);
-}
-@media (max-width: 960px) {
-  .ai-loop {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .ai-loop > li:nth-child(3)::after {
-    display: none;
-  }
-}
-@media (max-width: 560px) {
-  .ai-loop {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .ai-loop > li + li::after {
-    display: none;
-  }
-}
-/* setup */
-.ai-setup .tabs__list {
-  padding: 0;
-  margin-bottom: 14px;
-}
-.ai-setup .tabs__panel > * + * {
-  margin-top: 14px;
-}
-.ai-setup .tabs__panel p {
-  color: var(--ink-3);
-  font-size: var(--fs-sm);
-}
-.ai-side {
-  display: grid;
-  gap: 24px;
-  min-width: 0;
-}
-/* tool table */
-.ai-tools td:first-child {
-  width: 32%;
-}
-.ai-tools td:first-child code {
-  color: var(--accent-text);
-  white-space: nowrap;
-}
-.ai-tools td:nth-child(2) {
-  color: var(--ink-2);
-}
-.ai-fine {
-  margin-top: 16px;
-  color: var(--ink-4);
-  font-size: var(--fs-xs);
-}
-/* targets and switches */
-.ai-defs {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 10px 18px;
-  margin: 0;
-  font-size: var(--fs-sm);
-}
-.ai-defs dt {
-  color: var(--ink);
-  font-family: var(--mono);
-  font-size: 0.8125rem;
-  line-height: 1.7;
-}
-.ai-defs dd {
-  margin: 0;
-  color: var(--ink-3);
-}
-.ai-h3 {
-  margin-bottom: 14px;
-  font-size: 1.0625rem;
-}
-@media (max-width: 560px) {
-  .ai-defs {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
-  }
-  .ai-defs dd + dt {
-    margin-top: 10px;
-  }
-}
-/* AGENTS.md excerpt */
-.ai-md pre code {
-  white-space: pre-wrap;
-}
-.ai-md .md-h {
-  color: var(--ink);
-  font-weight: 600;
-}
-.ai-md .md-c {
-  color: var(--tok-c);
-}
-/* environments */
-.ai-env td:first-child {
-  color: var(--ink);
-  font-weight: 500;
-}
-/* prompts */
-.ai-prompts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-.ai-prompt {
-  display: grid;
-  gap: 14px;
-  align-content: start;
-  margin: 0;
-  padding: 24px;
-  border-radius: var(--r-xl);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.ai-prompt blockquote {
-  margin: 0;
-  padding: 0 0 0 16px;
-  border-left: 2px solid var(--brand);
-  color: var(--ink);
-  font-size: 1.0625rem;
-  line-height: 1.55;
-}
-.ai-prompt figcaption {
-  color: var(--ink-3);
-  font-size: var(--fs-sm);
-}
-.ai-prompt figcaption b {
-  color: var(--ink-2);
-  font-weight: 550;
-}
-@media (max-width: 760px) {
-  .ai-prompts {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-.ai-wrap {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.ai-stack {
-  display: grid;
-  gap: 16px;
-  min-width: 0;
-}
-</style>
-<script>try{var q=/[?&]theme=(light|dark)/.exec(location.search),t=q?q[1]:localStorage.getItem('velt-theme');document.documentElement.dataset.theme=t==='light'?'light':'dark'}catch(e){}</script>
-<script type="speculationrules">{"prerender":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
-<script src="/assets/site.js" defer></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Velt for AI agents: one prompt, a working app</title>
+  <meta name="description" content="Copy one prompt into Claude Code, Codex or Cursor. Your agent installs Velt, connects the MCP server, builds your app and proves it works with screenshots and a test script.">
+  <link rel="canonical" href="https://velt.edgarkessler.de/ai.html">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Velt">
+  <meta property="og:title" content="Velt for AI agents: one prompt, a working app">
+  <meta property="og:description" content="Copy one prompt into Claude Code, Codex or Cursor. Your agent installs Velt, connects the MCP server, builds your app and proves it works.">
+  <meta property="og:url" content="https://velt.edgarkessler.de/ai.html">
+  <meta property="og:image" content="https://velt.edgarkessler.de/assets/brand/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The Velt logo and wordmark">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Velt for AI agents: one prompt, a working app">
+  <meta name="twitter:description" content="Copy one prompt into Claude Code, Codex or Cursor. Your agent installs Velt, connects the MCP server, builds your app and proves it works.">
+  <meta name="twitter:image" content="https://velt.edgarkessler.de/assets/brand/og-image.png">
+  <meta name="theme-color" content="#08090a">
+  <meta name="color-scheme" content="dark light">
+  <link rel="icon" href="/assets/brand/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <script>
+    const themeOverride = new URLSearchParams(location.search).get('theme');
+    let theme = 'dark';
+    try { theme = localStorage.getItem('velt-theme') || theme; } catch {}
+    document.documentElement.dataset.theme = ['light', 'dark'].includes(themeOverride) ? themeOverride : theme;
+  </script>
+  <link rel="stylesheet" href="/assets/home.css?v=20261210">
+  <script src="/assets/home.js?v=20261210" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="nav">
-  <div class="wrap nav__in">
-    <a class="brand" href="/" aria-label="Velt, home">
-      <img class="brand__logo only-dark" src="/assets/brand/lockup-dark.svg" alt="Velt" width="84" height="24" onerror="this.parentNode.setAttribute('data-fallback','')">
-      <img class="brand__logo only-light" src="/assets/brand/lockup-light.svg" alt="Velt" width="84" height="24" onerror="this.parentNode.setAttribute('data-fallback','')">
-      <span class="brand__word">Velt</span>
-    </a>
-    <nav class="nav__links" aria-label="Main">
-      <a href="/docs.html">Docs</a>
-      <a href="/components.html">Components</a>
-      <a href="/packages.html">Packages</a>
-      <a href="/ai.html" aria-current="page">AI agents</a>
-      <a class="nav__optional" href="/benchmarks.html">Benchmarks</a>
-      <a class="nav__optional" href="/blog/velt-0-2.html">Blog</a>
-    </nav>
-    <div class="nav__end">
-      <a class="icon-btn nav__gh" href="https://github.com/velt-rs/velt" aria-label="Velt on GitHub"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.7 1.7.3 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg></a>
-      <button class="icon-btn theme-toggle" type="button" aria-label="Switch to light theme"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg></button>
-      <a class="btn btn--primary btn--sm nav__install" href="/install.html">Install</a>
-      <details class="menu">
-        <summary class="icon-btn" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
-        <nav class="menu__panel" aria-label="Main, mobile">
-          <a href="/docs.html">Docs</a>
-          <a href="/components.html">Components</a>
-          <a href="/packages.html">Packages</a>
-          <a href="/ai.html" aria-current="page">AI agents</a>
-          <a href="/benchmarks.html">Benchmarks</a>
-          <a href="/blog/velt-0-2.html">Blog</a>
-          <a href="https://github.com/velt-rs/velt">GitHub</a>
-          <a class="btn btn--primary" href="/install.html">Install Velt</a>
-        </nav>
-      </details>
-    </div>
-  </div>
+<header class="wrap site-header">
+  <a class="logo" href="/" aria-label="Velt, home">
+    <svg viewBox="14.57 0 1495.2 1000" aria-hidden="true"><path d="M450 250C697.18 44.020 817.63 0 1050 0L1450 0C1567.78 0 1490.58 35.71 1398 100C1086 316.67 886.67 533.33 800 750C715.52 961.2 759.69 1000 500 1000L250 1000C81.12 1000 -51.66 1004.16 50 750C116.67 583.33 250 416.67 450 250Z"/></svg>
+    <span>Velt</span>
+  </a>
+  <nav aria-label="Main">
+    <a href="/docs/">Docs</a>
+    <a href="/ai.html" aria-current="page">AI guide</a>
+    <a class="wide-link" href="/benchmarks.html">Benchmarks</a>
+  </nav>
+  <button class="icon" type="button" aria-label="Dark theme" aria-pressed="true" data-theme-toggle>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg>
+  </button>
 </header>
 
 <main id="main">
+  <section class="wrap ai-hero" aria-labelledby="hero-title" data-enter>
+    <h1 id="hero-title">One prompt.<br><span>Your agent does the rest.</span></h1>
+    <p>Copy this into Claude Code, Codex or Cursor and say what you want to build. The agent installs Velt, connects its tools, builds the app and shows you proof that it works.</p>
+  </section>
 
-<section class="page-head" aria-labelledby="ai-title">
-  <div class="wrap">
-    <div class="ai-head__grid">
-      <div>
-        <p class="eyebrow">Velt for AI agents</p>
-        <h1 id="ai-title">Give your coding agent eyes and hands.</h1>
-        <p class="lead">Coding agents write Rust well, but they can't see a window. With Velt they build your app, run it, take screenshots, click, type and read the UI tree, then prove the fix with a script before they hand it back.</p>
-        <div class="hero__buttons">
-          <a class="btn btn--primary btn--lg" href="#setup">Set up MCP <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></a>
-          <a class="btn btn--ghost btn--lg" href="/llms.txt">Read llms.txt</a>
+  <section class="wrap" aria-label="Setup prompt" data-enter>
+    <div class="window prompt" data-prompt>
+      <div class="prompt-card">
+        <div>
+          <p class="prompt-title">The Velt setup prompt</p>
+          <p class="prompt-meta">For Claude Code, Codex and Cursor. Installs, connects, builds and checks.</p>
         </div>
+        <button class="btn btn-copy" type="button" data-copy>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/></svg>
+          <span data-copy-label>Copy prompt</span>
+        </button>
       </div>
-      <figure class="session ai-session" aria-labelledby="ai-session-cap">
-        <div class="term__bar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span id="ai-session-cap">Claude Code with velt mcp (illustrative)</span></div>
-        <ol class="session__log">
-          <li><span class="session__who">you</span><p class="session__msg session__msg--user">Save in Settings does nothing. Fix it and prove it works.</p></li>
-          <li><span class="session__who">agent</span>
-            <div class="session__msg">
-              <p>Reproducing it in your running window first.</p>
-              <ul class="session__tools mt-s">
-                <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span class="t">velt_run</span><span class="r">attached to your velt dev window</span></li>
-                <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span class="t">velt_click</span><span class="r">#settings-save</span></li>
-                <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span class="t">velt_logs</span><span class="r">panic at settings.rs:88</span></li>
-              </ul>
-            </div>
-          </li>
-          <li><span class="session__who">agent</span>
-            <div class="session__msg">
-              <p>An empty name hit an <code>unwrap()</code>. Fixed, checking again.</p>
-              <ul class="session__tools mt-s">
-                <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span class="t">velt_build</span><span class="r">Build OK</span></li>
-                <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span class="t">velt_run_script</span><span class="r">passed · assert-text Saved</span></li>
-                <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span class="t">velt_screenshot</span><span class="r">#settings, light and dark</span></li>
-              </ul>
-            </div>
-          </li>
-          <li><span class="session__who">agent</span><p class="session__msg">Save works in both themes. I added <code>tests/settings-save.txt</code> so CI checks it from now on.</p></li>
-        </ol>
-      </figure>
-    </div>
-    <ul class="ai-jump" aria-label="On this page">
-      <li><a href="#setup">Setup</a></li>
-      <li><a href="#tools">What the agent can do</a></li>
-      <li><a href="#devtools">DevTools</a></li>
-      <li><a href="#headless">Without MCP</a></li>
-      <li><a href="#docs">Docs for models</a></li>
-      <li><a href="#cloud">Cloud and CI</a></li>
-      <li><a href="#prompts">Prompts that work</a></li>
-    </ul>
-  </div>
-</section>
+      <textarea class="visually-hidden" tabindex="-1" aria-hidden="true" readonly data-prompt-text>Set up Velt (a GPU-native Rust desktop UI framework) and build an app with it.
 
-<section class="section section--tight" id="loop" aria-labelledby="loop-title">
-  <div class="wrap">
-    <div class="head head--split">
-      <div class="stack">
-        <p class="eyebrow">How it works</p>
-        <h2 id="loop-title">The loop you run by hand, run by the agent.</h2>
-      </div>
-      <p>Write, build, look, prove. Every step returns text or an image a model can read, so the agent checks its own work instead of asking you to.</p>
+What I want to build: [describe your app here]
+
+1. Install. If `velt --version` fails, install the CLI:
+   macOS / Linux: curl -fsSL https://raw.githubusercontent.com/velt-rs/velt/main/install.sh | sh
+   Windows: irm https://raw.githubusercontent.com/velt-rs/velt/main/install.ps1 | iex
+   Then run `velt doctor` and fix everything it reports.
+
+2. Learn the API. Read https://velt.edgarkessler.de/llms.txt. Before you use a
+   component or a Tailwind class, look it up with `velt docs --search "&lt;terms&gt;"`.
+   Velt is close to shadcn/ui and Tailwind, but not identical. Don't guess.
+
+3. Connect the tools. Register the Velt MCP server for this project:
+   Claude Code: claude mcp add velt -- velt mcp
+   Codex: codex mcp add velt -- velt mcp
+   Cursor: add { "velt": { "command": "velt", "args": ["mcp"] } } to .cursor/mcp.json
+   If the velt_* tools are not loaded yet, keep going with the CLI. Every app binary
+   supports --screenshot, --script and --dump-tree.
+
+4. Create the project. If this folder has no Cargo project yet, run
+   `velt new my-app` (or `--template dashboard`) and work inside it.
+
+5. Build it. Give every control a test id.
+
+6. Prove it before you say you're done:
+   - `cargo build` with no warnings and `cargo test` green
+   - a screenshot in light and in dark theme; look at both and fix what looks off
+   - a script in tests/ that clicks through the main flow and passes
+   Then show me the screenshots and tell me how to run the app (`velt dev`).</textarea>
     </div>
-    <ol class="ai-loop">
-      <li><h3>Write</h3><p>The agent looks the API up with <code>velt docs --search</code> instead of guessing, then edits plain Rust.</p></li>
-      <li><h3>Build</h3><p>Compiler errors come back compact: file, line, column and the code around it.</p></li>
-      <li><h3>Look</h3><p>A screenshot of the window or of one element, and the UI tree with roles, names, test ids and positions.</p></li>
-      <li><h3>Prove</h3><p>Clicks, typing and assertions in the running app. The same steps become a script your CI runs.</p></li>
+    <p class="prompt-hint">Paste it into your agent and replace <code>[describe your app here]</code> with your idea.</p>
+  </section>
+
+  <section class="wrap steps" aria-labelledby="steps-title">
+    <h2 id="steps-title">What happens next.</h2>
+    <ol class="step-list">
+      <li><strong>Install</strong><span>The CLI, the toolchain check and the MCP server, in one go.</span></li>
+      <li><strong>Build</strong><span>Plain Rust. API names are looked up, not guessed.</span></li>
+      <li><strong>Look</strong><span>Screenshots and the UI tree of the running window.</span></li>
+      <li><strong>Prove</strong><span>Clicks and assertions that your CI can run again.</span></li>
     </ol>
-    <p class="ai-loop__again">Then it goes round again. With <code>velt dev</code> running, edits to numbers, strings and <code>.tw()</code> classes land in the open window without a restart.</p>
-  </div>
-</section>
+  </section>
 
-<section class="section band" id="setup" aria-labelledby="setup-title">
-  <div class="wrap">
-    <div class="split split--top">
-      <div>
-        <div class="head" style="margin-bottom:28px">
-          <p class="eyebrow">Setup</p>
-          <h2 id="setup-title">One command in your agent.</h2>
-          <p>The MCP server ships inside the <code>velt</code> CLI. Register it once, then ask for UI work as usual. It treats the folder it starts in as the project.</p>
-        </div>
-        <!-- TODO(v0.2-final): `velt mcp` itself is verified against main (docs/ai/mcp.md). Still to do: run each of the four setups once in the real client before launch. -->
-        <div class="ai-setup tabs">
-          <div class="tabs__list" role="tablist" aria-label="Set up the Velt MCP server in" data-sync="agent">
-            <button class="tabs__tab" type="button" role="tab" id="ai-tab-claude" aria-controls="ai-panel-claude" aria-selected="true" data-key="claude">Claude Code</button>
-            <button class="tabs__tab" type="button" role="tab" id="ai-tab-codex" aria-controls="ai-panel-codex" aria-selected="false" tabindex="-1" data-key="codex">Codex</button>
-            <button class="tabs__tab" type="button" role="tab" id="ai-tab-cursor" aria-controls="ai-panel-cursor" aria-selected="false" tabindex="-1" data-key="cursor">Cursor</button>
-            <button class="tabs__tab" type="button" role="tab" id="ai-tab-any" aria-controls="ai-panel-any" aria-selected="false" tabindex="-1" data-key="any">Any MCP client</button>
-          </div>
-          <div class="tabs__panel" role="tabpanel" id="ai-panel-claude" aria-labelledby="ai-tab-claude">
-            <div class="cmd cmd--plain"><code><span class="prompt">$</span>claude mcp add velt -- velt mcp</code><button class="copy" type="button" aria-label="Copy the Claude Code command"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
-            <p>Run it in your project folder. Projects made with <code>velt new</code> don't need it: they contain a <code>.mcp.json</code>, and Claude Code asks once whether to use the server.</p>
-          </div>
-          <div class="tabs__panel" role="tabpanel" id="ai-panel-codex" aria-labelledby="ai-tab-codex" hidden>
-            <div class="cmd cmd--plain"><code><span class="prompt">$</span>codex mcp add velt -- velt mcp</code><button class="copy" type="button" aria-label="Copy the Codex command"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
-            <p>Or add it to <code>~/.codex/config.toml</code> yourself:</p>
-            <div class="code">
-              <div class="code__bar"><span>~/.codex/config.toml</span><button class="copy" type="button" aria-label="Copy the Codex configuration"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
-<pre><code data-lang="toml">[mcp_servers.velt]
-command = "velt"
-args = ["mcp"]</code></pre>
-            </div>
-          </div>
-          <div class="tabs__panel" role="tabpanel" id="ai-panel-cursor" aria-labelledby="ai-tab-cursor" hidden>
-            <div class="code">
-              <div class="code__bar"><span>.cursor/mcp.json</span><button class="copy" type="button" aria-label="Copy the Cursor configuration"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
-<pre><code data-lang="json">{
-  "mcpServers": {
-    "velt": { "command": "velt", "args": ["mcp"] }
-  }
-}</code></pre>
-            </div>
-            <p>In the project folder for this project, or in <code>~/.cursor/mcp.json</code> for all of them.</p>
-          </div>
-          <div class="tabs__panel" role="tabpanel" id="ai-panel-any" aria-labelledby="ai-tab-any" hidden>
-            <div class="code">
-              <div class="code__bar"><span>.mcp.json, as velt new writes it</span><button class="copy" type="button" aria-label="Copy the MCP configuration"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
-<pre><code data-lang="json">{
-  "mcpServers": {
-    "velt": {
-      "type": "stdio",
-      "command": "velt",
-      "args": ["mcp"],
-      "env": {}
-    }
-  }
-}</code></pre>
-            </div>
-            <p>Any client that speaks MCP over stdio works. Options: <code>--project &lt;dir&gt;</code> for another folder, <code>--headless</code> to never open a window. If your client starts servers with a minimal <code>PATH</code>, set <code>CARGO</code> to the path of <code>cargo</code> in <code>env</code>.</p>
-          </div>
-        </div>
-      </div>
-      <div class="ai-side">
-        <div class="callout">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></svg>
-          <p><b>You need the <code>velt</code> CLI on your PATH.</b> One line installs it on macOS, Linux and Windows. <a href="/install.html">Install Velt</a></p>
-        </div>
-        <ul class="checks">
-          <li><b>Drives the window you already have.</b> If <code>velt dev</code> is running, the agent attaches to that window and sees what you see. Otherwise it starts the app itself, with a window or headless.</li>
-          <li><b>Local.</b> The server talks to your agent over stdio and opens no network port. It reaches the app through a local, token-protected endpoint, and the agent never sees the token.</li>
-          <li><b>Same trust as <code>cargo run</code>.</b> Building runs your build scripts and tests. Read-only tools such as screenshot, tree and logs are marked as read-only, so your client can allow them without asking.</li>
-          <li><b>Works without MCP too.</b> The same commands are in your terminal, see <a class="link" href="#devtools">DevTools</a> and <a class="link" href="#headless">Without MCP</a>.</li>
-        </ul>
-      </div>
+  <section class="wrap manual" aria-labelledby="manual-title">
+    <div>
+      <h2 id="manual-title">Prefer to set it up yourself?</h2>
+      <p>Two commands. The MCP server ships inside the velt CLI and talks to your agent over stdio. It opens no network port.</p>
     </div>
-  </div>
-</section>
+    <div class="window terminal">
+      <div class="window-bar">zsh</div>
+<pre><code><span class="dim">$</span> curl -fsSL https://raw.githubusercontent.com/velt-rs/velt/main/install.sh | sh
+<span class="dim">$</span> claude mcp add velt -- velt mcp</code></pre>
+    </div>
+  </section>
 
-<section class="section" id="tools" aria-labelledby="tools-title">
-  <div class="wrap">
-    <div class="head head--split">
-      <div class="stack">
-        <p class="eyebrow">What the agent can do</p>
-        <h2 id="tools-title">Build, run, look, touch, measure.</h2>
-      </div>
-      <p>Nineteen tools, each answering in a form that fits a model's context: errors as file and line, the UI as one line per element, screenshots scaled to what the model needs.</p>
+  <section class="wrap tools" aria-labelledby="tools-title">
+    <div>
+      <h2 id="tools-title">The tools your agent gets.</h2>
+      <p>Each tool answers in a form a model can read: errors with file and line, the UI as one line per element, screenshots at a useful size.</p>
     </div>
-    <div class="table-wrap" tabindex="0" role="region" aria-label="Tools of the Velt MCP server">
-      <table class="table ai-tools">
-        <thead><tr><th scope="col">Tool</th><th scope="col">What the agent gets</th></tr></thead>
-        <tbody>
-          <tr><td><code>velt_build</code></td><td>Errors and warnings as file:line:col with the code around them; on success, the path of the binary.</td></tr>
-          <tr><td><code>velt_run</code> <code>velt_stop</code></td><td>Attaches to the window <code>velt dev</code> has open, or builds and starts the app, with a window or headless. Stopping only detaches from your window, it keeps running.</td></tr>
-          <tr><td><code>velt_screenshot</code></td><td>A PNG of the window, 1280&nbsp;px wide at most by default, or cropped to one element at full resolution.</td></tr>
-          <tr><td><code>velt_tree</code></td><td>The visible UI as text, one line per element: role, name, test id, value, states and position.</td></tr>
-          <tr><td><code>velt_click</code> <code>velt_type</code> <code>velt_press</code> <code>velt_scroll</code></td><td>Input like a person, by test id, text, role or point. Each call waits until the UI has settled, reports errors from event handlers and can return a screenshot of the result.</td></tr>
-          <tr><td><code>velt_wait</code></td><td>Waits until an element appears or disappears, or for a fixed time.</td></tr>
-          <tr><td><code>velt_inspect</code></td><td>One element in detail: layout rectangle, padding and gap, colours, event handlers, role and states.</td></tr>
-          <tr><td><code>velt_logs</code></td><td>The app's log and output. A panic in a click handler arrives with the element that caused it and a hint for the fix.</td></tr>
-          <tr><td><code>velt_perf</code></td><td>CPU time per frame (p50, p95, max), fps, rebuilds and relayouts, element and GPU instance counts.</td></tr>
-          <tr><td><code>velt_run_script</code></td><td>Many steps in one call. In <code>fresh</code> mode it runs a clean headless instance like CI does and returns the final screenshot.</td></tr>
-          <tr><td><code>velt_test</code></td><td><code>cargo test</code>, summarised: counts, failing tests with their panic messages, or the compile errors.</td></tr>
-          <tr><td><code>velt_new</code> <code>velt_add</code> <code>velt_doctor</code></td><td>Create a project (minimal, dashboard, ai-chat or plugin), add packages, check the toolchain.</td></tr>
-          <tr><td><code>velt_command</code></td><td>Every other DevTools command: hover, focus, drag, theme, locale, state, reload and more.</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <p class="ai-fine">Elements are found by test id, visible text, role, node id or point. Tool descriptions are in English; messages and hints from the running app are in German for now, which models read without trouble.</p>
-  </div>
-</section>
-
-<section class="section band" id="devtools" aria-labelledby="devtools-title">
-  <div class="wrap">
-    <div class="split split--top">
-      <div>
-        <div class="head" style="margin-bottom:28px">
-          <p class="eyebrow">Live DevTools</p>
-          <h2 id="devtools-title">Your running window, scriptable from a terminal.</h2>
-          <p>While <code>velt dev</code> runs, the app listens on a local, token-protected endpoint. <code>velt devtools</code> talks to it: the same tree, clicks, screenshots and logs the MCP tools use, for agents that prefer a shell, and for you.</p>
-        </div>
-        <h3 class="ai-h3">Point at anything</h3>
-        <dl class="ai-defs">
-          <dt>#save</dt><dd>a test id, the most stable target</dd>
-          <dt>Save</dt><dd>visible text or accessible name</dd>
-          <dt>role:button:OK</dt><dd>a role, optionally with a name</dd>
-          <dt>node:42</dt><dd>a node id from <code>tree</code></dd>
-          <dt>120,300</dt><dd>a point, in the same coordinates as <code>tree</code></dd>
-        </dl>
-        <h3 class="ai-h3 mt-m">Turn it on</h3>
-        <dl class="ai-defs">
-          <dt>velt dev</dt><dd>on automatically</dd>
-          <dt>VELT_DEVTOOLS=1 cargo run</dt><dd>on in any build, release included</dd>
-          <dt>VELT_HEADLESS=1 cargo run</dt><dd>no window: renders offscreen and keeps serving</dd>
-        </dl>
-        <p class="ai-fine">Off everywhere else. Only you can read the token. A request can do what a person at the keyboard can do, plus save screenshots; it can't run code or shell commands or read files, and password fields never show their value. Exit codes: 0 done, 1 the command failed, 2 usage or connection error.</p>
-      </div>
-      <div class="term">
-        <div class="term__bar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span>zsh · my-app</span><button class="copy" type="button" aria-label="Copy the DevTools commands"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
-<pre><code><span class="o"># the window velt dev opened, driven from outside</span>
-<span data-cmd><span class="p">$ </span><span class="w">velt devtools tree</span></span>
-<span data-cmd><span class="p">$ </span><span class="w">velt devtools click '#save'</span></span>
-<span data-cmd><span class="p">$ </span><span class="w">velt devtools type 'Ada' --into '#name' --submit</span></span>
-<span data-cmd><span class="p">$ </span><span class="w">velt devtools wait Saved --timeout 3000</span></span>
-<span data-cmd><span class="p">$ </span><span class="w">velt devtools screenshot after.png</span></span>
-<span data-cmd><span class="p">$ </span><span class="w">velt devtools logs --level error --follow</span></span>
-<span class="o"># also: list, hover, press, scroll, drag, focus, assert,</span>
-<span class="o"># inspect, state, perf, theme, locale, reload, script</span></code></pre>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="section" id="headless" aria-labelledby="headless-title">
-  <div class="wrap">
-    <div class="head head--split">
-      <div class="stack">
-        <p class="eyebrow">Without MCP</p>
-        <h2 id="headless-title">The app binary does it alone.</h2>
-      </div>
-      <p>Every Velt app understands <code>--script</code>, <code>--screenshot</code> and <code>--dump-tree</code>. Any agent that can run a command and open a PNG can work this way, and so can your CI.</p>
-    </div>
-    <div class="split split--top">
-      <div>
-        <h3 class="ai-h3" style="margin-bottom:24px">A workflow for coding agents</h3>
-        <ol class="steps">
-          <li><h3>Build</h3><p>Make the change, then <code>cargo build</code> and fix every warning.</p></li>
-          <li><h3>Render the screen</h3><p><code class="ai-wrap">cargo run -- --screenshot /tmp/after.png --size 1280x820</code>. To reach a screen first, add steps such as <code class="ai-wrap">--script "click-text Settings; wait 20"</code>.</p></li>
-          <li><h3>Look, in both themes</h3><p>Open the PNG. A second shot with <code>theme dark; wait 30</code> catches most colour bugs.</p></li>
-          <li><h3>Assert what matters</h3><p><code>assert-text</code> and <code>assert-id</code> turn the check into something CI can repeat.</p></li>
-          <li><h3>Read the tree, don't guess</h3><p>When something isn't where you expect it, <code>--dump-tree</code> lists every element with its rectangle, text, test id and role.</p></li>
-        </ol>
-        <div class="table-wrap mt-s">
-          <table class="table">
-            <thead><tr><th scope="col" class="num">Exit</th><th scope="col">Meaning</th></tr></thead>
-            <tbody>
-              <tr><td class="num">0</td><td>All steps ran and every check passed.</td></tr>
-              <tr><td class="num">1</td><td>A check failed, or a click or wait found nothing. The screenshot and tree are still written.</td></tr>
-              <tr><td class="num">2</td><td>The script or the flags are invalid. Nothing ran.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-      <div class="ai-stack">
-        <div class="code">
-          <div class="code__bar"><span>tests/smoke.txt</span><button class="copy" type="button" aria-label="Copy the smoke test script"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
-<pre><code data-lang="script"># tests/smoke.txt — sign-in flow
-assert-id login-email
-click-id login-email
-type ada@example.com
-key tab
-type secret
-click-id login-submit
-wait 300ms
-assert-text Welcome, Ada
-theme dark
-wait 30</code></pre>
-        </div>
-        <div class="term">
-          <div class="term__bar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span>zsh</span><button class="copy" type="button" aria-label="Copy the commands"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
-<pre><code><span data-cmd><span class="p">$ </span><span class="w">cargo run -- --script @tests/smoke.txt \
-    --screenshot shots/smoke.png</span></span>
-<span data-cmd><span class="p">$ </span><span class="w">cargo run -- --dump-tree tree.json</span></span></code></pre>
-        </div>
-        <div class="code">
-          <div class="code__bar"><span>.github/workflows/ci.yml (excerpt)</span><button class="copy" type="button" aria-label="Copy the CI excerpt"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
-<pre><code data-lang="yaml">- run: cargo build --release
-- name: UI smoke test
-  run: |
-    mkdir -p shots
-    ./target/release/my-app --script @tests/smoke.txt \
-      --screenshot shots/smoke.png --size 1280x820
-- uses: actions/upload-artifact@v4
-  if: always()
-  with:
-    name: screenshots
-    path: shots/</code></pre>
-        </div>
-        <p class="ai-fine" style="margin-top:0">The whole script is checked before the first frame. Steps include clicks by id or text, typing, keys, scrolling, dragging, waits, assertions, theme, locale and extra screenshots.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="section band" id="docs" aria-labelledby="docs-title">
-  <div class="wrap">
-    <div class="head head--split">
-      <div class="stack">
-        <p class="eyebrow">Docs for models</p>
-        <h2 id="docs-title">The whole guide, in the context window.</h2>
-      </div>
-      <p>Velt's names are close to shadcn/ui and Tailwind, but not identical. Agents do best when they look things up first, so the guide comes in the forms a model reads fastest.</p>
-    </div>
-    <div class="grid grid--4">
-      <a class="card" href="/llms.txt"><h3>llms.txt</h3><p>A short index of the guide, one line per chapter, for models that fetch only what they need.</p><span class="card__meta">/llms.txt</span></a>
-      <a class="card" href="/llms-full.txt"><h3>llms-full.txt</h3><p>All fifteen chapters in one Markdown file, examples included. Attach it, or let the agent fetch it.</p><span class="card__meta">/llms-full.txt · velt docs --llms</span></a>
-      <div class="card"><h3>velt docs --search</h3><p>The best-matching sections with working examples. Offline, and always for the version you have installed.</p><span class="card__meta">velt docs --search "modal form"</span></div>
-      <div class="card"><h3>AGENTS.md</h3><p>Every project from <code>velt new</code> starts with AGENTS.md, CLAUDE.md and <code>.mcp.json</code>: how to run, look and test, and the rules for Velt code.</p><span class="card__meta">written by velt new</span></div>
-    </div>
-    <div class="split split--top mt-l">
-      <div>
-        <h3 class="ai-h3">What your agent reads first</h3>
-        <p class="dim" style="font-size:var(--fs-sm)">An excerpt from the AGENTS.md that <code>velt new</code> writes. It spends its words where agents go wrong: signals moved into closures, hooks in loops, hard-coded colours, missing test ids.</p>
-        <ul class="checks mt-m">
-          <li><b>Run, test, look:</b> the exact commands, with exit codes.</li>
-          <li><b>Docs first:</b> <code>velt docs --search</code> before guessing an API.</li>
-          <li><b>30 rules</b> for structure, state, layout, widgets and quality.</li>
-        </ul>
-      </div>
-      <div class="code ai-md">
-        <div class="code__bar"><span>AGENTS.md (excerpt)</span></div>
-<pre><code><span class="md-h">## Run, test, look</span>
-
-velt dev      <span class="md-c"># run; edits to numbers/strings apply live, other edits rebuild</span>
-cargo build   <span class="md-c"># fix every warning</span>
-cargo run -- --screenshot /tmp/shot.png --size 1280x820
-cargo run -- --script "click-id save; wait 10; assert-text Saved" --screenshot /tmp/after.png
-cargo run -- --script "theme dark; wait 30" --screenshot /tmp/dark.png
-cargo run -- --dump-tree -   <span class="md-c"># the UI as JSON: texts, test ids, roles, rectangles</span>
-
-<span class="md-h">**Quality**</span>
-
-25. Give every interactive element a stable `.test_id("kebab-case")`; scripts and agents click and assert by it.
-26. Icon-only buttons need `.aria_label("…")`; custom toggles set `.aria_checked(..)`.
-27. Keep `panic = "unwind"` in the release profile — Velt then shows an error banner instead of crashing.</code></pre>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="section" id="cloud" aria-labelledby="cloud-title">
-  <div class="wrap">
-    <div class="head head--split">
-      <div class="stack">
-        <p class="eyebrow">Cloud agents and CI</p>
-        <h2 id="cloud-title">No GPU, no display, still pixels.</h2>
-      </div>
-      <p>Cloud machines usually have neither. Velt's headless mode renders offscreen and falls back to software rendering with Mesa's lavapipe or llvmpipe. No X11, no Wayland, no Xvfb.</p>
-    </div>
-    <!-- TODO(v0.2-final): ghcr.io/velt-rs/velt-dev is a placeholder until the GitHub organisation is final and the image is published (tags 0.2.0, 0.2, latest per docs/ai/cloud-agents.md). Same name in the devcontainer template. -->
-    <div class="split split--top">
-      <div class="ai-stack">
-        <p class="dim">The <b style="color:var(--ink)">Velt dev image</b> has what an agent needs to build, test and screenshot an app: Rust stable with rustfmt and clippy, Mesa software rendering, fonts, the <code>velt</code> CLI and pre-compiled dependencies, so the first build of a new app compiles only the app. For linux/amd64 and linux/arm64.</p>
-        <div class="term">
-          <div class="term__bar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span>docker</span><button class="copy" type="button" aria-label="Copy the docker command"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
-<pre><code><span class="o"># build and screenshot the app in this folder</span>
-<span data-cmd><span class="p">$ </span><span class="w">docker run --rm -v "$PWD":/workspace \
-    ghcr.io/velt-rs/velt-dev:0.2 \
-    cargo run -- --screenshot shot.png</span></span></code></pre>
-        </div>
-        <div class="code">
-          <div class="code__bar"><span>.devcontainer/devcontainer.json (excerpt)</span><button class="copy" type="button" aria-label="Copy the dev container configuration"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
-<pre><code data-lang="json">{
-  "name": "my-app",
-  "image": "ghcr.io/velt-rs/velt-dev:0.2.0",
-  "remoteUser": "velt",
-  "containerEnv": { "VELT_GPU": "software" },
-  "postCreateCommand": "cargo build"
-}</code></pre>
-        </div>
-        <div class="code">
-          <div class="code__bar"><span>GitHub Actions</span><button class="copy" type="button" aria-label="Copy the GitHub Actions job"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
-<pre><code data-lang="yaml">jobs:
-  ui:
-    runs-on: ubuntu-latest
-    container: ghcr.io/velt-rs/velt-dev:0.2
-    steps:
-      - uses: actions/checkout@v4
-      - run: cargo test
-      - run: cargo run -- --screenshot shot.png</code></pre>
-        </div>
-      </div>
-      <div class="ai-stack">
-        <div class="table-wrap">
-          <table class="table ai-env">
-            <thead><tr><th scope="col">Where</th><th scope="col">Setup</th></tr></thead>
-            <tbody>
-              <tr><td>Plain Docker</td><td>Run any command in the dev image, as shown here.</td></tr>
-              <tr><td>Codespaces, Dev&nbsp;Containers</td><td><code>velt new</code> writes a <code class="ai-wrap">.devcontainer/devcontainer.json</code> that uses the dev image.</td></tr>
-              <tr><td>GitHub Actions</td><td><code>velt new</code> writes a workflow that runs clippy and tests and uploads light and dark screenshots. Or use the dev image as <code>container:</code>.</td></tr>
-              <tr><td>Claude Code on the web</td><td>A setup script installs Mesa, fonts and the build packages.</td></tr>
-              <tr><td>Codex cloud</td><td>A setup script fetches crates and builds once, so the agent's turns work offline.</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p class="dim" style="font-size:var(--fs-sm)"><code>VELT_GPU=software</code> uses only software adapters, so screenshots come out the same on every machine, with or without a GPU.</p>
-        <div class="callout callout--warn">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9L1.8 18.5A2 2 0 0 0 3.5 21.5h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17v.01"/></svg>
-          <p><b>Know the limits.</b> In a container, <code>velt dev</code> and a plain <code>cargo run</code> need a display and stop; use the headless flags. Software rendering is CPU work: at the default size a screenshot can take many seconds, at <code class="ai-wrap">--size 860x580 --scale 1 --frames 30</code> about one. Fonts differ from macOS (Inter instead of SF&nbsp;Pro), so compare screenshots only with baselines from the same environment. Containers have no screen reader bus and no keychain service.</p>
-        </div>
-        <a class="more" href="/install.html">Linux packages and requirements <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="section band" id="prompts" aria-labelledby="prompts-title">
-  <div class="wrap">
-    <div class="head head--split">
-      <div class="stack">
-        <p class="eyebrow">Prompts that work</p>
-        <h2 id="prompts-title">Ask for proof, not just code.</h2>
-      </div>
-      <p>Good prompts name the check: a screenshot in both themes, a script that passes, a frame time. Then the agent has a way to know it is done.</p>
-    </div>
-    <div class="ai-prompts">
-      <figure class="ai-prompt">
-        <blockquote>Build a settings screen with a sidebar, a profile form and a theme switch. Give every control a test id. Then take screenshots in light and dark and fix anything that looks off.</blockquote>
-        <figcaption><b>Why it works:</b> test ids make every later step precise, and two themes catch most visual bugs.</figcaption>
-      </figure>
-      <figure class="ai-prompt">
-        <blockquote>Saving a project sometimes does nothing. Reproduce it in the running app, read the logs, fix it, and add a script in tests/ that fails before your fix and passes after.</blockquote>
-        <figcaption><b>Why it works:</b> reproduce first, then leave a regression script that CI keeps running.</figcaption>
-      </figure>
-      <figure class="ai-prompt">
-        <blockquote>Here is a screenshot of the design. Build it, screenshot your version at the same size, and list the differences before you say it's done.</blockquote>
-        <figcaption><b>Why it works:</b> the agent compares pixels with pixels instead of rereading its own code.</figcaption>
-      </figure>
-      <figure class="ai-prompt">
-        <blockquote>Scroll the orders table for a few seconds in a release build, check the frame times, and tell me what is slow before you change anything.</blockquote>
-        <figcaption><b>Why it works:</b> a measurement first keeps the agent from optimising the wrong thing. Debug builds are several times slower.</figcaption>
-      </figure>
-    </div>
-    <ul class="checks mt-l">
-      <li><b>Test ids everywhere.</b> <code>.test_id("save-button")</code> on every interactive element, so scripts and agents click by id instead of coordinates.</li>
-      <li><b>Text checks over pixel judgement.</b> <code>assert-text</code> and <code>assert-id</code> pass or fail; a screenshot needs interpretation.</li>
-      <li><b>Small screenshots.</b> <code>--size 1280x820 --scale 1</code> keeps images light in the model's context.</li>
-      <li><b>Search before guessing.</b> When an API doesn't compile, tell the agent to run <code>velt docs --search</code>.</li>
+    <ul class="workflow-tools">
+      <li><code>velt_build</code><span>Errors as file:line:col with the code around them.</span></li>
+      <li><code>velt_run</code><span>Attaches to your <code>velt dev</code> window, or starts the app headless.</span></li>
+      <li><code>velt_screenshot</code><span>The window, or a single element at full resolution.</span></li>
+      <li><code>velt_tree</code><span>Roles, names, test ids, values and positions.</span></li>
+      <li><code>velt_click, velt_type</code><span>Input like a person, by test id, text or role.</span></li>
+      <li><code>velt_run_script</code><span>Many steps in one call, in a clean instance like CI.</span></li>
+      <li><code>velt_perf</code><span>CPU time per frame, fps, rebuilds and relayouts.</span></li>
     </ul>
-  </div>
-</section>
+  </section>
 
-<section class="close" aria-labelledby="ai-close-title">
-  <div class="wrap">
-    <h2 class="close__line" id="ai-close-title">Hand your agent the window.</h2>
-    <!-- TODO(v0.2-final): install.sh URL and the repo name velt-rs/velt are placeholders, as on index.html. -->
-    <ol class="close__steps">
-      <li><div class="cmd"><code><span class="prompt">$</span>curl -fsSL https://raw.githubusercontent.com/velt-rs/velt/main/install.sh | sh</code><button class="copy" type="button" aria-label="Copy the install command"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div></li>
-      <li><div class="cmd"><code><span class="prompt">$</span>velt new my-app</code><button class="copy" type="button" aria-label="Copy velt new my-app"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div></li>
-      <li><div class="cmd"><code><span class="prompt">$</span>cd my-app &amp;&amp; velt dev</code><button class="copy" type="button" aria-label="Copy cd my-app and velt dev"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div></li>
-    </ol>
-    <p class="muted mt-s" style="font-size:var(--fs-sm)">Then open your agent in <code>my-app</code>. Claude Code finds the server in the project's <code>.mcp.json</code>; Codex and Cursor need the one line from <a class="link" href="#setup">Setup</a>. On Windows, install with the PowerShell line from the <a class="link" href="/install.html">install page</a>.</p>
-    <div class="hero__buttons">
-      <a class="btn btn--primary btn--lg" href="/install.html">Install Velt <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
-      <a class="btn btn--ghost btn--lg" href="/docs.html#quickstart">Read the quickstart</a>
-    </div>
-  </div>
-</section>
-
+  <section class="wrap resources" aria-labelledby="resources-title">
+    <h2 id="resources-title">Go deeper</h2>
+    <ul class="resource-list">
+      <li><a href="/llms.txt"><strong>llms.txt</strong><span>The guide index, one line per chapter.</span></a></li>
+      <li><a href="/llms-full.txt"><strong>llms-full.txt</strong><span>The whole guide in one file, for the context window.</span></a></li>
+      <li><a href="/install.html"><strong>Install</strong><span>Every platform, every option, troubleshooting.</span></a></li>
+    </ul>
+  </section>
 </main>
 
-<footer class="footer">
-  <div class="wrap">
-    <div class="footer__grid">
-      <div class="footer__about">
-        <a class="brand" href="/" aria-label="Velt, home">
-          <img class="brand__logo only-dark" src="/assets/brand/lockup-dark.svg" alt="Velt" width="84" height="24" loading="lazy" onerror="this.parentNode.setAttribute('data-fallback','')">
-          <img class="brand__logo only-light" src="/assets/brand/lockup-light.svg" alt="Velt" width="84" height="24" loading="lazy" onerror="this.parentNode.setAttribute('data-fallback','')">
-          <span class="brand__word">Velt</span>
-        </a>
-        <p>Desktop UI in pure Rust, drawn on the GPU. A project by Edgar Kessler and contributors.</p>
-      </div>
-      <div>
-        <h2>Learn</h2>
-        <ul>
-          <li><a href="/docs.html">Docs</a></li>
-          <li><a href="/install.html">Install</a></li>
-          <li><a href="/benchmarks.html">Benchmarks</a></li>
-          <li><a href="/blog/velt-0-2.html">Blog</a></li>
-        </ul>
-      </div>
-      <div>
-        <h2>Build</h2>
-        <ul>
-          <li><a href="/components.html">Components</a></li>
-          <li><a href="/packages.html">Packages</a></li>
-          <li><a href="/ai.html">AI agents</a></li>
-          <li><a href="/llms.txt">llms.txt</a></li>
-        </ul>
-      </div>
-      <div>
-        <h2>Project</h2>
-        <ul>
-          <li><a href="https://github.com/velt-rs/velt">GitHub</a></li>
-          <li><a href="https://github.com/velt-rs/velt/releases">Releases</a></li>
-          <li><a href="https://docs.rs/velt">API on docs.rs</a></li>
-          <li><a href="https://crates.io/crates/velt">crates.io</a></li>
-        </ul>
-      </div>
-      <div>
-        <h2>Legal</h2>
-        <ul>
-          <li><a href="https://edgarkessler.de/impressum">Legal notice</a></li>
-          <li><a href="https://edgarkessler.de/datenschutz">Privacy</a></li>
-        </ul>
-      </div>
-    </div>
-    <div class="footer__base"><span>© 2026 Velt contributors · MIT or Apache-2.0</span><span>No cookies. No tracking. No third-party requests unless you ask.</span></div>
-  </div>
+<footer class="wrap site-footer">
+  <p>Velt · MIT or Apache-2.0</p>
+  <nav aria-label="Footer">
+    <a href="/blog/velt-0-2.html">Velt 0.2</a>
+    <a href="/packages.html">Packages</a>
+    <a href="/llms.txt">llms.txt</a>
+    <a href="https://edgarkessler.de/impressum">Legal notice</a>
+    <a href="https://edgarkessler.de/datenschutz">Privacy</a>
+  </nav>
 </footer>
 </body>
 </html>

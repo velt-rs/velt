@@ -16,3 +16,7 @@
 /brand/source/node_modules/
 # Arbeitskopien der Sub-Agents
 .claude/worktrees/
+# Doku-Website (Astro Starlight): Abhängigkeiten und Cache; die erzeugten Seiten listet
+# docs-site/src/content/docs/.gitignore, die Ausgabe website/docs/ wird eingecheckt.
+/docs-site/node_modules/
+/docs-site/.astro/

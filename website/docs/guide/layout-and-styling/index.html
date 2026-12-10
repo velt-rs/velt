@@ -1,0 +1,758 @@
+<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Layout and styling · Velt</title><link rel="canonical" href="https://velt.edgarkessler.de/docs/guide/layout-and-styling/"/><link rel="sitemap" href="/docs/sitemap-index.xml"/><link rel="alternate" type="text/plain" title="llms.txt" href="/docs/llms.txt"/><link rel="shortcut icon" href="/docs/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.4.14"/><meta name="generator" content="Starlight v0.43.2"/><meta property="og:title" content="Layout and styling"/><meta property="og:type" content="article"/><meta property="og:url" content="https://velt.edgarkessler.de/docs/guide/layout-and-styling/"/><meta property="og:locale" content="en"/><meta property="og:description" content="Rows, columns, stacks and grids; sizing, spacing and alignment; colors, borders, shadows and typography — with builder methods or Tailwind classes via `.tw()`, including the complete class table."/><meta property="og:site_name" content="Velt"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="Rows, columns, stacks and grids; sizing, spacing and alignment; colors, borders, shadows and typography — with builder methods or Tailwind classes via `.tw()`, including the complete class table."/><meta name="theme-color" content="#08090a"/><script>
+	(() => {
+		let theme = 'dark';
+		try {
+			theme = localStorage.getItem('velt-theme') || theme;
+		} catch {}
+		const override = new URLSearchParams(location.search).get('theme');
+		if (override === 'light' || override === 'dark') theme = override;
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/docs/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/docs/_astro/index.BnSoI5fL.css"><style>@layer starlight.components.icon{svg[data-astro-cid-hkc32dio]{color:var(--sl-icon-color);font-size:var(--sl-icon-size,1em);width:1em;height:1em;overflow:visible}}
+</style><script type="module" src="/docs/_astro/page.cNngjUgL.js"></script></head><body data-astro-cid-g5ptsecz><a class="sl-skip-link" href="#_top" data-astro-cid-qb7clj6f>Skip to content</a><div class="page sl-flex" data-astro-cid-yntsjkba><header class="header" data-astro-cid-yntsjkba><div class="header" data-astro-cid-by6fddyj><div class="title-wrapper sl-flex" data-astro-cid-by6fddyj><a href="/docs/" class="site-title sl-flex" data-astro-cid-6rvad3va><img alt="Velt" src="/docs/_astro/mark.Bu6bTV5M.svg" width="1495" height="1000" data-astro-cid-6rvad3va><span translate="no" data-astro-cid-6rvad3va>Velt</span></a></div><div class="sl-flex print:hidden" data-astro-cid-by6fddyj><site-search data-translations="{&quot;placeholder&quot;:&quot;Search docs&quot;}" data-astro-cid-b5kgnn7o="true"><button data-open-modal disabled aria-label="Search docs" aria-keyshortcuts="Control+K" data-astro-cid-b5kgnn7o><svg data-astro-cid-b5kgnn7o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-b5kgnn7o>Search docs</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-b5kgnn7o><kbd data-astro-cid-b5kgnn7o>Ctrl</kbd><kbd data-astro-cid-b5kgnn7o>K</kbd></kbd></button><dialog style="padding: 0" aria-label="Search docs" data-astro-cid-b5kgnn7o><div class="dialog-frame sl-flex" data-astro-cid-b5kgnn7o><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-b5kgnn7o>Cancel</button><div class="search-container" data-astro-cid-b5kgnn7o><div id="starlight__search" data-astro-cid-b5kgnn7o></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/docs/_astro/Search.astro_astro_type_script_index_0_lang.BMNgCeLw.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-by6fddyj><div class="sl-flex social-icons" data-astro-cid-by6fddyj><nav class="site-links" aria-label="Velt website" data-astro-cid-o2gh7vpa><a href="/" data-astro-cid-o2gh7vpa>Home</a><a href="/ai.html" data-astro-cid-o2gh7vpa>AI guide</a><a href="/install.html" data-astro-cid-o2gh7vpa>Install</a></nav><a href="https://github.com/velt-rs/velt" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><velt-theme-toggle data-astro-cid-phv4pw7f="true"><button type="button" class="theme-toggle" aria-label="Dark theme" aria-pressed="true" data-astro-cid-phv4pw7f><svg viewBox="0 0 24 24" aria-hidden="true" class="moon" data-astro-cid-phv4pw7f><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" data-astro-cid-phv4pw7f></path></svg><svg viewBox="0 0 24 24" aria-hidden="true" class="sun" data-astro-cid-phv4pw7f><circle cx="12" cy="12" r="4" data-astro-cid-phv4pw7f></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" data-astro-cid-phv4pw7f></path></svg></button></velt-theme-toggle><script type="module">var e=class extends HTMLElement{connectedCallback(){let e=this.querySelector(`button`),t=()=>e.setAttribute(`aria-pressed`,String(document.documentElement.dataset.theme===`dark`));t(),e.addEventListener(`click`,()=>{let e=document.documentElement.dataset.theme===`dark`?`light`:`dark`;document.documentElement.dataset.theme=e,document.querySelector(`meta[name="theme-color"]`)?.setAttribute(`content`,e===`dark`?`#08090a`:`#ffffff`);try{localStorage.setItem(`velt-theme`,e)}catch{}t()})}};customElements.define(`velt-theme-toggle`,e);</script><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></header><nav class="sidebar print:hidden" aria-label="Main" data-astro-cid-yntsjkba><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-r2osgdlg><svg class="open-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-r2osgdlg>Menu</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-yntsjkba="true"><div class="sidebar-content sl-flex" data-astro-cid-yntsjkba><sl-sidebar-state-persist data-hash="0oqyfqk" data-astro-cid-ipdry5cl="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/" class="large" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Overview</span></a></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Start</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/start/installation/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Installation</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/start/quickstart/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Quickstart</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/start/mental-model/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Mental model</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Guides</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Building UI</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="2"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/guide/layout-and-styling/" aria-current="page" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Layout and styling</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/components/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Components</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/widgets-catalog/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Widgets catalog</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/theming-and-motion/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Theming and motion</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/images-and-vector/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Images and vector graphics</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>State and input</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="3"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/guide/state-and-data/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>State and data</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/routing-forms-i18n/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Routing, forms and i18n</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/text-input-and-accessibility/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Text input and accessibility</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Desktop apps</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="4"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/guide/multiple-windows/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Multiple windows</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/desktop-integration/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Desktop integration</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/packaging-and-updates/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Packaging and updates</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Testing</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="5"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/guide/testing-and-headless/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Testing and headless</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/recipes/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Recipes</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>AI agents</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="6"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/ai/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Overview</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/ai/mcp/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MCP server</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/ai/devtools/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>DevTools</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/ai/cloud-agents/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Cloud agents and CI</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Reference</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="7"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/reference/api-index/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>API index</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/reference/cli/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>The velt CLI</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/reference/troubleshooting/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Troubleshooting</span></a></li><li data-astro-cid-rmhv4bp6><a href="https://docs.rs/velt/latest/velt/" target="_blank" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Rust API on docs.rs</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/reference/llms/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Docs for LLMs</span></a></li></ul></details></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-p4azlveh><div class="social-icons" data-astro-cid-p4azlveh><nav class="site-links" aria-label="Velt website" data-astro-cid-o2gh7vpa><a href="/" data-astro-cid-o2gh7vpa>Home</a><a href="/ai.html" data-astro-cid-o2gh7vpa>AI guide</a><a href="/install.html" data-astro-cid-o2gh7vpa>Install</a></nav><a href="https://github.com/velt-rs/velt" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><velt-theme-toggle data-astro-cid-phv4pw7f="true"><button type="button" class="theme-toggle" aria-label="Dark theme" aria-pressed="true" data-astro-cid-phv4pw7f><svg viewBox="0 0 24 24" aria-hidden="true" class="moon" data-astro-cid-phv4pw7f><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" data-astro-cid-phv4pw7f></path></svg><svg viewBox="0 0 24 24" aria-hidden="true" class="sun" data-astro-cid-phv4pw7f><circle cx="12" cy="12" r="4" data-astro-cid-phv4pw7f></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" data-astro-cid-phv4pw7f></path></svg></button></velt-theme-toggle></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-yntsjkba><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-lrzkfocr><aside class="right-sidebar-container print:hidden" data-astro-cid-lrzkfocr><div class="right-sidebar" data-astro-cid-lrzkfocr><div class="lg:sl-hidden" data-astro-cid-qok35upx><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-66cqc7ze="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-66cqc7ze><details id="starlight__mobile-toc" data-astro-cid-66cqc7ze><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-66cqc7ze><span class="toggle sl-flex" data-astro-cid-66cqc7ze>On this page<svg class="caret" data-astro-cid-66cqc7ze="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-66cqc7ze></span></summary><div class="dropdown" data-astro-cid-66cqc7ze><ul class="isMobile" style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#containers" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Containers</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#sizing" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Sizing</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#spacing" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Spacing</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#alignment" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Alignment</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#grid-and-wrapping" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Grid and wrapping</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#overlap-and-absolute-positioning" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overlap and absolute positioning</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#visual-properties" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Visual properties</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#typography" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Typography</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#fonts-per-platform" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Fonts per platform</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#colors" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Colors</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#interaction-styles" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Interaction styles</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#tailwind-classes-tw" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Tailwind classes: .tw(&quot;…&quot;)</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#values" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Values</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#variants" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Variants</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#complete-class-table" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Complete class table</span></a></li></ul></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/docs/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.C3fM4Kra.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-qok35upx><div class="sl-container" data-astro-cid-qok35upx><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">On this page</h2><ul style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#containers" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Containers</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#sizing" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Sizing</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#spacing" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Spacing</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#alignment" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Alignment</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#grid-and-wrapping" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Grid and wrapping</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#overlap-and-absolute-positioning" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overlap and absolute positioning</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#visual-properties" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Visual properties</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#typography" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Typography</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#fonts-per-platform" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Fonts per platform</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#colors" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Colors</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#interaction-styles" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Interaction styles</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#tailwind-classes-tw" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Tailwind classes: .tw(&quot;…&quot;)</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#values" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Values</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#variants" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Variants</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#complete-class-table" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Complete class table</span></a></li></ul></li></ul></nav></starlight-toc><script type="module" src="/docs/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-lrzkfocr><main data-pagefind-body lang="en" dir="ltr" data-astro-cid-g5ptsecz><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="velt-title" data-astro-cid-u72m6wot><h1 id="_top" data-astro-cid-u72m6wot>Layout and styling</h1><div class="velt-md print:hidden" data-md-href="/docs/guide/layout-and-styling.md" data-astro-cid-u72m6wot><button type="button" class="velt-md__btn" data-copy-md data-astro-cid-u72m6wot><svg viewBox="0 0 24 24" aria-hidden="true" data-astro-cid-u72m6wot><rect x="8" y="8" width="12" height="12" rx="2" data-astro-cid-u72m6wot></rect><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" data-astro-cid-u72m6wot></path></svg><span data-label data-astro-cid-u72m6wot>Copy page</span></button><a class="velt-md__btn" href="/docs/guide/layout-and-styling.md" title="This page as Markdown, for LLMs" data-astro-cid-u72m6wot><svg viewBox="0 0 24 24" aria-hidden="true" data-astro-cid-u72m6wot><path d="M14 3h7v7M21 3l-9 9M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" data-astro-cid-u72m6wot></path></svg><span data-astro-cid-u72m6wot>.md</span></a></div></div><p class="velt-lead" data-astro-cid-u72m6wot>Rows, columns, stacks and grids; sizing, spacing and alignment; colors, borders, shadows and typography — with builder methods or Tailwind classes via <code data-astro-cid-u72m6wot>.tw()</code>, including the complete class table.</p><script type="module">for(let e of document.querySelectorAll(`[data-md-href]`)){let t=e.querySelector(`[data-copy-md]`),n=t.querySelector(`[data-label]`);t.addEventListener(`click`,async()=>{try{let t=await fetch(e.dataset.mdHref);if(!t.ok)throw Error(String(t.status));await navigator.clipboard.writeText(await t.text()),n.textContent=`Copied`}catch{n.textContent=`Copy failed`}setTimeout(()=>n.textContent=`Copy page`,1800)})}</script></div></div><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="sl-markdown-content"><!-- Erzeugt von docs-site/scripts/sync-guide.mjs aus crates/velt/src/guide/03-layout-and-styling.md – dort ändern, nicht hier. -->
+<p>All sizes are in points (pt). Every method below exists on every <code dir="auto">Element</code>, so containers,
+text and widgets are styled the same way.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="containers">Containers</h2><a class="sl-anchor-link" href="#containers"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Containers”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Function</th>
+<th>Lays out children</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">col()</code></td>
+<td>top to bottom</td>
+<td>default cross alignment: stretch</td>
+</tr>
+<tr>
+<td><code dir="auto">row()</code></td>
+<td>left to right</td>
+<td>default cross alignment: center</td>
+</tr>
+<tr>
+<td><code dir="auto">stack()</code></td>
+<td>on top of each other (z-stack)</td>
+<td>later children are drawn on top</td>
+</tr>
+<tr>
+<td><code dir="auto">grid(n)</code></td>
+<td><code dir="auto">n</code> equal columns, then wraps</td>
+<td><code dir="auto">.col_span(k)</code> on a child spans <code dir="auto">k</code> columns</td>
+</tr>
+<tr>
+<td><code dir="auto">scroll()</code></td>
+<td>top to bottom, scrolls vertically</td>
+<td>needs a bounded height (<code dir="auto">.grow(1.0)</code>, <code dir="auto">.h(..)</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">scroll_x()</code></td>
+<td>left to right, scrolls horizontally</td>
+<td>needs a bounded width (<code dir="auto">.w_full()</code>, <code dir="auto">.w(..)</code>); height comes from the content</td>
+</tr>
+<tr>
+<td><code dir="auto">virtual_list(count, row_h, |i| ..)</code></td>
+<td>only the visible rows</td>
+<td>fixed row height, millions of rows</td>
+</tr>
+<tr>
+<td><code dir="auto">div()</code></td>
+<td>same as <code dir="auto">col()</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code dir="auto">spacer()</code></td>
+<td>—</td>
+<td>takes all free space along the parent’s main axis</td>
+</tr>
+</tbody>
+</table>
+<div class="expressive-code"><link rel="stylesheet" href="/docs/_astro/ec.u4pv7.css"><script type="module" src="/docs/_astro/ec.0vx5m.js"></script><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="rust"><code><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">use</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#FFA657;--1:#6F42C1">velt</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#FFA657;--1:#6F42C1">prelude</span><span style="--0:#FF7B72;--1:#BF3441">::*</span><span style="--0:#E6EDF3;--1:#24292E">;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">let</span><span style="--0:#E6EDF3;--1:#24292E"> page </span><span style="--0:#FF7B72;--1:#BF3441">=</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#D2A8FF;--1:#6F42C1">col</span><span style="--0:#E6EDF3;--1:#24292E">()</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">full</span><span style="--0:#E6EDF3;--1:#24292E">()                       </span><span style="--0:#8B949E;--1:#616972">// fill the window</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">child</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">row</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">h</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">48.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">px</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">16.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">child</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">heading</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"Inbox"</span><span style="--0:#E6EDF3;--1:#24292E">))</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">child</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">spacer</span><span style="--0:#E6EDF3;--1:#24292E">())</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">child</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">button</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"New"</span><span style="--0:#E6EDF3;--1:#24292E">)))</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">child</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">divider</span><span style="--0:#E6EDF3;--1:#24292E">())</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">child</span><span style="--0:#E6EDF3;--1:#24292E">(</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#D2A8FF;--1:#6F42C1">scroll</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">grow</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">1.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">w_full</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">child</span><span style="--0:#E6EDF3;--1:#24292E">(</span></div></div><div class="ec-line"><div class="code"><span class="indent">            </span><span style="--0:#D2A8FF;--1:#6F42C1">col</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">p</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">16.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">gap</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">8.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">children</span><span style="--0:#E6EDF3;--1:#24292E">((</span><span style="--0:#79C0FF;--1:#005CC5">1</span><span style="--0:#FF7B72;--1:#BF3441">..=</span><span style="--0:#79C0FF;--1:#005CC5">50</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">map</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#FF7B72;--1:#BF3441">|</span><span style="--0:#E6EDF3;--1:#24292E">i</span><span style="--0:#FF7B72;--1:#BF3441">|</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#D2A8FF;--1:#6F42C1">text</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">format!</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"Message {i}"</span><span style="--0:#E6EDF3;--1:#24292E">)))),</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#E6EDF3;--1:#24292E">        </span></span><span style="--0:#E6EDF3;--1:#24292E">),</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#E6EDF3;--1:#24292E">    </span></span><span style="--0:#E6EDF3;--1:#24292E">);</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="use velt::prelude::*;let page = col()    .full()                       // fill the window    .child(row().h(48.0).px(16.0).child(heading(&quot;Inbox&quot;)).child(spacer()).child(button(&quot;New&quot;)))    .child(divider())    .child(        scroll().grow(1.0).w_full().child(            col().p(16.0).gap(8.0).children((1..=50).map(|i| text(format!(&quot;Message {i}&quot;)))),        ),    );"><div></div></button></div></figure></div>
+<p>Every scroll area brings an overlay scroll bar: it appears while scrolling (on Windows and Linux
+also when the pointer moves over the area), widens under the pointer, its thumb can be dragged and a
+click beside the thumb pages by 90 % of the area. The bar sits on top of the content along the
+trailing 14 pt, so keep a little right padding in scroll areas with controls at the edge.</p>
+<p><code dir="auto">scroll_x()</code> is the horizontal counterpart — a strip of cards or a wide table. Inside a vertical
+<code dir="auto">scroll()</code> a horizontal swipe scrolls the strip and a vertical one the page; the plain mouse
+wheel scrolls the strip only when nothing around it scrolls vertically (Shift+wheel always does):</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="rust"><code><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">use</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#FFA657;--1:#6F42C1">velt</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#FFA657;--1:#6F42C1">prelude</span><span style="--0:#FF7B72;--1:#BF3441">::*</span><span style="--0:#E6EDF3;--1:#24292E">;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">let</span><span style="--0:#E6EDF3;--1:#24292E"> strip </span><span style="--0:#FF7B72;--1:#BF3441">=</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#D2A8FF;--1:#6F42C1">scroll_x</span><span style="--0:#E6EDF3;--1:#24292E">()</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">w_full</span><span style="--0:#E6EDF3;--1:#24292E">()</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">gap</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">12.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">children</span><span style="--0:#E6EDF3;--1:#24292E">((</span><span style="--0:#79C0FF;--1:#005CC5">1</span><span style="--0:#FF7B72;--1:#BF3441">..=</span><span style="--0:#79C0FF;--1:#005CC5">20</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">map</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#FF7B72;--1:#BF3441">|</span><span style="--0:#E6EDF3;--1:#24292E">i</span><span style="--0:#FF7B72;--1:#BF3441">|</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#D2A8FF;--1:#6F42C1">card</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">w</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">160.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">child</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">text</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">format!</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"Card {i}"</span><span style="--0:#E6EDF3;--1:#24292E">)))));</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="use velt::prelude::*;let strip = scroll_x()    .w_full()    .gap(12.0)    .children((1..=20).map(|i| card().w(160.0).child(text(format!(&quot;Card {i}&quot;)))));"><div></div></button></div></figure></div>
+<p>The macros <code dir="auto">vstack![a, b, c]</code>, <code dir="auto">hstack![..]</code>, <code dir="auto">zstack![..]</code> and <code dir="auto">card_box![..]</code> are shorthands
+for <code dir="auto">col()</code>, <code dir="auto">row()</code>, <code dir="auto">stack()</code> and <code dir="auto">card()</code> with those children:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="rust"><code><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">use</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#FFA657;--1:#6F42C1">velt</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#FFA657;--1:#6F42C1">prelude</span><span style="--0:#FF7B72;--1:#BF3441">::*</span><span style="--0:#E6EDF3;--1:#24292E">;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">let</span><span style="--0:#E6EDF3;--1:#24292E"> el </span><span style="--0:#FF7B72;--1:#BF3441">=</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#D2A8FF;--1:#6F42C1">vstack!</span><span style="--0:#E6EDF3;--1:#24292E">[</span><span style="--0:#D2A8FF;--1:#6F42C1">heading</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"Title"</span><span style="--0:#E6EDF3;--1:#24292E">), </span><span style="--0:#D2A8FF;--1:#6F42C1">muted</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"Subtitle"</span><span style="--0:#E6EDF3;--1:#24292E">), </span><span style="--0:#D2A8FF;--1:#6F42C1">hstack!</span><span style="--0:#E6EDF3;--1:#24292E">[</span><span style="--0:#D2A8FF;--1:#6F42C1">button</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"Cancel"</span><span style="--0:#E6EDF3;--1:#24292E">), </span><span style="--0:#D2A8FF;--1:#6F42C1">button_primary</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"OK"</span><span style="--0:#E6EDF3;--1:#24292E">)]</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">gap</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">8.0</span><span style="--0:#E6EDF3;--1:#24292E">)]</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">gap</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">4.0</span><span style="--0:#E6EDF3;--1:#24292E">);</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="use velt::prelude::*;let el = vstack![heading(&quot;Title&quot;), muted(&quot;Subtitle&quot;), hstack![button(&quot;Cancel&quot;), button_primary(&quot;OK&quot;)].gap(8.0)].gap(4.0);"><div></div></button></div></figure></div>
+<p>Children: <code dir="auto">.child(el)</code> (also accepts <code dir="auto">&amp;str</code>, <code dir="auto">String</code> and <code dir="auto">Signal&lt;T&gt;</code> as text),
+<code dir="auto">.children(iter)</code> (alias <code dir="auto">.kids(iter)</code>), <code dir="auto">.child_if(cond, || el)</code>, <code dir="auto">.child_opt(Option&lt;el&gt;)</code>.
+Conditional building: <code dir="auto">.when(cond, |e| e.bg(..))</code> and <code dir="auto">.map(|e| ..)</code>.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="sizing">Sizing</h2><a class="sl-anchor-link" href="#sizing"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Sizing”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">.w(v)</code> / <code dir="auto">.h(v)</code> / <code dir="auto">.size(w, h)</code> / <code dir="auto">.square(v)</code></td>
+<td>fixed size in pt</td>
+</tr>
+<tr>
+<td><code dir="auto">.w_full()</code> / <code dir="auto">.h_full()</code> / <code dir="auto">.full()</code></td>
+<td>fill the available space (along the parent’s main axis it acts like <code dir="auto">grow(1.0)</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">.w_pct(f)</code> / <code dir="auto">.h_pct(f)</code></td>
+<td>fraction of the parent’s content box — <code dir="auto">0.5</code> is half (not <code dir="auto">50</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">.width(Length)</code> / <code dir="auto">.height(Length)</code></td>
+<td><code dir="auto">Length::Auto</code>, <code dir="auto">Px(v)</code>, <code dir="auto">Fill</code>, <code dir="auto">Percent(f)</code></td>
+</tr>
+<tr>
+<td><code dir="auto">.min_w(v)</code> <code dir="auto">.max_w(v)</code> <code dir="auto">.min_h(v)</code> <code dir="auto">.max_h(v)</code></td>
+<td>clamp</td>
+</tr>
+<tr>
+<td><code dir="auto">.aspect(r)</code></td>
+<td>width / height ratio (<code dir="auto">1.0</code> square, <code dir="auto">16.0 / 9.0</code> video)</td>
+</tr>
+<tr>
+<td><code dir="auto">.grow(g)</code> / <code dir="auto">.flex_1()</code></td>
+<td>share of free space along the parent’s main axis</td>
+</tr>
+<tr>
+<td><code dir="auto">.hidden(true)</code></td>
+<td>not laid out, not drawn, keeps its slot (stable positions for siblings)</td>
+</tr>
+</tbody>
+</table>
+<p>Without a size, an element is as big as its content. Text wraps at the available width.</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="rust"><code><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">use</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#FFA657;--1:#6F42C1">velt</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#FFA657;--1:#6F42C1">prelude</span><span style="--0:#FF7B72;--1:#BF3441">::*</span><span style="--0:#E6EDF3;--1:#24292E">;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">let</span><span style="--0:#E6EDF3;--1:#24292E"> layout </span><span style="--0:#FF7B72;--1:#BF3441">=</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#D2A8FF;--1:#6F42C1">row</span><span style="--0:#E6EDF3;--1:#24292E">()</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">full</span><span style="--0:#E6EDF3;--1:#24292E">()</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">child</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">col</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">w</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">240.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">h_full</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">bg</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">theme</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#E6EDF3;--1:#24292E">sidebar))   </span><span style="--0:#8B949E;--1:#616972">// fixed sidebar</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">child</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">col</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">grow</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">1.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">h_full</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">p</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">24.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">child</span><span style="--0:#E6EDF3;--1:#24292E">(        </span><span style="--0:#8B949E;--1:#616972">// the rest</span></div></div><div class="ec-line"><div class="code"><span class="indent">        </span><span style="--0:#D2A8FF;--1:#6F42C1">col</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">w_full</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">max_w</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">720.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">mx_auto</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">child</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">title</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"Centered column, max 720 pt"</span><span style="--0:#E6EDF3;--1:#24292E">)),</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#E6EDF3;--1:#24292E">    </span></span><span style="--0:#E6EDF3;--1:#24292E">));</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="use velt::prelude::*;let layout = row()    .full()    .child(col().w(240.0).h_full().bg(theme().sidebar))   // fixed sidebar    .child(col().grow(1.0).h_full().p(24.0).child(        // the rest        col().w_full().max_w(720.0).mx_auto().child(title(&quot;Centered column, max 720 pt&quot;)),    ));"><div></div></button></div></figure></div>
+<div class="sl-heading-wrapper level-h2"><h2 id="spacing">Spacing</h2><a class="sl-anchor-link" href="#spacing"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Spacing”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">.p(v)</code> <code dir="auto">.px(v)</code> <code dir="auto">.py(v)</code> <code dir="auto">.pt(v)</code> <code dir="auto">.pr(v)</code> <code dir="auto">.pb(v)</code> <code dir="auto">.pl(v)</code></td>
+<td>padding (inside)</td>
+</tr>
+<tr>
+<td><code dir="auto">.padding(Edges::new(top, right, bottom, left))</code></td>
+<td>padding per side (<code dir="auto">Edges::all</code>, <code dir="auto">Edges::xy(x, y)</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">.m(v)</code> <code dir="auto">.mx(v)</code> <code dir="auto">.my(v)</code> <code dir="auto">.mt(v)</code> <code dir="auto">.mr(v)</code> <code dir="auto">.mb(v)</code> <code dir="auto">.ml(v)</code></td>
+<td>margin (outside)</td>
+</tr>
+<tr>
+<td><code dir="auto">.ml_auto()</code> <code dir="auto">.mr_auto()</code> <code dir="auto">.mt_auto()</code> <code dir="auto">.mb_auto()</code> <code dir="auto">.mx_auto()</code></td>
+<td>auto margins: push to the end / center</td>
+</tr>
+<tr>
+<td><code dir="auto">.gap(v)</code></td>
+<td>space between children (both axes in grids and wrapped rows)</td>
+</tr>
+<tr>
+<td><code dir="auto">.row_gap(v)</code></td>
+<td>space between wrapped lines / grid rows only</td>
+</tr>
+<tr>
+<td><code dir="auto">.safe_area()</code> / <code dir="auto">.safe_area_top()</code></td>
+<td>add the OS safe area (title bar, notch) to the padding</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="alignment">Alignment</h2><a class="sl-anchor-link" href="#alignment"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Alignment”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">.items_start()</code> <code dir="auto">.items_center()</code> <code dir="auto">.items_end()</code> <code dir="auto">.items_stretch()</code></td>
+<td>children on the cross axis (<code dir="auto">.align(Align::..)</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">.justify_center()</code> <code dir="auto">.justify_end()</code> <code dir="auto">.justify_between()</code> <code dir="auto">.justify_around()</code> <code dir="auto">.justify_evenly()</code></td>
+<td>children on the main axis (<code dir="auto">.justify(Justify::..)</code>, default <code dir="auto">Start</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">.center()</code></td>
+<td>both axes centered</td>
+</tr>
+<tr>
+<td><code dir="auto">.self_align(Align::..)</code></td>
+<td>override for one child</td>
+</tr>
+</tbody>
+</table>
+<p><code dir="auto">Align::Auto</code> (the default) means stretch in a column and center in a row.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="grid-and-wrapping">Grid and wrapping</h2><a class="sl-anchor-link" href="#grid-and-wrapping"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Grid and wrapping”</span></a></div>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="rust"><code><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">use</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#FFA657;--1:#6F42C1">velt</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#FFA657;--1:#6F42C1">prelude</span><span style="--0:#FF7B72;--1:#BF3441">::*</span><span style="--0:#E6EDF3;--1:#24292E">;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">let</span><span style="--0:#E6EDF3;--1:#24292E"> gallery </span><span style="--0:#FF7B72;--1:#BF3441">=</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#D2A8FF;--1:#6F42C1">grid</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">3</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">gap</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">12.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">children</span><span style="--0:#E6EDF3;--1:#24292E">((</span><span style="--0:#79C0FF;--1:#005CC5">0</span><span style="--0:#FF7B72;--1:#BF3441">..</span><span style="--0:#79C0FF;--1:#005CC5">9</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">map</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#FF7B72;--1:#BF3441">|</span><span style="--0:#E6EDF3;--1:#24292E">i</span><span style="--0:#FF7B72;--1:#BF3441">|</span><span style="--0:#E6EDF3;--1:#24292E"> {</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#D2A8FF;--1:#6F42C1">card</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">h</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">80.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">center</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">child</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">text</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">format!</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"Tile {i}"</span><span style="--0:#E6EDF3;--1:#24292E">)))</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">when</span><span style="--0:#E6EDF3;--1:#24292E">(i </span><span style="--0:#FF7B72;--1:#BF3441">==</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#79C0FF;--1:#005CC5">0</span><span style="--0:#E6EDF3;--1:#24292E">, </span><span style="--0:#FF7B72;--1:#BF3441">|</span><span style="--0:#E6EDF3;--1:#24292E">c</span><span style="--0:#FF7B72;--1:#BF3441">|</span><span style="--0:#E6EDF3;--1:#24292E"> c</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">col_span</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">2</span><span style="--0:#E6EDF3;--1:#24292E">))</span></div></div><div class="ec-line"><div class="code"><span style="--0:#E6EDF3;--1:#24292E">}));</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">let</span><span style="--0:#E6EDF3;--1:#24292E"> tags </span><span style="--0:#FF7B72;--1:#BF3441">=</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#D2A8FF;--1:#6F42C1">row</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">wrap</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">gap</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">6.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">row_gap</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">6.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">children</span><span style="--0:#E6EDF3;--1:#24292E">([</span><span style="--0:#A5D6FF;--1:#032F62">"rust"</span><span style="--0:#E6EDF3;--1:#24292E">, </span><span style="--0:#A5D6FF;--1:#032F62">"gpu"</span><span style="--0:#E6EDF3;--1:#24292E">, </span><span style="--0:#A5D6FF;--1:#032F62">"ui"</span><span style="--0:#E6EDF3;--1:#24292E">, </span><span style="--0:#A5D6FF;--1:#032F62">"desktop"</span><span style="--0:#E6EDF3;--1:#24292E">]</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">map</span><span style="--0:#E6EDF3;--1:#24292E">(badge_secondary));</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="use velt::prelude::*;let gallery = grid(3).gap(12.0).children((0..9).map(|i| {    card().h(80.0).center().child(text(format!(&quot;Tile {i}&quot;))).when(i == 0, |c| c.col_span(2))}));let tags = row().wrap().gap(6.0).row_gap(6.0).children([&quot;rust&quot;, &quot;gpu&quot;, &quot;ui&quot;, &quot;desktop&quot;].map(badge_secondary));"><div></div></button></div></figure></div>
+<div class="sl-heading-wrapper level-h2"><h2 id="overlap-and-absolute-positioning">Overlap and absolute positioning</h2><a class="sl-anchor-link" href="#overlap-and-absolute-positioning"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Overlap and absolute positioning”</span></a></div>
+<p><code dir="auto">stack()</code> puts children on top of each other. <code dir="auto">.absolute()</code> takes a child out of the flow and
+positions it relative to its parent with <code dir="auto">.top(v)</code>, <code dir="auto">.right(v)</code>, <code dir="auto">.bottom(v)</code>, <code dir="auto">.left(v)</code>;
+<code dir="auto">.inset(v)</code> sets all four.</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="rust"><code><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">use</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#FFA657;--1:#6F42C1">velt</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#FFA657;--1:#6F42C1">prelude</span><span style="--0:#FF7B72;--1:#BF3441">::*</span><span style="--0:#E6EDF3;--1:#24292E">;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">let</span><span style="--0:#E6EDF3;--1:#24292E"> avatar_with_dot </span><span style="--0:#FF7B72;--1:#BF3441">=</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#D2A8FF;--1:#6F42C1">stack</span><span style="--0:#E6EDF3;--1:#24292E">()</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">square</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">40.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">child</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">avatar</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"AL"</span><span style="--0:#E6EDF3;--1:#24292E">, </span><span style="--0:#79C0FF;--1:#005CC5">250.0</span><span style="--0:#E6EDF3;--1:#24292E">, </span><span style="--0:#79C0FF;--1:#005CC5">40.0</span><span style="--0:#E6EDF3;--1:#24292E">))</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">child</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">div</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">absolute</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">right</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">0.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">bottom</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">0.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">square</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">10.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">rounded_full</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">bg</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">theme</span><span style="--0:#E6EDF3;--1:#24292E">()</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#E6EDF3;--1:#24292E">success));</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="use velt::prelude::*;let avatar_with_dot = stack()    .square(40.0)    .child(avatar(&quot;AL&quot;, 250.0, 40.0))    .child(div().absolute().right(0.0).bottom(0.0).square(10.0).rounded_full().bg(theme().success));"><div></div></button></div></figure></div>
+<p>Menus, popovers and dialogs are not positioned with <code dir="auto">absolute()</code> but with portals, which draw
+above everything: <code dir="auto">portal(el)</code>, <code dir="auto">anchored_portal(Placement::BottomStart, 6.0, el)</code>,
+<code dir="auto">point_portal(Point::new(x, y), el)</code> and <code dir="auto">viewport_portal(el)</code> (full window, modal).</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="visual-properties">Visual properties</h2><a class="sl-anchor-link" href="#visual-properties"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Visual properties”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">.bg(color)</code></td>
+<td>background (<code dir="auto">Color</code> or <code dir="auto">Background</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">.gradient(angle, from, to)</code></td>
+<td>linear gradient in OKLab (CSS angles: 90 = to the right, 180 = down)</td>
+</tr>
+<tr>
+<td><code dir="auto">.radius(r)</code> / <code dir="auto">.radii(Corners::new(tl, tr, br, bl))</code></td>
+<td>circular corners</td>
+</tr>
+<tr>
+<td><code dir="auto">.squircle(r)</code></td>
+<td>continuous (Apple-style) corners — what the widgets use</td>
+</tr>
+<tr>
+<td><code dir="auto">.rounded_full()</code></td>
+<td>pill / circle</td>
+</tr>
+<tr>
+<td><code dir="auto">.border(w, color)</code> / <code dir="auto">.border_t/_r/_b/_l(w, color)</code> / <code dir="auto">.border_sides(w, color, sides::TOP | sides::BOTTOM)</code></td>
+<td>borders (partial borders are drawn square)</td>
+</tr>
+<tr>
+<td><code dir="auto">.hairline(color)</code></td>
+<td>exactly one physical pixel, also on Retina (<code dir="auto">HAIRLINE</code> as width does the same)</td>
+</tr>
+<tr>
+<td><code dir="auto">.ring(w, color)</code></td>
+<td>ring outside the border (focus, selection)</td>
+</tr>
+<tr>
+<td><code dir="auto">.shadow(Shadow::new(color, x, y, blur, spread))</code> / <code dir="auto">.shadows(theme().shadow_md())</code></td>
+<td>up to two shadows</td>
+</tr>
+<tr>
+<td><code dir="auto">.opacity(o)</code> / <code dir="auto">.scale(s)</code> / <code dir="auto">.offset(x, y)</code></td>
+<td>transform-like, animatable</td>
+</tr>
+<tr>
+<td><code dir="auto">.glass(tint)</code></td>
+<td>frosted glass: blurs what is behind the element</td>
+</tr>
+<tr>
+<td><code dir="auto">.clip()</code></td>
+<td>clip children to the rounded bounds</td>
+</tr>
+<tr>
+<td><code dir="auto">.color(c)</code></td>
+<td>text color, inherited by all text inside</td>
+</tr>
+<tr>
+<td><code dir="auto">.cursor(Cursor::Pointer)</code></td>
+<td>mouse cursor over the element</td>
+</tr>
+</tbody>
+</table>
+<div class="sl-heading-wrapper level-h2"><h2 id="typography">Typography</h2><a class="sl-anchor-link" href="#typography"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Typography”</span></a></div>
+<p>Text properties are <strong>inherited</strong> like in CSS: set them on a container and every text inside
+uses them. Defaults: 14 pt, weight 400, system sans-serif, color inherited (root:
+<code dir="auto">theme().foreground</code>).</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">.font_size(pt)</code></td>
+<td>size</td>
+</tr>
+<tr>
+<td><code dir="auto">.text_xs()</code> <code dir="auto">.text_sm()</code> <code dir="auto">.text_base()</code> <code dir="auto">.text_lg()</code> <code dir="auto">.text_xl()</code> <code dir="auto">.text_2xl()</code> <code dir="auto">.text_3xl()</code> <code dir="auto">.text_4xl()</code></td>
+<td>Tailwind sizes with matching line heights (12/16 … 36/40)</td>
+</tr>
+<tr>
+<td><code dir="auto">.light()</code> <code dir="auto">.normal()</code> <code dir="auto">.medium()</code> <code dir="auto">.semibold()</code> <code dir="auto">.bold()</code> <code dir="auto">.heavy()</code> / <code dir="auto">.weight(n)</code></td>
+<td>weight 300 … 800</td>
+</tr>
+<tr>
+<td><code dir="auto">.mono()</code> <code dir="auto">.serif()</code> <code dir="auto">.rounded()</code> / <code dir="auto">.family(FontFamily::..)</code></td>
+<td>font family (<code dir="auto">.rounded()</code> is the rounded system font, <strong>not</strong> corner radius)</td>
+</tr>
+<tr>
+<td><code dir="auto">.tabular()</code></td>
+<td>equal-width digits for counters and tables</td>
+</tr>
+<tr>
+<td><code dir="auto">.italic()</code> <code dir="auto">.uppercase()</code></td>
+<td>style</td>
+</tr>
+<tr>
+<td><code dir="auto">.line_height(m)</code></td>
+<td>multiple of the font size</td>
+</tr>
+<tr>
+<td><code dir="auto">.tracking(em)</code></td>
+<td>letter spacing, e.g. <code dir="auto">-0.02</code> for big headlines</td>
+</tr>
+<tr>
+<td><code dir="auto">.text_center()</code> <code dir="auto">.text_right()</code> / <code dir="auto">.text_align(TextAlign::..)</code></td>
+<td>alignment inside the text box</td>
+</tr>
+<tr>
+<td><code dir="auto">.nowrap()</code> / <code dir="auto">.truncate()</code></td>
+<td>no wrapping / single line ending in “…”</td>
+</tr>
+</tbody>
+</table>
+<p>Ready-made text styles: <code dir="auto">display</code>, <code dir="auto">title</code>, <code dir="auto">heading</code>, <code dir="auto">subheading</code>, <code dir="auto">body</code>, <code dir="auto">muted</code>,
+<code dir="auto">caption</code>, <code dir="auto">label</code>, <code dir="auto">field_label</code>, <code dir="auto">code_inline</code> (see the
+<a href="/docs/guide/widgets-catalog/">Widgets catalog</a>).</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="fonts-per-platform">Fonts per platform</h3><a class="sl-anchor-link" href="#fonts-per-platform"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Fonts per platform”</span></a></div>
+<p>Velt draws with the fonts installed on the system. Each family picks the first one it finds:</p>
+<table>
+<thead>
+<tr>
+<th>Family</th>
+<th>macOS</th>
+<th>Windows</th>
+<th>Linux</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>sans (default)</td>
+<td>SF Pro</td>
+<td>Segoe UI</td>
+<td>Inter, Noto Sans, DejaVu Sans, Liberation Sans …</td>
+</tr>
+<tr>
+<td><code dir="auto">.rounded()</code></td>
+<td>SF Pro Rounded</td>
+<td>like sans</td>
+<td>Nunito, else like sans</td>
+</tr>
+<tr>
+<td><code dir="auto">.serif()</code></td>
+<td>New York</td>
+<td>Georgia</td>
+<td>Noto Serif, DejaVu Serif, Liberation Serif …</td>
+</tr>
+<tr>
+<td><code dir="auto">.mono()</code></td>
+<td>SF Mono</td>
+<td>Cascadia Mono, Consolas</td>
+<td>DejaVu Sans Mono, Noto Sans Mono, Liberation Mono …</td>
+</tr>
+<tr>
+<td>emoji</td>
+<td>Apple Color Emoji</td>
+<td>Segoe UI Emoji</td>
+<td>Noto Color Emoji</td>
+</tr>
+</tbody>
+</table>
+<p>Text widths differ slightly between platforms, so leave some room in fixed-width layouts.
+Characters that Unicode shows as emoji by default (🚀, ⚡, ✅ …) always come from the colour emoji
+font; symbols such as ☺ or © stay plain text unless followed by U+FE0F (<code dir="auto">"☺\u{FE0F}"</code>). If a system
+has no usable font at all, for example a bare Linux container, Velt uses a built-in copy of Inter
+(Latin, Greek, Cyrillic) instead of drawing nothing; the default feature <code dir="auto">fallback-font</code> adds it
+(about 300 KB).</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="colors">Colors</h2><a class="sl-anchor-link" href="#colors"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Colors”</span></a></div>
+<p>Use the theme’s semantic tokens so light/dark mode and custom themes work automatically:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="rust"><code><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">use</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#FFA657;--1:#6F42C1">velt</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#FFA657;--1:#6F42C1">prelude</span><span style="--0:#FF7B72;--1:#BF3441">::*</span><span style="--0:#E6EDF3;--1:#24292E">;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">let</span><span style="--0:#E6EDF3;--1:#24292E"> t </span><span style="--0:#FF7B72;--1:#BF3441">=</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#D2A8FF;--1:#6F42C1">theme</span><span style="--0:#E6EDF3;--1:#24292E">();</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">let</span><span style="--0:#E6EDF3;--1:#24292E"> el </span><span style="--0:#FF7B72;--1:#BF3441">=</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#D2A8FF;--1:#6F42C1">col</span><span style="--0:#E6EDF3;--1:#24292E">()</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">bg</span><span style="--0:#E6EDF3;--1:#24292E">(t</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#E6EDF3;--1:#24292E">card)</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">color</span><span style="--0:#E6EDF3;--1:#24292E">(t</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#E6EDF3;--1:#24292E">card_foreground)</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">hairline</span><span style="--0:#E6EDF3;--1:#24292E">(t</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#E6EDF3;--1:#24292E">border)</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">child</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">text</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"Danger zone"</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">color</span><span style="--0:#E6EDF3;--1:#24292E">(t</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#E6EDF3;--1:#24292E">destructive))</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">child</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">text</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"Hint"</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">color</span><span style="--0:#E6EDF3;--1:#24292E">(t</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#E6EDF3;--1:#24292E">muted_foreground));</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="use velt::prelude::*;let t = theme();let el = col()    .bg(t.card)    .color(t.card_foreground)    .hairline(t.border)    .child(text(&quot;Danger zone&quot;).color(t.destructive))    .child(text(&quot;Hint&quot;).color(t.muted_foreground));"><div></div></button></div></figure></div>
+<p>Tokens (fields of <code dir="auto">Theme</code>, shadcn names in snake_case): <code dir="auto">background</code>, <code dir="auto">foreground</code>, <code dir="auto">card</code>,
+<code dir="auto">card_foreground</code>, <code dir="auto">popover</code>, <code dir="auto">popover_foreground</code>, <code dir="auto">primary</code>, <code dir="auto">primary_foreground</code>,
+<code dir="auto">secondary</code>, <code dir="auto">secondary_foreground</code>, <code dir="auto">muted</code>, <code dir="auto">muted_foreground</code>, <code dir="auto">accent</code>,
+<code dir="auto">accent_foreground</code>, <code dir="auto">destructive</code>, <code dir="auto">destructive_foreground</code>, <code dir="auto">border</code>, <code dir="auto">input</code>, <code dir="auto">ring</code>,
+<code dir="auto">chart[0..5]</code>, <code dir="auto">sidebar</code>, <code dir="auto">sidebar_foreground</code>, <code dir="auto">sidebar_primary</code>,
+<code dir="auto">sidebar_primary_foreground</code>, <code dir="auto">sidebar_accent</code>, <code dir="auto">sidebar_accent_foreground</code>,
+<code dir="auto">sidebar_border</code>, <code dir="auto">sidebar_ring</code>, <code dir="auto">success</code>, <code dir="auto">success_foreground</code>, <code dir="auto">warning</code>,
+<code dir="auto">warning_foreground</code>, <code dir="auto">info</code>, <code dir="auto">info_foreground</code>, <code dir="auto">shadow</code>, <code dir="auto">overlay</code>, <code dir="auto">glass</code>.</p>
+<p>Fixed colors: <code dir="auto">Color::hex(0x7C5CFF)</code>, <code dir="auto">Color::hexa(0x7C5CFF80)</code>, <code dir="auto">Color::rgb(r, g, b)</code> and
+<code dir="auto">Color::rgba(r, g, b, a)</code> (0.0–1.0), <code dir="auto">Color::oklch(l, c, h)</code>, <code dir="auto">Color::WHITE</code>/<code dir="auto">BLACK</code>/
+<code dir="auto">TRANSPARENT</code>, the Tailwind palette <code dir="auto">palette("blue", 500)</code> (returns <code dir="auto">Option&lt;Color&gt;</code>).
+Adjust with <code dir="auto">.fade(f)</code> (multiply alpha), <code dir="auto">.with_alpha(a)</code>, <code dir="auto">.mix(other, t)</code>,
+<code dir="auto">.lighten(x)</code>, <code dir="auto">.darken(x)</code>.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="interaction-styles">Interaction styles</h2><a class="sl-anchor-link" href="#interaction-styles"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Interaction styles”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Applies while</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">.hover(|v| v.bg(..))</code></td>
+<td>the pointer is over the element</td>
+</tr>
+<tr>
+<td><code dir="auto">.active(|v| v.scale(0.97))</code></td>
+<td>the element is pressed</td>
+</tr>
+<tr>
+<td><code dir="auto">.focused(|v| v.ring(2.0, ..))</code></td>
+<td>it has keyboard focus</td>
+</tr>
+<tr>
+<td><code dir="auto">.group()</code> + <code dir="auto">.group_hover(|v| ..)</code> on a descendant</td>
+<td>the pointer is over the group</td>
+</tr>
+<tr>
+<td><code dir="auto">.disabled(true)</code> (+ <code dir="auto">.disabled_style(|v| ..)</code>)</td>
+<td>no clicks, no hover, half opacity by default</td>
+</tr>
+</tbody>
+</table>
+<p>The closures map a <code dir="auto">Visual</code> (background, border color, opacity, scale, offset, text color,
+shadows, ring) to the variant’s look. Add <code dir="auto">.transition(Spring::SNAPPY)</code> to animate between
+states; without it the change is instant.</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="rust"><code><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">use</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#FFA657;--1:#6F42C1">velt</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#FFA657;--1:#6F42C1">prelude</span><span style="--0:#FF7B72;--1:#BF3441">::*</span><span style="--0:#E6EDF3;--1:#24292E">;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">let</span><span style="--0:#E6EDF3;--1:#24292E"> t </span><span style="--0:#FF7B72;--1:#BF3441">=</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#D2A8FF;--1:#6F42C1">theme</span><span style="--0:#E6EDF3;--1:#24292E">();</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">let</span><span style="--0:#E6EDF3;--1:#24292E"> tile </span><span style="--0:#FF7B72;--1:#BF3441">=</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#D2A8FF;--1:#6F42C1">col</span><span style="--0:#E6EDF3;--1:#24292E">()</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">p</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">12.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">squircle</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">10.0</span><span style="--0:#E6EDF3;--1:#24292E">)</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">bg</span><span style="--0:#E6EDF3;--1:#24292E">(t</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#E6EDF3;--1:#24292E">card)</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">cursor</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#FFA657;--1:#6F42C1">Cursor</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#FFA657;--1:#6F42C1">Pointer</span><span style="--0:#E6EDF3;--1:#24292E">)</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">hover</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#FF7B72;--1:#BF3441">move</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#FF7B72;--1:#BF3441">|</span><span style="--0:#E6EDF3;--1:#24292E">v</span><span style="--0:#FF7B72;--1:#BF3441">|</span><span style="--0:#E6EDF3;--1:#24292E"> v</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">bg</span><span style="--0:#E6EDF3;--1:#24292E">(t</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#E6EDF3;--1:#24292E">accent))</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">active</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#FF7B72;--1:#BF3441">|</span><span style="--0:#E6EDF3;--1:#24292E">v</span><span style="--0:#FF7B72;--1:#BF3441">|</span><span style="--0:#E6EDF3;--1:#24292E"> v</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">scale</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#79C0FF;--1:#005CC5">0.98</span><span style="--0:#E6EDF3;--1:#24292E">))</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">transition</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#FFA657;--1:#6F42C1">Spring</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#79C0FF;--1:#005CC5">SNAPPY</span><span style="--0:#E6EDF3;--1:#24292E">)</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">on_click</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#FF7B72;--1:#BF3441">|</span><span style="--0:#E6EDF3;--1:#24292E">_</span><span style="--0:#FF7B72;--1:#BF3441">|</span><span style="--0:#E6EDF3;--1:#24292E"> {})</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">child</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">text</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"Hover me"</span><span style="--0:#E6EDF3;--1:#24292E">));</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="use velt::prelude::*;let t = theme();let tile = col()    .p(12.0)    .squircle(10.0)    .bg(t.card)    .cursor(Cursor::Pointer)    .hover(move |v| v.bg(t.accent))    .active(|v| v.scale(0.98))    .transition(Spring::SNAPPY)    .on_click(|_| {})    .child(text(&quot;Hover me&quot;));"><div></div></button></div></figure></div>
+<div class="sl-heading-wrapper level-h2"><h2 id="tailwind-classes-tw">Tailwind classes: <code dir="auto">.tw("…")</code></h2><a class="sl-anchor-link" href="#tailwind-classes-tw"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Tailwind classes: .tw("…")”</span></a></div>
+<p><code dir="auto">.tw()</code> accepts a subset of Tailwind v4 with shadcn tokens. Each class string is parsed once
+and cached, then applied like the equivalent builder calls — in order, so later classes and
+later builder calls win. Theme colors are resolved at build time and follow light/dark mode.
+Unknown classes are ignored; debug builds log a warning once per class with the call site and
+the closest known class (<code dir="auto">velt tw: Klasse </code>space-y4<code dir="auto">… Meinten Sie</code>space-y-4<code dir="auto">?</code>) — check this
+table when a class has no effect.</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="rust"><code><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">use</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#FFA657;--1:#6F42C1">velt</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#FFA657;--1:#6F42C1">prelude</span><span style="--0:#FF7B72;--1:#BF3441">::*</span><span style="--0:#E6EDF3;--1:#24292E">;</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">let</span><span style="--0:#E6EDF3;--1:#24292E"> el </span><span style="--0:#FF7B72;--1:#BF3441">=</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#D2A8FF;--1:#6F42C1">row</span><span style="--0:#E6EDF3;--1:#24292E">()</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">tw</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"items-center justify-between gap-3 px-4 py-3 rounded-lg border bg-card shadow-sm hover:bg-accent transition"</span><span style="--0:#E6EDF3;--1:#24292E">)</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">child</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">text</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"Settings"</span><span style="--0:#E6EDF3;--1:#24292E">)</span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">tw</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"text-sm font-medium"</span><span style="--0:#E6EDF3;--1:#24292E">))</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#FF7B72;--1:#BF3441">.</span><span style="--0:#D2A8FF;--1:#6F42C1">child</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">badge_outline</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"New"</span><span style="--0:#E6EDF3;--1:#24292E">));</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="use velt::prelude::*;let el = row()    .tw(&quot;items-center justify-between gap-3 px-4 py-3 rounded-lg border bg-card shadow-sm hover:bg-accent transition&quot;)    .child(text(&quot;Settings&quot;).tw(&quot;text-sm font-medium&quot;))    .child(badge_outline(&quot;New&quot;));"><div></div></button></div></figure></div>
+<p><code dir="auto">.tw()</code> takes any string — a literal, a <code dir="auto">String</code> or a <code dir="auto">&amp;str</code>, so
+<code dir="auto">.tw(format!("gap-{n}"))</code> works. (<code dir="auto">tw_dyn</code> is a deprecated alias.)</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="values">Values</h3><a class="sl-anchor-link" href="#values"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Values”</span></a></div>
+<ul>
+<li>Spacing scale <code dir="auto">N</code> = <code dir="auto">N × 4</code> pt: <code dir="auto">p-4</code> = 16 pt, <code dir="auto">gap-2.5</code> = 10 pt; <code dir="auto">px</code> = 1 pt;
+arbitrary values <code dir="auto">[18px]</code>, <code dir="auto">[1.5rem]</code> (×16) or <code dir="auto">[18]</code>.</li>
+<li>Lengths (<code dir="auto">w-</code>, <code dir="auto">h-</code>, <code dir="auto">size-</code>): spacing values, <code dir="auto">auto</code>, <code dir="auto">full</code>, <code dir="auto">1/2</code>, <code dir="auto">1/3</code>, <code dir="auto">2/3</code>, <code dir="auto">1/4</code>, <code dir="auto">3/4</code>.</li>
+<li>Colors (<code dir="auto">bg-</code>, <code dir="auto">text-</code>, <code dir="auto">border-</code>, <code dir="auto">ring-</code>): every color token of the theme in kebab-case
+(<code dir="auto">Theme::token_names()</code> lists them in snake_case): <code dir="auto">background</code>, <code dir="auto">foreground</code>, <code dir="auto">card</code>,
+<code dir="auto">card-foreground</code>, <code dir="auto">popover</code>, <code dir="auto">popover-foreground</code>, <code dir="auto">primary</code>, <code dir="auto">primary-foreground</code>,
+<code dir="auto">secondary</code>, <code dir="auto">secondary-foreground</code>, <code dir="auto">muted</code>, <code dir="auto">muted-foreground</code>, <code dir="auto">accent</code>,
+<code dir="auto">accent-foreground</code>, <code dir="auto">destructive</code>, <code dir="auto">destructive-foreground</code>, <code dir="auto">border</code>, <code dir="auto">input</code>, <code dir="auto">ring</code>,
+<code dir="auto">sidebar</code>, <code dir="auto">sidebar-foreground</code>, <code dir="auto">sidebar-primary</code>, <code dir="auto">sidebar-primary-foreground</code>,
+<code dir="auto">sidebar-accent</code>, <code dir="auto">sidebar-accent-foreground</code>, <code dir="auto">sidebar-border</code>, <code dir="auto">sidebar-ring</code>, <code dir="auto">success</code>,
+<code dir="auto">success-foreground</code>, <code dir="auto">warning</code>, <code dir="auto">warning-foreground</code>, <code dir="auto">info</code>, <code dir="auto">info-foreground</code>, <code dir="auto">shadow</code>,
+<code dir="auto">overlay</code>, <code dir="auto">glass</code>, <code dir="auto">chart-1</code> … <code dir="auto">chart-5</code>; the palette <code dir="auto">&lt;name&gt;-&lt;shade&gt;</code> with names
+<code dir="auto">slate gray zinc neutral stone taupe mauve mist olive red orange amber yellow lime green emerald teal cyan sky blue indigo violet purple fuchsia pink rose</code> and shades <code dir="auto">50 100 200 … 900 950</code>; <code dir="auto">white</code>, <code dir="auto">black</code>, <code dir="auto">transparent</code>; arbitrary CSS colors <code dir="auto">[#18181b]</code>,
+<code dir="auto">[oklch(0.7_0.1_250)]</code> (underscores for spaces, as in Tailwind). Any color takes an opacity
+suffix: <code dir="auto">bg-primary/10</code>, <code dir="auto">text-white/70</code>.</li>
+</ul>
+<div class="sl-heading-wrapper level-h3"><h3 id="variants">Variants</h3><a class="sl-anchor-link" href="#variants"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Variants”</span></a></div>
+<p><code dir="auto">hover:</code>, <code dir="auto">active:</code>, <code dir="auto">focus:</code>, <code dir="auto">focus-visible:</code> (same as <code dir="auto">focus:</code>), <code dir="auto">group-hover:</code> and
+<code dir="auto">disabled:</code> prefix a class. These state variants work for visual classes only: <code dir="auto">bg-*</code>,
+<code dir="auto">text-&lt;color&gt;</code>, <code dir="auto">border-&lt;color&gt;</code>, <code dir="auto">ring*</code>, <code dir="auto">opacity-*</code>, <code dir="auto">scale-*</code>, <code dir="auto">translate-y-*</code>, <code dir="auto">shadow-*</code>.</p>
+<p><code dir="auto">dark:</code> applies any class only in dark mode and combines with the others
+(<code dir="auto">dark:hover:bg-zinc-800</code>). As in Tailwind it wins over the same class without <code dir="auto">dark:</code>,
+whatever the order. Semantic tokens switch with the mode on their own, so <code dir="auto">dark:</code> is only
+needed for palette colors and layout differences.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="complete-class-table">Complete class table</h3><a class="sl-anchor-link" href="#complete-class-table"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Complete class table”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Class</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">flex</code>, <code dir="auto">flex-row</code>, <code dir="auto">inline-flex</code></td>
+<td>direction row (Velt has no inline flow)</td>
+</tr>
+<tr>
+<td><code dir="auto">flex-col</code></td>
+<td>direction column</td>
+</tr>
+<tr>
+<td><code dir="auto">grid</code></td>
+<td>grid direction (combine with <code dir="auto">grid-cols-N</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">grid-cols-N</code></td>
+<td>N equal columns</td>
+</tr>
+<tr>
+<td><code dir="auto">col-span-N</code></td>
+<td>span N grid columns</td>
+</tr>
+<tr>
+<td><code dir="auto">flex-wrap</code></td>
+<td>wrap children</td>
+</tr>
+<tr>
+<td><code dir="auto">flex-1</code>, <code dir="auto">grow</code></td>
+<td>grow 1</td>
+</tr>
+<tr>
+<td><code dir="auto">grow-0</code>, <code dir="auto">flex-none</code></td>
+<td>grow 0 (the default)</td>
+</tr>
+<tr>
+<td><code dir="auto">hidden</code></td>
+<td>hidden</td>
+</tr>
+<tr>
+<td><code dir="auto">items-start</code>, <code dir="auto">items-center</code>, <code dir="auto">items-end</code>, <code dir="auto">items-stretch</code></td>
+<td>cross-axis alignment of children</td>
+</tr>
+<tr>
+<td><code dir="auto">self-start</code>, <code dir="auto">self-center</code>, <code dir="auto">self-end</code>, <code dir="auto">self-stretch</code></td>
+<td>own cross-axis alignment</td>
+</tr>
+<tr>
+<td><code dir="auto">justify-start</code>, <code dir="auto">justify-center</code>, <code dir="auto">justify-end</code>, <code dir="auto">justify-between</code>, <code dir="auto">justify-around</code>, <code dir="auto">justify-evenly</code></td>
+<td>main-axis distribution</td>
+</tr>
+<tr>
+<td><code dir="auto">absolute</code></td>
+<td>absolute positioning</td>
+</tr>
+<tr>
+<td><code dir="auto">inset-N</code>, <code dir="auto">top-N</code>, <code dir="auto">right-N</code>, <code dir="auto">bottom-N</code>, <code dir="auto">left-N</code></td>
+<td>offsets (spacing values)</td>
+</tr>
+<tr>
+<td><code dir="auto">overflow-hidden</code>, <code dir="auto">overflow-clip</code></td>
+<td>clip children</td>
+</tr>
+<tr>
+<td><code dir="auto">w-L</code>, <code dir="auto">h-L</code>, <code dir="auto">size-L</code></td>
+<td>width, height, both (lengths)</td>
+</tr>
+<tr>
+<td><code dir="auto">min-w-N</code>, <code dir="auto">min-h-N</code>, <code dir="auto">max-h-N</code></td>
+<td>limits (spacing values)</td>
+</tr>
+<tr>
+<td><code dir="auto">max-w-N</code>, <code dir="auto">max-w-xs</code> … <code dir="auto">max-w-7xl</code>, <code dir="auto">max-w-full</code>, <code dir="auto">max-w-none</code></td>
+<td>max width; <code dir="auto">xs</code> 320, <code dir="auto">sm</code> 384, <code dir="auto">md</code> 448, <code dir="auto">lg</code> 512, <code dir="auto">xl</code> 576, <code dir="auto">2xl</code> 672, <code dir="auto">3xl</code> 768, <code dir="auto">4xl</code> 896, <code dir="auto">5xl</code> 1024, <code dir="auto">6xl</code> 1152, <code dir="auto">7xl</code> 1280</td>
+</tr>
+<tr>
+<td><code dir="auto">aspect-square</code>, <code dir="auto">aspect-video</code></td>
+<td>aspect ratio 1 or 16/9</td>
+</tr>
+<tr>
+<td><code dir="auto">p-N</code>, <code dir="auto">px-N</code>, <code dir="auto">py-N</code>, <code dir="auto">pt-N</code>, <code dir="auto">pr-N</code>, <code dir="auto">pb-N</code>, <code dir="auto">pl-N</code></td>
+<td>padding</td>
+</tr>
+<tr>
+<td><code dir="auto">m-N</code>, <code dir="auto">mx-N</code>, <code dir="auto">my-N</code>, <code dir="auto">mt-N</code>, <code dir="auto">mr-N</code>, <code dir="auto">mb-N</code>, <code dir="auto">ml-N</code></td>
+<td>margin</td>
+</tr>
+<tr>
+<td><code dir="auto">m-auto</code>, <code dir="auto">mx-auto</code>, <code dir="auto">my-auto</code>, <code dir="auto">mt-auto</code>, <code dir="auto">mr-auto</code>, <code dir="auto">mb-auto</code>, <code dir="auto">ml-auto</code></td>
+<td>auto margins</td>
+</tr>
+<tr>
+<td><code dir="auto">gap-N</code></td>
+<td>gap</td>
+</tr>
+<tr>
+<td><code dir="auto">gap-x-N</code>, <code dir="auto">gap-y-N</code></td>
+<td>horizontal / vertical gap: in a column <code dir="auto">gap-y</code> spaces the children; in a row or grid <code dir="auto">gap-x</code> spaces the columns and <code dir="auto">gap-y</code> the wrapped lines / grid rows</td>
+</tr>
+<tr>
+<td><code dir="auto">space-x-N</code>, <code dir="auto">space-y-N</code></td>
+<td>same as <code dir="auto">gap-x-N</code> / <code dir="auto">gap-y-N</code> (Velt spaces children with gaps, not margins)</td>
+</tr>
+<tr>
+<td><code dir="auto">bg-C</code></td>
+<td>background color</td>
+</tr>
+<tr>
+<td><code dir="auto">text-C</code></td>
+<td>text color</td>
+</tr>
+<tr>
+<td><code dir="auto">text-[Npx]</code></td>
+<td>font size N pt</td>
+</tr>
+<tr>
+<td><code dir="auto">border</code></td>
+<td>hairline border (theme <code dir="auto">border</code> color unless a border color was set before)</td>
+</tr>
+<tr>
+<td><code dir="auto">border-N</code>, <code dir="auto">border-[Npx]</code></td>
+<td>border width N pt (<code dir="auto">border-0</code>, <code dir="auto">border-2</code>, <code dir="auto">border-4</code>, <code dir="auto">border-8</code> …)</td>
+</tr>
+<tr>
+<td><code dir="auto">border-t</code>, <code dir="auto">border-r</code>, <code dir="auto">border-b</code>, <code dir="auto">border-l</code>, <code dir="auto">border-x</code>, <code dir="auto">border-y</code></td>
+<td>hairline on these sides; several combine (<code dir="auto">border-t border-b</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">border-t-N</code> … <code dir="auto">border-y-N</code></td>
+<td>width N on these sides (one width applies to all bordered sides); <code dir="auto">border-t-0</code> removes a side</td>
+</tr>
+<tr>
+<td><code dir="auto">border-C</code></td>
+<td>border color (also turns on a 1 pt border if there was none)</td>
+</tr>
+<tr>
+<td><code dir="auto">ring</code>, <code dir="auto">ring-1</code>, <code dir="auto">ring-2</code>, <code dir="auto">ring-3</code>, <code dir="auto">ring-4</code>, <code dir="auto">ring-[3px]</code>, <code dir="auto">ring-0</code></td>
+<td>ring width (color: theme <code dir="auto">ring</code> at 50 %)</td>
+</tr>
+<tr>
+<td><code dir="auto">ring-C</code></td>
+<td>ring color (2 pt if no width was set)</td>
+</tr>
+<tr>
+<td><code dir="auto">rounded-none</code>, <code dir="auto">rounded-sm</code>, <code dir="auto">rounded</code>, <code dir="auto">rounded-md</code>, <code dir="auto">rounded-lg</code>, <code dir="auto">rounded-xl</code></td>
+<td>radius from the theme (<code dir="auto">radius_sm/md/lg/xl</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">rounded-2xl</code>, <code dir="auto">rounded-3xl</code>, <code dir="auto">rounded-full</code>, <code dir="auto">rounded-N</code>, <code dir="auto">rounded-[6px]</code></td>
+<td>16 pt, 24 pt, pill, spacing value</td>
+</tr>
+<tr>
+<td><code dir="auto">rounded-t-*</code>, <code dir="auto">rounded-b-*</code>, <code dir="auto">rounded-l-*</code>, <code dir="auto">rounded-r-*</code>, <code dir="auto">rounded-tl-*</code>, <code dir="auto">rounded-tr-*</code>, <code dir="auto">rounded-br-*</code>, <code dir="auto">rounded-bl-*</code></td>
+<td>the same radii on some corners (<code dir="auto">rounded-t-lg</code>, <code dir="auto">rounded-br-none</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">shadow-none</code>, <code dir="auto">shadow-2xs</code>, <code dir="auto">shadow-xs</code>, <code dir="auto">shadow</code>, <code dir="auto">shadow-sm</code>, <code dir="auto">shadow-md</code>, <code dir="auto">shadow-lg</code>, <code dir="auto">shadow-xl</code>, <code dir="auto">shadow-2xl</code></td>
+<td>theme shadows</td>
+</tr>
+<tr>
+<td><code dir="auto">opacity-N</code></td>
+<td>opacity N %</td>
+</tr>
+<tr>
+<td><code dir="auto">scale-N</code></td>
+<td>scale N % (<code dir="auto">scale-95</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">translate-y-N</code>, <code dir="auto">-translate-y-N</code></td>
+<td>vertical offset</td>
+</tr>
+<tr>
+<td><code dir="auto">transition</code>, <code dir="auto">transition-all</code>, <code dir="auto">transition-colors</code></td>
+<td>animate changes with <code dir="auto">Spring::SNAPPY</code></td>
+</tr>
+<tr>
+<td><code dir="auto">animate-pulse</code>, <code dir="auto">animate-spin</code></td>
+<td>pulsing opacity / rotation (icons, canvas)</td>
+</tr>
+<tr>
+<td><code dir="auto">cursor-pointer</code>, <code dir="auto">cursor-default</code>, <code dir="auto">cursor-text</code>, <code dir="auto">cursor-not-allowed</code></td>
+<td>mouse cursor</td>
+</tr>
+<tr>
+<td><code dir="auto">group</code></td>
+<td>hover group for <code dir="auto">group-hover:</code></td>
+</tr>
+<tr>
+<td><code dir="auto">text-xs</code>, <code dir="auto">text-sm</code>, <code dir="auto">text-base</code>, <code dir="auto">text-lg</code>, <code dir="auto">text-xl</code>, <code dir="auto">text-2xl</code>, <code dir="auto">text-3xl</code>, <code dir="auto">text-4xl</code>, <code dir="auto">text-5xl</code>, <code dir="auto">text-6xl</code></td>
+<td>font size + line height</td>
+</tr>
+<tr>
+<td><code dir="auto">font-thin</code>, <code dir="auto">font-extralight</code>, <code dir="auto">font-light</code>, <code dir="auto">font-normal</code>, <code dir="auto">font-medium</code>, <code dir="auto">font-semibold</code>, <code dir="auto">font-bold</code>, <code dir="auto">font-extrabold</code>, <code dir="auto">font-black</code></td>
+<td>weight 100–900</td>
+</tr>
+<tr>
+<td><code dir="auto">font-sans</code>, <code dir="auto">font-serif</code>, <code dir="auto">font-mono</code></td>
+<td>family</td>
+</tr>
+<tr>
+<td><code dir="auto">tracking-tighter</code>, <code dir="auto">tracking-tight</code>, <code dir="auto">tracking-normal</code>, <code dir="auto">tracking-wide</code>, <code dir="auto">tracking-wider</code>, <code dir="auto">tracking-widest</code></td>
+<td>letter spacing −0.04 … 0.08 em</td>
+</tr>
+<tr>
+<td><code dir="auto">leading-none</code>, <code dir="auto">leading-tight</code>, <code dir="auto">leading-snug</code>, <code dir="auto">leading-normal</code>, <code dir="auto">leading-relaxed</code>, <code dir="auto">leading-loose</code></td>
+<td>line height 1.0 … 2.0</td>
+</tr>
+<tr>
+<td><code dir="auto">text-left</code>, <code dir="auto">text-center</code>, <code dir="auto">text-right</code></td>
+<td>text alignment</td>
+</tr>
+<tr>
+<td><code dir="auto">whitespace-nowrap</code>, <code dir="auto">truncate</code></td>
+<td>no wrap / ellipsis</td>
+</tr>
+<tr>
+<td><code dir="auto">tabular-nums</code>, <code dir="auto">italic</code>, <code dir="auto">uppercase</code>, <code dir="auto">lowercase</code>, <code dir="auto">capitalize</code></td>
+<td>text style</td>
+</tr>
+<tr>
+<td><code dir="auto">relative</code>, <code dir="auto">shrink-0</code>, <code dir="auto">flex-shrink-0</code>, <code dir="auto">outline-none</code>, <code dir="auto">outline-hidden</code>, <code dir="auto">select-none</code></td>
+<td>accepted, nothing to do: absolute children are always placed relative to their parent, children never shrink below their content, there is no browser outline and only inputs select text</td>
+</tr>
+</tbody>
+</table>
+<p>Common Tailwind classes that do <strong>not</strong> exist (debug builds say what to use instead): <code dir="auto">block</code>
+and <code dir="auto">inline-block</code> (every element is a flex container), <code dir="auto">fixed</code>/<code dir="auto">sticky</code> (use <code dir="auto">absolute</code> or an
+overlay), <code dir="auto">z-*</code> (later siblings paint on top), <code dir="auto">overflow-auto</code>/<code dir="auto">overflow-y-scroll</code> (use
+<code dir="auto">scroll()</code>), <code dir="auto">w-screen</code>/<code dir="auto">h-screen</code> (use <code dir="auto">w-full</code>/<code dir="auto">h-full</code>), <code dir="auto">translate-x-*</code> and negative margins
+(use <code dir="auto">.offset(x, y)</code>), per-side border colors, <code dir="auto">sm:</code>/<code dir="auto">md:</code> breakpoints (read <code dir="auto">cx.viewport()</code> in
+the view instead) and <code dir="auto">data-[…]:</code>/<code dir="auto">aria-…:</code> variants.</p>
+</div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/velt-rs/velt/edit/main/crates/velt/src/guide/03-layout-and-styling.md" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit on GitHub</a></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/docs/start/mental-model/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Mental model</span></span></a><a href="/docs/guide/components/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Components</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>

@@ -1,0 +1,16 @@
+---
+// Wie die übrige Website: dunkel als Vorgabe, gemeinsamer Schlüssel `velt-theme`, ?theme=light|dark
+// überschreibt (für Screenshots). Bewusst inline, damit nichts aufblitzt.
+---
+
+<script is:inline>
+	(() => {
+		let theme = 'dark';
+		try {
+			theme = localStorage.getItem('velt-theme') || theme;
+		} catch {}
+		const override = new URLSearchParams(location.search).get('theme');
+		if (override === 'light' || override === 'dark') theme = override;
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script>

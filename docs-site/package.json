@@ -1,0 +1,23 @@
+{
+  "name": "velt-docs",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "scripts": {
+    "sync": "node scripts/sync-guide.mjs",
+    "predev": "node scripts/sync-guide.mjs",
+    "dev": "astro dev",
+    "prebuild": "node scripts/sync-guide.mjs",
+    "build": "astro build",
+    "preview": "astro preview",
+    "astro": "astro",
+    "postbuild": "node scripts/check-links.mjs",
+    "check-links": "node scripts/check-links.mjs"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.2",
+    "astro": "^7.4.14",
+    "sharp": "^0.35.6",
+    "starlight-llms-txt": "^0.12.0"
+  }
+}

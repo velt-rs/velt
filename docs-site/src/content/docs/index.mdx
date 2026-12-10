@@ -1,0 +1,48 @@
+---
+title: Velt documentation
+description: Velt is a GPU-native desktop UI framework in pure Rust for macOS, Windows and Linux. Start here for installation, the guides, the AI agent tools and the reference.
+tableOfContents: false
+editUrl: false
+prev: false
+---
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+Velt is a GPU-native desktop UI framework in pure Rust for macOS, Windows and Linux: declarative views built from signals, shadcn/ui components and Tailwind classes, spring animations, a headless test runner (screenshots, scripted clicks, UI-tree dumps) and signed delta updates.
+
+A view function builds an `Element` tree from signals; Velt lays it out, paints it into one GPU scene and rebuilds only when state changed. Everything an app needs is in `use velt::prelude::*;`.
+
+```sh
+cargo install velt-cli
+velt new my-app
+cd my-app
+velt dev
+```
+
+## Start
+
+<CardGrid>
+  <LinkCard title="Installation" href="/docs/start/installation/" description="The velt CLI and a Rust toolchain with one command, on macOS, Linux and Windows." />
+  <LinkCard title="Quickstart" href="/docs/start/quickstart/" description="Create a project, run it with live reload and check it headless with a screenshot." />
+  <LinkCard title="Mental model" href="/docs/start/mental-model/" description="One view function, signals, and why Velt only repeats work when something changed." />
+  <LinkCard title="Recipes" href="/docs/guide/recipes/" description="Copy-paste solutions for app shells, forms, tables, settings, toasts and more." />
+</CardGrid>
+
+## Guides
+
+<CardGrid>
+  <LinkCard title="Layout and styling" href="/docs/guide/layout-and-styling/" description="Rows, columns, grids, spacing and colors, with builder methods or Tailwind classes." />
+  <LinkCard title="Components" href="/docs/guide/components/" description="Plain functions that return an Element, with hooks for local state." />
+  <LinkCard title="Widgets catalog" href="/docs/guide/widgets-catalog/" description="Every built-in widget and kit component with a short example." />
+  <LinkCard title="State and data" href="/docs/guide/state-and-data/" description="Signals, memos, background loading, persistence, files and the clipboard." />
+  <LinkCard title="Testing and headless" href="/docs/guide/testing-and-headless/" description="UI tests with cargo test, and screenshots, scripts and UI trees from every app binary." />
+  <LinkCard title="Packaging and updates" href="/docs/guide/packaging-and-updates/" description="velt bundle for every system and signed delta updates." />
+</CardGrid>
+
+## For AI agents
+
+<CardGrid>
+  <LinkCard title="AI agents overview" href="/docs/ai/" description="Let your coding agent build, run, see and drive your app." />
+  <LinkCard title="MCP server" href="/docs/ai/mcp/" description="velt mcp: setup for Claude Code, Codex and Cursor, and every velt_* tool." />
+  <LinkCard title="Docs for LLMs" href="/docs/reference/llms/" description="llms.txt, the whole docs in one file, and every page as Markdown." />
+  <LinkCard title="The velt CLI" href="/docs/reference/cli/" description="Every command: new, dev, add, docs, devtools, mcp, bundle, release and more." />
+</CardGrid>

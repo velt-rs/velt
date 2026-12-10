@@ -1,0 +1,496 @@
+<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>DevTools · Velt</title><link rel="canonical" href="https://velt.edgarkessler.de/docs/ai/devtools/"/><link rel="sitemap" href="/docs/sitemap-index.xml"/><link rel="alternate" type="text/plain" title="llms.txt" href="/docs/llms.txt"/><link rel="shortcut icon" href="/docs/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.4.14"/><meta name="generator" content="Starlight v0.43.2"/><meta property="og:title" content="DevTools"/><meta property="og:type" content="article"/><meta property="og:url" content="https://velt.edgarkessler.de/docs/ai/devtools/"/><meta property="og:locale" content="en"/><meta property="og:description" content="See and drive a running Velt app: turning the devtools endpoint on, discovery, the protocol, selectors, commands, the UI tree, logs, headless scripts and the `velt devtools` command."/><meta property="og:site_name" content="Velt"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="See and drive a running Velt app: turning the devtools endpoint on, discovery, the protocol, selectors, commands, the UI tree, logs, headless scripts and the `velt devtools` command."/><meta name="theme-color" content="#08090a"/><script>
+	(() => {
+		let theme = 'dark';
+		try {
+			theme = localStorage.getItem('velt-theme') || theme;
+		} catch {}
+		const override = new URLSearchParams(location.search).get('theme');
+		if (override === 'light' || override === 'dark') theme = override;
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/docs/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/docs/_astro/index.BnSoI5fL.css"><style>@layer starlight.components.icon{svg[data-astro-cid-hkc32dio]{color:var(--sl-icon-color);font-size:var(--sl-icon-size,1em);width:1em;height:1em;overflow:visible}}
+</style><script type="module" src="/docs/_astro/page.cNngjUgL.js"></script></head><body data-astro-cid-g5ptsecz><a class="sl-skip-link" href="#_top" data-astro-cid-qb7clj6f>Skip to content</a><div class="page sl-flex" data-astro-cid-yntsjkba><header class="header" data-astro-cid-yntsjkba><div class="header" data-astro-cid-by6fddyj><div class="title-wrapper sl-flex" data-astro-cid-by6fddyj><a href="/docs/" class="site-title sl-flex" data-astro-cid-6rvad3va><img alt="Velt" src="/docs/_astro/mark.Bu6bTV5M.svg" width="1495" height="1000" data-astro-cid-6rvad3va><span translate="no" data-astro-cid-6rvad3va>Velt</span></a></div><div class="sl-flex print:hidden" data-astro-cid-by6fddyj><site-search data-translations="{&quot;placeholder&quot;:&quot;Search docs&quot;}" data-astro-cid-b5kgnn7o="true"><button data-open-modal disabled aria-label="Search docs" aria-keyshortcuts="Control+K" data-astro-cid-b5kgnn7o><svg data-astro-cid-b5kgnn7o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-b5kgnn7o>Search docs</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-b5kgnn7o><kbd data-astro-cid-b5kgnn7o>Ctrl</kbd><kbd data-astro-cid-b5kgnn7o>K</kbd></kbd></button><dialog style="padding: 0" aria-label="Search docs" data-astro-cid-b5kgnn7o><div class="dialog-frame sl-flex" data-astro-cid-b5kgnn7o><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-b5kgnn7o>Cancel</button><div class="search-container" data-astro-cid-b5kgnn7o><div id="starlight__search" data-astro-cid-b5kgnn7o></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/docs/_astro/Search.astro_astro_type_script_index_0_lang.BMNgCeLw.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-by6fddyj><div class="sl-flex social-icons" data-astro-cid-by6fddyj><nav class="site-links" aria-label="Velt website" data-astro-cid-o2gh7vpa><a href="/" data-astro-cid-o2gh7vpa>Home</a><a href="/ai.html" data-astro-cid-o2gh7vpa>AI guide</a><a href="/install.html" data-astro-cid-o2gh7vpa>Install</a></nav><a href="https://github.com/velt-rs/velt" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><velt-theme-toggle data-astro-cid-phv4pw7f="true"><button type="button" class="theme-toggle" aria-label="Dark theme" aria-pressed="true" data-astro-cid-phv4pw7f><svg viewBox="0 0 24 24" aria-hidden="true" class="moon" data-astro-cid-phv4pw7f><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" data-astro-cid-phv4pw7f></path></svg><svg viewBox="0 0 24 24" aria-hidden="true" class="sun" data-astro-cid-phv4pw7f><circle cx="12" cy="12" r="4" data-astro-cid-phv4pw7f></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" data-astro-cid-phv4pw7f></path></svg></button></velt-theme-toggle><script type="module">var e=class extends HTMLElement{connectedCallback(){let e=this.querySelector(`button`),t=()=>e.setAttribute(`aria-pressed`,String(document.documentElement.dataset.theme===`dark`));t(),e.addEventListener(`click`,()=>{let e=document.documentElement.dataset.theme===`dark`?`light`:`dark`;document.documentElement.dataset.theme=e,document.querySelector(`meta[name="theme-color"]`)?.setAttribute(`content`,e===`dark`?`#08090a`:`#ffffff`);try{localStorage.setItem(`velt-theme`,e)}catch{}t()})}};customElements.define(`velt-theme-toggle`,e);</script><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></header><nav class="sidebar print:hidden" aria-label="Main" data-astro-cid-yntsjkba><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-r2osgdlg><svg class="open-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-r2osgdlg>Menu</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-yntsjkba="true"><div class="sidebar-content sl-flex" data-astro-cid-yntsjkba><sl-sidebar-state-persist data-hash="0oqyfqk" data-astro-cid-ipdry5cl="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/" class="large" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Overview</span></a></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Start</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/start/installation/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Installation</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/start/quickstart/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Quickstart</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/start/mental-model/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Mental model</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Guides</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Building UI</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="2"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/guide/layout-and-styling/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Layout and styling</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/components/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Components</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/widgets-catalog/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Widgets catalog</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/theming-and-motion/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Theming and motion</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/images-and-vector/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Images and vector graphics</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>State and input</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="3"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/guide/state-and-data/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>State and data</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/routing-forms-i18n/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Routing, forms and i18n</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/text-input-and-accessibility/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Text input and accessibility</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Desktop apps</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="4"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/guide/multiple-windows/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Multiple windows</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/desktop-integration/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Desktop integration</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/packaging-and-updates/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Packaging and updates</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Testing</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="5"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/guide/testing-and-headless/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Testing and headless</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><a href="/docs/guide/recipes/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Recipes</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>AI agents</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="6"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/ai/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Overview</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/ai/mcp/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>MCP server</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/ai/devtools/" aria-current="page" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>DevTools</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/ai/cloud-agents/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Cloud agents and CI</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Reference</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="7"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/docs/reference/api-index/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>API index</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/reference/cli/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>The velt CLI</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/reference/troubleshooting/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Troubleshooting</span></a></li><li data-astro-cid-rmhv4bp6><a href="https://docs.rs/velt/latest/velt/" target="_blank" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Rust API on docs.rs</span></a></li><li data-astro-cid-rmhv4bp6><a href="/docs/reference/llms/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Docs for LLMs</span></a></li></ul></details></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-p4azlveh><div class="social-icons" data-astro-cid-p4azlveh><nav class="site-links" aria-label="Velt website" data-astro-cid-o2gh7vpa><a href="/" data-astro-cid-o2gh7vpa>Home</a><a href="/ai.html" data-astro-cid-o2gh7vpa>AI guide</a><a href="/install.html" data-astro-cid-o2gh7vpa>Install</a></nav><a href="https://github.com/velt-rs/velt" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><velt-theme-toggle data-astro-cid-phv4pw7f="true"><button type="button" class="theme-toggle" aria-label="Dark theme" aria-pressed="true" data-astro-cid-phv4pw7f><svg viewBox="0 0 24 24" aria-hidden="true" class="moon" data-astro-cid-phv4pw7f><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" data-astro-cid-phv4pw7f></path></svg><svg viewBox="0 0 24 24" aria-hidden="true" class="sun" data-astro-cid-phv4pw7f><circle cx="12" cy="12" r="4" data-astro-cid-phv4pw7f></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" data-astro-cid-phv4pw7f></path></svg></button></velt-theme-toggle></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-yntsjkba><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-lrzkfocr><aside class="right-sidebar-container print:hidden" data-astro-cid-lrzkfocr><div class="right-sidebar" data-astro-cid-lrzkfocr><div class="lg:sl-hidden" data-astro-cid-qok35upx><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-66cqc7ze="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-66cqc7ze><details id="starlight__mobile-toc" data-astro-cid-66cqc7ze><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-66cqc7ze><span class="toggle sl-flex" data-astro-cid-66cqc7ze>On this page<svg class="caret" data-astro-cid-66cqc7ze="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-66cqc7ze></span></summary><div class="dropdown" data-astro-cid-66cqc7ze><ul class="isMobile" style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#turning-it-on" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Turning it on</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#discovery" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Discovery</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#protocol" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Protocol</span></a><ul class="isMobile" style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#selectors" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Selectors</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#windows" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Windows</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#commands" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Commands</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#the-tree" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>The tree</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#expose-your-own-state" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Expose your own state</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#logs-and-errors" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Logs and errors</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#headless-scripts" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Headless scripts</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#velt-devtools" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>velt devtools</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#security" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Security</span></a></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/docs/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.C3fM4Kra.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-qok35upx><div class="sl-container" data-astro-cid-qok35upx><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">On this page</h2><ul style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#turning-it-on" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Turning it on</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#discovery" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Discovery</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#protocol" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Protocol</span></a><ul style="--depth: 1;" data-astro-cid-jugkfwgx><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#selectors" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Selectors</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#windows" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Windows</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#commands" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Commands</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#the-tree" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>The tree</span></a></li><li style="--depth: 1;" data-astro-cid-jugkfwgx><a href="#expose-your-own-state" style="--depth: 1;" data-astro-cid-jugkfwgx><span style="--depth: 1;" data-astro-cid-jugkfwgx>Expose your own state</span></a></li></ul></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#logs-and-errors" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Logs and errors</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#headless-scripts" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Headless scripts</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#velt-devtools" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>velt devtools</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#security" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Security</span></a></li></ul></nav></starlight-toc><script type="module" src="/docs/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-lrzkfocr><main data-pagefind-body lang="en" dir="ltr" data-astro-cid-g5ptsecz><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="velt-title" data-astro-cid-u72m6wot><h1 id="_top" data-astro-cid-u72m6wot>DevTools</h1><div class="velt-md print:hidden" data-md-href="/docs/ai/devtools.md" data-astro-cid-u72m6wot><button type="button" class="velt-md__btn" data-copy-md data-astro-cid-u72m6wot><svg viewBox="0 0 24 24" aria-hidden="true" data-astro-cid-u72m6wot><rect x="8" y="8" width="12" height="12" rx="2" data-astro-cid-u72m6wot></rect><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" data-astro-cid-u72m6wot></path></svg><span data-label data-astro-cid-u72m6wot>Copy page</span></button><a class="velt-md__btn" href="/docs/ai/devtools.md" title="This page as Markdown, for LLMs" data-astro-cid-u72m6wot><svg viewBox="0 0 24 24" aria-hidden="true" data-astro-cid-u72m6wot><path d="M14 3h7v7M21 3l-9 9M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" data-astro-cid-u72m6wot></path></svg><span data-astro-cid-u72m6wot>.md</span></a></div></div><p class="velt-lead" data-astro-cid-u72m6wot>See and drive a running Velt app: turning the devtools endpoint on, discovery, the protocol, selectors, commands, the UI tree, logs, headless scripts and the <code data-astro-cid-u72m6wot>velt devtools</code> command.</p><script type="module">for(let e of document.querySelectorAll(`[data-md-href]`)){let t=e.querySelector(`[data-copy-md]`),n=t.querySelector(`[data-label]`);t.addEventListener(`click`,async()=>{try{let t=await fetch(e.dataset.mdHref);if(!t.ok)throw Error(String(t.status));await navigator.clipboard.writeText(await t.text()),n.textContent=`Copied`}catch{n.textContent=`Copy failed`}setTimeout(()=>n.textContent=`Copy page`,1800)})}</script></div></div><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="sl-markdown-content"><!-- Erzeugt von docs-site/scripts/sync-guide.mjs aus docs/ai/devtools.md – dort ändern, nicht hier. -->
+<p>A Velt app can expose a small, local <strong>devtools endpoint</strong>. Through it a person, a script or an
+AI agent can read the visible UI as a semantic tree, take screenshots, click, type, scroll, wait
+for things to appear, inspect elements, read logs and errors, and measure performance – in a real
+window or headless (offscreen, identical rendering).</p>
+<p>The same command set powers three front ends:</p>
+<table>
+<thead>
+<tr>
+<th>Front end</th>
+<th>For</th>
+<th>Docs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">velt devtools &lt;command&gt;</code></td>
+<td>humans, shell scripts</td>
+<td><a href="#velt-devtools">below</a></td>
+</tr>
+<tr>
+<td><code dir="auto">velt mcp</code></td>
+<td>AI agents (Model Context Protocol)</td>
+<td><a href="/docs/ai/mcp/">mcp.md</a></td>
+</tr>
+<tr>
+<td><code dir="auto">my-app --script "…"</code></td>
+<td>CI, one-shot headless checks</td>
+<td><a href="#headless-scripts">Headless scripts</a></td>
+</tr>
+</tbody>
+</table>
+<p>Scripts and live commands run on <strong>one shared executor</strong> (<code dir="auto">velt-shell/src/devtools_exec.rs</code>), so a
+step behaves the same in a CI script, in <code dir="auto">velt devtools</code> and in an MCP tool call.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="turning-it-on">Turning it on</h2><a class="sl-anchor-link" href="#turning-it-on"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Turning it on”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>How</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">velt dev</code></td>
+<td>on automatically (debug build with live patching)</td>
+</tr>
+<tr>
+<td><code dir="auto">VELT_DEVTOOLS=1 cargo run</code></td>
+<td>on, in any build – also release</td>
+</tr>
+<tr>
+<td><code dir="auto">VELT_HEADLESS=1 cargo run</code> or <code dir="auto">my-app --headless</code></td>
+<td>no window: renders offscreen and serves the endpoint until <code dir="auto">quit</code> or until the parent process exits</td>
+</tr>
+<tr>
+<td><code dir="auto">VELT_DEVTOOLS=0</code></td>
+<td>forced off, also under <code dir="auto">velt dev</code>; <code dir="auto">--headless</code> then refuses to start</td>
+</tr>
+</tbody>
+</table>
+<p>Release builds never open the endpoint unless <code dir="auto">VELT_DEVTOOLS=1</code> is set explicitly (this also
+applies to <code dir="auto">--headless</code>). When it is off nothing runs: no thread, no socket, no file; the hooks in
+the UI runtime are a flag check.</p>
+<p>Headless mode uses the app’s window size (<code dir="auto">App::new(…).size(w, h)</code>) unless <code dir="auto">--size 1280x800</code> is
+given; <code dir="auto">--scale</code>, <code dir="auto">--locale</code> and <code dir="auto">--fullscreen</code> work as for screenshots. <code dir="auto">--screenshot</code>,
+<code dir="auto">--dump-tree</code> and <code dir="auto">--script</code> keep their one-shot meaning and take precedence over serving.</p>
+<div class="expressive-code"><link rel="stylesheet" href="/docs/_astro/ec.u4pv7.css"><script type="module" src="/docs/_astro/ec.0vx5m.js"></script><figure class="frame is-terminal not-content"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="sh"><code><div class="ec-line"><div class="code"><span style="--0:#E6EDF3;--1:#24292E">VELT_HEADLESS</span><span style="--0:#FF7B72;--1:#BF3441">=</span><span style="--0:#A5D6FF;--1:#032F62">1</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#FFA657;--1:#6F42C1">cargo</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#A5D6FF;--1:#032F62">run</span><span style="--0:#E6EDF3;--1:#24292E"> &amp;           </span><span style="--0:#8B949E;--1:#616972"># app without a window</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#6F42C1">velt</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#A5D6FF;--1:#032F62">devtools</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#A5D6FF;--1:#032F62">tree</span><span style="--0:#E6EDF3;--1:#24292E">                    </span><span style="--0:#8B949E;--1:#616972"># what is on screen?</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#6F42C1">velt</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#A5D6FF;--1:#032F62">devtools</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#A5D6FF;--1:#032F62">click</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#A5D6FF;--1:#032F62">"Dialog testen"</span><span style="--0:#E6EDF3;--1:#24292E">   </span><span style="--0:#8B949E;--1:#616972"># click by visible text</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#6F42C1">velt</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#A5D6FF;--1:#032F62">devtools</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#A5D6FF;--1:#032F62">screenshot</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#A5D6FF;--1:#032F62">shot.png</span><span style="--0:#E6EDF3;--1:#24292E">     </span><span style="--0:#8B949E;--1:#616972"># look at it</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#6F42C1">velt</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#A5D6FF;--1:#032F62">devtools</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#A5D6FF;--1:#032F62">quit</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="VELT_HEADLESS=1 cargo run &amp;           # app without a windowvelt devtools tree                    # what is on screen?velt devtools click &quot;Dialog testen&quot;   # click by visible textvelt devtools screenshot shot.png     # look at itvelt devtools quit"><div></div></button></div></figure></div>
+<div class="sl-heading-wrapper level-h2"><h2 id="discovery">Discovery</h2><a class="sl-anchor-link" href="#discovery"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Discovery”</span></a></div>
+<p>On start the app writes a discovery file into a private per-user directory:</p>
+<table>
+<thead>
+<tr>
+<th>OS</th>
+<th>Directory</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>macOS</td>
+<td><code dir="auto">$TMPDIR/velt-devtools</code> (the per-user temp dir)</td>
+</tr>
+<tr>
+<td>Linux</td>
+<td><code dir="auto">$XDG_RUNTIME_DIR/velt-devtools</code>, else <code dir="auto">/tmp/velt-devtools-&lt;uid&gt;</code></td>
+</tr>
+<tr>
+<td>Windows</td>
+<td><code dir="auto">%LOCALAPPDATA%\velt\devtools</code></td>
+</tr>
+<tr>
+<td>any</td>
+<td><code dir="auto">$VELT_DEVTOOLS_DIR</code> overrides (tests, several profiles)</td>
+</tr>
+</tbody>
+</table>
+<p><code dir="auto">&lt;pid&gt;.json</code> contains <code dir="auto">v</code> (protocol version, currently <code dir="auto">1</code>), <code dir="auto">pid</code>, <code dir="auto">app</code> (window title), <code dir="auto">exe</code>,
+<code dir="auto">cwd</code>, <code dir="auto">endpoint</code>, <code dir="auto">token</code>, <code dir="auto">dev</code> (started by <code dir="auto">velt dev</code>), <code dir="auto">headless</code>, <code dir="auto">started</code> (ms since epoch)
+and <code dir="auto">velt</code> (framework version). The endpoint is <code dir="auto">unix:&lt;dir&gt;/&lt;pid&gt;.sock</code> on macOS and Linux and
+<code dir="auto">tcp:127.0.0.1:&lt;port&gt;</code> on Windows (and as a fallback when a Unix socket cannot be created, e.g. a
+path that is too long). Both files are removed when the app exits; clients delete leftovers of
+crashed apps (their socket no longer accepts connections).</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="protocol">Protocol</h2><a class="sl-anchor-link" href="#protocol"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Protocol”</span></a></div>
+<p>One JSON object per line in each direction (UTF-8, <code dir="auto">\n</code>-terminated, at most 4 MiB per request).
+Requests on a connection are answered in order; up to 16 connections may be open at once.</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">→ {"cmd": "click", "text": "+1", "token": "…", "req": 1}</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">← {"req": 1, "ok": true, "cmd": "click", "result": {"target": {"x": 479, "y": 379.3, "bounds": [458, 362.3, 42, 34], "node": 1095929618550, "role": "button", "name": "+1"}}}</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="→ {&quot;cmd&quot;: &quot;click&quot;, &quot;text&quot;: &quot;+1&quot;, &quot;token&quot;: &quot;…&quot;, &quot;req&quot;: 1}← {&quot;req&quot;: 1, &quot;ok&quot;: true, &quot;cmd&quot;: &quot;click&quot;, &quot;result&quot;: {&quot;target&quot;: {&quot;x&quot;: 479, &quot;y&quot;: 379.3, &quot;bounds&quot;: [458, 362.3, 42, 34], &quot;node&quot;: 1095929618550, &quot;role&quot;: &quot;button&quot;, &quot;name&quot;: &quot;+1&quot;}}}"><div></div></button></div></figure></div>
+<p>Errors carry a machine-readable <code dir="auto">code</code>, a <code dir="auto">hint</code> for the next attempt and, where useful,
+<code dir="auto">suggestions</code>:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">→ {"cmd": "click", "text": "Zurücksetzn", "token": "…", "req": 2}</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">← {"req": 2, "ok": false, "cmd": "click", "error": "kein sichtbares Element mit Text 'Zurücksetzn'", "code": "not_found", "hint": "Ähnlich: \"Zurücksetzen\". `tree` zeigt alle sichtbaren Elemente mit Rolle, Name und #test_id; …", "suggestions": ["\"Zurücksetzen\""]}</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="→ {&quot;cmd&quot;: &quot;click&quot;, &quot;text&quot;: &quot;Zurücksetzn&quot;, &quot;token&quot;: &quot;…&quot;, &quot;req&quot;: 2}← {&quot;req&quot;: 2, &quot;ok&quot;: false, &quot;cmd&quot;: &quot;click&quot;, &quot;error&quot;: &quot;kein sichtbares Element mit Text &#x27;Zurücksetzn&#x27;&quot;, &quot;code&quot;: &quot;not_found&quot;, &quot;hint&quot;: &quot;Ähnlich: \&quot;Zurücksetzen\&quot;. &#x60;tree&#x60; zeigt alle sichtbaren Elemente mit Rolle, Name und #test_id; …&quot;, &quot;suggestions&quot;: [&quot;\&quot;Zurücksetzen\&quot;&quot;]}"><div></div></button></div></figure></div>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">bad_request</code></td>
+<td>unknown command, missing or invalid field (the hint shows a valid request)</td>
+</tr>
+<tr>
+<td><code dir="auto">not_found</code></td>
+<td>no visible element matches the selector</td>
+</tr>
+<tr>
+<td><code dir="auto">occluded</code></td>
+<td>the element is covered by something else (toast, overlay) – the error names it</td>
+</tr>
+<tr>
+<td><code dir="auto">timeout</code></td>
+<td><code dir="auto">wait</code> ran out, or the UI thread did not answer in time (hang)</td>
+</tr>
+<tr>
+<td><code dir="auto">failed</code></td>
+<td>the action could not be performed (e.g. element not focusable, screenshot not writable)</td>
+</tr>
+<tr>
+<td><code dir="auto">unauthorized</code></td>
+<td>token missing or wrong</td>
+</tr>
+</tbody>
+</table>
+<p><code dir="auto">req</code> is an optional request id that is echoed back (a numeric <code dir="auto">id</code> is accepted as well – a
+<em>string</em> <code dir="auto">id</code> is a selector, see below). Messages and hints are German, like the rest of Velt’s
+diagnostics; field names and codes are stable English identifiers.</p>
+<p>Commands run on the UI thread between frames (a channel plus an event-loop wake-up), so they see a
+consistent state and never race with rendering. <code dir="auto">ping</code> and <code dir="auto">logs</code> are answered on the connection
+thread and work even while the UI thread hangs.</p>
+<p><strong>Settling.</strong> After an action the endpoint keeps rendering until the UI is idle again (animations,
+momentum scrolling; at most 2.5 s / 600 frames) and only then answers, so the next <code dir="auto">tree</code> or
+<code dir="auto">screenshot</code> sees the result. If something animates forever the result says <code dir="auto">"settled": false</code>.
+Send <code dir="auto">"settle": false</code> to skip this. If an event handler panicked or reported an error during the
+action, the result contains <code dir="auto">"errors": [{"msg", "element", "hint", "location"}]</code>.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="selectors">Selectors</h3><a class="sl-anchor-link" href="#selectors"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Selectors”</span></a></div>
+<p>Every command that targets an element accepts these fields (combine them to narrow down):</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Matches</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">id</code></td>
+<td><code dir="auto">test_id</code> set in code: <code dir="auto">button("Speichern").test_id("save")</code> – the most robust choice</td>
+</tr>
+<tr>
+<td><code dir="auto">text</code></td>
+<td>visible text or accessible name: exact match wins, then case-insensitive, then substring</td>
+</tr>
+<tr>
+<td><code dir="auto">role</code></td>
+<td><code dir="auto">button</code>, <code dir="auto">textbox</code>, <code dir="auto">checkbox</code>, <code dir="auto">switch</code>, <code dir="auto">tab</code>, <code dir="auto">menuitem</code>, <code dir="auto">dialog</code>, …</td>
+</tr>
+<tr>
+<td><code dir="auto">node</code></td>
+<td>node id printed by <code dir="auto">tree</code> (stable while the element exists)</td>
+</tr>
+<tr>
+<td><code dir="auto">x</code>, <code dir="auto">y</code></td>
+<td>a point in logical points (pt), the coordinate system of <code dir="auto">tree</code></td>
+</tr>
+<tr>
+<td><code dir="auto">exact</code></td>
+<td><code dir="auto">true</code> = only exact text matches</td>
+</tr>
+</tbody>
+</table>
+<p>When several elements match equally well, the topmost (last painted) wins and the result reports
+<code dir="auto">"ambiguous": n</code>. For actions, interactive elements (clickable, focusable) beat plain text with the
+same name. While a <strong>modal dialog</strong> is open, clicks, typing, hovering and focus only reach the
+dialog (the error says so); <code dir="auto">assert</code>, <code dir="auto">wait</code>, <code dir="auto">inspect</code>, screenshot crops and scroll/drop targets
+also see what is visible behind it.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="windows">Windows</h3><a class="sl-anchor-link" href="#windows"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Windows”</span></a></div>
+<p>An app can have several windows (<code dir="auto">velt::open_window</code>). Every command works on one of them:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Matches</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">window</code></td>
+<td><code dir="auto">"main"</code>, the number (<code dir="auto">1</code> or <code dir="auto">"#1"</code>, as listed by <code dir="auto">info</code>), the <code dir="auto">Window::id</code> (<code dir="auto">"settings"</code>) or the title (exact, else a unique part; case-insensitive)</td>
+</tr>
+</tbody>
+</table>
+<p>Without <code dir="auto">window</code> a command goes to the <strong>focused</strong> window: the one brought to the front last –
+a newly opened window counts, so after a click that opens a window, the next command already
+works on it. Windows are numbered in the order they opened (<code dir="auto">0</code> = main window); numbers are never
+reused. An unknown window fails with <code dir="auto">not_found</code> and lists the open windows in <code dir="auto">suggestions</code>; an
+ambiguous title fails with <code dir="auto">bad_request</code>. When an action opens or closes a window, its result
+contains <code dir="auto">"windows"</code> (same objects as in <code dir="auto">info</code>). Inside a <code dir="auto">script</code>, the step <code dir="auto">window &lt;name&gt;</code>
+switches for the following steps and waits up to 5 s for a window that is still opening.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="commands">Commands</h3><a class="sl-anchor-link" href="#commands"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Commands”</span></a></div>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Fields</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">ping</code></td>
+<td>–</td>
+<td><code dir="auto">{"pong": true}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">info</code></td>
+<td>–</td>
+<td><code dir="auto">app</code> (title of the main window), <code dir="auto">window</code> (number of the target window), <code dir="auto">windows</code> (<code dir="auto">handle</code>, <code dir="auto">title</code>, <code dir="auto">id</code>, <code dir="auto">main</code>, <code dir="auto">focused</code>, <code dir="auto">visible</code>, <code dir="auto">selected</code>, <code dir="auto">size</code>), <code dir="auto">pid</code>, <code dir="auto">velt</code>, <code dir="auto">protocol</code>, <code dir="auto">headless</code>, <code dir="auto">viewport</code>, <code dir="auto">scale</code>, <code dir="auto">dark</code>, <code dir="auto">locale</code>, <code dir="auto">frame</code>, <code dir="auto">commands</code> – <code dir="auto">viewport</code>, <code dir="auto">scale</code> and <code dir="auto">frame</code> are those of the target window</td>
+</tr>
+<tr>
+<td><code dir="auto">tree</code></td>
+<td><code dir="auto">format</code>: <code dir="auto">text</code> (default) or <code dir="auto">json</code>; <code dir="auto">max_nodes</code> (400)</td>
+<td><code dir="auto">{"text", "count"}</code> or the JSON tree</td>
+</tr>
+<tr>
+<td><code dir="auto">screenshot</code></td>
+<td><code dir="auto">path</code>, <code dir="auto">max_width</code>, <code dir="auto">max_height</code>, selector (crop), <code dir="auto">pad</code> (8 pt)</td>
+<td><code dir="auto">width</code>, <code dir="auto">height</code>, <code dir="auto">px_per_pt</code>, <code dir="auto">bytes</code>, <code dir="auto">origin</code> (crop), <code dir="auto">path</code> or <code dir="auto">png_base64</code></td>
+</tr>
+<tr>
+<td><code dir="auto">click</code>, <code dir="auto">double_click</code>, <code dir="auto">right_click</code></td>
+<td>selector, <code dir="auto">button</code> (<code dir="auto">left</code>/<code dir="auto">right</code>/<code dir="auto">middle</code>), <code dir="auto">count</code> (1–3)</td>
+<td><code dir="auto">{"target"}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">hover</code></td>
+<td>selector</td>
+<td><code dir="auto">{"target"}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">type</code></td>
+<td><code dir="auto">text</code>; field via <code dir="auto">target</code> (selector object or text) or <code dir="auto">id</code>/<code dir="auto">node</code>; <code dir="auto">clear</code>, <code dir="auto">submit</code></td>
+<td><code dir="auto">typed</code> (count), <code dir="auto">field</code>, <code dir="auto">value</code> (<code dir="auto">filled</code> for password fields), <code dir="auto">warning</code> if no field was focused</td>
+</tr>
+<tr>
+<td><code dir="auto">press</code> (alias <code dir="auto">key</code>)</td>
+<td><code dir="auto">key</code> (<code dir="auto">enter</code>, <code dir="auto">escape</code>, <code dir="auto">cmd+s</code>, <code dir="auto">primary+z</code>, single character …), <code dir="auto">mods</code>, <code dir="auto">repeat</code></td>
+<td><code dir="auto">{"key", "handled"}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">scroll</code> (alias <code dir="auto">wheel</code>)</td>
+<td>selector or point (default: window center), <code dir="auto">dx</code>, <code dir="auto">dy</code> (pt, positive = down/right)</td>
+<td><code dir="auto">{"at", "dx", "dy"}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">drag</code></td>
+<td><code dir="auto">from</code>, <code dir="auto">to</code> (selector objects or text) or <code dir="auto">x1</code>,<code dir="auto">y1</code>,<code dir="auto">x2</code>,<code dir="auto">y2</code>; <code dir="auto">steps</code> (10)</td>
+<td><code dir="auto">{"from", "to"}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">focus</code></td>
+<td>selector</td>
+<td><code dir="auto">{"target"}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">wait</code></td>
+<td><code dir="auto">ms</code>, or <code dir="auto">frames</code>, or selector + <code dir="auto">gone</code> + <code dir="auto">timeout_ms</code> (5000)</td>
+<td><code dir="auto">waited_ms</code>, <code dir="auto">found</code> / <code dir="auto">gone</code></td>
+</tr>
+<tr>
+<td><code dir="auto">assert</code></td>
+<td>selector, <code dir="auto">gone</code></td>
+<td><code dir="auto">{"found"}</code> or <code dir="auto">{"gone": true}</code> – else <code dir="auto">not_found</code> (missing) or <code dir="auto">failed</code> (with <code dir="auto">gone</code>: still visible)</td>
+</tr>
+<tr>
+<td><code dir="auto">resize</code></td>
+<td><code dir="auto">w</code>, <code dir="auto">h</code> (pt)</td>
+<td><code dir="auto">{"viewport"}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">theme</code></td>
+<td><code dir="auto">mode</code>: <code dir="auto">light</code>, <code dir="auto">dark</code>, <code dir="auto">system</code></td>
+<td><code dir="auto">{"theme"}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">locale</code></td>
+<td><code dir="auto">locale</code>, e.g. <code dir="auto">en-US</code></td>
+<td><code dir="auto">{"locale"}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">logs</code></td>
+<td><code dir="auto">since</code> (sequence number, exclusive; 0 = the newest <code dir="auto">limit</code> entries), <code dir="auto">limit</code> (100), <code dir="auto">level</code></td>
+<td><code dir="auto">{"entries", "last", "dropped"}</code> – <code dir="auto">last</code> is the newest sequence number; to continue, pass the highest <code dir="auto">seq</code> you received (<code dir="auto">last</code> unless <code dir="auto">limit</code> cut the list)</td>
+</tr>
+<tr>
+<td><code dir="auto">perf</code></td>
+<td><code dir="auto">reset</code>, <code dir="auto">ms</code> (keep rendering this long first)</td>
+<td>CPU frame times p50/p95/max, fps, rebuilds, relayouts, elements, GPU instances, <code dir="auto">debug_build</code>, <code dir="auto">hints</code></td>
+</tr>
+<tr>
+<td><code dir="auto">inspect</code></td>
+<td>selector</td>
+<td>layout rect, padding/gap/alignment, colors, radius, handlers, role, states, <code dir="auto">path</code></td>
+</tr>
+<tr>
+<td><code dir="auto">state</code></td>
+<td><code dir="auto">limit</code> (100)</td>
+<td><code dir="auto">exposed</code> signals, <code dir="auto">hooks</code> (<code dir="auto">use_state</code> with call site), other <code dir="auto">signals</code></td>
+</tr>
+<tr>
+<td><code dir="auto">reload</code></td>
+<td>–</td>
+<td>rebuilds the view and re-reads <code dir="auto">velt dev</code> live values: <code dir="auto">{"hot_patch", "note"}</code></td>
+</tr>
+<tr>
+<td><code dir="auto">quit</code></td>
+<td>–</td>
+<td>ends the app after the answer was sent</td>
+</tr>
+<tr>
+<td><code dir="auto">script</code></td>
+<td><code dir="auto">script</code> (alias <code dir="auto">src</code>)</td>
+<td><code dir="auto">{"ok", "done", "total", "checks", "summary", "failure"}</code> – see <a href="#headless-scripts">below</a></td>
+</tr>
+</tbody>
+</table>
+<p>Keys for <code dir="auto">press</code>: <code dir="auto">enter</code>, <code dir="auto">escape</code>/<code dir="auto">esc</code>, <code dir="auto">backspace</code>, <code dir="auto">delete</code>, <code dir="auto">tab</code>, <code dir="auto">left</code>, <code dir="auto">right</code>, <code dir="auto">up</code>,
+<code dir="auto">down</code>, <code dir="auto">home</code>, <code dir="auto">end</code>, <code dir="auto">pageup</code>, <code dir="auto">pagedown</code>, <code dir="auto">space</code>, <code dir="auto">f1</code>–<code dir="auto">f12</code> or any single character.
+Modifiers: <code dir="auto">shift</code>, <code dir="auto">ctrl</code>, <code dir="auto">alt</code>, <code dir="auto">cmd</code>, and <code dir="auto">primary</code>/<code dir="auto">mod</code> (⌘ on macOS, Ctrl elsewhere – use it
+for app shortcuts so the same command works on every platform).</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="the-tree">The tree</h3><a class="sl-anchor-link" href="#the-tree"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “The tree”</span></a></div>
+<p><code dir="auto">hello</code> with its dialog open, after typing “Ada” into the name field:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">window "Hallo Velt" 620x480 @2x [modal: nur der offene Dialog ist bedienbar]</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#24292e">  </span></span><span style="--0:#e6edf3;--1:#24292e">group node=149910311654 @0,0 620x480</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#24292e">    </span></span><span style="--0:#e6edf3;--1:#24292e">dialog "Live-Patch Testdialog" [modal] @80,91 460x298</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#24292e">      </span></span><span style="--0:#e6edf3;--1:#24292e">label "Live-Patch Testdialog" @102,113 376x21</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#24292e">      </span></span><span style="--0:#e6edf3;--1:#24292e">label "Ändere Abstände oder Button-Texte im Code – Dialog, Fokus &amp; Eingaben bleiben erhalten." @102,137 376x36</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#24292e">      </span></span><span style="--0:#e6edf3;--1:#24292e">button "Schließen" node=539326721237 @490,113 28x28</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#24292e">      </span></span><span style="--0:#e6edf3;--1:#24292e">label "Name" @102,189 416x18</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#24292e">      </span></span><span style="--0:#e6edf3;--1:#24292e">textbox "z. B. Ada Lovelace" node=182521852594 value="Ada" [focused] @102,215 416x34</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#24292e">      </span></span><span style="--0:#e6edf3;--1:#24292e">label "E-Mail" @102,257 416x18</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#24292e">      </span></span><span style="--0:#e6edf3;--1:#24292e">textbox "ada@velt.rs" node=747539550916 value="" @102,283 416x34</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#24292e">      </span></span><span style="--0:#e6edf3;--1:#24292e">button "Abbrechen" node=911784872490 @335,333 90x34</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#24292e">      </span></span><span style="--0:#e6edf3;--1:#24292e">button "Speichern" node=792337502828 @433,333 85x34</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="window &quot;Hallo Velt&quot; 620x480 @2x [modal: nur der offene Dialog ist bedienbar]  group node=149910311654 @0,0 620x480    dialog &quot;Live-Patch Testdialog&quot; [modal] @80,91 460x298      label &quot;Live-Patch Testdialog&quot; @102,113 376x21      label &quot;Ändere Abstände oder Button-Texte im Code – Dialog, Fokus &amp; Eingaben bleiben erhalten.&quot; @102,137 376x36      button &quot;Schließen&quot; node=539326721237 @490,113 28x28      label &quot;Name&quot; @102,189 416x18      textbox &quot;z. B. Ada Lovelace&quot; node=182521852594 value=&quot;Ada&quot; [focused] @102,215 416x34      label &quot;E-Mail&quot; @102,257 416x18      textbox &quot;ada@velt.rs&quot; node=747539550916 value=&quot;&quot; @102,283 416x34      button &quot;Abbrechen&quot; node=911784872490 @335,333 90x34      button &quot;Speichern&quot; node=792337502828 @433,333 85x34"><div></div></button></div></figure></div>
+<p>One line per element: role, name, <code dir="auto">#test_id</code> (or <code dir="auto">node=</code> for interactive elements without one),
+value, range (<code dir="auto">range=v/lo–hi</code>), state flags (<code dir="auto">focused</code>, <code dir="auto">disabled</code>, <code dir="auto">checked</code>/<code dir="auto">unchecked</code>,
+<code dir="auto">selected</code>, <code dir="auto">expanded</code>/<code dir="auto">collapsed</code>, <code dir="auto">modal</code>) and bounds <code dir="auto">@x,y wxh</code> in pt. A filled password field
+shows <code dir="auto">value=&lt;verborgen&gt;</code>. Only what is visible is listed – scroll to reveal more. Errors shown in
+the window’s error banner appear as <code dir="auto">! Fehler: …</code> lines under the header. <code dir="auto">format: "json"</code> returns
+the same data as nested objects.</p>
+<div class="sl-heading-wrapper level-h3"><h3 id="expose-your-own-state">Expose your own state</h3><a class="sl-anchor-link" href="#expose-your-own-state"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Expose your own state”</span></a></div>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="rust"><code><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">let</span><span style="--0:#E6EDF3;--1:#24292E"> filter </span><span style="--0:#FF7B72;--1:#BF3441">=</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#FFA657;--1:#6F42C1">Signal</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#D2A8FF;--1:#6F42C1">new</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#FFA657;--1:#6F42C1">String</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#D2A8FF;--1:#6F42C1">new</span><span style="--0:#E6EDF3;--1:#24292E">());</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#6F42C1">velt</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#FFA657;--1:#6F42C1">ui</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#FFA657;--1:#6F42C1">devtools</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#D2A8FF;--1:#6F42C1">expose</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"filter"</span><span style="--0:#E6EDF3;--1:#24292E">, filter); </span><span style="--0:#8B949E;--1:#616972">// listed under "exposed" by `state`</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="let filter = Signal::new(String::new());velt::ui::devtools::expose(&quot;filter&quot;, filter); // listed under &quot;exposed&quot; by &#x60;state&#x60;"><div></div></button></div></figure></div>
+<p><code dir="auto">use_state</code> hooks are listed automatically, with their call site, while devtools are on. Values
+print with <code dir="auto">Debug</code> (types without it are counted as <code dir="auto">opaque</code>); names that sound like secrets
+(<code dir="auto">password</code>, <code dir="auto">secret</code>, <code dir="auto">token</code>, <code dir="auto">api_key</code>, <code dir="auto">credential</code>, <code dir="auto">private</code>, …) and signals bound to password
+fields are masked.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="logs-and-errors">Logs and errors</h2><a class="sl-anchor-link" href="#logs-and-errors"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Logs and errors”</span></a></div>
+<p><code dir="auto">VELT_LOG</code> controls what goes to stderr; the in-memory ring buffer read by <code dir="auto">logs</code> (the last 500
+entries) keeps every level.</p>
+<table>
+<thead>
+<tr>
+<th>Value</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><em>(unset)</em></td>
+<td>text lines, level <code dir="auto">info</code> and up</td>
+</tr>
+<tr>
+<td><code dir="auto">debug</code>, <code dir="auto">info</code>, <code dir="auto">warn</code>, <code dir="auto">error</code>, <code dir="auto">off</code></td>
+<td>minimum level</td>
+</tr>
+<tr>
+<td><code dir="auto">json</code></td>
+<td>one JSON object per line (combine: <code dir="auto">VELT_LOG=json,debug</code>)</td>
+</tr>
+</tbody>
+</table>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="rust"><code><div class="ec-line"><div class="code"><span style="--0:#FF7B72;--1:#BF3441">use</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#FFA657;--1:#6F42C1">velt</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#FFA657;--1:#6F42C1">ui</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#FFA657;--1:#6F42C1">devtools</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#E6EDF3;--1:#24292E">log;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#6F42C1">log</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#D2A8FF;--1:#6F42C1">info</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"sync finished"</span><span style="--0:#E6EDF3;--1:#24292E">);</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#6F42C1">log</span><span style="--0:#FF7B72;--1:#BF3441">::</span><span style="--0:#D2A8FF;--1:#6F42C1">warn</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#D2A8FF;--1:#6F42C1">format!</span><span style="--0:#E6EDF3;--1:#24292E">(</span><span style="--0:#A5D6FF;--1:#032F62">"{n} entries skipped"</span><span style="--0:#E6EDF3;--1:#24292E">));</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="use velt::ui::devtools::log;log::info(&quot;sync finished&quot;);log::warn(format!(&quot;{n} entries skipped&quot;));"><div></div></button></div></figure></div>
+<p>A panic inside an event handler, a timer or the view function does not crash the app: Velt catches
+it, keeps the last good state, shows an error banner and reports it with the <strong>element path</strong> and
+a <strong>hint</strong>:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">velt panic: Klick-Handler: index out of bounds: the len is 0 but the index is 3 (src/main.rs:42)</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#24292e">  </span></span><span style="--0:#e6edf3;--1:#24292e">Element: group › dialog "Einstellungen" › button "Kaputt" #boom</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#24292e">  </span></span><span style="--0:#e6edf3;--1:#24292e">Hinweis: Ein Event-Handler ist abgestürzt; die App läuft mit dem letzten guten Zustand weiter. Ursache: src/main.rs:42. Index außerhalb der Liste – mit .get(i) prüfen statt [i]. Mit RUST_BACKTRACE=1 gibt es den ganzen Backtrace.</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="velt panic: Klick-Handler: index out of bounds: the len is 0 but the index is 3 (src/main.rs:42)  Element: group › dialog &quot;Einstellungen&quot; › button &quot;Kaputt&quot; #boom  Hinweis: Ein Event-Handler ist abgestürzt; die App läuft mit dem letzten guten Zustand weiter. Ursache: src/main.rs:42. Index außerhalb der Liste – mit .get(i) prüfen statt [i]. Mit RUST_BACKTRACE=1 gibt es den ganzen Backtrace."><div></div></button></div></figure></div>
+<p>In text mode Rust’s own <code dir="auto">thread '…' panicked at …</code> line comes first. The log entry carries the same
+data as fields (<code dir="auto">handler</code>, <code dir="auto">panic</code>, <code dir="auto">location</code>, <code dir="auto">element</code>, <code dir="auto">hint</code>); it appears in the <code dir="auto">errors</code> array
+of the action that triggered it and – with <code dir="auto">VELT_LOG=json</code> – as the only stderr output, one JSON
+line. Hints exist for the common causes (index out of bounds, <code dir="auto">unwrap</code> on
+<code dir="auto">None</code>/<code dir="auto">Err</code>, <code dir="auto">RefCell</code> borrowed twice, overflow, division by zero). A custom hook installed with
+<code dir="auto">velt::ui::set_error_hook</code> receives the text including the <code dir="auto">Element:</code> and <code dir="auto">Hinweis:</code> lines;
+<code dir="auto">velt::ui::report_error(msg)</code> puts your own errors into the same banner, log and hook.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="headless-scripts">Headless scripts</h2><a class="sl-anchor-link" href="#headless-scripts"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Headless scripts”</span></a></div>
+<p><code dir="auto">--script</code> runs steps once and exits – ideal for CI. The format is unchanged since v0.1:</p>
+<div class="expressive-code"><figure class="frame is-terminal not-content"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="sh"><code><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#6F42C1">my-app</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#79C0FF;--1:#005CC5">--screenshot</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#A5D6FF;--1:#032F62">out.png</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#79C0FF;--1:#005CC5">--size</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#A5D6FF;--1:#032F62">900x600</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#FF7B72;--1:#005CC5">\</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#79C0FF;--1:#005CC5">--script</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#A5D6FF;--1:#032F62">"click-text +1; wait 10; assert-text 1; click-text Dialog testen; wait-text Speichern"</span></div></div><div class="ec-line"><div class="code"><span style="--0:#FFA657;--1:#6F42C1">my-app</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#79C0FF;--1:#005CC5">--dump-tree</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#A5D6FF;--1:#032F62">tree.json</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#79C0FF;--1:#005CC5">--script</span><span style="--0:#E6EDF3;--1:#24292E"> </span><span style="--0:#A5D6FF;--1:#032F62">@ui-test.txt</span><span style="--0:#E6EDF3;--1:#24292E">   </span><span style="--0:#8B949E;--1:#616972"># steps from a file, one per line, # = comment</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="my-app --screenshot out.png --size 900x600 \  --script &quot;click-text +1; wait 10; assert-text 1; click-text Dialog testen; wait-text Speichern&quot;my-app --dump-tree tree.json --script @ui-test.txt   # steps from a file, one per line, # = comment"><div></div></button></div></figure></div>
+<p>Steps: <code dir="auto">move x y</code>, <code dir="auto">click x y</code>, <code dir="auto">click-id</code>, <code dir="auto">click-text</code>, <code dir="auto">double-click[-id|-text]</code>,
+<code dir="auto">right-click[-id|-text]</code>, <code dir="auto">hover[-id|-text]</code>, <code dir="auto">focus-id</code>, <code dir="auto">assert-id</code>, <code dir="auto">assert-text</code>, <code dir="auto">wait-id</code>,
+<code dir="auto">wait-text</code>, <code dir="auto">wait-gone-id</code>, <code dir="auto">wait-gone-text</code> (each up to 5 s), <code dir="auto">resize w h</code>,
+<code dir="auto">theme light|dark|system</code>, <code dir="auto">locale &lt;tag&gt;</code>, <code dir="auto">drag x1 y1 x2 y2</code>, <code dir="auto">scroll x y dy</code>, <code dir="auto">wheel x y dy</code>,
+<code dir="auto">key &lt;key&gt; [mods]</code>, <code dir="auto">type &lt;text&gt;</code>, <code dir="auto">wait &lt;frames&gt;|&lt;n&gt;ms|&lt;n&gt;s</code>, <code dir="auto">screenshot &lt;file&gt;</code>,
+<code dir="auto">window main|&lt;number&gt;|&lt;id&gt;|&lt;title&gt;</code> (following steps go to that window; waits up to 5 s for it).
+With several windows, <code dir="auto">--screenshot</code> and <code dir="auto">--dump-tree</code> show the window the script ended in.</p>
+<p>The whole script is validated before the first frame. Exit codes: <code dir="auto">0</code> passed, <code dir="auto">1</code> a check failed
+(<code dir="auto">assert-*</code>, <code dir="auto">click-*</code>/<code dir="auto">wait-*</code> without a match), <code dir="auto">2</code> invalid script or arguments (nothing ran).
+The same steps can be sent to a running app as <code dir="auto">{"cmd": "script", "script": "…"}</code>: they run exactly
+as in CI (one frame per step), and the answer comes once the UI has settled afterwards.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="velt-devtools"><code dir="auto">velt devtools</code></h2><a class="sl-anchor-link" href="#velt-devtools"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “velt devtools”</span></a></div>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">velt devtools [--pid &lt;pid&gt; | --app &lt;name&gt;] [--window &lt;window&gt;] [--json] [--no-settle] &lt;command&gt; …</span></div></div><div class="ec-line"><div class="code">
+</div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">list                                running apps with devtools and their windows</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">info | ping</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">tree [--json] [--max &lt;n&gt;]</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">screenshot [file.png] [--max-width &lt;px&gt;] [--of &lt;target&gt;]</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">click &lt;target&gt; [--right | --double]       hover | focus | inspect &lt;target&gt;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">type &lt;text&gt; [--into &lt;target&gt;] [--clear] [--submit]</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">press &lt;key&gt; [mods]                  scroll [&lt;target&gt;] &lt;dy&gt; [--dx &lt;n&gt;]      drag &lt;from&gt; &lt;to&gt;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">wait &lt;ms&gt; | wait &lt;target&gt; [--gone] [--timeout &lt;ms&gt;]      assert &lt;target&gt; [--gone]</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">logs [--since &lt;n&gt;] [--level &lt;l&gt;] [--follow]      perf [--reset] [--ms &lt;n&gt;]      state [--limit &lt;n&gt;]</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">resize &lt;w&gt; &lt;h&gt; | theme light|dark|system | locale &lt;tag&gt; | reload | quit</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e6edf3;--1:#24292e">script &lt;steps | @file&gt;              raw '&lt;json&gt;'</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="velt devtools [--pid <pid> | --app <name>] [--window <window>] [--json] [--no-settle] <command> …list                                running apps with devtools and their windowsinfo | pingtree [--json] [--max <n>]screenshot [file.png] [--max-width <px>] [--of <target>]click <target> [--right | --double]       hover | focus | inspect <target>type <text> [--into <target>] [--clear] [--submit]press <key> [mods]                  scroll [<target>] <dy> [--dx <n>]      drag <from> <to>wait <ms> | wait <target> [--gone] [--timeout <ms>]      assert <target> [--gone]logs [--since <n>] [--level <l>] [--follow]      perf [--reset] [--ms <n>]      state [--limit <n>]resize <w> <h> | theme light|dark|system | locale <tag> | reload | quitscript <steps | @file>              raw &#x27;<json>&#x27;"><div></div></button></div></figure></div>
+<p>Targets: <code dir="auto">#save</code> (test_id), <code dir="auto">Speichern</code> (text), <code dir="auto">120,300</code> (point in pt), <code dir="auto">node:42</code>,
+<code dir="auto">role:button</code>, <code dir="auto">role:button:OK</code>, <code dir="auto">text:#1</code> (literal text that would otherwise look like a target).
+Without <code dir="auto">--pid</code>/<code dir="auto">--app</code> an app started from the current directory is preferred, else the newest
+one. <code dir="auto">--window settings</code> sends the command to another window of the app (see
+<a href="#windows">Windows</a>); <code dir="auto">list</code> prints each app’s windows below it:</p>
+<div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#24292e">  </span></span><span style="--0:#e6edf3;--1:#24292e">41207  Velt Desktop             Fenster              /Users/ada/desktop</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#24292e">         </span></span><span style="--0:#e6edf3;--1:#24292e">#0 „Velt Desktop“ 720×640 pt · Hauptfenster</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e6edf3;--1:#24292e">         </span></span><span style="--0:#e6edf3;--1:#24292e">#1 „Einstellungen“ 440×330 pt · Kennung settings · fokussiert · Ziel ohne --window</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="  41207  Velt Desktop             Fenster              /Users/ada/desktop         #0 „Velt Desktop“ 720×640 pt · Hauptfenster         #1 „Einstellungen“ 440×330 pt · Kennung settings · fokussiert · Ziel ohne --window"><div></div></button></div></figure></div>
+<p>Exit codes: <code dir="auto">0</code> done, <code dir="auto">1</code> the command failed (not found, timeout, assertion), <code dir="auto">2</code> usage or
+connection error.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="security">Security</h2><a class="sl-anchor-link" href="#security"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Security”</span></a></div>
+<ul>
+<li><strong>Off by default</strong> outside <code dir="auto">velt dev</code>; release builds need an explicit <code dir="auto">VELT_DEVTOOLS=1</code>.</li>
+<li><strong>Local only.</strong> Unix sockets live in a private directory: created with <code dir="auto">0700</code>; refused if it is
+a symlink or owned by another user; group/world permissions are removed. The socket and the
+discovery file are <code dir="auto">0600</code>. On Windows the endpoint binds <code dir="auto">127.0.0.1</code> only, and clients refuse
+non-loopback endpoints.</li>
+<li><strong>Token.</strong> Every request must carry the 128-bit random token from the discovery file (compared
+in constant time). Only the user who started the app can read it.</li>
+<li><strong>Secrets stay hidden.</strong> Password fields (<code dir="auto">.secure()</code>) never show their value in the tree, in
+<code dir="auto">inspect</code> or in <code dir="auto">type</code> results (only whether they are filled); <code dir="auto">state</code> masks signals bound to
+them and names that sound like secrets.</li>
+<li><strong>What a token holder can do:</strong> everything a user at the keyboard can do in this app, plus
+writing screenshot PNGs to a <code dir="auto">path</code> of their choice (with the app user’s rights). Requests cannot
+run code or shell commands and cannot read files. Treat the token like the session itself.</li>
+</ul>
+</div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/velt-rs/velt/edit/main/docs/ai/devtools.md" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit on GitHub</a></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/docs/ai/mcp/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>MCP server</span></span></a><a href="/docs/ai/cloud-agents/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Cloud agents and CI</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>

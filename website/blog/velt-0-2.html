@@ -1,213 +1,102 @@
 <!doctype html>
 <html lang="en" data-theme="dark">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Introducing Velt 0.2</title>
-<meta name="description" content="Velt 0.2 is the first public release of the Rust desktop UI framework: a one-line install, the component kit, and an MCP server so coding agents can build, run, see and drive your app.">
-<!-- TODO(v0.2-final): https://velt.example is a placeholder origin. Replace it on every page (canonical, og:url, og:image, twitter:image) and in sitemap.xml and robots.txt. -->
-<link rel="canonical" href="https://velt.example/blog/velt-0-2.html">
-<meta property="og:type" content="article">
-<meta property="og:site_name" content="Velt">
-<meta property="og:title" content="Introducing Velt 0.2">
-<meta property="og:description" content="Velt 0.2 is the first public release of the Rust desktop UI framework: a one-line install, the component kit, and an MCP server so coding agents can build, run, see and drive your app.">
-<meta property="og:url" content="https://velt.example/blog/velt-0-2.html">
-<meta property="og:image" content="https://velt.example/assets/brand/og-image.png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="The Velt logo and wordmark">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Introducing Velt 0.2">
-<meta name="twitter:description" content="Velt 0.2 is the first public release of the Rust desktop UI framework: a one-line install, the component kit, and an MCP server so coding agents can build, run, see and drive your app.">
-<meta name="twitter:image" content="https://velt.example/assets/brand/og-image.png">
-<meta name="theme-color" content="#09090b">
-<meta name="color-scheme" content="dark light">
-<link rel="icon" href="/assets/brand/favicon.ico" sizes="32x32">
-<link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
-<link rel="manifest" href="/site.webmanifest">
-<link rel="stylesheet" href="/assets/site.css">
-<style>
-/* blog/velt-0-2.html only */
-.b-head {
-  padding-bottom: clamp(36px, 4vw, 56px);
-}
-.b-head h1 {
-  max-width: none;
-}
-.b-meta {
-  gap: 8px 10px;
-}
-.b-meta > * + *::before {
-  content: "·";
-  margin-right: 10px;
-  color: var(--ink-faint);
-}
-.b-hero {
-  max-width: 1040px;
-  margin-inline: auto;
-}
-.b-body {
-  padding: clamp(48px, 6vw, 88px) 0 var(--section);
-}
-.b-body .install {
-  max-width: none;
-}
-.b-cap {
-  margin-top: 10px;
-  color: var(--ink-4);
-  font-size: var(--fs-xs);
-}
-.b-body .table-wrap + .b-cap,
-.b-body .code + .b-cap {
-  margin-top: -0.6em;
-}
-.b-body .table td:first-child {
-  color: var(--ink-2);
-}
-.b-body .table .b-pending {
-  color: var(--ink-faint);
-}
-@media (max-width: 560px) {
-  .b-perf th:nth-child(2),
-  .b-perf td:nth-child(2) {
-    display: none;
-  }
-}
-.b-list > li > b:first-child {
-  color: var(--ink);
-  font-weight: 600;
-}
-.b-wide {
-  --b-w: max(100%, min(1040px, 100vw - 2 * var(--gutter)));
-  margin-inline: calc((100% - var(--b-w)) / 2);
-}
-.b-wrap {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.b-end {
-  margin-top: 3em;
-  padding: 28px;
-  border-radius: var(--r-xl);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.b-end h2 {
-  margin: 0;
-  font-size: 1.375rem;
-  letter-spacing: -0.02em;
-}
-.b-end p {
-  margin-top: 8px;
-  color: var(--ink-3);
-  font-size: var(--fs-sm);
-}
-.b-end .hero__buttons {
-  margin-top: 20px;
-}
-</style>
-<script>try{var q=/[?&]theme=(light|dark)/.exec(location.search),t=q?q[1]:localStorage.getItem('velt-theme');document.documentElement.dataset.theme=t==='light'?'light':'dark'}catch(e){}</script>
-<script type="speculationrules">{"prerender":[{"where":{"href_matches":"/*"},"eagerness":"moderate"}]}</script>
-<script src="/assets/site.js" defer></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Introducing Velt 0.2</title>
+  <meta name="description" content="Velt 0.2 is the first public release of the Rust desktop UI framework: a one-line install, the component kit, and an MCP server so coding agents can build, run, see and drive your app.">
+  <link rel="canonical" href="https://velt.edgarkessler.de/blog/velt-0-2.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Velt">
+  <meta property="og:title" content="Introducing Velt 0.2">
+  <meta property="og:description" content="Velt 0.2 is the first public release of the Rust desktop UI framework: a one-line install, the component kit, and an MCP server so coding agents can build, run, see and drive your app.">
+  <meta property="og:url" content="https://velt.edgarkessler.de/blog/velt-0-2.html">
+  <meta property="og:image" content="https://velt.edgarkessler.de/assets/brand/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The Velt logo and wordmark">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Introducing Velt 0.2">
+  <meta name="twitter:description" content="Velt 0.2 is the first public release of the Rust desktop UI framework: a one-line install, the component kit, and an MCP server so coding agents can build, run, see and drive your app.">
+  <meta name="twitter:image" content="https://velt.edgarkessler.de/assets/brand/og-image.png">
+  <meta name="theme-color" content="#08090a">
+  <meta name="color-scheme" content="dark light">
+  <link rel="icon" href="/assets/brand/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <script>
+    const themeOverride = new URLSearchParams(location.search).get('theme');
+    let theme = 'dark';
+    try { theme = localStorage.getItem('velt-theme') || theme; } catch {}
+    document.documentElement.dataset.theme = ['light', 'dark'].includes(themeOverride) ? themeOverride : theme;
+  </script>
+  <link rel="stylesheet" href="/assets/home.css?v=20261210">
+  <script src="/assets/home.js?v=20261210" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="nav">
-  <div class="wrap nav__in">
-    <a class="brand" href="/" aria-label="Velt, home">
-      <img class="brand__logo only-dark" src="/assets/brand/lockup-dark.svg" alt="Velt" width="84" height="24" onerror="this.parentNode.setAttribute('data-fallback','')">
-      <img class="brand__logo only-light" src="/assets/brand/lockup-light.svg" alt="Velt" width="84" height="24" onerror="this.parentNode.setAttribute('data-fallback','')">
-      <span class="brand__word">Velt</span>
-    </a>
-    <nav class="nav__links" aria-label="Main">
-      <a href="/docs.html">Docs</a>
-      <a href="/components.html">Components</a>
-      <a href="/packages.html">Packages</a>
-      <a href="/ai.html">AI agents</a>
-      <a class="nav__optional" href="/benchmarks.html">Benchmarks</a>
-      <a class="nav__optional" href="/blog/velt-0-2.html" aria-current="page">Blog</a>
-    </nav>
-    <div class="nav__end">
-      <a class="icon-btn nav__gh" href="https://github.com/velt-rs/velt" aria-label="Velt on GitHub"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.7 1.7.3 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg></a>
-      <button class="icon-btn theme-toggle" type="button" aria-label="Switch to light theme"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg></button>
-      <a class="btn btn--primary btn--sm nav__install" href="/install.html">Install</a>
-      <details class="menu">
-        <summary class="icon-btn" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></summary>
-        <nav class="menu__panel" aria-label="Main, mobile">
-          <a href="/docs.html">Docs</a>
-          <a href="/components.html">Components</a>
-          <a href="/packages.html">Packages</a>
-          <a href="/ai.html">AI agents</a>
-          <a href="/benchmarks.html">Benchmarks</a>
-          <a href="/blog/velt-0-2.html" aria-current="page">Blog</a>
-          <a href="https://github.com/velt-rs/velt">GitHub</a>
-          <a class="btn btn--primary" href="/install.html">Install Velt</a>
-        </nav>
-      </details>
-    </div>
-  </div>
+<header class="wrap site-header">
+  <a class="logo" href="/" aria-label="Velt, home">
+    <svg viewBox="14.57 0 1495.2 1000" aria-hidden="true"><path d="M450 250C697.18 44.020 817.63 0 1050 0L1450 0C1567.78 0 1490.58 35.71 1398 100C1086 316.67 886.67 533.33 800 750C715.52 961.2 759.69 1000 500 1000L250 1000C81.12 1000 -51.66 1004.16 50 750C116.67 583.33 250 416.67 450 250Z"/></svg>
+    <span>Velt</span>
+  </a>
+  <nav aria-label="Main">
+    <a href="/docs/">Docs</a>
+    <a href="/ai.html">AI guide</a>
+    <a class="wide-link" href="/benchmarks.html">Benchmarks</a>
+  </nav>
+  <button class="icon" type="button" aria-label="Dark theme" aria-pressed="true" data-theme-toggle>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg>
+  </button>
 </header>
 
-<main id="main">
+<main id="main" class="page">
 <article aria-labelledby="b-title">
+  <header class="article page-head" data-enter>
+    <nav class="kicker" aria-label="Breadcrumb"><a href="/">Velt</a> / <span>Blog</span> / <span>Release</span></nav>
+    <h1 id="b-title" style="margin-top:16px">Introducing Velt 0.2</h1>
+    <p class="lead">Our first public release. Velt now installs with one line, comes with a component kit, and lets your coding agent build, run, see and drive the app it is working on.</p>
+    <p class="byline">
+      <span>The Velt team</span>
+      <!-- TODO(v0.2-final): release date (datetime attribute and text). -->
+      <time datetime="2026-12">December 2026</time>
+      <span>6 min read</span>
+    </p>
+  </header>
 
-<header class="page-head b-head">
-  <div class="wrap">
-    <div class="article">
-      <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Velt</a><span aria-hidden="true">/</span><span>Blog</span></nav>
-      <p class="eyebrow">Release</p>
-      <h1 id="b-title">Introducing Velt 0.2</h1>
-      <p class="lead">Our first public release. Velt now installs with one line, comes with a component kit, and lets your coding agent build, run, see and drive the app it is working on.</p>
-      <div class="article__meta b-meta">
-        <span>The Velt team</span>
-        <!-- TODO(v0.2-final): release date (datetime attribute and text). -->
-        <time datetime="2026-12">December 2026</time>
-        <span>6 min read</span>
-      </div>
-    </div>
-  </div>
-</header>
-
-<div class="wrap">
-  <div class="b-hero">
-    <figure class="win win--crop only-dark">
-      <div class="win__frame">
-        <picture>
-          <source media="(max-width: 640px)" srcset="/assets/img/overview-dark-phone.webp" width="900" height="840">
-          <img src="/assets/img/overview-dark.webp" width="2560" height="1640" fetchpriority="high" alt="The Velt showcase app in dark mode: a sidebar with pages, four metric cards, a settings card with switches, a slider and a segmented control, and a team list with status badges.">
-        </picture>
-        <svg class="win__lights" viewBox="0 0 1280 820" aria-hidden="true"><circle cx="20" cy="21" r="6"/><circle cx="40" cy="21" r="6"/><circle cx="60" cy="21" r="6"/></svg>
-      </div>
+  <div class="wrap wide-shot">
+    <figure class="shot only-dark">
+      <picture>
+        <source media="(max-width: 640px)" srcset="/assets/img/overview-dark-phone.webp" width="900" height="840">
+        <img src="/assets/img/overview-dark.webp" width="2560" height="1640" fetchpriority="high" alt="The Velt showcase app in dark mode: a sidebar with pages, four metric cards, a settings card with switches, a slider and a segmented control, and a team list with status badges.">
+      </picture>
+      <figcaption>The showcase app from the Velt repository, rendered by Velt.</figcaption>
     </figure>
-    <figure class="win win--light win--crop only-light">
-      <div class="win__frame">
-        <picture>
-          <source media="(max-width: 640px)" srcset="/assets/img/overview-light-phone.webp" width="900" height="840">
-          <img src="/assets/img/overview-light.webp" width="2560" height="1640" loading="lazy" alt="The Velt showcase app in light mode: a sidebar with pages, four metric cards, a settings card with switches, a slider and a segmented control, and a team list with status badges.">
-        </picture>
-        <svg class="win__lights" viewBox="0 0 1280 820" aria-hidden="true"><circle cx="20" cy="21" r="6"/><circle cx="40" cy="21" r="6"/><circle cx="60" cy="21" r="6"/></svg>
-      </div>
+    <figure class="shot only-light">
+      <picture>
+        <source media="(max-width: 640px)" srcset="/assets/img/overview-light-phone.webp" width="900" height="840">
+        <img src="/assets/img/overview-light.webp" width="2560" height="1640" loading="lazy" alt="The Velt showcase app in light mode: a sidebar with pages, four metric cards, a settings card with switches, a slider and a segmented control, and a team list with status badges.">
+      </picture>
+      <figcaption>The showcase app from the Velt repository, rendered by Velt.</figcaption>
     </figure>
-    <p class="b-cap center">The showcase app from the Velt repository, rendered by Velt.</p>
   </div>
 
-  <div class="article prose b-body">
-
+  <div class="article prose" style="margin-top:clamp(48px,6vw,72px)">
     <h2 id="what-is-velt">Velt in two paragraphs</h2>
     <p>Velt is a UI framework for desktop apps in pure Rust. It has its own GPU renderer, built on wgpu: no web view, no JavaScript, no native widget toolkit underneath. You write the UI as a function of signals. When a signal changes, Velt rebuilds the view, lays it out and paints it into one GPU scene. When nothing changes, it draws nothing at all.</p>
     <p>It comes with what an app needs: shadcn/ui-style components and Tailwind classes, spring animations, a router, forms and i18n, and signed delta updates on macOS. And every app binary has a headless mode that renders screenshots, runs scripted clicks and dumps the UI tree, for your tests and, from this release on, for AI agents.</p>
-    <div class="code b-wide">
-      <div class="code__bar"><span>src/main.rs</span><button class="copy" type="button" aria-label="Copy the counter example"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
-<pre><code data-lang="rust">use velt::prelude::*;
+    <div class="window code">
+      <div class="window-bar"><span>src/main.rs</span><button class="copy" type="button" aria-label="Copy the counter example"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+<pre><code>use velt::prelude::*;
 
 fn main() {
-    // App state: a signal created once, before the window opens.
+    <span class="dim">// App state: a signal created once, before the window opens.</span>
     let count = Signal::new(0);
 
     App::new(move |_cx| {
-        // The view function. It runs again whenever a signal it uses changes.
+        <span class="dim">// The view function. It runs again whenever a signal it uses changes.</span>
         col()
             .full()
             .center()
@@ -228,10 +117,10 @@ fn main() {
 }</code></pre>
     </div>
     <p>That is a complete app. The same binary can test itself without a window, which is where most of this release begins:</p>
-    <div class="term">
-      <div class="term__bar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span>zsh</span><button class="copy" type="button" aria-label="Copy the command"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
-<pre><code><span data-cmd><span class="p">$ </span><span class="w">cargo run -- --script "click-id inc; click-id inc; assert-text 2" \
-    --screenshot after.png</span></span></code></pre>
+    <div class="window code">
+      <div class="window-bar"><span>zsh</span><button class="copy" type="button" aria-label="Copy the command"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+<pre><code><span class="dim">$ </span>cargo run -- --script "click-id inc; click-id inc; assert-text 2" \
+    --screenshot after.png</code></pre>
     </div>
 
     <h2 id="whats-new">What's new in 0.2</h2>
@@ -239,29 +128,29 @@ fn main() {
     <h3 id="install">Install in one line</h3>
     <p>Until now you had to clone the repository and run <code>cargo install --path</code>. 0.2 ships prebuilt <code>velt</code> binaries for macOS (Apple Silicon and Intel), Linux (x86_64 and aarch64) and Windows, and one line installs them:</p>
     <!-- TODO(v0.2-final): install.sh / install.ps1 URLs and the repo name velt-rs/velt are placeholders, as on index.html (CHANGELOG.md uses https://github.com/velt-rs/velt/releases/latest/download/install.sh). -->
-    <div class="install">
-      <div class="tabs__list" role="tablist" aria-label="Install Velt on" data-sync="os" data-detect="os">
-        <button class="tabs__tab" type="button" role="tab" id="b-tab-unix" aria-controls="b-panel-unix" aria-selected="true" data-key="unix" data-os="macos linux other">macOS · Linux</button>
-        <button class="tabs__tab" type="button" role="tab" id="b-tab-win" aria-controls="b-panel-win" aria-selected="false" tabindex="-1" data-key="windows" data-os="windows">Windows</button>
-        <button class="tabs__tab" type="button" role="tab" id="b-tab-cargo" aria-controls="b-panel-cargo" aria-selected="false" tabindex="-1" data-key="cargo">Cargo</button>
+    <div class="tabs">
+      <div role="tablist" aria-label="Install Velt on" data-sync="os" data-detect="os">
+        <button type="button" role="tab" id="b-tab-unix" aria-controls="b-panel-unix" aria-selected="true" data-key="unix" data-os="macos linux other">macOS · Linux</button>
+        <button type="button" role="tab" id="b-tab-win" aria-controls="b-panel-win" aria-selected="false" tabindex="-1" data-key="windows" data-os="windows">Windows</button>
+        <button type="button" role="tab" id="b-tab-cargo" aria-controls="b-panel-cargo" aria-selected="false" tabindex="-1" data-key="cargo">Cargo</button>
       </div>
-      <div class="tabs__panel" role="tabpanel" id="b-panel-unix" aria-labelledby="b-tab-unix">
-        <div class="cmd"><code><span class="prompt">$</span>curl -fsSL https://raw.githubusercontent.com/velt-rs/velt/main/install.sh | sh</code><button class="copy" type="button" aria-label="Copy the install command for macOS and Linux"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+      <div role="tabpanel" id="b-panel-unix" aria-labelledby="b-tab-unix">
+        <div class="cmd"><code><span class="dim">$ </span>curl -fsSL https://raw.githubusercontent.com/velt-rs/velt/main/install.sh | sh</code><button class="copy" type="button" aria-label="Copy the install command for macOS and Linux"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
       </div>
-      <div class="tabs__panel" role="tabpanel" id="b-panel-win" aria-labelledby="b-tab-win" hidden>
-        <div class="cmd"><code><span class="prompt">&gt;</span>irm https://raw.githubusercontent.com/velt-rs/velt/main/install.ps1 | iex</code><button class="copy" type="button" aria-label="Copy the install command for Windows"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+      <div role="tabpanel" id="b-panel-win" aria-labelledby="b-tab-win" hidden>
+        <div class="cmd"><code><span class="dim">&gt; </span>irm https://raw.githubusercontent.com/velt-rs/velt/main/install.ps1 | iex</code><button class="copy" type="button" aria-label="Copy the install command for Windows"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
       </div>
-      <div class="tabs__panel" role="tabpanel" id="b-panel-cargo" aria-labelledby="b-tab-cargo" hidden>
-        <div class="cmd"><code><span class="prompt">$</span>cargo binstall velt-cli</code><button class="copy" type="button" aria-label="Copy the cargo binstall command"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+      <div role="tabpanel" id="b-panel-cargo" aria-labelledby="b-tab-cargo" hidden>
+        <div class="cmd"><code><span class="dim">$ </span>cargo binstall velt-cli</code><button class="copy" type="button" aria-label="Copy the cargo binstall command"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
       </div>
     </div>
-    <p>The installer checks the SHA-256 checksum, falls back to <code class="b-wrap">cargo install velt-cli --locked</code> where no binary fits, offers to install Rust with rustup and puts <code>velt</code> on your <code>PATH</code>. <code>velt doctor</code> checks the rest of your toolchain, down to the exact <code>apt</code>, <code>dnf</code> or <code>pacman</code> line for missing Linux libraries, and <code>velt self-update</code> keeps the CLI current.</p>
+    <p>The installer checks the SHA-256 checksum, falls back to <code>cargo install velt-cli --locked</code> where no binary fits, offers to install Rust with rustup and puts <code>velt</code> on your <code>PATH</code>. <code>velt doctor</code> checks the rest of your toolchain, down to the exact <code>apt</code>, <code>dnf</code> or <code>pacman</code> line for missing Linux libraries, and <code>velt self-update</code> keeps the CLI current.</p>
     <!-- TODO(v0.2-final): confirm the crates are published on crates.io before this sentence goes live. -->
     <p>New projects depend on <code>velt</code> from crates.io, so <code>velt new</code> works in any folder.</p>
 
     <h3 id="ai-agents">Built for AI agents</h3>
     <p>A coding agent writes UI code blind: it can compile, but it can't see the window. 0.2 gives it eyes and hands.</p>
-    <ul class="b-list">
+    <ul>
       <li><b><code>velt mcp</code></b>, an MCP server inside the CLI, with nineteen tools to build, run, take screenshots, read the UI tree, click, type, scroll, inspect elements, read logs and measure frame times. It attaches to the window <code>velt dev</code> already has open, so you and the agent look at the same app. It works with Claude Code, Codex, Cursor and any other MCP client.</li>
       <li><b><code>velt devtools</code></b>, the same commands from a terminal, for any app started with <code>velt dev</code> or <code>VELT_DEVTOOLS=1</code>. Local only, protected by a token, and off in release builds unless you turn it on.</li>
       <li><b>Docs for models.</b> The guide as <a href="/llms.txt">llms.txt</a> and <a href="/llms-full.txt">llms-full.txt</a>, and offline with <code>velt docs --search</code>.</li>
@@ -269,25 +158,25 @@ fn main() {
       <li><b>No GPU needed.</b> Headless mode falls back to software rendering with Mesa, and a dev image brings the toolchain, fonts and pre-compiled dependencies for cloud agents and CI.</li>
     </ul>
     <!-- TODO(v0.2-final): dev image name (ghcr.io/velt-rs/velt-dev) and its publication, see ai.html#cloud. -->
-    <div class="cmd cmd--plain"><code><span class="prompt">$</span>claude mcp add velt -- velt mcp</code><button class="copy" type="button" aria-label="Copy the Claude Code command"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+    <div class="cmd"><code><span class="dim">$ </span>claude mcp add velt -- velt mcp</code><button class="copy" type="button" aria-label="Copy the Claude Code command"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
     <p><a href="/ai.html">Set up Codex, Cursor or any other agent</a>, and see what it can do with your app.</p>
 
     <h3 id="faster">Faster</h3>
     <!-- TODO(v0.2-final): fill the 0.2 column (same machine and method as 0.1, see docs/perf.md of the performance work stream and benchmarks.html) and replace "with the release" below. -->
     <p>We measure Velt with four fixed scenes: a list with a million rows, the dashboard above, a glass panel and a stress test that rebuilds every element in every frame. This is where 0.1 stood. The 0.2 numbers follow with the release.</p>
     <div class="table-wrap" tabindex="0" role="region" aria-label="CPU time per frame, 0.1 and 0.2">
-      <table class="table b-perf">
+      <table>
         <thead><tr><th scope="col">Scene</th><th scope="col" class="num">Elements</th><th scope="col" class="num">0.1</th><th scope="col" class="num">0.2</th></tr></thead>
         <tbody>
-          <tr><td>List, 1,000,000 rows, virtualised</td><td class="num">253</td><td class="num">0.48 ms</td><td class="num b-pending">—</td></tr>
-          <tr><td>Dashboard with glass chip</td><td class="num">216</td><td class="num">0.64 ms</td><td class="num b-pending">—</td></tr>
-          <tr><td>Glass, two blur chains, live background</td><td class="num">106</td><td class="num">1.27 ms</td><td class="num b-pending">—</td></tr>
-          <tr><td>Stress test, everything rebuilt every frame</td><td class="num">2,188</td><td class="num">1.39 ms</td><td class="num b-pending">—</td></tr>
-          <tr><td>Cold start to first pixel, warm</td><td class="num"></td><td class="num">180–300 ms</td><td class="num b-pending">—</td></tr>
+          <tr><td>List, 1,000,000 rows, virtualised</td><td class="num">253</td><td class="num">0.48 ms</td><td class="num"><span aria-hidden="true">—</span><span class="sr-only">Not measured yet</span></td></tr>
+          <tr><td>Dashboard with glass chip</td><td class="num">216</td><td class="num">0.64 ms</td><td class="num"><span aria-hidden="true">—</span><span class="sr-only">Not measured yet</span></td></tr>
+          <tr><td>Glass, two blur chains, live background</td><td class="num">106</td><td class="num">1.27 ms</td><td class="num"><span aria-hidden="true">—</span><span class="sr-only">Not measured yet</span></td></tr>
+          <tr><td>Stress test, everything rebuilt every frame</td><td class="num">2,188</td><td class="num">1.39 ms</td><td class="num"><span aria-hidden="true">—</span><span class="sr-only">Not measured yet</span></td></tr>
+          <tr><td>Cold start to first pixel, warm</td><td class="num"></td><td class="num">180–300 ms</td><td class="num"><span aria-hidden="true">—</span><span class="sr-only">Not measured yet</span></td></tr>
         </tbody>
       </table>
     </div>
-    <p class="b-cap">CPU time per frame for build, layout, paint and GPU submit; median, release build, MacBook Air (M1). The budget at 120&nbsp;Hz is 8.33&nbsp;ms. <a href="/benchmarks.html">How we measure</a></p>
+    <p class="table-note">CPU time per frame for build, layout, paint and GPU submit; median, release build, MacBook Air (M1). The budget at 120&nbsp;Hz is 8.33&nbsp;ms. <a href="/benchmarks.html">How we measure</a></p>
 
     <h3 id="components">More components</h3>
     <p>The optional <code>velt-kit</code> crate provides toasts, context and dropdown menus, date pickers, sheets, tree views, tables and more. Enable it with <code>velt add kit</code>.</p>
@@ -335,94 +224,52 @@ fn main() {
       <li>Keep <code>panic = "unwind"</code> in the release profile, as new projects do, so a bug in a click handler shows an error banner instead of ending the app.</li>
       <li>If your app uses kit components, run <code>velt add kit</code> or add <code>"kit"</code> to the features of your <code>velt</code> dependency. Kit imports from <code>velt::prelude</code> then keep working.</li>
     </ol>
-    <div class="code">
-      <div class="code__bar"><span>Cargo.toml</span><button class="copy" type="button" aria-label="Copy the release profile"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
-<pre><code data-lang="toml">[profile.release]
+    <div class="window code">
+      <div class="window-bar"><span>Cargo.toml</span><button class="copy" type="button" aria-label="Copy the release profile"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+<pre><code>[profile.release]
 lto = "thin"
 codegen-units = 4
 strip = true
-panic = "unwind"   # Velt catches panics in handlers and keeps the app running</code></pre>
+panic = "unwind"   <span class="dim"># Velt catches panics in handlers and keeps the app running</span></code></pre>
     </div>
     <!-- TODO(v0.2-final): breaking API changes between 0.1 and 0.2, from the final CHANGELOG.md, with before/after snippets. -->
     <p>API changes between 0.1 and 0.2 are listed in the <a href="https://github.com/velt-rs/velt/blob/main/CHANGELOG.md">changelog</a>.</p>
 
     <h2 id="get-started">Get started</h2>
     <p>Three commands to a running window:</p>
-    <div class="term">
-      <div class="term__bar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span>zsh</span><button class="copy" type="button" aria-label="Copy the three commands"><svg class="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
-<pre><code><span data-cmd><span class="p">$ </span><span class="w">curl -fsSL https://raw.githubusercontent.com/velt-rs/velt/main/install.sh | sh</span></span>
-<span data-cmd><span class="p">$ </span><span class="w">velt new my-app</span></span>
-<span data-cmd><span class="p">$ </span><span class="w">cd my-app &amp;&amp; velt dev</span></span></code></pre>
+    <div class="window code">
+      <div class="window-bar"><span>zsh</span><button class="copy" type="button" aria-label="Copy the three commands"><svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
+<pre><code><span class="dim">$ </span>curl -fsSL https://raw.githubusercontent.com/velt-rs/velt/main/install.sh | sh
+<span class="dim">$ </span>velt new my-app
+<span class="dim">$ </span>cd my-app &amp;&amp; velt dev</code></pre>
     </div>
     <p>On Windows, install with the PowerShell line above. Then follow the <a href="/docs.html#quickstart">quickstart</a>, or <a href="/ai.html">hand the project to your agent</a>.</p>
 
     <h2 id="thanks">Thanks, and tell us what breaks</h2>
     <p>0.2 is the first version we're asking other people to use, so your feedback matters more than ever. Tell us what you build and what goes wrong in <a href="https://github.com/velt-rs/velt/issues">GitHub issues</a>. We especially want to hear from you if you use Windows, Linux or a screen reader, because that is where we know the least.</p>
 
-    <aside class="b-end" aria-labelledby="b-end-title">
+    <aside class="end" aria-labelledby="b-end-title">
       <h2 id="b-end-title">Try Velt 0.2</h2>
       <p>One line to install, three commands to a window, and your agent can take it from there.</p>
-      <div class="hero__buttons">
-        <a class="btn btn--primary" href="/install.html">Install Velt <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
-        <a class="btn btn--ghost" href="/ai.html">Set up your agent</a>
-        <a class="btn btn--ghost" href="https://github.com/velt-rs/velt">Star on GitHub</a>
+      <div class="actions">
+        <a class="btn" href="/install.html">Install Velt</a>
+        <a class="btn btn-outline" href="/ai.html">Set up your agent</a>
+        <a class="btn btn-outline" href="https://github.com/velt-rs/velt">Star on GitHub</a>
       </div>
     </aside>
-
   </div>
-</div>
-
 </article>
 </main>
 
-<footer class="footer">
-  <div class="wrap">
-    <div class="footer__grid">
-      <div class="footer__about">
-        <a class="brand" href="/" aria-label="Velt, home">
-          <img class="brand__logo only-dark" src="/assets/brand/lockup-dark.svg" alt="Velt" width="84" height="24" loading="lazy" onerror="this.parentNode.setAttribute('data-fallback','')">
-          <img class="brand__logo only-light" src="/assets/brand/lockup-light.svg" alt="Velt" width="84" height="24" loading="lazy" onerror="this.parentNode.setAttribute('data-fallback','')">
-          <span class="brand__word">Velt</span>
-        </a>
-        <p>Desktop UI in pure Rust, drawn on the GPU. A project by Edgar Kessler and contributors.</p>
-      </div>
-      <div>
-        <h2>Learn</h2>
-        <ul>
-          <li><a href="/docs.html">Docs</a></li>
-          <li><a href="/install.html">Install</a></li>
-          <li><a href="/benchmarks.html">Benchmarks</a></li>
-          <li><a href="/blog/velt-0-2.html">Blog</a></li>
-        </ul>
-      </div>
-      <div>
-        <h2>Build</h2>
-        <ul>
-          <li><a href="/components.html">Components</a></li>
-          <li><a href="/packages.html">Packages</a></li>
-          <li><a href="/ai.html">AI agents</a></li>
-          <li><a href="/llms.txt">llms.txt</a></li>
-        </ul>
-      </div>
-      <div>
-        <h2>Project</h2>
-        <ul>
-          <li><a href="https://github.com/velt-rs/velt">GitHub</a></li>
-          <li><a href="https://github.com/velt-rs/velt/releases">Releases</a></li>
-          <li><a href="https://docs.rs/velt">API on docs.rs</a></li>
-          <li><a href="https://crates.io/crates/velt">crates.io</a></li>
-        </ul>
-      </div>
-      <div>
-        <h2>Legal</h2>
-        <ul>
-          <li><a href="https://edgarkessler.de/impressum">Legal notice</a></li>
-          <li><a href="https://edgarkessler.de/datenschutz">Privacy</a></li>
-        </ul>
-      </div>
-    </div>
-    <div class="footer__base"><span>© 2026 Velt contributors · MIT or Apache-2.0</span><span>No cookies. No tracking. No third-party requests unless you ask.</span></div>
-  </div>
+<footer class="wrap site-footer">
+  <p>Velt · MIT or Apache-2.0</p>
+  <nav aria-label="Footer">
+    <a href="/blog/velt-0-2.html">Velt 0.2</a>
+    <a href="/packages.html">Packages</a>
+    <a href="/llms.txt">llms.txt</a>
+    <a href="https://edgarkessler.de/impressum">Legal notice</a>
+    <a href="https://edgarkessler.de/datenschutz">Privacy</a>
+  </nav>
 </footer>
 </body>
 </html>

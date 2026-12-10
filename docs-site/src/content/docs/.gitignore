@@ -1,0 +1,24 @@
+# Erzeugt von docs-site/scripts/sync-guide.mjs – diese Seiten entstehen aus dem Guide
+# (crates/velt/src/guide/) und docs/; dort ändern.
+/ai/cloud-agents.md
+/ai/devtools.md
+/ai/mcp.md
+/guide/components.md
+/guide/desktop-integration.md
+/guide/images-and-vector.md
+/guide/layout-and-styling.md
+/guide/multiple-windows.md
+/guide/packaging-and-updates.md
+/guide/recipes.md
+/guide/routing-forms-i18n.md
+/guide/state-and-data.md
+/guide/testing-and-headless.md
+/guide/text-input-and-accessibility.md
+/guide/theming-and-motion.md
+/guide/widgets-catalog.md
+/reference/api-index.md
+/reference/cli.md
+/reference/troubleshooting.md
+/start/installation.md
+/start/mental-model.md
+/start/quickstart.md

@@ -30,7 +30,8 @@ design decisions: `ARCHITECTURE.md`
 | `examples/showcase` | every component on pages (`--page overview|components|motion|lists|typography|glass|kit`) |
 | `examples/good-harness`, `examples/bench-app`, `examples/bench` | larger demo app and benchmarks (not published) |
 | `examples/harness` | Good Harness rebuilt as a real chat app: Claude Code, Codex and Antigravity through their CLIs (`claude`, `codex`, `agy`); `--demo` shows sample chats without starting an agent (not published) |
-| `website/` | static website, `llms.txt`, `llms-full.txt` (generated) |
+| `website/` | static website, `llms.txt`, `llms-full.txt` (generated), `docs/` (built docs site, generated) |
+| `docs-site/` | docs website source (Astro Starlight); pages generated from the guide by `scripts/sync-guide.mjs` |
 | `scripts/build-llms.sh` | regenerates `velt-cli/guide/` and the llms files from the guide |
 | `docs/ai/` | for AI agents: `devtools.md` (endpoint protocol, `velt devtools`), `mcp.md` (`velt mcp` tools), `cloud-agents.md` (containers, CI, software rendering) |
 | `docker/dev/Dockerfile`, `.devcontainer/`, `scripts/cloud-setup.sh` | dev image and setup for machines without GPU or display (Codespaces, cloud agents, CI) |
@@ -154,6 +155,13 @@ starts an example of this workspace.
   as `[Text](crate::guide::module_name)`.
 - Item docs (`///`) in the engine crates stay short and German; the `velt` crate front page is
   English.
+- The docs website (<https://velt.edgarkessler.de/docs/>) is Astro Starlight in `docs-site/`:
+  `cd docs-site && npm install && npm run build`. `scripts/sync-guide.mjs` (runs before every
+  build/dev) turns the guide, `docs/install.md` and `docs/ai/*.md` into pages; only the overview,
+  `ai/index.md` and `reference/llms.md` are hand-written there. The build writes
+  `website/docs/` (HTML, Pagefind index, `llms.txt`/`llms-full.txt`/`llms-small.txt`, every page
+  as `<slug>.md`) and checks all internal links. The website has no build step on deploy, so
+  `website/docs/` is committed: rebuild and commit it after every change to the guide or `docs/`.
 
 ## Releases
 

@@ -1,0 +1,269 @@
+/* Velt-Doku: dieselben Farben wie die Website (fast schwarz, feine Linien, das Blau der Marke),
+   Systemschrift bzw. Inter, ruhig wie Linear/Raycast. Nur Starlight-Variablen und wenige Regeln. */
+
+:root {
+	--sl-font: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--sl-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	--sl-content-width: 48rem;
+	--sl-sidebar-width: 17rem;
+	--sl-text-h1: 2.25rem;
+	--sl-text-h2: 1.5rem;
+	--sl-text-h3: 1.1875rem;
+	--sl-text-h4: 1.0625rem;
+	--sl-line-height-headings: 1.2;
+}
+
+/* Dunkel (Vorgabe) */
+:root,
+::backdrop {
+	--velt-bg: #08090a;
+	--velt-surface: #0f1011;
+	--velt-surface-2: #161719;
+	--velt-line: #1f2023;
+	--velt-line-2: #2a2c30;
+	--velt-brand: #3260fe;
+
+	--sl-color-white: #f7f8f8;
+	--sl-color-gray-1: #e2e4e7;
+	--sl-color-gray-2: #c4c7cd;
+	--sl-color-gray-3: #8a8f98;
+	--sl-color-gray-4: #5c616b;
+	--sl-color-gray-5: #2a2c30;
+	--sl-color-gray-6: #161719;
+	--sl-color-black: #08090a;
+
+	--sl-color-accent-low: #121b3d;
+	--sl-color-accent: #3260fe;
+	--sl-color-accent-high: #8fa8ff;
+
+	--sl-color-text: #c4c7cd;
+	--sl-color-text-accent: #8fa8ff;
+	--sl-color-bg: var(--velt-bg);
+	--sl-color-bg-nav: var(--velt-bg);
+	--sl-color-bg-sidebar: var(--velt-bg);
+	--sl-color-bg-inline-code: #16181c;
+	--sl-color-hairline-light: var(--velt-line-2);
+	--sl-color-hairline: var(--velt-line);
+	--sl-color-hairline-shade: #000;
+	--sl-color-backdrop-overlay: rgba(8, 9, 10, 0.72);
+}
+
+/* Hell */
+:root[data-theme='light'],
+[data-theme='light'] ::backdrop {
+	--velt-bg: #ffffff;
+	--velt-surface: #f6f7fa;
+	--velt-surface-2: #eef0f4;
+	--velt-line: #e0e2e8;
+	--velt-line-2: #cfd2da;
+
+	--sl-color-white: #121316;
+	--sl-color-gray-1: #24262b;
+	--sl-color-gray-2: #3a3d44;
+	--sl-color-gray-3: #565b66;
+	--sl-color-gray-4: #8a8f98;
+	--sl-color-gray-5: #e0e2e8;
+	--sl-color-gray-6: #f6f7fa;
+	--sl-color-gray-7: #fafbfc;
+	--sl-color-black: #ffffff;
+
+	--sl-color-accent-low: #edf1ff;
+	--sl-color-accent: #3260fe;
+	--sl-color-accent-high: #244bdd;
+
+	--sl-color-text: #3a3d44;
+	--sl-color-text-accent: #244bdd;
+	--sl-color-bg: var(--velt-bg);
+	--sl-color-bg-nav: var(--velt-bg);
+	--sl-color-bg-sidebar: var(--velt-bg);
+	--sl-color-bg-inline-code: #f1f2f5;
+	--sl-color-hairline-light: var(--velt-line-2);
+	--sl-color-hairline: var(--velt-line);
+	--sl-color-hairline-shade: var(--velt-line-2);
+	--sl-color-backdrop-overlay: rgba(255, 255, 255, 0.7);
+}
+
+body {
+	font-feature-settings: 'cv11', 'ss01';
+	-webkit-font-smoothing: antialiased;
+}
+
+/* Kopfzeile: Wortmarke wie auf der Website */
+.site-title {
+	gap: 0.55rem;
+	color: var(--sl-color-white);
+	font-size: 1.1rem;
+	font-weight: 680;
+	letter-spacing: -0.035em;
+}
+.site-title img {
+	width: 23px;
+	height: auto;
+}
+header.header {
+	border-bottom-color: var(--velt-line);
+}
+
+/* Suche im Stil eines Eingabefelds mit Haarlinie */
+site-search > button[data-open-modal] {
+	border-color: var(--velt-line);
+	border-radius: 8px;
+	background: var(--velt-surface);
+}
+site-search > button[data-open-modal]:hover {
+	border-color: var(--velt-line-2);
+}
+
+/* Seitenleiste: kleine, gedämpfte Gruppen; aktive Seite als ruhige Fläche statt Vollton */
+.sidebar-content {
+	--sl-sidebar-item-padding-inline: 0.625rem;
+}
+.sidebar-content .large {
+	color: var(--sl-color-white);
+	font-size: var(--sl-text-sm);
+	font-weight: 600;
+}
+.sidebar-content .group-label .large {
+	font-size: var(--sl-text-sm);
+}
+.sidebar-content a {
+	border-radius: 6px;
+	color: var(--sl-color-gray-3);
+	font-size: var(--sl-text-sm);
+}
+.sidebar-content a:hover {
+	color: var(--sl-color-white);
+}
+.sidebar-content a[aria-current='page'],
+.sidebar-content a[aria-current='page']:hover,
+.sidebar-content a[aria-current='page']:focus {
+	background: var(--velt-surface-2);
+	color: var(--sl-color-white);
+	font-weight: 550;
+}
+.sidebar-content details .large,
+.sidebar-content summary {
+	color: var(--sl-color-gray-2);
+}
+
+/* Inhalt */
+.sl-markdown-content {
+	color: var(--sl-color-text);
+	line-height: 1.7;
+}
+.sl-markdown-content :is(h2, h3, h4) {
+	color: var(--sl-color-white);
+	font-weight: 600;
+	letter-spacing: -0.015em;
+}
+.sl-markdown-content h2 {
+	padding-top: 0.5rem;
+}
+.sl-markdown-content a {
+	color: var(--sl-color-text-accent);
+	text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+	text-underline-offset: 0.18em;
+}
+.sl-markdown-content a:hover {
+	text-decoration-color: currentColor;
+}
+.sl-markdown-content :not(pre) > code {
+	padding: 0.1em 0.35em;
+	border: 1px solid var(--velt-line);
+	border-radius: 5px;
+	color: var(--sl-color-white);
+	font-size: 0.85em;
+	overflow-wrap: anywhere;
+}
+.sl-markdown-content strong {
+	color: var(--sl-color-white);
+	font-weight: 600;
+}
+
+/* Tabellen: Haarlinien, keine Zebrastreifen */
+.sl-markdown-content table {
+	font-size: var(--sl-text-sm);
+}
+.sl-markdown-content :is(th, td) {
+	border-color: var(--velt-line);
+	padding: 0.55rem 0.8rem;
+}
+.sl-markdown-content th {
+	background: var(--velt-surface);
+	color: var(--sl-color-white);
+	font-weight: 600;
+}
+.sl-markdown-content tr:nth-child(2n) {
+	background: transparent;
+}
+
+/* Inhaltsverzeichnis rechts */
+starlight-toc a {
+	color: var(--sl-color-gray-3);
+}
+starlight-toc a[aria-current='true'],
+starlight-toc a:hover {
+	color: var(--sl-color-white);
+}
+
+/* Karten auf der Übersicht */
+.sl-link-card {
+	border-color: var(--velt-line);
+	border-radius: 12px;
+	background: var(--velt-surface);
+	box-shadow: none;
+}
+.sl-link-card:hover {
+	border-color: var(--velt-line-2);
+	background: var(--velt-surface-2);
+}
+.sl-link-card .title {
+	color: var(--sl-color-white);
+	font-weight: 600;
+}
+.sl-link-card .description {
+	color: var(--sl-color-gray-3);
+}
+
+/* Fuß: vor/zurück */
+.pagination-links a {
+	border-color: var(--velt-line);
+	border-radius: 12px;
+	box-shadow: none;
+}
+.pagination-links a:hover {
+	border-color: var(--velt-line-2);
+}
+.pagination-links .link-title {
+	color: var(--sl-color-white);
+}
+
+/* Hinweiskästen ruhiger */
+.starlight-aside {
+	border-radius: 10px;
+}
+
+/* Website-Links im Kopf erst ab Desktop-Breite (mobil stehen sie unten im Menü). */
+@media (max-width: 72rem) {
+	header .site-links {
+		display: none !important;
+	}
+}
+
+/* Inline-Code in Tabellen nicht unter 12 px */
+.sl-markdown-content table :not(pre) > code {
+	font-size: 0.875em;
+}
+
+/* "On this page": klein und gedämpft wie die Gruppen der Seitenleiste */
+.right-sidebar-panel h2,
+mobile-starlight-toc .toggle {
+	color: var(--sl-color-gray-3);
+	font-size: var(--sl-text-xs);
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	text-transform: uppercase;
+}
+.right-sidebar {
+	border-inline-start-color: var(--velt-line);
+}
