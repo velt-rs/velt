@@ -67,7 +67,9 @@ jobs:
       - name: Linux-Systempakete (Fenster, Tastatur, Screenreader)
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libdbus-1-dev pkg-config
       - name: cargo check mit Rust ${{ steps.msrv.outputs.rust }}
-        run: cargo check --workspace --all-targets --all-features --locked
+        # Nur was veröffentlicht wird bzw. Velt-Nutzer bauen: das Beispiel harness (nicht veröffentlicht)
+        # zählt nicht zur MSRV-Zusage.
+        run: cargo check --workspace --exclude harness --all-targets --all-features --locked
 
   # Headless rendern und klicken wie Nutzer und KI-Agents: macOS mit Metal, Linux ohne GPU und ohne
   # Bildschirm mit Mesa-Software-Rendering (lavapipe) wie in Cloud-Agents, Codespaces und Docker –
