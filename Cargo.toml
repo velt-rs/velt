@@ -27,7 +27,7 @@ wgpu = { version = "31", default-features = false, features = ["std", "wgsl"] }
 winit = "0.30.13"
 cosmic-text = "0.19"
 bytemuck = { version = "1.25", features = ["derive"] }
-pollster = "0.4"
+pollster = "1.0"
 png = "0.18"
 
 # Schneller Kalt-Erstbuild & Dev-Loop: alles auf opt-level 0 (kein LLVM-Opt auf 100+ Crates),
