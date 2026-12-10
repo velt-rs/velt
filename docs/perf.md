@@ -160,6 +160,48 @@ Dazu Unit-Tests in `velt-ui` für die neuen Abkürzungen – jeweils gegen das E
 - `state::tests::scroll_state_of_current_tree_survives_paint_only_frames`,
   `velt-text`: `held_layouts_survive_long_paint_only_phases`.
 
+## Bilder: Auflösung statt 1000 px (Messung)
+
+Stand vorher: `MAX_IMAGE_PX = 1000` stammte aus der Zeit des 1024²-Farbatlas; der Atlas ist
+2048². Ein Foto mit 800 pt Breite braucht auf einem Retina-Display 1600 px, bekam aber 1000 px
+und wurde hochskaliert. Jetzt: `MAX_IMAGE_PX = COLOR_ATLAS_SIZE − 4` (2044: Bild- und Regalrand je
+2 px) **und** `fit_edge`: Stufe 0 passt allein ins Atlas-Budget eines Frames (die halbe Seite).
+Eine größere Stufe 0 könnte nie gezeichnet werden – `paint_image` fiele auf die halbe Stufe
+zurück, und die große läge nur im Speicher. SVG-Bytes werden unverändert höchstens 1000 px groß
+gerastert.
+
+```sh
+VELT_BENCH_RUNS=9 cargo test --release -p velt-ui --lib image_pipeline_bench -- --ignored --nocapture
+```
+
+Synthetisches 4032×3024-Bild mit feiner Textur (Streifen + Rauschen: ungünstiger Fall), Median
+aus 9 Läufen, Release-Build, Apple Silicon bei Load 50–60 – **die Zeiten zeigen nur die
+Größenordnung**; Speicher und PSNR sind deterministisch.
+
+| Obergrenze | Ergebnis | Verkleinern | Mips | Ausbluten | Cache je Bild | PSNR bei 1600×1200 |
+|---:|---|---:|---:|---:|---:|---:|
+| 1000 | 1000×750 | 26 ms | 1,6 ms | 0,4 ms | 3,8 MiB | 22,7 dB |
+| 2046 | 2046×1535 | 35 ms | 7,3 ms | 1,9 ms | 16,0 MiB | 24,8 dB |
+
+Zweite Messung (2026-12-10, Load ≈ 30, 7 Läufe) mit `fit_edge` und schnellem Pfad für deckende
+Bilder (das synthetische Bild ist deckend):
+
+| Obergrenze | Ergebnis | Verkleinern | Mips | Ausbluten | Cache je Bild | PSNR bei 1600×1200 |
+|---:|---|---:|---:|---:|---:|---:|
+| 1000 | 1000×750 | 18,6 ms | 1,4 ms | 0,3 ms | 3,8 MiB | 22,7 dB |
+| 2044 (nur Kante) | 2044×1533 | 26,1 ms | 5,8 ms | 1,3 ms | 15,9 MiB | 25,5 dB* |
+| `fit_edge` = 1665 | 1665×1249 | 23,2 ms | 3,9 ms | 0,9 ms | 10,6 MiB | 24,7 dB |
+
+\* nur theoretisch: 2044×1533 passt nicht ins Atlas-Budget eines Frames, gezeichnet würde die
+halbe Stufe (1022×766). `fit_edge` ist die schärfste Stufe, die wirklich auf den Bildschirm kommt.
+
+PSNR: Anzeige mit 1600×1200 px (bilinear, wie die GPU) gegen dieselbe Fläche direkt aus der
+Quelle. Kosten gegenüber 1000 px: ≈ 2,8× Cache-Speicher und ≈ +40 % Dekodier-Zeit je großem
+Foto; das Cache-Budget (256 MiB, LRU) bleibt die Grenze. Bilder bis 1000 px und Vorschaubilder
+großer Fotos zahlen den Mehrpreis im Cache trotzdem (Stufe 0 bleibt im Speicher) – eine
+Dekodiergröße je Anzeigegröße wäre der nächste Schritt. Nicht gemessen: GPU-Upload und
+Frame-Zeit mit großen Bildern.
+
 ## Was noch offen ist
 
 Nach erwartetem Gewinn und Aufwand sortiert; die Schätzungen beruhen auf den Profilen der

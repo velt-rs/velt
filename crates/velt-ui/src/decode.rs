@@ -2,8 +2,55 @@
 //! Abmessungen aus dem Kopf lesen, PNG/JPEG/GIF/WebP zu RGBA8 dekodieren, verkleinern,
 //! Mip-Stufen bauen. Alles rein Rust; GIF/WebP hinter den Features `gif`/`webp`.
 
-/// Größte Kantenlänge eines dekodierten Bildes in Pixeln (passt in den Farb-Atlas).
-pub const MAX_IMAGE_PX: u32 = 1000;
+/// Größte Kantenlänge eines dekodierten Bildes in Pixeln: die Farb-Atlas-Seite ohne den
+/// Rand, den ein Eintrag wirklich braucht ([`ATLAS_EDGE`]: 1 px Bild-Rand + 1 px Regal-Rand je Seite).
+/// Zusätzlich begrenzt [`fit_edge`] die Fläche auf das Atlas-Budget eines Frames – was nie
+/// gezeichnet werden könnte, wird nicht im Speicher gehalten.
+pub const MAX_IMAGE_PX: u32 = velt_render::COLOR_ATLAS_SIZE - ATLAS_EDGE;
+
+/// Pixel, die ein Bild je Kante über seine Größe hinaus im Atlas belegt (Rand des Bildes + Regal).
+pub(crate) const ATLAS_EDGE: u32 = 4;
+
+/// Belegte Atlas-Pixel eines `w × h`-Bildes: Breite + Ränder, Höhe auf die Regalzeile (4 px) gerundet.
+pub(crate) fn atlas_footprint(w: u32, h: u32) -> u64 {
+    (w + ATLAS_EDGE) as u64 * ((h + ATLAS_EDGE + 3) & !3) as u64
+}
+
+/// Größe nach [`downscale`] mit Obergrenze `max` (dieselbe Rundung).
+pub(crate) fn scaled_dims(w: u32, h: u32, max: u32) -> (u32, u32) {
+    if w <= max && h <= max {
+        return (w, h);
+    }
+    let k = (w.max(h) as f32 / max as f32).max(1.0);
+    (((w as f32 / k).round() as u32).clamp(1, max), ((h as f32 / k).round() as u32).clamp(1, max))
+}
+
+/// Größte Kante, auf die ein `w × h`-Bild verkleinert wird: höchstens [`MAX_IMAGE_PX`] **und**
+/// so, dass es allein im Atlas-Budget eines Frames liegt (sonst fiele `paint_image` ohnehin auf
+/// die nächste Mip-Stufe und die Stufe 0 wäre nur Speicher). 1600×1200 bleibt unverändert.
+pub(crate) fn fit_edge(w: u32, h: u32) -> u32 {
+    let budget = (crate::image::ATLAS_BUDGET * (velt_render::COLOR_ATLAS_SIZE as f32).powi(2)) as u64;
+    let fits = |m: u32| {
+        let (a, b) = scaled_dims(w, h, m);
+        atlas_footprint(a, b) <= budget
+    };
+    let mut m = w.max(h).clamp(1, MAX_IMAGE_PX);
+    if fits(m) {
+        return m;
+    }
+    // Schätzung über die Fläche, danach auf die Rundungsgrenze genau absteigen.
+    let est = (m as f64
+        * (budget as f64 / atlas_footprint(scaled_dims(w, h, m).0, scaled_dims(w, h, m).1) as f64).sqrt())
+        as u32;
+    m = est.clamp(1, m);
+    while m > 1 && !fits(m) {
+        m -= 1;
+    }
+    m
+}
+
+/// Größte Kante, in der SVGs als Bytes gerastert werden (`decode_svg`; vektorscharf: `svg_bytes`).
+const MAX_SVG_RASTER_PX: u32 = 1000;
 
 /// Obergrenze für alle Frames einer Animation zusammen (danach wird sie gekürzt).
 #[cfg(any(feature = "gif", feature = "webp"))]
@@ -188,15 +235,30 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Frames, String> {
         Format::Svg => decode_svg(bytes)?,
         Format::Unknown => return Err("unbekanntes Bildformat (unterstützt: PNG, JPEG, GIF, WebP)".into()),
     };
-    if f.width > MAX_IMAGE_PX || f.height > MAX_IMAGE_PX {
+    let max = fit_edge(f.width, f.height);
+    if f.width > max || f.height > max {
         let (w, h) = (f.width, f.height);
         for (px, _) in &mut f.frames {
-            let (nw, nh, out) = downscale(w, h, std::mem::take(px), MAX_IMAGE_PX);
+            let (nw, nh, out) = downscale(w, h, std::mem::take(px), max);
             *px = out;
             (f.width, f.height) = (nw, nh);
         }
     }
+    cap_animation(&mut f);
     Ok(f)
+}
+
+/// Animationen nach dem Verkleinern kürzen: alle Frames samt Mip-Ketten (≈ 4/3) bleiben unter
+/// [`MAX_ANIMATION_BYTES`] (mindestens zwei Frames).
+fn cap_animation(f: &mut Frames) {
+    #[cfg(any(feature = "gif", feature = "webp"))]
+    if f.frames.len() > 2 {
+        let per = (f.width as usize * f.height as usize * 4) * 4 / 3;
+        let keep = (MAX_ANIMATION_BYTES / per.max(1)).max(2);
+        f.frames.truncate(keep);
+    }
+    #[cfg(not(any(feature = "gif", feature = "webp")))]
+    let _ = f;
 }
 
 /// SVG, das als Bytes über `image_loader`/`image_url` kommt: einmal in doppelter natürlicher
@@ -206,7 +268,7 @@ fn decode_svg(bytes: &[u8]) -> Result<Frames, String> {
     use resvg::{tiny_skia, usvg};
     let tree = usvg::Tree::from_data(bytes, &usvg::Options::default()).map_err(|e| format!("SVG: {e}"))?;
     let size = tree.size();
-    let k = (MAX_IMAGE_PX as f32 / size.width().max(size.height())).min(2.0);
+    let k = (MAX_SVG_RASTER_PX as f32 / size.width().max(size.height())).min(2.0);
     let (w, h) = (((size.width() * k).round() as u32).max(1), ((size.height() * k).round() as u32).max(1));
     let mut pm = tiny_skia::Pixmap::new(w, h).ok_or("SVG: leere Fläche")?;
     let ts = tiny_skia::Transform::from_scale(w as f32 / size.width(), h as f32 / size.height());
@@ -424,11 +486,27 @@ fn decode_webp(_: &[u8]) -> Result<Frames, String> {
 
 /// Flächenmittelnde Verkleinerung (alpha-gewichtet: keine dunklen Säume an transparenten Kanten).
 pub(crate) fn downscale(w: u32, h: u32, rgba: Vec<u8>, max: u32) -> (u32, u32, Vec<u8>) {
+    downscale_with(w, h, rgba, max, rgba_opaque)
+}
+
+/// Alle Pixel deckend? Dann entfällt das Alpha-Gewichten (gleiches Ergebnis, weniger Rechnen).
+fn rgba_opaque(px: &[u8]) -> bool {
+    px.chunks_exact(4).all(|p| p[3] == 255)
+}
+
+pub(crate) fn downscale_with(
+    w: u32,
+    h: u32,
+    rgba: Vec<u8>,
+    max: u32,
+    opaque: impl FnOnce(&[u8]) -> bool,
+) -> (u32, u32, Vec<u8>) {
     if w <= max && h <= max {
         return (w, h, rgba);
     }
     let k = (w.max(h) as f32 / max as f32).max(1.0);
-    let (nw, nh) = (((w as f32 / k).round() as u32).clamp(1, max), ((h as f32 / k).round() as u32).clamp(1, max));
+    let (nw, nh) = scaled_dims(w, h, max);
+    let opaque = opaque(&rgba);
     let mut out = vec![0u8; (nw * nh * 4) as usize];
     for y in 0..nh {
         let y0 = (y as f32 * k) as u32;
@@ -436,6 +514,28 @@ pub(crate) fn downscale(w: u32, h: u32, rgba: Vec<u8>, max: u32) -> (u32, u32, V
         for x in 0..nw {
             let x0 = (x as f32 * k) as u32;
             let x1 = (((x + 1) as f32 * k) as u32).min(w).max(x0 + 1);
+            let n = ((y1 - y0) * (x1 - x0)) as u64;
+            let o = ((y * nw + x) * 4) as usize;
+            if opaque {
+                // Alpha überall 255: Summe der Farben ohne Gewichten; die Rundung ist dieselbe wie unten
+                // (Gewicht a = 255·n), also bitgleich.
+                let mut acc = [0u64; 3];
+                for sy in y0..y1 {
+                    let row = ((sy * w) * 4) as usize;
+                    for sx in x0..x1 {
+                        let i = row + (sx * 4) as usize;
+                        acc[0] += rgba[i] as u64;
+                        acc[1] += rgba[i + 1] as u64;
+                        acc[2] += rgba[i + 2] as u64;
+                    }
+                }
+                let a = 255 * n;
+                for c in 0..3 {
+                    out[o + c] = ((acc[c] * 255 + a / 2) / a) as u8;
+                }
+                out[o + 3] = 255;
+                continue;
+            }
             let mut acc = [0u64; 4];
             for sy in y0..y1 {
                 let row = ((sy * w) * 4) as usize;
@@ -448,8 +548,6 @@ pub(crate) fn downscale(w: u32, h: u32, rgba: Vec<u8>, max: u32) -> (u32, u32, V
                     acc[3] += a;
                 }
             }
-            let n = ((y1 - y0) * (x1 - x0)) as u64;
-            let o = ((y * nw + x) * 4) as usize;
             if let Some(a) = std::num::NonZeroU64::new(acc[3]) {
                 for c in 0..3 {
                     out[o + c] = ((acc[c] + a.get() / 2) / a) as u8;
@@ -462,11 +560,33 @@ pub(crate) fn downscale(w: u32, h: u32, rgba: Vec<u8>, max: u32) -> (u32, u32, V
 }
 
 /// Halbe Größe (2×2-Box, alpha-gewichtet) – die nächste Mip-Stufe.
+#[cfg(test)]
 pub(crate) fn half(w: u32, h: u32, px: &[u8]) -> (u32, u32, Vec<u8>) {
+    half_with(w, h, px, rgba_opaque(px))
+}
+
+/// Wie [`half`]; `opaque` = alle Alpha-Werte 255 (Ergebnis bitgleich, ohne Alpha-Gewichten).
+pub(crate) fn half_with(w: u32, h: u32, px: &[u8], opaque: bool) -> (u32, u32, Vec<u8>) {
     let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
     let mut out = vec![0u8; (nw * nh * 4) as usize];
     for y in 0..nh {
         for x in 0..nw {
+            let o = ((y * nw + x) * 4) as usize;
+            if opaque {
+                let mut acc = [0u32; 3];
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let (sx, sy) = ((x * 2 + dx).min(w - 1), (y * 2 + dy).min(h - 1));
+                    let i = ((sy * w + sx) * 4) as usize;
+                    acc[0] += px[i] as u32;
+                    acc[1] += px[i + 1] as u32;
+                    acc[2] += px[i + 2] as u32;
+                }
+                for c in 0..3 {
+                    out[o + c] = ((acc[c] * 255 + 510) / 1020) as u8;
+                }
+                out[o + 3] = 255;
+                continue;
+            }
             let mut acc = [0u32; 4];
             for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                 let (sx, sy) = ((x * 2 + dx).min(w - 1), (y * 2 + dy).min(h - 1));
@@ -477,7 +597,6 @@ pub(crate) fn half(w: u32, h: u32, px: &[u8]) -> (u32, u32, Vec<u8>) {
                 acc[2] += px[i + 2] as u32 * a;
                 acc[3] += a;
             }
-            let o = ((y * nw + x) * 4) as usize;
             if let Some(a) = std::num::NonZeroU32::new(acc[3]) {
                 for c in 0..3 {
                     out[o + c] = ((acc[c] + a.get() / 2) / a) as u8;
@@ -491,13 +610,14 @@ pub(crate) fn half(w: u32, h: u32, px: &[u8]) -> (u32, u32, Vec<u8>) {
 
 /// Mip-Kette ab Stufe 0 (jede halb so groß), bis die kürzere Kante unter [`MIN_MIP_PX`] fiele.
 pub(crate) fn mip_chain(w: u32, h: u32, px: Vec<u8>) -> Vec<(u32, u32, Vec<u8>)> {
+    let opaque = rgba_opaque(&px); // deckende Stufe → alle halben Stufen sind deckend
     let mut levels = vec![(w, h, px)];
     loop {
         let (lw, lh, lp) = levels.last().expect("mindestens Stufe 0");
         if lw.min(lh) / 2 < MIN_MIP_PX {
             break;
         }
-        let next = half(*lw, *lh, lp);
+        let next = half_with(*lw, *lh, lp, opaque);
         levels.push(next);
     }
     levels
@@ -662,9 +782,89 @@ pub(crate) mod tests {
         let small = decode(&png_bytes(8, 4)).unwrap();
         assert_eq!((small.width, small.height, small.frames.len()), (8, 4, 1));
         assert_eq!(&small.frames[0].0[..4], &[0, 40, 200, 255]);
-        let big = decode(&png_bytes(2400, 1200)).unwrap();
-        assert_eq!((big.width, big.height), (1000, 500));
-        assert_eq!(big.frames[0].0.len(), 1000 * 500 * 4);
+        let big = decode(&png_bytes(4200, 2100)).unwrap();
+        assert_eq!(big.frames[0].0.len(), (big.width * big.height * 4) as usize);
+        assert!(big.width <= MAX_IMAGE_PX && atlas_footprint(big.width, big.height) <= ATLAS_PIXELS);
+        assert!((big.width as f32 / big.height as f32 - 2.0).abs() < 0.01, "Seitenverhältnis bleibt");
+        // Bis zur Grenze bleibt ein Bild unverändert (Retina: 1600 px für 800 pt).
+        let fits = decode(&png_bytes(1600, 1200)).unwrap();
+        assert_eq!((fits.width, fits.height), (1600, 1200));
+    }
+
+    /// Hälfte der Farb-Atlas-Seite in Pixeln: das Budget eines Frames.
+    const ATLAS_PIXELS: u64 = (velt_render::COLOR_ATLAS_SIZE as u64).pow(2) / 2;
+
+    #[test]
+    fn fit_edge_respects_edge_and_atlas_budget_and_keeps_aspect() {
+        assert_eq!(MAX_IMAGE_PX + ATLAS_EDGE, velt_render::COLOR_ATLAS_SIZE);
+        // Kleine und gängige Bilder bleiben unberührt (4:3 bis 1600×1200, 16:9 bis 1920×1080).
+        for (w, h) in [(8, 4), (1000, 1000), (1600, 1200), (1920, 1080), (1200, 1600), (1440, 1440)] {
+            assert_eq!(scaled_dims(w, h, fit_edge(w, h)), (w, h), "{w}×{h}");
+        }
+        for (w, h) in [(4032, 3024), (3024, 4032), (6000, 400), (400, 6000), (4000, 4000), (2046, 1535), (9000, 9000)] {
+            let m = fit_edge(w, h);
+            let (a, b) = scaled_dims(w, h, m);
+            assert!(a <= MAX_IMAGE_PX && b <= MAX_IMAGE_PX, "{w}×{h} → {a}×{b}");
+            assert!(atlas_footprint(a, b) <= ATLAS_PIXELS, "{w}×{h} → {a}×{b} passt nicht ins Budget");
+            // Genau an der Grenze: eine Kante mehr passte nicht (kein Speicher unter Wert).
+            if m < MAX_IMAGE_PX.min(w.max(h)) {
+                let (c, d) = scaled_dims(w, h, m + 1);
+                assert!(atlas_footprint(c, d) > ATLAS_PIXELS, "{w}×{h}: {m} ist nicht die größte Kante");
+            }
+        }
+        // Breit: die Kante begrenzt (2044), nicht die Fläche.
+        assert_eq!(scaled_dims(6000, 400, fit_edge(6000, 400)), (2044, 136));
+        // 4:3-Foto: Stufe 0 deutlich über 1600×1200, aber im Budget.
+        let (a, b) = scaled_dims(4032, 3024, fit_edge(4032, 3024));
+        assert!(a >= 1600 && b >= 1200 && a < 1800, "{a}×{b}");
+    }
+
+    #[test]
+    fn largest_image_with_mips_stays_bounded() {
+        let (a, b) = scaled_dims(4032, 3024, fit_edge(4032, 3024));
+        let levels = mip_chain(a, b, vec![0; (a * b * 4) as usize]);
+        let bytes: usize = levels.iter().map(|(_, _, p)| p.len()).sum();
+        assert!(bytes < 12 << 20, "{bytes}");
+    }
+
+    #[test]
+    fn opaque_fast_paths_are_bit_identical() {
+        // Pseudozufällig, deckend: schnelle und allgemeine Rechnung müssen dasselbe liefern.
+        let (w, h) = (301u32, 197u32);
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        let mut st = 12345u32;
+        for p in px.chunks_exact_mut(4) {
+            for c in &mut p[..3] {
+                st = st.wrapping_mul(1664525).wrapping_add(1013904223);
+                *c = (st >> 24) as u8;
+            }
+            p[3] = 255;
+        }
+        for max in [150, 100, 77, 7] {
+            assert_eq!(
+                downscale_with(w, h, px.clone(), max, |_| true),
+                downscale_with(w, h, px.clone(), max, |_| false)
+            );
+        }
+        for (lw, lh) in [(w, h), (w - 1, h), (3, 5), (1, 1)] {
+            let p = &px[..(lw * lh * 4) as usize];
+            assert_eq!(half_with(lw, lh, p, true), half_with(lw, lh, p, false), "{lw}×{lh}");
+        }
+        // Mit einem halbtransparenten Pixel ist der schnelle Pfad aus.
+        px[3] = 200;
+        assert!(!rgba_opaque(&px));
+    }
+
+    #[test]
+    fn retina_display_picks_full_resolution_level() {
+        use crate::image_cache::Decoded;
+        let f = decode(&png_bytes(4200, 2100)).unwrap();
+        let w = f.width as f32;
+        let d = Decoded::new(f);
+        // Fast volle Breite bei Faktor 2: Stufe 0, nicht die halbe.
+        assert_eq!(d.level_for(w * 0.99, w * 0.495), 0);
+        // Faktor 1 (800 px): die kleinere Stufe genügt und spart Atlas.
+        assert_eq!(d.level_for(800.0, 400.0), 1);
     }
 
     #[test]
@@ -769,5 +969,118 @@ pub(crate) mod tests {
         assert_eq!(rgba.len(), 3 * 3 * 4);
         assert!(rgba.chunks_exact(4).all(|p| p == [9, 8, 7, 6]));
         assert_eq!(pad_edges(2, 2, &[0; 3], 1), vec![0; 16], "zu wenig Daten: leer statt Panik");
+    }
+}
+
+/// Messung der Bild-Pipeline (Verkleinern, Mips, Ausbluten) – reproduzierbar, nicht Teil des
+/// normalen Testlaufs:
+/// `cargo test --release -p velt-ui image_pipeline_bench -- --ignored --nocapture`
+/// (`VELT_BENCH_RUNS=n`, Vorgabe 9). Nutzt ein synthetisches 4032×3024-Bild mit feiner Textur.
+#[cfg(test)]
+mod bench {
+    use super::*;
+    use std::time::Instant;
+
+    fn synthetic(w: u32, h: u32) -> Vec<u8> {
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let n = (x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663)) >> 7 & 0x3f;
+                let stripes = if (x / 3 + y / 5) % 2 == 0 { 70 } else { 0 };
+                let o = ((y * w + x) * 4) as usize;
+                px[o] = ((x * 255 / w) as u8).saturating_add(stripes as u8 / 2);
+                px[o + 1] = ((y * 255 / h) as u8).wrapping_add(n as u8);
+                px[o + 2] = (stripes + n) as u8;
+                px[o + 3] = 255;
+            }
+        }
+        px
+    }
+
+    fn median(v: &mut [f64]) -> f64 {
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        v[v.len() / 2]
+    }
+
+    /// Bilinear auf `tw × th` (wie die Grafikkarte sie beim Zeichnen anwendet).
+    fn bilinear(w: u32, h: u32, px: &[u8], tw: u32, th: u32) -> Vec<u8> {
+        let mut out = vec![0u8; (tw * th * 4) as usize];
+        for y in 0..th {
+            let fy = ((y as f32 + 0.5) * h as f32 / th as f32 - 0.5).clamp(0.0, (h - 1) as f32);
+            let (y0, ty) = (fy as u32, fy.fract());
+            let y1 = (y0 + 1).min(h - 1);
+            for x in 0..tw {
+                let fx = ((x as f32 + 0.5) * w as f32 / tw as f32 - 0.5).clamp(0.0, (w - 1) as f32);
+                let (x0, tx) = (fx as u32, fx.fract());
+                let x1 = (x0 + 1).min(w - 1);
+                for c in 0..3 {
+                    let g = |xx: u32, yy: u32| px[((yy * w + xx) * 4) as usize + c] as f32;
+                    let top = g(x0, y0) * (1.0 - tx) + g(x1, y0) * tx;
+                    let bot = g(x0, y1) * (1.0 - tx) + g(x1, y1) * tx;
+                    out[((y * tw + x) * 4) as usize + c] = (top * (1.0 - ty) + bot * ty + 0.5) as u8;
+                }
+            }
+        }
+        out
+    }
+
+    fn psnr(a: &[u8], b: &[u8]) -> f64 {
+        let mut se = 0f64;
+        let mut n = 0f64;
+        for (p, q) in a.chunks_exact(4).zip(b.chunks_exact(4)) {
+            for c in 0..3 {
+                let d = p[c] as f64 - q[c] as f64;
+                se += d * d;
+                n += 1.0;
+            }
+        }
+        10.0 * (255.0f64 * 255.0 / (se / n).max(1e-9)).log10()
+    }
+
+    #[test]
+    #[ignore = "Messung, kein Test"]
+    fn image_pipeline_bench() {
+        let runs: usize = std::env::var("VELT_BENCH_RUNS").ok().and_then(|v| v.parse().ok()).unwrap_or(9);
+        let (w, h) = (4032u32, 3024u32);
+        let src = synthetic(w, h);
+        let fit = fit_edge(w, h);
+        println!("quelle {w}×{h}, {runs} Läufe je Wert (Median), Obergrenzen 1000, {MAX_IMAGE_PX} und fit_edge {fit}");
+        for cap in [1000u32, MAX_IMAGE_PX, fit] {
+            let (mut t_down, mut t_mips, mut t_bleed) = (vec![], vec![], vec![]);
+            let mut bytes = 0usize;
+            let mut dims = (0, 0);
+            for _ in 0..runs {
+                let t = Instant::now();
+                let (nw, nh, px) = downscale(w, h, src.clone(), cap);
+                t_down.push(t.elapsed().as_secs_f64() * 1e3);
+                dims = (nw, nh);
+                let t = Instant::now();
+                let mut levels = mip_chain(nw, nh, px);
+                t_mips.push(t.elapsed().as_secs_f64() * 1e3);
+                let t = Instant::now();
+                bytes = 0;
+                for (lw, lh, p) in &mut levels {
+                    bleed(*lw, *lh, p);
+                    bytes += p.len();
+                }
+                t_bleed.push(t.elapsed().as_secs_f64() * 1e3);
+            }
+            let (d, m, b) = (median(&mut t_down), median(&mut t_mips), median(&mut t_bleed));
+            println!(
+                "cap {cap:>4}: {}×{}  downscale {d:7.1} ms  mips {m:6.1} ms  bleed {b:5.1} ms  gesamt {:7.1} ms  Cache {:5.1} MiB",
+                dims.0,
+                dims.1,
+                d + m + b,
+                bytes as f64 / 1048576.0
+            );
+        }
+        // Schärfe: Anzeige 1600×1200 px (800×600 pt bei Faktor 2) gegen die Referenz aus der Quelle.
+        let (tw, th) = (1600u32, 1200u32);
+        let (_, _, reference) = downscale(w, h, src.clone(), tw);
+        for cap in [1000u32, MAX_IMAGE_PX, fit] {
+            let (nw, nh, px) = downscale(w, h, src.clone(), cap);
+            let shown = bilinear(nw, nh, &px, tw, th);
+            println!("Schärfe bei {tw}×{th}: cap {cap:>4} → PSNR {:.2} dB gegen die Quelle", psnr(&reference, &shown));
+        }
     }
 }

@@ -193,7 +193,7 @@ Mehr zum Innenleben: [ARCHITECTURE.md](ARCHITECTURE.md).
 - **Mehrere Fenster**, Tray-Icon, System-Benachrichtigungen, native Menüs über die App-Leiste hinaus
 - Popover-Inhalt mit `w_full()`/`grow` misst sich heute an der Fensterbreite statt am Auslöser
   (Kit-Menüs umgehen das); Scroll-into-view für Listen; gestrichelte Rahmen
-- Große Bilder (heute bis 1000 px Kantenlänge über den gemeinsamen Atlas), AVIF, Text in SVGs
+- Bilder größer als ein halber Atlas (heute bis ≈ 1665 × 1249 px bei 4:3), AVIF, Text in SVGs
 - **Feinere Reaktivität:** nur betroffene Teilbäume neu bauen (heute: ganzer View, mit Memo & Layout-Cache)
 - **Windows & Linux** auf echter Hardware durchtesten (baut bereits in der CI)
 - **Kaltstart < 100 ms**, Blur nur im Bereich der Glasflächen, Timestamp-Queries im Inspector
