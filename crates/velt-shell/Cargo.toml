@@ -97,7 +97,7 @@ objc2-user-notifications = { version = "0.2", optional = true, features = [
     "UNUserNotificationCenter",
     "block2",
 ] }
-block2 = { version = "0.5", optional = true }
+block2 = { version = "0.6", optional = true }
 objc2-app-kit = { version = "0.2", features = [
     "NSAlert",
     "NSAppearance",

@@ -4067,7 +4067,7 @@ dependencies = [
  "accesskit_consumer",
  "accesskit_macos",
  "accesskit_winit",
- "block2 0.5.1",
+ "block2 0.6.2",
  "global-hotkey",
  "keyring",
  "ksni",
