@@ -2358,11 +2358,15 @@ fn main() {
 }
 ```
 
-- `spawn_bg(f)` is `std::thread::spawn` plus `wake_ui()` at the end; it needs no feature
+- `spawn_bg(f)` runs `f` on a background thread and calls `wake_ui()` when it returns; a
+  `wake_ui()` inside `f` reaches the UI thread that called `spawn_bg`. It needs no feature
   (`cloud::spawn_bg` is the same function).
 - `wake_ui()` can be called from any thread at any time (e.g. for every chunk of a stream). It
   works in windowed apps and in headless runs (scripts, `--headless` devtools sessions).
-- Use your own threads or thread pools the same way: send, then `wake_ui()`.
+- Use your own threads or thread pools the same way: send, then `wake_ui()`. In tests
+  (`velt::testing`) such a thread cannot tell which test app it belongs to; take
+  `velt::core::wake::current()` on the UI thread, move the handle into the work and call its
+  `wake()` instead (works in the app as well).
 - Async runtimes (Tokio …) work the same: run them on their own threads, send results through
   a channel and call `wake_ui()`.
 
@@ -3207,9 +3211,9 @@ system. Actions return `&mut TestApp` and chain: `app.fill("#email", "ada@exampl
 
 ### Time and waiting
 
-A virtual clock drives the app: every frame advances it by exactly 1/60 s, so springs,
-transitions, timers, tooltips, toasts and the double-click window behave the same on a fast
-laptop and on a busy CI runner. The wall clock is frozen too: `velt::core::clock::system_now()`
+A virtual clock drives the app: it moves only with the frames the test renders, exactly 1/60 s
+per frame, so springs, transitions, timers, tooltips, toasts and the double-click window behave
+the same on a fast laptop and on a busy CI runner. The wall clock is frozen too: `velt::core::clock::system_now()`
 (and with it "today" in date pickers) is 2026-01-15, 12:00 UTC.
 
 | Method | Does |
@@ -3220,9 +3224,14 @@ laptop and on a busy CI runner. The wall clock is frozen too: `velt::core::clock
 | `wait_for(t)`, `wait_gone(t)` | until the target appears / disappears (at most 5 s) |
 | `wait_until(\|app\| …, frames)` | until a condition holds (60 frames = 1 s) |
 
-Work on background threads (`spawn_bg`, `use_resource`, `wake_ui()`) needs real time. The waits give it
-that: when the virtual time is used up, they keep waiting in real time for the same span, but
-only while nothing happens.
+`wait_until(cond, frames)` moves the clock by at most `frames` frames: queries inside `cond`
+read the current frame and render nothing themselves. Background work (`spawn_bg`,
+`use_resource`, `wake_ui()`) needs real time, so once the frames are used up the wait goes on in
+real time for the same span and picks up background results without moving the clock.
+
+Wakes reach the test app whose thread started the work: `spawn_bg`, `use_resource` and a
+`velt::core::wake::current()` handle taken on the test thread do that. A bare `wake_ui()` from a
+thread you spawned yourself does not — tests running in parallel never wake each other.
 
 ### Queries and assertions
 
@@ -5266,7 +5275,7 @@ Feature-gated as well: `svg`, `icons` and `vector`, or all media features at onc
 | CPU busy, view rebuilds every frame | setting a signal unconditionally in the view | set signals in handlers; in the view only with a change check (`set_if_changed`) |
 | Focus, animations or input text jump between list rows | elements identified by position | `.key(item.id)` on rows; wrap rows that call `use_state` in `with_key(id, \|\| ..)` |
 | Component state belongs to the wrong item after a condition changes | `use_state` identity is the call site plus call order | call hooks unconditionally, or wrap in `with_key` |
-| Background result never shows | UI not woken | load with `use_resource`, use `spawn_bg` (wakes automatically) or call `wake_ui()` after sending |
+| Background result never shows | UI not woken | load with `use_resource`, use `spawn_bg` (wakes automatically) or call `wake_ui()` after sending; in a `TestApp` test, wake a `velt::core::wake::current()` handle from your own threads instead |
 | `set_timeout` callback seems to do nothing | it changes nothing the view reads, or its component is gone (writes to disposed signals are ignored) | set a signal the view reads (or call `request_rebuild()`); keep state that timers need in a parent or in `main()`, or use `use_timer()` so the callback goes with its component |
 | `.w_pct(50.0)` is huge | percent helpers take fractions | `.w_pct(0.5)` |
 | `.rounded()` didn't round the corners | `rounded()` selects the rounded font family | `.radius(8.0)`, `.squircle(12.0)`, `.rounded_full()` |

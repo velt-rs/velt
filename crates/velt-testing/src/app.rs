@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use velt_core::{Size, clock};
+use velt_core::{Size, clock, wake};
 use velt_render::{GlyphAtlas, Scene};
 use velt_shell::App;
 use velt_shell::test_support::{
@@ -13,9 +13,7 @@ use velt_shell::test_support::{
 };
 use velt_text::TextSystem;
 use velt_ui::devtools::{self, DevTree, Json, NotFound, Selector};
-use velt_ui::{
-    Cx, Element, MouseButton, Theme, ThemeMode, Ui, WindowAction, WindowHandle, WindowMetrics, WindowRequest,
-};
+use velt_ui::{Cx, Element, MouseButton, ThemeMode, Ui, WindowAction, WindowHandle, WindowMetrics, WindowRequest};
 
 use crate::gpu::{self, Gpu};
 use crate::image::Image;
@@ -40,9 +38,11 @@ thread_local! {
     static SEEN_ERRORS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Für jede neue `TestApp`: virtuelle Uhr, Rechtecke mitschreiben, Fehler einsammeln.
+/// Für jede neue `TestApp`: virtuelle Uhr, Rechtecke mitschreiben, Fehler einsammeln, Weckrufe
+/// (`wake_ui()`, `spawn_bg`) an diesen Thread statt an eine angemeldete App.
 fn prepare_thread() -> usize {
     clock::freeze();
+    wake::route_to_this_thread();
     devtools::set_capture(true);
     // Setzt die App selbst einen Hook (z. B. in `main`), gilt ihrer – `errors()` liest dann die
     // angezeigten Fehlerhinweise.
@@ -99,6 +99,9 @@ pub struct TestApp {
     cfg: Config,
     host: Option<Harness>,
     errors_from: usize,
+    /// Läuft gerade die Bedingung eines `wait_until`? Abfragen darin rechnen dann keinen Frame
+    /// weiter – die virtuelle Zeit stellt nur der Warteloop, Frame für Frame gezählt.
+    checking_condition: bool,
 }
 
 impl TestApp {
@@ -120,6 +123,7 @@ impl TestApp {
             },
             host: None,
             errors_from,
+            checking_condition: false,
         }
     }
 
@@ -140,6 +144,7 @@ impl TestApp {
             },
             host: None,
             errors_from,
+            checking_condition: false,
         }
     }
 
@@ -252,7 +257,9 @@ impl TestApp {
 
     fn host(&mut self) -> &mut Harness {
         if self.host.is_none() {
-            let h = self.start();
+            let mut h = self.start();
+            h.frame();
+            h.settle(SETTLE_FRAMES);
             self.host = Some(h);
         }
         match &mut self.host {
@@ -291,19 +298,27 @@ impl TestApp {
             view,
             scene: Scene::new(),
         };
-        let mut h = Harness::new(main, cfg.scale);
-        h.frame();
-        h.settle(SETTLE_FRAMES);
-        h
+        Harness::new(main, cfg.scale)
     }
 
     /// Einen Frame rechnen, falls etwas aussteht (Zustand geändert, Hintergrund-Thread hat geweckt).
     fn fresh(&mut self) -> &mut Harness {
+        let checking_condition = self.checking_condition;
         let h = self.host();
-        if h.woke() || h.needs_frame() {
+        if !checking_condition && h.frame_due() {
             h.frame();
         }
         h
+    }
+
+    fn read_current<R>(&mut self, read: impl FnOnce(&mut TestApp) -> R) -> R {
+        let before = std::mem::replace(&mut self.checking_condition, true);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| read(self)));
+        self.checking_condition = before;
+        match result {
+            Ok(value) => value,
+            Err(error) => std::panic::resume_unwind(error),
+        }
     }
 
     // ------------------------------------------------------------------ Befehle ausführen
@@ -552,9 +567,10 @@ impl TestApp {
         self.host().settle(SETTLE_FRAMES)
     }
 
-    /// Bis `cond` gilt, höchstens `frames` Frames (60 = 1 s virtuelle Zeit). Ergebnisse von
-    /// Hintergrund-Threads (`wake_ui()`) brauchen echte Zeit: die Frist gilt darum auch in echter
-    /// Zeit, gewartet wird aber nur, solange nichts passiert. Scheitert mit Meldung.
+    /// Bis `cond` gilt, höchstens `frames` Frames (60 = 1 s virtuelle Zeit); Abfragen in `cond`
+    /// rechnen keinen eigenen Frame. Ergebnisse von Hintergrund-Threads (`spawn_bg`,
+    /// `use_resource`, `wake_ui()`) brauchen echte Zeit: Danach wartet es darum noch einmal so
+    /// lange in echter Zeit auf sie, ohne die Uhr weiterzustellen. Scheitert mit Meldung.
     ///
     /// ```ignore
     /// app.click("#laden");
@@ -564,8 +580,9 @@ impl TestApp {
     pub fn wait_until(&mut self, cond: impl FnMut(&mut TestApp) -> bool, frames: u32) -> &mut TestApp {
         if !self.try_wait_until(cond, frames) {
             let secs = frames as f32 / 60.0;
-            let msg =
-                self.failure(&format!("wait_until: Bedingung nach {frames} Frames ({secs:.1} s) nicht erfüllt"), None);
+            let msg = self.read_current(|app| {
+                app.failure(&format!("wait_until: Bedingung nach {frames} Frames ({secs:.1} s) nicht erfüllt"), None)
+            });
             panic!("{msg}");
         }
         self
@@ -573,29 +590,38 @@ impl TestApp {
 
     /// Wie [`wait_until`](Self::wait_until), aber `false` statt Fehlschlag.
     pub fn try_wait_until(&mut self, mut cond: impl FnMut(&mut TestApp) -> bool, frames: u32) -> bool {
-        let real_budget = FRAME * frames;
-        let started = Instant::now();
-        let mut n = 0u32;
-        loop {
-            self.fresh();
-            if cond(self) {
+        let deadline = Instant::now() + FRAME * frames;
+        if self.host.is_none() {
+            // Der erste Frame gehört zur Prüfung bei t = 0, ohne dass der Start Animationen
+            // vorab bis zum Stillstand abspult.
+            let mut h = self.start();
+            h.draw(Duration::ZERO);
+            self.host = Some(h);
+        } else if self.host().frame_due() {
+            self.host().draw(Duration::ZERO);
+        }
+        if self.read_current(&mut cond) {
+            return true;
+        }
+        for _ in 0..frames {
+            self.host().frame();
+            if self.read_current(&mut cond) {
                 return true;
             }
-            if n < frames {
-                self.host().frame();
-                n += 1;
-                continue;
+        }
+        // Virtuelle Frist vorbei. Nur echte Weckrufe/Zustellungen holen, ohne dabei die Uhr
+        // oder Animationen weiterzuschalten. Eine Endlos-Animation ist hier kein Weckruf.
+        loop {
+            if wake::rebuild_pending() {
+                self.host().draw(Duration::ZERO);
+                if self.read_current(&mut cond) {
+                    return true;
+                }
             }
-            // Virtuelle Frist vorbei, echte noch nicht: nur noch auf Hintergrund-Threads warten.
-            if started.elapsed() >= real_budget {
+            if Instant::now() >= deadline {
                 return false;
             }
-            let h = self.host();
-            // Auf Hintergrund-Threads warten: `wake_ui()` (Zähler) oder eine Zustellung an diesen
-            // Thread (`velt_core::wake`, z. B. `use_resource`) – `park_until` kehrt dann sofort zurück.
-            while !h.woke() && !h.needs_frame() && started.elapsed() < real_budget {
-                velt_core::wake::park_until(Instant::now() + Duration::from_millis(2));
-            }
+            wake::park_until(deadline);
         }
     }
 
@@ -605,8 +631,10 @@ impl TestApp {
         let call = format!("wait_for({target:?})");
         let sel = parse(&call, target);
         if !self.try_wait_until(|app| app.locate(&sel).is_ok(), WAIT_FRAMES) {
-            let nf = self.locate(&sel).err();
-            let msg = self.failure_not_found(&format!("{call}: nach 5 s nicht erschienen"), nf.as_ref());
+            let msg = self.read_current(|app| {
+                let nf = app.locate(&sel).err();
+                app.failure_not_found(&format!("{call}: nach 5 s nicht erschienen"), nf.as_ref())
+            });
             panic!("{msg}");
         }
         self
@@ -618,8 +646,10 @@ impl TestApp {
         let call = format!("wait_gone({target:?})");
         let sel = parse(&call, target);
         if !self.try_wait_until(|app| app.locate(&sel).is_err(), WAIT_FRAMES) {
-            let still = self.locate(&sel).map(|n| n.to_string()).unwrap_or_default();
-            let msg = self.failure(&format!("{call}: nach 5 s noch sichtbar: {still}"), None);
+            let msg = self.read_current(|app| {
+                let still = app.locate(&sel).map(|n| n.to_string()).unwrap_or_default();
+                app.failure(&format!("{call}: nach 5 s noch sichtbar: {still}"), None)
+            });
             panic!("{msg}");
         }
         self
@@ -1006,8 +1036,6 @@ pub(crate) struct Harness {
     atlas: GlyphAtlas,
     gpu: Option<Gpu>,
     scale: f32,
-    /// Stand von `wake_ui()` beim letzten Frame.
-    wakes: u64,
     closed: bool,
 }
 
@@ -1019,30 +1047,67 @@ impl Harness {
             atlas: GlyphAtlas::new(),
             gpu: None,
             scale,
-            wakes: test_support::wakes(),
             closed: false,
         }
     }
 
-    /// Hat seit dem letzten Frame ein Thread `wake_ui()` gerufen?
-    fn woke(&self) -> bool {
-        test_support::wakes() != self.wakes
-    }
-
-    /// Will irgendein Fenster einen Frame?
-    fn needs_frame(&self) -> bool {
-        self.windows.iter().any(|w| w.ui.needs_frame())
+    /// Ist ein Frame fällig (Zustand, Timer, Cursor-Blinken)?
+    fn frame_due(&self) -> bool {
+        let now = clock::now();
+        self.windows.iter().any(|w| w.ui.frame_due(now))
     }
 
     /// Frames, bis nichts mehr ansteht; `false`, wenn es nach `max` Frames noch animiert.
     fn settle(&mut self, max: u32) -> bool {
         for _ in 0..max {
-            if !self.woke() && !self.needs_frame() {
+            if !self.frame_due() {
                 return true;
             }
             self.frame();
         }
-        !self.woke() && !self.needs_frame()
+        !self.frame_due()
+    }
+
+    /// Zeichnen ohne die Uhr zu stellen; `dt` ist der bereits vergangene Test-Zeitschritt.
+    fn draw(&mut self, dt: Duration) {
+        self.handle_requests();
+        let Harness { windows, atlas, gpu, .. } = self;
+        let atlas = match gpu {
+            Some(g) => g.atlas(),
+            None => atlas,
+        };
+        // Alle Fenster im selben Takt (Animationen, Zustand).
+        let mut cleared = None;
+        for (i, w) in windows.iter_mut().enumerate() {
+            w.ui.fixed_dt = Some(dt.as_secs_f32());
+            w.ui.frame(&mut *w.view, &mut w.scene, atlas);
+            if atlas.take_overflow() {
+                // Atlas voll: leeren und gleich nochmal (wie im Fenster).
+                atlas.clear();
+                cleared = Some(i);
+                w.ui.fixed_dt = Some(0.0);
+                w.ui.frame(&mut *w.view, &mut w.scene, atlas);
+            }
+        }
+        if let Some(c) = cleared {
+            // Der Atlas gehört allen Fenstern: die anderen neu zeichnen.
+            for (_, w) in windows.iter_mut().enumerate().filter(|(i, _)| *i != c) {
+                w.ui.invalidate();
+                w.ui.fixed_dt = Some(0.0);
+                w.ui.frame(&mut *w.view, &mut w.scene, atlas);
+            }
+        }
+        let mut close = Vec::new();
+        for w in windows.iter_mut() {
+            for a in w.ui.take_actions() {
+                if a == WindowAction::Close {
+                    close.push(w.handle);
+                }
+            }
+        }
+        for h in close {
+            self.close(h);
+        }
     }
 
     /// Das Fenster, dem Aktionen und Abfragen gelten.
@@ -1128,47 +1193,7 @@ impl Host for Harness {
 
     fn frame(&mut self) {
         clock::advance(FRAME);
-        let wakes = test_support::wakes();
-        if wakes != self.wakes {
-            // Wie die Event-Loop nach `wake_ui()`: View neu bauen.
-            self.wakes = wakes;
-            velt_core::mark_dirty();
-        }
-        self.handle_requests();
-        let Harness { windows, atlas, gpu, .. } = self;
-        let atlas = match gpu {
-            Some(g) => g.atlas(),
-            None => atlas,
-        };
-        // Alle Fenster im selben Takt (Animationen, Zustand).
-        let mut cleared = None;
-        for (i, w) in windows.iter_mut().enumerate() {
-            w.ui.frame(&mut *w.view, &mut w.scene, atlas);
-            if atlas.take_overflow() {
-                // Atlas voll: leeren und gleich nochmal (wie im Fenster).
-                atlas.clear();
-                cleared = Some(i);
-                w.ui.frame(&mut *w.view, &mut w.scene, atlas);
-            }
-        }
-        if let Some(c) = cleared {
-            // Der Atlas gehört allen Fenstern: die anderen neu zeichnen.
-            for (_, w) in windows.iter_mut().enumerate().filter(|(i, _)| *i != c) {
-                w.ui.invalidate();
-                w.ui.frame(&mut *w.view, &mut w.scene, atlas);
-            }
-        }
-        let mut close = Vec::new();
-        for w in windows.iter_mut() {
-            for a in w.ui.take_actions() {
-                if a == WindowAction::Close {
-                    close.push(w.handle);
-                }
-            }
-        }
-        for h in close {
-            self.close(h);
-        }
+        self.draw(FRAME);
     }
 
     fn tick(&mut self) {

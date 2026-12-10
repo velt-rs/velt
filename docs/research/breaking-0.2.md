@@ -89,6 +89,18 @@ appends a bullet under its area: what changed, the migration in one line, and th
   writers no longer lose each other's changes. Saving inside the `prefs_update` closure returns an
   error. Migration: replace `prefs_load` + insert + `prefs_save` with `prefs_update`. (core-review)
 
+## Testing (`velt::testing`)
+- A `TestApp` is woken only by work that belongs to its test thread: `wake_ui()` on that thread,
+  inside `spawn_bg` work started there, `use_resource`, or a `velt::core::wake::current()` handle
+  taken on it. A bare `wake_ui()` from a thread started with `std::thread::spawn` used to rebuild
+  every `TestApp` in the process (a global counter) and now reaches none. Migration: start such
+  work with `spawn_bg`, or move a `velt::core::wake::current()` handle into it and call `wake()`.
+  (core-review)
+- `wait_until`, `wait_for` and `wait_gone` move the virtual clock by at most their frame budget:
+  queries inside the condition no longer render frames of their own (each advanced 1/60 s), and
+  results that arrive after the budget no longer advance the clock. A wait that only passed
+  thanks to those extra frames needs a larger budget. (core-review)
+
 ## CLI and templates
 - `velt docs chart|theme|…` cheat sheets moved to `velt docs --quick`; plain words now search the guide. (docs)
 - `velt new` writes one English `AGENTS.md` plus `CLAUDE.md`, `.mcp.json`, a devcontainer, CI and

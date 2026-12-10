@@ -678,7 +678,7 @@ impl Ui {
     /// gezeichnet wird (verdecktes Fenster). Was sich ändert, macht [`Self::needs_frame`] wahr;
     /// [`Self::frame`] erledigt dasselbe noch einmal zu Beginn.
     pub fn run_pending(&mut self) {
-        self.pump(Instant::now());
+        self.pump(velt_core::clock::now());
     }
 
     pub fn cursor(&self) -> Cursor {
@@ -3216,6 +3216,22 @@ mod tests {
         frames(&mut ui, 60);
         let b2 = ui.find_by_test_id("block-2").unwrap();
         assert!((b2.y - (block2.y - 90.0)).abs() < 1.0, "Seite ist 90 pt nach oben gewandert: {b2:?}");
+    }
+
+    /// `run_pending` (die Shell vor dem Schlafen) misst Fälligkeit an derselben Uhr wie `frame` –
+    /// in Tests also an der virtuellen.
+    #[test]
+    fn run_pending_follows_the_virtual_clock() {
+        velt_core::clock::freeze();
+        let fired = Signal::new(false);
+        let mut ui = Ui::new(TextSystem::new_fast());
+        set_timeout(Duration::from_secs(10), move || fired.set(true));
+        ui.run_pending();
+        assert!(!fired.get(), "virtuell noch nicht fällig");
+        velt_core::clock::advance(Duration::from_secs(10));
+        ui.run_pending();
+        assert!(fired.get(), "virtuell fällig, ohne Frame");
+        velt_core::clock::unfreeze();
     }
 
     #[test]

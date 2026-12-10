@@ -406,11 +406,15 @@ fn main() {
 }
 ```
 
-- `spawn_bg(f)` is `std::thread::spawn` plus `wake_ui()` at the end; it needs no feature
+- `spawn_bg(f)` runs `f` on a background thread and calls `wake_ui()` when it returns; a
+  `wake_ui()` inside `f` reaches the UI thread that called `spawn_bg`. It needs no feature
   (`cloud::spawn_bg` is the same function).
 - `wake_ui()` can be called from any thread at any time (e.g. for every chunk of a stream). It
   works in windowed apps and in headless runs (scripts, `--headless` devtools sessions).
-- Use your own threads or thread pools the same way: send, then `wake_ui()`.
+- Use your own threads or thread pools the same way: send, then `wake_ui()`. In tests
+  (`velt::testing`) such a thread cannot tell which test app it belongs to; take
+  `velt::core::wake::current()` on the UI thread, move the handle into the work and call its
+  `wake()` instead (works in the app as well).
 - Async runtimes (Tokio …) work the same: run them on their own threads, send results through
   a channel and call `wake_ui()`.
 

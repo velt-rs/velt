@@ -117,9 +117,9 @@ system. Actions return `&mut TestApp` and chain: `app.fill("#email", "ada@exampl
 
 ### Time and waiting
 
-A virtual clock drives the app: every frame advances it by exactly 1/60 s, so springs,
-transitions, timers, tooltips, toasts and the double-click window behave the same on a fast
-laptop and on a busy CI runner. The wall clock is frozen too: `velt::core::clock::system_now()`
+A virtual clock drives the app: it moves only with the frames the test renders, exactly 1/60 s
+per frame, so springs, transitions, timers, tooltips, toasts and the double-click window behave
+the same on a fast laptop and on a busy CI runner. The wall clock is frozen too: `velt::core::clock::system_now()`
 (and with it "today" in date pickers) is 2026-01-15, 12:00 UTC.
 
 | Method | Does |
@@ -130,9 +130,14 @@ laptop and on a busy CI runner. The wall clock is frozen too: `velt::core::clock
 | `wait_for(t)`, `wait_gone(t)` | until the target appears / disappears (at most 5 s) |
 | `wait_until(\|app\| …, frames)` | until a condition holds (60 frames = 1 s) |
 
-Work on background threads (`spawn_bg`, `use_resource`, `wake_ui()`) needs real time. The waits give it
-that: when the virtual time is used up, they keep waiting in real time for the same span, but
-only while nothing happens.
+`wait_until(cond, frames)` moves the clock by at most `frames` frames: queries inside `cond`
+read the current frame and render nothing themselves. Background work (`spawn_bg`,
+`use_resource`, `wake_ui()`) needs real time, so once the frames are used up the wait goes on in
+real time for the same span and picks up background results without moving the clock.
+
+Wakes reach the test app whose thread started the work: `spawn_bg`, `use_resource` and a
+`velt::core::wake::current()` handle taken on the test thread do that. A bare `wake_ui()` from a
+thread you spawned yourself does not — tests running in parallel never wake each other.
 
 ### Queries and assertions
 

@@ -1,7 +1,7 @@
 //! Das Test-Werkzeug selbst: Klicks, Tippen, Kürzel, virtuelle Zeit, Hintergrund-Threads,
 //! Fehlermeldungen, Snapshots (in einem Temp-Ordner) und parallele Apps.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -155,7 +155,7 @@ fn hintergrund_thread_mit_wake_ui() {
             .child(button_primary("Laden").on_click(move |_| {
                 let (tx, r) = mpsc::channel();
                 *rx.borrow_mut() = Some(r);
-                std::thread::spawn(move || {
+                velt_shell::spawn_bg(move || {
                     std::thread::sleep(Duration::from_millis(120));
                     let _ = tx.send("geladen".to_string());
                     velt_shell::wake_ui();
@@ -167,6 +167,60 @@ fn hintergrund_thread_mit_wake_ui() {
     app.wait_for("Ergebnis: geladen");
     app.assert_text("#result", "Ergebnis: geladen");
     let _ = rx;
+}
+
+#[test]
+fn background_wake_targets_only_its_own_test_app() {
+    let builds = Rc::new(Cell::new(0));
+    let next = builds.clone();
+    let mut other = TestApp::new(move |_| {
+        next.set(next.get() + 1);
+        text("Andere App").test_id("app")
+    });
+    other.find("#app");
+    let count = builds.get();
+    std::thread::spawn(|| {
+        let _owner = TestApp::new(|_| div());
+        let (tx, rx) = mpsc::channel();
+        velt_shell::spawn_bg(move || {
+            velt_shell::wake_ui();
+            tx.send(()).unwrap();
+        });
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(velt_core::wake::rebuild_pending());
+    })
+    .join()
+    .unwrap();
+    other.find("#app");
+    assert_eq!(builds.get(), count);
+}
+
+#[test]
+fn wait_until_queries_share_one_frame_and_respect_the_time_budget() {
+    let frame = Duration::from_nanos(16_666_667);
+    let running = Signal::new(false);
+    let fired = Signal::new(false);
+    let mut app = TestApp::new(move |_| {
+        if running.get() {
+            velt_ui::request_rebuild();
+        }
+        col().child(text(if fired.get() { "fertig" } else { "wartet" }).test_id("status"))
+    });
+    app.find("#status");
+    running.set(true);
+    velt_ui::set_timeout(frame * 4, move || fired.set(true));
+    let started = velt_core::clock::now();
+    assert!(!app.try_wait_until(
+        |app| {
+            assert!(!app.tree_text().is_empty());
+            app.find("#status").text == "fertig"
+        },
+        3,
+    ));
+    assert_eq!(velt_core::clock::now() - started, frame * 3);
+    assert!(!fired.get());
+    app.wait_frames(1);
+    assert!(fired.get());
 }
 
 #[test]
