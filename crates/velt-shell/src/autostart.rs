@@ -130,7 +130,7 @@ mod imp {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod imp {
-    use crate::desktop::{app_id, app_title, home, launch_path, write_atomic};
+    use crate::desktop::{app_id, app_name, home, launch_path, write_atomic};
     use std::path::{Path, PathBuf};
 
     fn file() -> Result<PathBuf, String> {
@@ -155,7 +155,7 @@ mod imp {
         sandboxed()?;
         let exe = launch_path()?;
         let exe = exe.to_str().ok_or("Pfad der App ist kein UTF-8")?;
-        write_atomic(&file()?, super::autostart_entry(&app_title(), exe)?.as_bytes())
+        write_atomic(&file()?, super::autostart_entry(&app_name(), exe)?.as_bytes())
     }
 
     pub(super) fn disable() -> Result<(), String> {

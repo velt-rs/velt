@@ -65,6 +65,10 @@ mod startup;
 pub mod test_support;
 #[cfg(feature = "tray")]
 mod tray;
+#[cfg(feature = "tray")]
+mod tray_image;
+#[cfg(all(feature = "tray", windows))]
+mod tray_win;
 #[cfg(feature = "updater")]
 pub mod updater;
 #[cfg(test)]
@@ -364,7 +368,10 @@ impl App {
         event_loop.set_control_flow(ControlFlow::Wait);
         #[cfg(target_os = "macos")]
         let system_dark = macos::system_is_dark();
-        #[cfg(not(target_os = "macos"))]
+        // Windows: „Standard-App-Modus“ aus den Einstellungen (Personalisierung → Farben).
+        #[cfg(windows)]
+        let system_dark = desktop::windows_system_dark();
+        #[cfg(not(any(target_os = "macos", windows)))]
         let system_dark = true;
         t_step("system_is_dark");
         // Ein festes `App::theme` hat den Modus schon festgelegt; Rezepte und das
@@ -923,7 +930,7 @@ impl Runner {
             .with_title(&self.title)
             .with_inner_size(LogicalSize::new(self.size.0, self.size.1))
             .with_min_inner_size(LogicalSize::new(self.min_size.0, self.min_size.1))
-            .with_theme(Some(if dark { winit::window::Theme::Dark } else { winit::window::Theme::Light }))
+            .with_theme(window_theme(dark))
             .with_visible(false);
         #[cfg(target_os = "macos")]
         let attrs = {
@@ -1157,6 +1164,16 @@ fn plan_wait(
     [timer, devtools].into_iter().flatten().chain(paint).min()
 }
 
+/// Theme für ein neues Fenster. Windows im Modus `System`: keins vorgeben – dann folgt winit dem
+/// System und meldet Wechsel (`ThemeChanged`), sodass App, Titelleiste und Tray-Menü mitgehen.
+/// Sonst fest hell oder dunkel wie die App.
+pub(crate) fn window_theme(dark: bool) -> Option<winit::window::Theme> {
+    if cfg!(windows) && velt_ui::theme_mode() == velt_ui::ThemeMode::System {
+        return None;
+    }
+    Some(if dark { winit::window::Theme::Dark } else { winit::window::Theme::Light })
+}
+
 fn map_cursor(c: Cursor) -> CursorIcon {
     match c {
         Cursor::Default => CursorIcon::Default,
@@ -1233,7 +1250,7 @@ impl ApplicationHandler<UserEvent> for Runner {
             if !self.menu_installed {
                 self.menu_installed = true;
                 let t = Instant::now();
-                macos::install_menu_bar(&self.title);
+                macos::install_menu_bar(&desktop::app_name());
                 // Nach AppKit-Start einmal nachmessen (Traffic-Light-Frames finalisieren bei Aktivierung).
                 let system_dark = self.system_dark;
                 self.windows[0].sync_metrics(system_dark);
@@ -1257,7 +1274,7 @@ impl ApplicationHandler<UserEvent> for Runner {
         #[cfg(target_os = "macos")]
         if !self.menu_installed {
             self.menu_installed = true;
-            macos::install_menu_bar(&self.title);
+            macos::install_menu_bar(&desktop::app_name());
             let system_dark = self.system_dark;
             self.windows[0].sync_metrics(system_dark);
         }

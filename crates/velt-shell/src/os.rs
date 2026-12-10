@@ -1,7 +1,7 @@
 //! Native Betriebssystem-Funktionen (`velt::os`):
 //! - Datei- & Ordner-Dialoge (`pick_file`, `pick_files`, `pick_folder`, `save_file`, `FileDialog`)
 //!   und Meldungen (`message`, `confirm`, `ask`, `MessageDialog`) – Feature `dialogs`
-//! - Fenster: `show_window`, `hide_window`, `quit`, `app_id`
+//! - Fenster und App: `show_window`, `hide_window`, `quit`, `app_id`, `app_name`
 //! - Bildschirme (`monitors`) und Leerlaufzeit des Nutzers (`idle_time`)
 //! - Je nach Feature: Tray (`Tray`, `set_tray_*`), Benachrichtigungen (`notify`, `Notification`),
 //!   globale Tastenkürzel (`global_shortcut`), Autostart (`set_autostart`), URL-Schemata
@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 pub use crate::autostart::{autostart_enabled, autostarted, set_autostart};
 #[cfg(feature = "deep-link")]
 pub use crate::deep_link::{register_url_scheme, unregister_url_scheme};
-pub use crate::desktop::{app_id, hide_window, quit, show_window};
+pub use crate::desktop::{app_id, app_name, hide_window, quit, show_window};
 #[cfg(feature = "dialogs")]
 pub use crate::dialogs::{FileDialog, MessageDialog, MessageKind, ask, confirm, message};
 pub use crate::monitors::Monitor;

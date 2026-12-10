@@ -3,7 +3,9 @@
 //! - macOS: `NSStatusItem` in der Menüleiste (über `tray-icon`). Ohne `on_click` öffnet ein
 //!   Klick das Menü (macOS-Art), mit `on_click` öffnet es der Rechtsklick.
 //! - Windows: Symbol im Infobereich (`Shell_NotifyIcon`); Linksklick = `on_click` (Vorgabe:
-//!   Fenster zeigen), Rechtsklick = Menü.
+//!   Fenster zeigen), Rechtsklick = Menü. Das Symbol wird in genau der Pixelgröße gerendert, die
+//!   der Infobereich bei der aktuellen DPI zeigt (`SM_CXSMICON`), und bei DPI-Wechsel neu; ohne
+//!   eigenes Symbol nimmt Velt das Symbol der `.exe`. Das Menü folgt hell/dunkel der App.
 //! - Linux: StatusNotifierItem über D-Bus (`ksni`, reines Rust, ohne GTK) – KDE, XFCE, Cinnamon,
 //!   Budgie, LXQt; GNOME nur mit der AppIndicator-Erweiterung (bei Ubuntu dabei). Fehlt ein
 //!   Host (noch), steht einmal ein Hinweis im Log; das Symbol erscheint, sobald einer läuft.
@@ -16,6 +18,8 @@ use std::rc::Rc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::tray_image::IconSet;
+
 /// Ein Tray-Symbol: Bild (PNG), Tooltip, Titel, Menü und Klick-Handler.
 ///
 /// ```ignore
@@ -26,7 +30,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// ```
 #[derive(Default)]
 pub struct Tray {
-    icon: Option<Vec<u8>>,
+    /// Quellen des Symbols (leer = Vorgabe-Symbol).
+    icons: Vec<Vec<u8>>,
     template: bool,
     tooltip: Option<String>,
     title: Option<String>,
@@ -39,21 +44,31 @@ impl Tray {
         Self::default()
     }
 
-    /// Symbol als PNG (oder JPEG), z. B. `include_bytes!("tray.png")`; ideal 32×32 bis 64×64
-    /// Pixel. Ohne Symbol zeigt Velt einen neutralen Punkt.
-    pub fn icon(mut self, png: &[u8]) -> Self {
-        self.icon = Some(png.to_vec());
+    /// Symbol als PNG oder JPEG (z. B. `include_bytes!("tray.png")`, ideal 64×64 Pixel), als
+    /// `.ico` mit mehreren Größen (Windows nimmt je DPI die passende) oder als SVG (Feature `svg`,
+    /// in jeder Größe scharf). Ohne Symbol: unter Windows das Symbol der `.exe`, sonst ein
+    /// neutraler Punkt.
+    pub fn icon(mut self, image: &[u8]) -> Self {
+        self.icons = vec![image.to_vec()];
         self
     }
 
-    /// macOS: Symbol als „Template“ – nur der Alphakanal zählt, das System färbt passend zur
-    /// hellen oder dunklen Menüleiste. Andere Systeme ignorieren das.
+    /// Dasselbe Symbol in mehreren Größen, z. B. 16, 20, 24 und 32 Pixel: Velt nimmt je Bildschirm
+    /// die kleinste, die groß genug ist, und verkleinert sie gefiltert auf genau die Systemgröße.
+    pub fn icons<'a>(mut self, sizes: impl IntoIterator<Item = &'a [u8]>) -> Self {
+        self.icons = sizes.into_iter().map(<[u8]>::to_vec).collect();
+        self
+    }
+
+    /// Symbol als „Template“: nur der Alphakanal zählt, das System färbt passend zur hellen oder
+    /// dunklen Leiste – macOS die Menüleiste, Windows die Taskleiste (weiß auf dunkler, fast
+    /// schwarz auf heller, wechselt mit). Linux ignoriert das.
     pub fn template(mut self, on: bool) -> Self {
         self.template = on;
         self
     }
 
-    /// Text beim Überfahren mit der Maus.
+    /// Text beim Überfahren mit der Maus. Vorgabe: der Name der App (`App::name`).
     pub fn tooltip(mut self, text: impl Into<String>) -> Self {
         self.tooltip = Some(text.into());
         self
@@ -150,9 +165,9 @@ pub(crate) enum Node {
 pub(crate) struct Spec {
     /// Zählt bei jedem `set_tray` hoch; Klicks auf veraltete Menüs werden verworfen.
     generation: u64,
-    /// RGBA8, Breite, Höhe.
-    icon: (Vec<u8>, u32, u32),
-    /// Nur macOS (Template-Bild); Linux kennt das nicht.
+    /// Alle Größen; gerendert wird je System (Windows: genau die DPI-Größe).
+    icon: IconSet,
+    /// macOS und Windows (Template-Bild); Linux kennt das nicht.
     #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
     template: bool,
     tooltip: Option<String>,
@@ -177,6 +192,9 @@ enum Callback {
 
 thread_local! {
     static PENDING: RefCell<Option<Tray>> = const { RefCell::new(None) };
+    /// `os::set_tray`/`os::remove_tray` vor dem Start: gilt vor dem Tray aus `App::tray`, egal
+    /// in welcher Reihenfolge beide aufgerufen wurden (der Builder-Tray ist nur der Startwert).
+    static EXPLICIT: Cell<bool> = const { Cell::new(false) };
     static STARTED: Cell<bool> = const { Cell::new(false) };
     static GENERATION: Cell<u64> = const { Cell::new(0) };
     static CURRENT: RefCell<Option<Spec>> = const { RefCell::new(None) };
@@ -187,7 +205,7 @@ thread_local! {
 /// Änderungen, die von beliebigen Threads kommen dürfen (Symbol, Tooltip, Titel, Entfernen).
 #[derive(Default)]
 struct Updates {
-    icon: Option<(Vec<u8>, u32, u32)>,
+    icon: Option<IconSet>,
     tooltip: Option<String>,
     title: Option<String>,
     remove: bool,
@@ -217,30 +235,18 @@ fn flatten(menu: TrayMenu, callbacks: &mut Vec<Option<Callback>>) -> Vec<Node> {
         .collect()
 }
 
-fn decode_icon(png: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
-    let img = velt_ui::decode_image(png).map_err(|e| format!("Tray-Symbol: {e}"))?;
-    Ok((img.rgba.to_vec(), img.width, img.height))
-}
-
-/// Neutraler Punkt (32×32), wenn die App kein Symbol mitgibt.
-fn fallback_icon() -> (Vec<u8>, u32, u32) {
-    let n = 32u32;
-    let mut rgba = Vec::with_capacity((n * n * 4) as usize);
-    for y in 0..n {
-        for x in 0..n {
-            let (dx, dy) = (x as f32 + 0.5 - 16.0, y as f32 + 0.5 - 16.0);
-            let a = ((11.0 - (dx * dx + dy * dy).sqrt()) * 255.0).clamp(0.0, 255.0) as u8;
-            rgba.extend_from_slice(&[96, 96, 96, a]);
-        }
-    }
-    (rgba, n, n)
-}
+/// Farbe des neutralen Punkts (ohne Symbol, kein Template unter Linux).
+#[cfg_attr(windows, allow(dead_code))]
+const DOT_GRAY: [u8; 3] = [96, 96, 96];
 
 // ====================================================================== Haken aus `desktop.rs`
 
-/// Vor dem Start: Tray aus dem Builder vormerken.
+/// Vor dem Start: Tray aus dem Builder vormerken – außer die App hat schon `os::set_tray` (oder
+/// `os::remove_tray`) aufgerufen; das gilt dann.
 pub(crate) fn queue_startup(tray: Tray) {
-    PENDING.with(|p| *p.borrow_mut() = Some(tray));
+    if !EXPLICIT.with(|e| e.get()) {
+        PENDING.with(|p| *p.borrow_mut() = Some(tray));
+    }
 }
 
 /// Die Ereignisschleife läuft (macOS: erst ab hier sind Status-Items erlaubt).
@@ -255,6 +261,15 @@ pub(crate) fn start() {
 
 /// In jedem `pump`: Änderungen aus anderen Threads übernehmen (zwei atomare Abfragen, wenn nichts ansteht).
 pub(crate) fn sync() {
+    // Windows: DPI, Taskleisten- und App-Theme nachziehen (billig, solange sich nichts ändert).
+    #[cfg(windows)]
+    if STARTED.with(|s| s.get()) {
+        CURRENT.with(|c| {
+            if let Some(spec) = c.borrow().as_ref() {
+                imp::poll(spec);
+            }
+        });
+    }
     if !UPDATES_PENDING.swap(false, Ordering::AcqRel) || !STARTED.with(|s| s.get()) {
         return;
     }
@@ -281,6 +296,13 @@ pub(crate) fn sync() {
     {
         eprintln!("velt: Tray-Symbol nicht aktualisiert: {e}");
     }
+}
+
+/// Skalierung oder Theme eines Fensters hat sich geändert (Windows: Symbol ggf. neu rendern).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn display_changed() {
+    #[cfg(windows)]
+    imp::display_changed();
 }
 
 pub(crate) fn dispatch(event: TrayEvent) {
@@ -350,11 +372,7 @@ fn remove_now() {
 }
 
 fn apply_tray(tray: Tray) -> Result<(), String> {
-    let icon = match tray.icon.as_deref().map(decode_icon) {
-        Some(Ok(icon)) => icon,
-        Some(Err(e)) => return Err(e),
-        None => fallback_icon(),
-    };
+    let icon = IconSet::decode(&tray.icons)?;
     let generation = GENERATION.with(|g| {
         g.set(g.get() + 1);
         g.get()
@@ -363,9 +381,9 @@ fn apply_tray(tray: Tray) -> Result<(), String> {
     let menu = flatten(tray.menu, &mut callbacks);
     let spec = Spec {
         generation,
-        template: tray.template || tray.icon.is_none(),
+        template: tray.template || icon.is_default(),
         icon,
-        tooltip: tray.tooltip,
+        tooltip: Some(tray.tooltip.unwrap_or_else(crate::desktop::app_name)).filter(|t| !t.is_empty()),
         title: tray.title,
         menu,
         has_click: tray.on_click.is_some(),
@@ -379,14 +397,18 @@ fn apply_tray(tray: Tray) -> Result<(), String> {
 
 // ====================================================================== Öffentliche API (`velt::os`)
 
-/// Zeigt (oder ersetzt) das Tray-Symbol zur Laufzeit – etwa mit geändertem Menü. Nur auf dem
-/// UI-Thread; vor dem Start wird es vorgemerkt.
+/// Zeigt (oder ersetzt) das Tray-Symbol – etwa mit geändertem Menü. Nur auf dem UI-Thread.
+/// Vor dem Start (auch vor `App::run`) wird es vorgemerkt und erscheint so beim Start; es gilt
+/// dann statt des Trays aus `App::tray`.
 pub fn set_tray(tray: Tray) -> Result<(), String> {
     if !crate::desktop::on_ui_thread() {
         return Err("das Tray-Symbol nur auf dem UI-Thread setzen".into());
     }
     if !STARTED.with(|s| s.get()) {
-        queue_startup(tray);
+        // Bilder gleich prüfen: Fehler kommen hier zurück, nicht erst als Log beim Start.
+        IconSet::decode(&tray.icons)?;
+        EXPLICIT.with(|e| e.set(true));
+        PENDING.with(|p| *p.borrow_mut() = Some(tray));
         return Ok(());
     }
     apply_tray(tray)
@@ -402,13 +424,16 @@ fn update(f: impl FnOnce(&mut Updates)) {
 
 /// Entfernt das Tray-Symbol. Aus jedem Thread.
 pub fn remove_tray() {
+    if !STARTED.with(|s| s.get()) && crate::desktop::on_ui_thread() {
+        EXPLICIT.with(|e| e.set(true));
+    }
     PENDING.with(|p| p.borrow_mut().take());
     update(|u| *u = Updates { remove: true, ..Updates::default() });
 }
 
-/// Neues Symbol (PNG/JPEG), z. B. für einen Status. Aus jedem Thread.
-pub fn set_tray_icon(png: &[u8]) -> Result<(), String> {
-    let icon = decode_icon(png)?;
+/// Neues Symbol (PNG/JPEG, `.ico` mit mehreren Größen, SVG), z. B. für einen Status. Aus jedem Thread.
+pub fn set_tray_icon(image: &[u8]) -> Result<(), String> {
+    let icon = IconSet::decode(&[image])?;
     update(|u| u.icon = Some(icon));
     Ok(())
 }
@@ -445,6 +470,9 @@ fn parse_menu_id(s: &str) -> Option<(u64, usize)> {
 mod imp {
     use super::{Node, Spec, TrayEvent, menu_id, parse_menu_id};
     use crate::desktop::{Event, post};
+    use crate::tray_image;
+    #[cfg(windows)]
+    use crate::tray_win as win;
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::sync::Once;
@@ -454,6 +482,12 @@ mod imp {
     thread_local! {
         static ICON: RefCell<Option<TrayIcon>> = const { RefCell::new(None) };
         static CHECKS: RefCell<HashMap<usize, CheckMenuItem>> = RefCell::new(HashMap::new());
+        /// Windows: womit das Symbol zuletzt gerendert wurde (Pixelgröße, helle Taskleiste).
+        #[cfg(windows)]
+        static RENDERED: std::cell::Cell<Option<(u32, bool)>> = const { std::cell::Cell::new(None) };
+        /// Windows: zuletzt eingestelltes Menü-Theme (dunkel?).
+        #[cfg(windows)]
+        static MENU_DARK: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
     }
 
     fn install_handlers() {
@@ -516,9 +550,65 @@ mod imp {
         Ok((menu, checks))
     }
 
+    /// macOS skaliert selbst auf die Menüleiste (18 pt): die größte Fassung, ein SVG in 2×.
+    #[cfg(target_os = "macos")]
     fn icon(spec: &Spec) -> Result<Icon, String> {
-        let (rgba, w, h) = spec.icon.clone();
-        Icon::from_rgba(rgba, w, h).map_err(|e| e.to_string())
+        let img = spec.icon.largest(36).unwrap_or_else(|| tray_image::dot(32, super::DOT_GRAY));
+        Icon::from_rgba(img.rgba, img.w, img.h).map_err(|e| e.to_string())
+    }
+
+    /// Windows: genau in der Größe, die der Infobereich zeigt – sonst skaliert Windows selbst,
+    /// grob und unscharf. Ohne eigenes Symbol das der `.exe`; Templates in der Taskleistenfarbe.
+    #[cfg(windows)]
+    fn icon(spec: &Spec) -> Result<Icon, String> {
+        let (size, light) = (win::icon_size(), win::taskbar_light());
+        RENDERED.with(|r| r.set(Some((size, light))));
+        if spec.icon.is_default()
+            && let Some(icon) = win::exe_icon(size)
+        {
+            return Ok(icon);
+        }
+        let mut img = spec.icon.render(size);
+        if spec.template {
+            tray_image::tint(&mut img, if light { win::GLYPH_ON_LIGHT } else { win::GLYPH_ON_DARK });
+        }
+        Icon::from_rgba(img.rgba, img.w, img.h).map_err(|e| e.to_string())
+    }
+
+    /// Windows, in jedem `pump`: Menü-Theme an die App angleichen (hell/dunkel); nach einer
+    /// Änderung an Bildschirm, DPI oder Taskleiste das Symbol in der neuen Größe/Farbe rendern.
+    #[cfg(windows)]
+    pub(super) fn poll(spec: &Spec) {
+        let changed = win::take_changed();
+        if changed {
+            // Kontrastmodus kann sich geändert haben: Menü-Theme neu bestimmen.
+            MENU_DARK.with(|m| m.set(None));
+        }
+        let dark = velt_ui::is_dark();
+        if MENU_DARK.with(|m| m.replace(Some(dark))) != Some(dark) {
+            win::menu_theme(dark);
+        }
+        if !changed || RENDERED.with(|r| r.get()) == Some((win::icon_size(), win::taskbar_light())) {
+            return;
+        }
+        ICON.with(|i| {
+            if let Some(tray) = i.borrow().as_ref() {
+                match icon(spec) {
+                    Ok(icon) => {
+                        if let Err(e) = tray.set_icon(Some(icon)) {
+                            eprintln!("velt: Tray-Symbol nicht neu gezeichnet: {e}");
+                        }
+                    }
+                    Err(e) => eprintln!("velt: Tray-Symbol nicht neu gezeichnet: {e}"),
+                }
+            }
+        });
+    }
+
+    /// Bildschirm oder Erscheinungsbild hat sich geändert (winit: Skalierung, Theme).
+    #[cfg(windows)]
+    pub(super) fn display_changed() {
+        win::notify();
     }
 
     pub(super) fn apply(spec: &Spec) -> Result<(), String> {
@@ -556,8 +646,11 @@ mod imp {
                 builder = builder.with_title(t);
             }
             let tray = builder.build().map_err(|e| e.to_string())?;
+            #[cfg(windows)]
+            win::watch(tray.window_handle() as isize);
             if std::env::var_os("VELT_TRACE").is_some() {
-                eprintln!("velt trace: Tray-Symbol angelegt");
+                let rect = tray.rect().map(|r| (r.position.x, r.position.y, r.size.width, r.size.height));
+                eprintln!("velt trace: Tray-Symbol angelegt (Fläche {rect:?})");
             }
             ICON.with(|i| *i.borrow_mut() = Some(tray));
         }
@@ -577,6 +670,8 @@ mod imp {
         CHECKS.with(|c| c.borrow_mut().clear());
         // Drop entfernt das Symbol (Windows: NIM_DELETE, macOS: removeStatusItem).
         ICON.with(|i| i.borrow_mut().take());
+        #[cfg(windows)]
+        RENDERED.with(|r| r.set(None));
     }
 }
 
@@ -601,14 +696,24 @@ mod imp {
         }
 
         fn title(&self) -> String {
-            self.spec.title.clone().unwrap_or_else(crate::desktop::app_title)
+            self.spec.title.clone().unwrap_or_else(crate::desktop::app_name)
         }
 
+        /// Alle Größen; der Host wählt die passende (ein SVG gerastert in 22 und 44 px).
         fn icon_pixmap(&self) -> Vec<ksni::Icon> {
-            let (rgba, w, h) = &self.spec.icon;
-            // SNI erwartet ARGB32 in Netzwerk-Bytereihenfolge.
-            let data = rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[3], p[0], p[1], p[2]]).collect();
-            vec![ksni::Icon { width: *w as i32, height: *h as i32, data }]
+            let images = if self.spec.icon.is_default() {
+                vec![crate::tray_image::dot(32, super::DOT_GRAY)]
+            } else {
+                self.spec.icon.all(&[22, 44])
+            };
+            images
+                .into_iter()
+                .map(|img| {
+                    // SNI erwartet ARGB32 in Netzwerk-Bytereihenfolge.
+                    let data = img.rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[3], p[0], p[1], p[2]]).collect();
+                    ksni::Icon { width: img.w as i32, height: img.h as i32, data }
+                })
+                .collect()
         }
 
         fn tool_tip(&self) -> ksni::ToolTip {
@@ -786,11 +891,36 @@ mod tests {
         assert_eq!(parse_menu_id("velt-tray:1:2:3"), None);
     }
 
+    /// Breather-Fall: `os::set_tray` vor `App::run` (echtes Menü) und `App::tray` (Startwert)
+    /// – das echte Menü gilt, egal in welcher Reihenfolge.
     #[test]
-    fn fallback_icon_is_a_soft_dot() {
-        let (rgba, w, h) = fallback_icon();
-        assert_eq!((w, h, rgba.len()), (32, 32, 32 * 32 * 4));
-        assert_eq!(rgba[3], 0, "Ecke durchsichtig");
-        assert_eq!(rgba[((16 * 32 + 16) * 4 + 3) as usize], 255, "Mitte deckend");
+    fn set_tray_before_start_wins_over_app_tray() {
+        std::thread::spawn(|| {
+            set_tray(Tray::new().tooltip("echt").menu(TrayMenu::new().item("Pause", || {}))).unwrap();
+            queue_startup(Tray::new().tooltip("Platzhalter"));
+            let pending = PENDING.with(|p| p.borrow_mut().take()).expect("vorgemerkt");
+            assert_eq!(pending.tooltip.as_deref(), Some("echt"));
+            assert_eq!(pending.menu.entries.len(), 1);
+        })
+        .join()
+        .unwrap();
+        // Ohne `os::set_tray` gilt der Builder-Tray.
+        std::thread::spawn(|| {
+            queue_startup(Tray::new().tooltip("Builder"));
+            let pending = PENDING.with(|p| p.borrow_mut().take()).expect("vorgemerkt");
+            assert_eq!(pending.tooltip.as_deref(), Some("Builder"));
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[test]
+    fn broken_icon_is_reported_by_set_tray_before_start() {
+        std::thread::spawn(|| {
+            assert!(set_tray(Tray::new().icon(b"kein Bild")).is_err());
+            assert!(PENDING.with(|p| p.borrow().is_none()));
+        })
+        .join()
+        .unwrap();
     }
 }

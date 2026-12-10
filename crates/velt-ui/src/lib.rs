@@ -71,8 +71,8 @@ pub use gpu::{GpuInfo, gpu_info};
 pub use i18n::{format_number, locale, set_locale, tr, tr_n};
 pub use icons::{Icon, IconSpec, SvgIcon, icon};
 pub use image::{
-    DecodedImage, ImageFit, ImageSpec, MAX_IMAGE_PX, decode_image, image_bytes, image_cache_usage, image_data,
-    image_file, image_loader, image_rgba, set_image_cache_budget,
+    DecodedImage, ImageFit, ImageSpec, MAX_IMAGE_PX, decode_image, decode_image_fit, image_bytes, image_cache_usage,
+    image_data, image_file, image_loader, image_rgba, is_svg, set_image_cache_budget,
 };
 pub use input::{
     ControlsSide, DragPhase, EventCx, Key, KeyEvent, KeyScheme, Modifiers, MouseButton, ScrollPhase, WindowAction,

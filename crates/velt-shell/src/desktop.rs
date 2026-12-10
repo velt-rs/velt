@@ -67,6 +67,8 @@ static APP_ID: Mutex<Option<String>> = Mutex::new(None);
 /// Die Ersatz-ID, die `os::app_id()` schon herausgegeben hat, bevor die App ihre ID gesetzt hat.
 static EARLY_APP_ID: Mutex<Option<String>> = Mutex::new(None);
 static APP_TITLE: OnceLock<String> = OnceLock::new();
+/// Gesetzt von `App::name` (sofort); sonst gilt der Titel des Hauptfensters.
+static APP_NAME: Mutex<Option<String>> = Mutex::new(None);
 static UI_THREAD: OnceLock<std::thread::ThreadId> = OnceLock::new();
 
 thread_local! {
@@ -169,6 +171,20 @@ impl crate::App {
         self
     }
 
+    /// Anzeigename der App, z. B. `"Breather"` – getrennt vom Fenstertitel (`App::title`, etwa
+    /// „Breather – Einstellungen“). Ihn zeigen der Absender von Benachrichtigungen (Windows:
+    /// eingetragen unter der App-ID), der Tooltip des Tray-Symbols, der Autostart-Eintrag, das
+    /// URL-Schema und unter macOS das App-Menü. Ohne Angabe gilt der Fenstertitel.
+    ///
+    /// Gilt sofort (wie [`App::app_id`]); [`os::app_name`](crate::os::app_name) liefert ihn.
+    pub fn name(self, name: impl Into<String>) -> Self {
+        let name = name.into().replace(['\r', '\n'], " ").trim().to_string();
+        if let Ok(mut n) = APP_NAME.lock() {
+            *n = Some(name).filter(|n| !n.is_empty());
+        }
+        self
+    }
+
     /// Schließen-Knopf, ⌘W und `WindowAction::Close` verstecken das Fenster nur, die App läuft
     /// weiter (Tray-Apps). Beenden dann über [`os::quit`](crate::os::quit) oder ⌘Q;
     /// zurück holt es [`os::show_window`](crate::os::show_window) – unter macOS auch ein Klick
@@ -266,6 +282,11 @@ pub(crate) fn show_at_start() -> bool {
 
 /// Jedes Fensterereignis (billig): Fensterzustand mitschreiben.
 pub(crate) fn window_event(event: &WindowEvent) {
+    // Windows: neue Skalierung oder neues Theme – das Tray-Symbol prüft, ob es neu rendern muss.
+    #[cfg(all(windows, feature = "tray"))]
+    if matches!(event, WindowEvent::ScaleFactorChanged { .. } | WindowEvent::ThemeChanged(_)) {
+        crate::tray::display_changed();
+    }
     #[cfg(feature = "window-state")]
     match event {
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
@@ -472,11 +493,10 @@ pub(crate) fn with_current_window<R>(f: impl FnOnce(&Window) -> R) -> Option<R> 
     }
 }
 
-/// Fenstertitel aus `App::title` (für Benachrichtigungen, Autostart- und URL-Einträge).
-// Nur unter Windows/Linux und je nach Feature gebraucht.
-#[allow(dead_code)]
-pub(crate) fn app_title() -> String {
-    APP_TITLE.get().cloned().unwrap_or_else(app_id)
+/// Anzeigename: `App::name`, sonst der Titel aus `App::title` (ab dem Start), sonst die App-ID.
+/// Für Benachrichtigungen, Tray-Tooltip, Autostart- und URL-Einträge, das macOS-App-Menü.
+pub fn app_name() -> String {
+    APP_NAME.lock().ok().and_then(|n| n.clone()).or_else(|| APP_TITLE.get().cloned()).unwrap_or_else(app_id)
 }
 
 /// Konfigurationsordner der App: `~/Library/Application Support/<id>` (macOS),
@@ -684,14 +704,14 @@ mod hidden {
 
 /// Kleine Registry-Hilfen für `HKEY_CURRENT_USER` (URL-Schemata, Autostart, Absender von
 /// Benachrichtigungen) – nie Administratorrechte nötig.
-#[cfg(all(windows, any(feature = "deep-link", feature = "autostart", feature = "notifications")))]
+#[cfg(windows)]
 #[allow(dead_code)]
 pub(crate) mod reg {
     use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
     use windows_sys::Win32::System::Registry::{
         HKEY, HKEY_CURRENT_USER, KEY_WRITE, REG_BINARY, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE,
-        RRF_RT_REG_BINARY, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegDeleteTreeW,
-        RegGetValueW, RegSetValueExW,
+        RRF_RT_REG_BINARY, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW,
+        RegDeleteTreeW, RegGetValueW, RegSetValueExW,
     };
 
     fn wide(s: &str) -> Vec<u16> {
@@ -784,6 +804,11 @@ pub(crate) mod reg {
         Some(String::from_utf16_lossy(&wide[..end]))
     }
 
+    pub(crate) fn get_dword(subkey: &str, name: &str) -> Option<u32> {
+        let bytes = get(subkey, Some(name), RRF_RT_REG_DWORD)?;
+        Some(u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?))
+    }
+
     pub(crate) fn get_binary(subkey: &str, name: &str) -> Option<Vec<u8>> {
         get(subkey, Some(name), RRF_RT_REG_BINARY)
     }
@@ -809,6 +834,13 @@ pub(crate) mod reg {
             rc => Err(format!("Registry HKCU\\{subkey}: Fehler {rc}")),
         }
     }
+}
+
+/// Windows: Apps im dunklen Modus (`AppsUseLightTheme` = 0)? Vorgabe dunkel.
+#[cfg(windows)]
+pub(crate) fn windows_system_dark() -> bool {
+    reg::get_dword("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "AppsUseLightTheme")
+        .is_none_or(|v| v == 0)
 }
 
 // ====================================================================== Öffentliche API (`velt::os`)
@@ -898,6 +930,13 @@ mod tests {
     fn app_id_applies_before_run() {
         let _app = crate::App::new(|_cx| velt_ui::text("Notes")).app_id(" com.example.Notes! ");
         assert_eq!(app_id(), "com.example.Notes");
+    }
+
+    /// Der Anzeigename gilt sofort und ist vom Fenstertitel getrennt (Absender von Mitteilungen).
+    #[test]
+    fn app_name_is_separate_from_the_window_title() {
+        let _app = crate::App::new(|_cx| velt_ui::text("Notes")).title("Breather – Einstellungen").name(" Breather\n");
+        assert_eq!(app_name(), "Breather");
     }
 
     #[test]

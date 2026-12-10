@@ -323,7 +323,7 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
-    use crate::desktop::{app_title, launch_path, reg};
+    use crate::desktop::{app_name, launch_path, reg};
 
     fn key(scheme: &str) -> String {
         format!("Software\\Classes\\{scheme}")
@@ -332,7 +332,7 @@ mod imp {
     pub(super) fn register(scheme: &str) -> Result<(), String> {
         let exe = launch_path()?.to_string_lossy().into_owned();
         let base = key(scheme);
-        let title = app_title().replace(['\r', '\n'], " ");
+        let title = app_name().replace(['\r', '\n'], " ");
         reg::set_string(&base, None, &format!("URL:{title}"))?;
         reg::set_string(&base, Some("URL Protocol"), "")?;
         reg::set_string(&format!("{base}\\DefaultIcon"), None, &format!("\"{exe}\",0"))?;
@@ -356,7 +356,7 @@ mod imp {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod imp {
-    use crate::desktop::{app_id, app_title, home, launch_path};
+    use crate::desktop::{app_id, app_name, home, launch_path};
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
 
@@ -401,7 +401,7 @@ mod imp {
         std::fs::create_dir_all(&apps).map_err(|e| format!("{}: {e}", apps.display()))?;
         let id = desktop_id(scheme);
         let file = apps.join(&id);
-        let entry = super::desktop_entry(&app_title(), exe, scheme)?;
+        let entry = super::desktop_entry(&app_name(), exe, scheme)?;
         let mime = format!("x-scheme-handler/{scheme}");
         let list = config_home().ok_or("kein Home-Verzeichnis")?.join("mimeapps.list");
         // Der übliche Fall bei jedem Start: alles steht schon so da – dann ohne Hilfsprogramme

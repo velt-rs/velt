@@ -279,6 +279,26 @@ fn decode_svg(bytes: &[u8]) -> Result<Frames, String> {
     Ok(f)
 }
 
+/// SVG so gerastert, dass es genau in `edge × edge` Pixel passt (längere Kante = `edge`) –
+/// vektorscharf für kleine Symbole (Tray), statt ein großes Raster zu verkleinern.
+#[cfg(feature = "svg")]
+pub(crate) fn rasterize_svg(bytes: &[u8], edge: u32) -> Result<(u32, u32, Vec<u8>), String> {
+    use resvg::{tiny_skia, usvg};
+    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default()).map_err(|e| format!("SVG: {e}"))?;
+    let size = tree.size();
+    let k = edge.max(1) as f32 / size.width().max(size.height());
+    let (w, h) = (((size.width() * k).round() as u32).max(1), ((size.height() * k).round() as u32).max(1));
+    let mut pm = tiny_skia::Pixmap::new(w, h).ok_or("SVG: leere Fläche")?;
+    let ts = tiny_skia::Transform::from_scale(w as f32 / size.width(), h as f32 / size.height());
+    resvg::render(&tree, ts, &mut pm.as_mut());
+    Ok((w, h, pm.take_demultiplied()))
+}
+
+#[cfg(not(feature = "svg"))]
+pub(crate) fn rasterize_svg(_: &[u8], _: u32) -> Result<(u32, u32, Vec<u8>), String> {
+    Err("SVG-Unterstützung ist abgeschaltet (Feature `svg`)".into())
+}
+
 #[cfg(not(feature = "svg"))]
 fn decode_svg(_: &[u8]) -> Result<Frames, String> {
     Err("SVG-Unterstützung ist abgeschaltet (Feature `svg`)".into())
