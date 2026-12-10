@@ -41,8 +41,6 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 - Tray icons from an `.ico` with several sizes, from SVG (feature `svg`) and from several images
   via `os::Tray::icons([..])`; `os::set_tray_icon` accepts the same formats.
 - `velt::ui::decode_image_fit(bytes, edge)` rasterizes an SVG at an exact size; `velt::ui::is_svg`.
-- `install.sh --uninstall` and `install.ps1 -Uninstall` remove `velt` and, if the folder is then
-  empty, the `PATH` entry the installer added. `VELT_NO_RUSTUP=1` for `irm | iex`.
 - **Updates on Windows.** The updater now installs updates in Windows apps installed with the
   `-setup.exe` from `velt bundle`: `install_update()` downloads the new version's installer,
   verifies its size and SHA-256 against the signed manifest (older or equal versions are refused)
@@ -83,14 +81,6 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
   `ThemeMode::System` the Windows setting), also when it changes while the app runs.
 - Windows: with `ThemeMode::System`, apps start in the mode Windows is set to (before: always
   dark) and follow a change while running.
-- **Installer: new look, in English.** `install.ps1` and `install.sh` show a short header with the
-  version, one line per step (✓ / ! / ✗, ASCII where the console cannot show them, colors only on a
-  terminal, `NO_COLOR` respected), download size and time, a one-line `velt doctor` summary that
-  lists every open problem with its fix, and a finish block with the next steps. Errors are one line
-  of what went wrong plus one line of what to do – no PowerShell stack traces; a failed install still
-  fails scripts and CI (exit code 1).
-- Windows installer: when the MSVC Build Tools are missing it offers to install them with `winget`
-  (`-InstallBuildTools` / `VELT_INSTALL_BUILD_TOOLS=1` for unattended installs).
 - `velt_update::Manifest` has a new field `installers`; `bundle` and `files` may be empty (a release
   without a macOS build). macOS apps treat a release without macOS files as "no update".
 
@@ -106,29 +96,11 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
   36 MB private working set on the same machine.
 - `velt self-update` on Windows: the installer now accepts the `\\?\C:\…` folder that `self-update`
   passes in `VELT_INSTALL_DIR` (failed before with a `Join-Path` error).
-- Windows (and Linux) on integrated graphics: an idle Velt window used about 240 MB of RAM, almost all of
-  it GPU memory that wgpu reserves up front in 128 MB and 64 MB blocks (`MemoryHints::Performance`); on
-  an iGPU that memory is system RAM. Velt now asks for `MemoryHints::MemoryUsage`: measured on a Ryzen 5
-  4600G (Radeon Vega, Vulkan) 244 → 52 MB private working set. `VELT_GPU_MEMORY=performance` restores the
-  old behaviour for comparison.
-- The 16 MB RGBA color atlas (emoji, images, colored SVGs, gradients) is now created on first use instead
-  of at startup. Apps without color glyphs save that memory: the `velt new` template went from 52 to
-  36 MB private working set on the same machine.
 - `os::set_tray` before `App::run` was overwritten by the tray from `App::tray`, so the icon
   started with the placeholder menu until the app set the tray again. Now the `os::set_tray` call
   wins, whichever came first, and broken icon bytes are reported right away.
-- Windows (and Linux) on integrated graphics: an idle Velt window used about 240 MB of RAM, almost all of
-  it GPU memory that wgpu reserves up front in 128 MB and 64 MB blocks (`MemoryHints::Performance`); on
-  an iGPU that memory is system RAM. Velt now asks for `MemoryHints::MemoryUsage`: measured on a Ryzen 5
-  4600G (Radeon Vega, Vulkan) 244 → 52 MB private working set. `VELT_GPU_MEMORY=performance` restores the
-  old behaviour for comparison.
-- The 16 MB RGBA color atlas (emoji, images, colored SVGs, gradients) is now created on first use instead
-  of at startup. Apps without color glyphs save that memory: the `velt new` template went from 52 to
-  36 MB private working set on the same machine.
 - `velt bundle` on Windows: the installer no longer creates an empty `<Name>\<Name>` folder inside the
   install directory.
-- `velt self-update` on Windows: the installer now accepts the `\\?\C:\…` folder that `self-update`
-  passes in `VELT_INSTALL_DIR` (failed before with a `Join-Path` error).
 
 ## [0.2.0] - 2026-12-10
 
