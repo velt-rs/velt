@@ -381,7 +381,8 @@ fn signal_new_in_the_view_warns_once_but_not_in_hooks() {
     let seen = take_seen();
     assert_eq!(seen.len(), 1, "genau eine Warnung je Aufrufstelle: {seen:?}");
     assert_eq!(seen[0].0, Diag::Warn);
-    assert!(seen[0].1.contains("tests/state.rs") && seen[0].1.contains("use_state"), "{seen:?}");
+    // Unter Windows nennt `Location::caller()` den Pfad mit Backslashes.
+    assert!(seen[0].1.replace('\\', "/").contains("tests/state.rs") && seen[0].1.contains("use_state"), "{seen:?}");
     // Außerhalb eines Builds (main(), Handler, Timer) ist Signal::new richtig.
     let _ok = Signal::new(3_u8);
     assert!(take_seen().is_empty());
