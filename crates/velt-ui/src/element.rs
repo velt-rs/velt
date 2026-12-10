@@ -245,7 +245,9 @@ pub struct Element {
     pub(crate) rect: Rect,
     pub(crate) text_layout: Option<Arc<TextLayout>>,
     pub(crate) content: Size,
-    pub(crate) measure_cache: MeasureCache,
+    /// Messungen des letzten Layouts; als Box, weil Builder-Ketten das Element bei jedem Aufruf
+    /// verschieben – entsteht beim ersten Messen und wandert bei `reuse_layout` herüber.
+    pub(crate) measure_cache: Option<Box<MeasureCache>>,
     pub(crate) has_portal: bool,
     /// Teilbaum unverändert aus dem letzten Layout übernommen (`layout::reuse_layout`): Rechtecke,
     /// Ids und Text-Layouts stimmen, solange Id und Rechteck gleich bleiben.
@@ -306,7 +308,7 @@ impl Element {
             rect: Rect::ZERO,
             text_layout: None,
             content: Size::ZERO,
-            measure_cache: MeasureCache::default(),
+            measure_cache: None,
             has_portal: false,
             reused: false,
             subtree: 0,
@@ -399,7 +401,7 @@ impl Element {
 
     /// Nimmt nicht am normalen Fluss teil (absolut, Portal, versteckt).
     pub(crate) fn out_of_flow(&self) -> bool {
-        self.layout.absolute.is_some() || self.layout.hidden || self.is_portal()
+        self.layout.rare().absolute.is_some() || self.layout.hidden || self.is_portal()
     }
 }
 
@@ -428,7 +430,7 @@ pub fn stack() -> Element {
 pub fn grid(cols: u16) -> Element {
     let mut e = Element::new(Kind::Container);
     e.layout.direction = Direction::Grid;
-    e.layout.grid_cols = cols.max(1);
+    e.layout.rare_mut().grid_cols = cols.max(1);
     e
 }
 
@@ -740,12 +742,12 @@ impl Element {
     }
     pub fn grid_cols(mut self, n: u16) -> Self {
         self.layout.direction = Direction::Grid;
-        self.layout.grid_cols = n.max(1);
+        self.layout.rare_mut().grid_cols = n.max(1);
         self
     }
     /// Breite im Grid in Spalten.
     pub fn col_span(mut self, n: u16) -> Self {
-        self.layout.col_span = n.max(1);
+        self.layout.rare_mut().col_span = n.max(1);
         self
     }
     /// Kinder umbrechen, wenn die Zeile voll ist.
@@ -809,27 +811,27 @@ impl Element {
     }
     #[track_caller]
     pub fn min_w(mut self, v: f32) -> Self {
-        self.layout.min_w = hot::f32_at(Location::caller(), "min_w", 0, v);
+        self.layout.rare_mut().min_w = hot::f32_at(Location::caller(), "min_w", 0, v);
         self
     }
     #[track_caller]
     pub fn max_w(mut self, v: f32) -> Self {
-        self.layout.max_w = hot::f32_at(Location::caller(), "max_w", 0, v);
+        self.layout.rare_mut().max_w = hot::f32_at(Location::caller(), "max_w", 0, v);
         self
     }
     #[track_caller]
     pub fn min_h(mut self, v: f32) -> Self {
-        self.layout.min_h = hot::f32_at(Location::caller(), "min_h", 0, v);
+        self.layout.rare_mut().min_h = hot::f32_at(Location::caller(), "min_h", 0, v);
         self
     }
     #[track_caller]
     pub fn max_h(mut self, v: f32) -> Self {
-        self.layout.max_h = hot::f32_at(Location::caller(), "max_h", 0, v);
+        self.layout.rare_mut().max_h = hot::f32_at(Location::caller(), "max_h", 0, v);
         self
     }
     /// Seitenverhältnis Breite/Höhe (1.0 = quadratisch).
     pub fn aspect(mut self, ratio: f32) -> Self {
-        self.layout.aspect = Some(ratio);
+        self.layout.rare_mut().aspect = Some(ratio);
         self
     }
     /// Anteil am freien Platz entlang der Eltern-Hauptachse.
@@ -917,70 +919,72 @@ impl Element {
     /// Abstand zwischen umbrochenen Zeilen / Grid-Zeilen.
     #[track_caller]
     pub fn row_gap(mut self, v: f32) -> Self {
-        self.layout.row_gap = Some(hot::f32_at(Location::caller(), "row_gap", 0, v));
+        self.layout.rare_mut().row_gap = Some(hot::f32_at(Location::caller(), "row_gap", 0, v));
         self
     }
 
     // --- Außenabstände ---
     #[track_caller]
     pub fn m(mut self, v: f32) -> Self {
-        self.layout.margin = Edges::all(hot::f32_at(Location::caller(), "m", 0, v));
+        self.layout.rare_mut().margin = Edges::all(hot::f32_at(Location::caller(), "m", 0, v));
         self
     }
     #[track_caller]
     pub fn mx(mut self, v: f32) -> Self {
         let v = hot::f32_at(Location::caller(), "mx", 0, v);
-        self.layout.margin.left = v;
-        self.layout.margin.right = v;
+        let m = &mut self.layout.rare_mut().margin;
+        m.left = v;
+        m.right = v;
         self
     }
     #[track_caller]
     pub fn my(mut self, v: f32) -> Self {
         let v = hot::f32_at(Location::caller(), "my", 0, v);
-        self.layout.margin.top = v;
-        self.layout.margin.bottom = v;
+        let m = &mut self.layout.rare_mut().margin;
+        m.top = v;
+        m.bottom = v;
         self
     }
     #[track_caller]
     pub fn mt(mut self, v: f32) -> Self {
-        self.layout.margin.top = hot::f32_at(Location::caller(), "mt", 0, v);
+        self.layout.rare_mut().margin.top = hot::f32_at(Location::caller(), "mt", 0, v);
         self
     }
     #[track_caller]
     pub fn mr(mut self, v: f32) -> Self {
-        self.layout.margin.right = hot::f32_at(Location::caller(), "mr", 0, v);
+        self.layout.rare_mut().margin.right = hot::f32_at(Location::caller(), "mr", 0, v);
         self
     }
     #[track_caller]
     pub fn mb(mut self, v: f32) -> Self {
-        self.layout.margin.bottom = hot::f32_at(Location::caller(), "mb", 0, v);
+        self.layout.rare_mut().margin.bottom = hot::f32_at(Location::caller(), "mb", 0, v);
         self
     }
     #[track_caller]
     pub fn ml(mut self, v: f32) -> Self {
-        self.layout.margin.left = hot::f32_at(Location::caller(), "ml", 0, v);
+        self.layout.rare_mut().margin.left = hot::f32_at(Location::caller(), "ml", 0, v);
         self
     }
     /// Schiebt das Element ans rechte Ende der Zeile (`ml-auto`).
     pub fn ml_auto(mut self) -> Self {
-        self.layout.margin_auto |= sides::LEFT;
+        self.layout.rare_mut().margin_auto |= sides::LEFT;
         self
     }
     pub fn mr_auto(mut self) -> Self {
-        self.layout.margin_auto |= sides::RIGHT;
+        self.layout.rare_mut().margin_auto |= sides::RIGHT;
         self
     }
     pub fn mt_auto(mut self) -> Self {
-        self.layout.margin_auto |= sides::TOP;
+        self.layout.rare_mut().margin_auto |= sides::TOP;
         self
     }
     pub fn mb_auto(mut self) -> Self {
-        self.layout.margin_auto |= sides::BOTTOM;
+        self.layout.rare_mut().margin_auto |= sides::BOTTOM;
         self
     }
     /// Horizontal zentrieren (`mx-auto`).
     pub fn mx_auto(mut self) -> Self {
-        self.layout.margin_auto |= sides::LEFT | sides::RIGHT;
+        self.layout.rare_mut().margin_auto |= sides::LEFT | sides::RIGHT;
         self
     }
 
@@ -1031,7 +1035,7 @@ impl Element {
 
     // --- Absolute Position ---
     fn inset_mut(&mut self) -> &mut Inset {
-        self.layout.absolute.get_or_insert_with(Inset::default)
+        self.layout.rare_mut().absolute.get_or_insert_with(Inset::default)
     }
     pub fn absolute(mut self) -> Self {
         self.inset_mut();

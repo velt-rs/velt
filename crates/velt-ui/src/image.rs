@@ -216,7 +216,7 @@ fn element(src: Src, natural: (f32, f32)) -> Element {
     })));
     // Nur eine Kante vorgegeben (`.w(320)`)? Die andere folgt dem Seitenverhältnis.
     if natural.0 > 0.0 && natural.1 > 0.0 {
-        e.layout.aspect = Some(natural.0 / natural.1);
+        e.layout.rare_mut().aspect = Some(natural.0 / natural.1);
     }
     e
 }
@@ -646,7 +646,7 @@ mod tests {
         let e = image_bytes(png);
         let Kind::Image(spec) = &e.kind else { panic!() };
         assert_eq!(spec.natural, (300.0, 150.0));
-        assert_eq!(e.layout.aspect, Some(2.0), "`.w(x)` allein → Höhe folgt");
+        assert_eq!(e.layout.rare().aspect, Some(2.0), "`.w(x)` allein → Höhe folgt");
         assert_eq!(intrinsic_size(spec, Size::new(120.0, f32::INFINITY)), Size::new(120.0, 60.0));
         assert_eq!(intrinsic_size(spec, Size::new(f32::INFINITY, f32::INFINITY)), Size::new(300.0, 150.0));
         let big: &'static [u8] = Box::leak(png_bytes(3000, 1000).into_boxed_slice());

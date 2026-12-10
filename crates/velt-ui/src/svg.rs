@@ -367,7 +367,7 @@ mod tests {
         let ok = svg(MONO);
         let Kind::Image(s) = &ok.kind else { panic!() };
         assert_eq!(s.natural, (24.0, 12.0));
-        assert_eq!(ok.layout.aspect, Some(2.0));
+        assert_eq!(ok.layout.rare().aspect, Some(2.0));
     }
 
     #[test]

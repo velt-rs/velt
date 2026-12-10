@@ -46,8 +46,8 @@ fn resolve(len: Length, avail: f32) -> Option<f32> {
 }
 
 fn clamp_size(el: &Element, s: Size) -> Size {
-    let l = &el.layout;
-    Size::new(s.w.min(l.max_w).max(l.min_w), s.h.min(l.max_h).max(l.min_h))
+    let r = el.layout.rare();
+    Size::new(s.w.min(r.max_w).max(r.min_w), s.h.min(r.max_h).max(r.min_h))
 }
 
 fn text_layout(spec: &TextSpec, avail_w: f32, cx: &mut LayoutCx) -> std::sync::Arc<velt_text::TextLayout> {
@@ -111,10 +111,11 @@ pub(crate) fn measure(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size 
     if el.layout.hidden || el.is_portal() {
         return Size::ZERO;
     }
-    let l = el.layout;
+    let l = &el.layout;
+    let (padding, aspect, max_w, max_h) = (l.padding, l.rare().aspect, l.rare().max_w, l.rare().max_h);
     let mut fw = resolve(l.width, avail.w);
     let mut fh = resolve(l.height, avail.h);
-    if let Some(a) = l.aspect.filter(|a| *a > 0.0) {
+    if let Some(a) = aspect.filter(|a| *a > 0.0) {
         match (fw, fh) {
             (Some(w), None) => fh = Some(w / a),
             (None, Some(h)) => fw = Some(h * a),
@@ -127,26 +128,26 @@ pub(crate) fn measure(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size 
     {
         return clamp_size(el, Size::new(w, h));
     }
-    if let Some(r) = el.measure_cache.get(avail) {
+    if let Some(r) = el.measure_cache.as_ref().and_then(|c| c.get(avail)) {
         return r;
     }
     let size = if let (Some(w), Some(h)) = (fw, fh) {
         Size::new(w, h)
     } else {
         let inner = Size::new(
-            (fw.unwrap_or(avail.w).min(l.max_w) - l.padding.horizontal()).max(0.0),
-            (fh.unwrap_or(avail.h).min(l.max_h) - l.padding.vertical()).max(0.0),
+            (fw.unwrap_or(avail.w).min(max_w) - padding.horizontal()).max(0.0),
+            (fh.unwrap_or(avail.h).min(max_h) - padding.vertical()).max(0.0),
         );
         let c = measure_content(el, inner, cx);
-        let w = fw.unwrap_or(c.w + l.padding.horizontal());
-        let h = fh.unwrap_or_else(|| match l.aspect {
+        let w = fw.unwrap_or(c.w + padding.horizontal());
+        let h = fh.unwrap_or_else(|| match aspect {
             Some(a) if a > 0.0 => w / a,
-            _ => c.h + l.padding.vertical(),
+            _ => c.h + padding.vertical(),
         });
         Size::new(w, h)
     };
     let size = clamp_size(el, size);
-    el.measure_cache.put(avail, size);
+    el.measure_cache.get_or_insert_default().put(avail, size);
     size
 }
 
@@ -220,17 +221,17 @@ struct FlexItem {
 
 /// Margins eines Kindes entlang (vorne, hinten) der Haupt- bzw. Querachse.
 fn margins(c: &Element, row: bool) -> (f32, f32, f32, f32) {
-    let m: Edges = c.layout.margin;
+    let m: Edges = c.layout.rare().margin;
     if row { (m.left, m.right, m.top, m.bottom) } else { (m.top, m.bottom, m.left, m.right) }
 }
 
 fn auto_main(c: &Element, row: bool) -> (bool, bool) {
-    let a = c.layout.margin_auto;
+    let a = c.layout.rare().margin_auto;
     if row { (a & sides::LEFT != 0, a & sides::RIGHT != 0) } else { (a & sides::TOP != 0, a & sides::BOTTOM != 0) }
 }
 
 fn auto_cross(c: &Element, row: bool) -> (bool, bool) {
-    let a = c.layout.margin_auto;
+    let a = c.layout.rare().margin_auto;
     if row { (a & sides::TOP != 0, a & sides::BOTTOM != 0) } else { (a & sides::LEFT != 0, a & sides::RIGHT != 0) }
 }
 
@@ -278,7 +279,8 @@ fn flex_sizes(el: &mut Element, inner: Size, cx: &mut LayoutCx) -> (Vec<FlexItem
                 continue;
             }
             let (mb, ma, cb, ca) = margins(c, row);
-            let (lo, hi) = if row { (c.layout.min_w, c.layout.max_w) } else { (c.layout.min_h, c.layout.max_h) };
+            let r = c.layout.rare();
+            let (lo, hi) = if row { (r.min_w, r.max_w) } else { (r.min_h, r.max_h) };
             let main = (free * g / grow_total).min(hi).max(lo);
             let a = if row {
                 Size::new(main, (inner.h - cb - ca).max(0.0))
@@ -300,7 +302,7 @@ fn measure_stack(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
                 if c.out_of_flow() {
                     continue;
                 }
-                let m = c.layout.margin;
+                let m = c.layout.rare().margin;
                 let s =
                     measure(c, Size::new((avail.w - m.horizontal()).max(0.0), (avail.h - m.vertical()).max(0.0)), cx);
                 w = w.max(s.w + m.horizontal());
@@ -540,7 +542,8 @@ fn arrange_children(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
         if stretch {
             mc = cross_space;
         }
-        mc = if row { mc.min(c.layout.max_h).max(c.layout.min_h) } else { mc.min(c.layout.max_w).max(c.layout.min_w) };
+        let r = c.layout.rare();
+        mc = if row { mc.min(r.max_h).max(r.min_h) } else { mc.min(r.max_w).max(r.min_w) };
         let cross_pos = cb
             + match (cauto_b, cauto_a) {
                 (true, true) => (cross_space - mc) * 0.5,
@@ -576,7 +579,7 @@ fn arrange_stack(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
         if c.out_of_flow() {
             continue;
         }
-        let m = c.layout.margin;
+        let m = c.layout.rare().margin;
         let space = Rect::new(
             inner.x + m.left,
             inner.y + m.top,
@@ -606,7 +609,7 @@ fn arrange_stack(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
 fn arrange_absolute(el: &mut Element, rect: Rect, cx: &mut LayoutCx) {
     for i in 0..el.children.len() {
         let c = &mut el.children[i];
-        let Some(ins) = c.layout.absolute else { continue };
+        let Some(ins) = c.layout.rare().absolute else { continue };
         if c.layout.hidden {
             continue;
         }
@@ -652,7 +655,7 @@ fn wrap_lines(el: &mut Element, avail_w: f32, cx: &mut LayoutCx) -> WrappedLines
             sizes.push(Size::ZERO);
             continue;
         }
-        let m = c.layout.margin;
+        let m = c.layout.rare().margin;
         let s = measure(c, Size::new(avail_w, f32::INFINITY), cx);
         let outer = Size::new(s.w + m.horizontal(), s.h + m.vertical());
         let add = if count == 0 { outer.w } else { gap + outer.w };
@@ -674,7 +677,7 @@ fn wrap_lines(el: &mut Element, avail_w: f32, cx: &mut LayoutCx) -> WrappedLines
 }
 
 fn measure_wrap(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
-    let row_gap = el.layout.row_gap.unwrap_or(el.layout.gap);
+    let row_gap = el.layout.rare().row_gap.unwrap_or(el.layout.gap);
     let (lines, _) = wrap_lines(el, avail.w, cx);
     let w = lines.iter().map(|l| l.2).fold(0.0f32, f32::max);
     let h = lines.iter().map(|l| l.3).sum::<f32>() + row_gap * lines.len().saturating_sub(1) as f32;
@@ -683,7 +686,7 @@ fn measure_wrap(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
 
 fn arrange_wrap(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
     let gap = el.layout.gap;
-    let row_gap = el.layout.row_gap.unwrap_or(gap);
+    let row_gap = el.layout.rare().row_gap.unwrap_or(gap);
     let align = el.layout.align.resolve(Direction::Row);
     let justify = el.layout.justify;
     let (lines, sizes) = wrap_lines(el, inner.w, cx);
@@ -703,7 +706,7 @@ fn arrange_wrap(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
                 continue;
             }
             let s = sizes[i];
-            let m = el.children[i].layout.margin;
+            let m = el.children[i].layout.rare().margin;
             let h = if align == Align::Stretch { line_h - m.vertical() } else { s.h };
             let dy = match align {
                 Align::Center => (line_h - m.vertical() - h) * 0.5,
@@ -721,14 +724,14 @@ fn arrange_wrap(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
 
 fn grid_cells(el: &Element) -> Vec<(usize, u16, u16)> {
     // (Kind-Index, Zeile, Startspalte)
-    let cols = el.layout.grid_cols.max(1);
+    let cols = el.layout.rare().grid_cols.max(1);
     let mut out = Vec::new();
     let (mut r, mut c) = (0u16, 0u16);
     for (i, ch) in el.children.iter().enumerate() {
         if ch.out_of_flow() {
             continue;
         }
-        let span = ch.layout.col_span.clamp(1, cols);
+        let span = ch.layout.rare().col_span.clamp(1, cols);
         if c + span > cols {
             r += 1;
             c = 0;
@@ -744,15 +747,15 @@ fn grid_cells(el: &Element) -> Vec<(usize, u16, u16)> {
 }
 
 fn grid_col_width(el: &Element, inner_w: f32) -> f32 {
-    let cols = el.layout.grid_cols.max(1) as f32;
+    let cols = el.layout.rare().grid_cols.max(1) as f32;
     ((inner_w - el.layout.gap * (cols - 1.0)) / cols).max(0.0)
 }
 
 fn measure_grid(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
     let cells = grid_cells(el);
     let gap = el.layout.gap;
-    let row_gap = el.layout.row_gap.unwrap_or(gap);
-    let cols = el.layout.grid_cols.max(1) as f32;
+    let row_gap = el.layout.rare().row_gap.unwrap_or(gap);
+    let cols = el.layout.rare().grid_cols.max(1) as f32;
     let col_w = if avail.w.is_finite() {
         grid_col_width(el, avail.w)
     } else {
@@ -764,7 +767,7 @@ fn measure_grid(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
     let rows = cells.iter().map(|c| c.1 as usize + 1).max().unwrap_or(0);
     let mut heights = vec![0.0f32; rows];
     for &(i, r, _) in &cells {
-        let span = el.children[i].layout.col_span.clamp(1, cols as u16) as f32;
+        let span = el.children[i].layout.rare().col_span.clamp(1, cols as u16) as f32;
         let w = col_w * span + gap * (span - 1.0);
         let s = measure(&mut el.children[i], Size::new(w, f32::INFINITY), cx);
         heights[r as usize] = heights[r as usize].max(s.h);
@@ -776,14 +779,14 @@ fn measure_grid(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
 fn arrange_grid(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
     let cells = grid_cells(el);
     let gap = el.layout.gap;
-    let row_gap = el.layout.row_gap.unwrap_or(gap);
-    let cols = el.layout.grid_cols.max(1);
+    let row_gap = el.layout.rare().row_gap.unwrap_or(gap);
+    let cols = el.layout.rare().grid_cols.max(1);
     let col_w = grid_col_width(el, inner.w);
     let rows = cells.iter().map(|c| c.1 as usize + 1).max().unwrap_or(0);
     let mut heights = vec![0.0f32; rows];
     let mut widths = Vec::with_capacity(cells.len());
     for &(i, r, _) in &cells {
-        let span = el.children[i].layout.col_span.clamp(1, cols) as f32;
+        let span = el.children[i].layout.rare().col_span.clamp(1, cols) as f32;
         let w = col_w * span + gap * (span - 1.0);
         let s = measure(&mut el.children[i], Size::new(w, f32::INFINITY), cx);
         heights[r as usize] = heights[r as usize].max(s.h);
@@ -955,7 +958,7 @@ pub(crate) fn reuse_layout(new: &mut Element, old: &mut Element) -> bool {
     // Die Rekursion hat die Enkel schon freigegeben – jetzt die verglichenen Kinder, solange sie warm sind.
     drop(std::mem::take(&mut old.children));
     if same {
-        new.measure_cache = old.measure_cache;
+        new.measure_cache = old.measure_cache.take();
         new.text_layout = old.text_layout.take();
         new.rect = old.rect;
         new.id = old.id;
@@ -963,6 +966,13 @@ pub(crate) fn reuse_layout(new: &mut Element, old: &mut Element) -> bool {
         new.subtree = old.subtree;
         new.sorted = sort_axis(new);
         new.reused = true;
+    } else if new.measure_cache.is_none()
+        && let Some(mut cache) = old.measure_cache.take()
+    {
+        // Geändert: die Messungen gelten nicht mehr, die Box des alten Elements aber schon
+        // (spart malloc beim Messen und free beim Abräumen).
+        cache.clear();
+        new.measure_cache = Some(cache);
     }
     same
 }
@@ -1050,7 +1060,7 @@ mod tests {
         // nächste Rebuild darf das Geleerte nicht übernehmen, sonst fehlt der Text.
         fn clear(el: &mut Element) {
             el.text_layout = None;
-            el.measure_cache.clear();
+            el.measure_cache = None;
             el.children.iter_mut().for_each(clear);
         }
         clear(&mut narrow);

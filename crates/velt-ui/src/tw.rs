@@ -386,7 +386,7 @@ fn apply_base(mut el: Element, op: &Op, t: &Theme) -> Element {
         Op::Mb(v) => el.mb(*v),
         Op::Ml(v) => el.ml(*v),
         Op::MarginAuto(mask) => {
-            el.layout.margin_auto |= *mask;
+            el.layout.rare_mut().margin_auto |= *mask;
             el
         }
         Op::Gap(v) => el.gap(*v),
@@ -394,8 +394,8 @@ fn apply_base(mut el: Element, op: &Op, t: &Theme) -> Element {
         Op::GapX(v) => {
             match el.layout.direction {
                 Direction::Row | Direction::Grid => {
-                    if el.layout.row_gap.is_none() {
-                        el.layout.row_gap = Some(el.layout.gap);
+                    if el.layout.rare().row_gap.is_none() {
+                        el.layout.rare_mut().row_gap = Some(el.layout.gap);
                     }
                     el.layout.gap = *v;
                 }
@@ -407,7 +407,7 @@ fn apply_base(mut el: Element, op: &Op, t: &Theme) -> Element {
         Op::GapY(v) => {
             match el.layout.direction {
                 Direction::Column => el.layout.gap = *v,
-                Direction::Row | Direction::Grid => el.layout.row_gap = Some(*v),
+                Direction::Row | Direction::Grid => el.layout.rare_mut().row_gap = Some(*v),
                 Direction::Stack => {}
             }
             el
@@ -1281,11 +1281,11 @@ mod tests {
         assert_eq!(div().tw("space-y-4 flex-col").layout.gap, 16.0);
         assert_eq!(div().tw("flex flex-col gap-y-2").layout.gap, 8.0);
         let r = row().tw("gap-x-4 gap-y-2 flex-wrap");
-        assert_eq!((r.layout.gap, r.layout.row_gap), (16.0, Some(8.0)));
+        assert_eq!((r.layout.gap, r.layout.rare().row_gap), (16.0, Some(8.0)));
         let r = row().tw("space-x-3");
-        assert_eq!((r.layout.gap, r.layout.row_gap), (12.0, Some(0.0)));
+        assert_eq!((r.layout.gap, r.layout.rare().row_gap), (12.0, Some(0.0)));
         let g = div().tw("grid grid-cols-3 gap-x-6");
-        assert_eq!((g.layout.gap, g.layout.row_gap), (24.0, Some(0.0)));
+        assert_eq!((g.layout.gap, g.layout.rare().row_gap), (24.0, Some(0.0)));
         // waagerechter Abstand in einer Spalte: nichts liegt nebeneinander
         assert_eq!(div().tw("flex-col space-x-4").layout.gap, 0.0);
         assert_eq!(div().tw("inline-flex").layout.direction, Direction::Row);
