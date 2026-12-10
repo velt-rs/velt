@@ -692,6 +692,9 @@ impl Ui {
                     root
                 })
             });
+            // Neue Hook-Slots eines abgebrochenen Builds gehen gleich wieder, der stehende Baum
+            // behält seine.
+            component::finish_view(built.is_some());
             if let Some(mut el) = built {
                 resolve_text(&mut el, &TextProps::default());
                 // Unveränderte Teilbäume behalten ihre Messungen – das Layout misst nur Geändertes.

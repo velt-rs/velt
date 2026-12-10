@@ -11,7 +11,9 @@
 //! Identität eines Zustands = Aufrufstelle im Quelltext + Reihenfolge der Aufrufe +
 //! umgebende Schlüssel (`with_key`). Wie bei React gilt: Hooks nicht in wechselnden
 //! Bedingungen aufrufen; in Schleifen über veränderliche Listen `with_key(id, || …)`
-//! benutzen. Zustand, der in einem Build nicht mehr abgefragt wird, wird freigegeben.
+//! benutzen. Zustand, den der letzte gelungene Build nicht mehr abgefragt hat, wird vor dem
+//! nächsten Build freigegeben. Ein abgebrochener Build räumt seine neuen Slots auf und lässt die
+//! Slots des weiter sichtbaren Baums stehen.
 //!
 //! Hooks: `use_state` (Signal), `use_memo` (abgeleiteter Wert), `use_resource` (Laden im
 //! Hintergrund, `resource.rs`), `use_id`; dazu `memo` für ganze Teilbäume.
@@ -36,11 +38,16 @@ struct Slot {
 #[derive(Default)]
 struct Hooks {
     slots: FxHashMap<u64, Slot>,
+    /// Während der View: neue bzw. ersetzte Slots, mit ihrer vorherigen Belegung zum Zurückrollen.
+    changes: Option<Vec<(u64, Option<Slot>)>>,
     /// Pro Schlüssel-Ebene: (Ebene, Zähler je Aufrufstelle).
     scopes: Vec<(u64, FxHashMap<u64, u32>)>,
     /// Offene `memo(...)`-Aufnahmen zum Bewahren innerer `use_state`-Slots beim Cache-Hit.
     touch_stack: Vec<Vec<u64>>,
     epoch: u64,
+    /// Runde des letzten gelungenen Builds: was seitdem nicht mehr abgefragt wurde, räumt
+    /// [`begin_build`].
+    committed: u64,
     /// Wurzel aller Schlüssel: 0 im Hauptfenster, je weiterem Fenster eine eigene – gleiche
     /// Komponenten in zwei Fenstern teilen sich so weder Zustand noch `use_id`.
     seed: u64,
@@ -142,11 +149,28 @@ pub(crate) fn hook_slot<V: Clone + 'static>(
         return (v, false);
     }
     let v = velt_core::signal::hook_scope(init);
-    let old = HOOKS.with(|h| h.borrow_mut().slots.insert(key, Slot { value: Box::new(v.clone()), dispose, epoch }));
-    if let Some(old) = old {
-        (old.dispose)(old.value.as_ref());
-    }
+    insert_slot(key, Slot { value: Box::new(v.clone()), dispose, epoch });
     (v, true)
+}
+
+fn dispose_slot(slot: Slot) {
+    (slot.dispose)(slot.value.as_ref());
+}
+
+fn insert_slot(key: u64, slot: Slot) {
+    let replaced = HOOKS.with(|h| {
+        let mut h = h.borrow_mut();
+        let replaced = h.slots.insert(key, slot);
+        if let Some(changes) = &mut h.changes {
+            changes.push((key, replaced));
+            None
+        } else {
+            replaced
+        }
+    });
+    if let Some(slot) = replaced {
+        dispose_slot(slot);
+    }
 }
 
 /// Schlüssel für einen Hook an der Aufrufstelle `loc` (inkl. `memo`-Buchführung).
@@ -295,10 +319,10 @@ pub fn memo<K: Hash>(key: K, build: impl FnOnce() -> Element) -> Element {
         })
     });
 
-    if let Some(rc) = cached {
-        let hit = {
+    let builds = if let Some(rc) = cached {
+        let (hit, builds) = {
             let c = rc.borrow();
-            c.theme == cur_theme && c.hot_gen == cur_hot && !velt_core::deps_changed(&c.deps)
+            (c.theme == cur_theme && c.hot_gen == cur_hot && !velt_core::deps_changed(&c.deps), c.builds)
         };
         if hit {
             let hook_keys = rc.borrow().hook_keys.clone();
@@ -308,29 +332,13 @@ pub fn memo<K: Hash>(key: K, build: impl FnOnce() -> Element) -> Element {
             return Element::new(Kind::Memo(rc));
         }
 
-        HOOKS.with(|h| h.borrow_mut().touch_stack.push(Vec::new()));
-        velt_core::begin_track();
-        let child = with_key(&key, build);
-        let deps = velt_core::end_track();
-        let hook_keys = HOOKS.with(|h| h.borrow_mut().touch_stack.pop().unwrap_or_default());
-        {
-            let mut c = rc.borrow_mut();
-            let (hp, hv) = scan_subtree_flags(&child);
-            c.has_portal = hp;
-            c.has_virtual = hv;
-            c.child = child;
-            c.deps = deps;
-            c.hook_keys = hook_keys;
-            c.theme = cur_theme;
-            c.hot_gen = cur_hot;
-            c.resolved = false;
-            c.last_avail = None;
-            c.last_rect = None;
-            c.builds += 1;
-        }
-        return Element::new(Kind::Memo(rc));
-    }
+        builds + 1
+    } else {
+        1
+    };
 
+    // Bei einem neuen Teilbaum bleibt die alte Zelle unverändert. Sonst würde ein späterer
+    // Panic in derselben View den noch sichtbaren Baum über die geteilte Zelle verändern.
     HOOKS.with(|h| h.borrow_mut().touch_stack.push(Vec::new()));
     velt_core::begin_track();
     let child = with_key(&key, build);
@@ -352,16 +360,10 @@ pub fn memo<K: Hash>(key: K, build: impl FnOnce() -> Element) -> Element {
         last_count: 0,
         has_portal,
         has_virtual,
-        builds: 1,
+        builds,
     }));
     let epoch = HOOKS.with(|h| h.borrow().epoch);
-    HOOKS.with(|h| {
-        let old =
-            h.borrow_mut().slots.insert(mem_key, Slot { value: Box::new(rc.clone()), dispose: dispose_memo, epoch });
-        if let Some(old) = old {
-            (old.dispose)(old.value.as_ref());
-        }
-    });
+    insert_slot(mem_key, Slot { value: Box::new(rc.clone()), dispose: dispose_memo, epoch });
     Element::new(Kind::Memo(rc))
 }
 
@@ -394,27 +396,55 @@ pub fn with_key<K: Hash, R>(key: K, f: impl FnOnce() -> R) -> R {
     r
 }
 
-/// Vor jedem Build: Zähler zurücksetzen, Zustand aus dem vorletzten Build einsammeln.
+/// Vor jedem Build: Zähler zurücksetzen, neue Runde beginnen und den Zustand einsammeln, den der
+/// letzte gelungene Build nicht mehr abgefragt hat. Ein abgebrochener Build zählt dabei nicht:
+/// Sein Baum kam nie auf den Schirm, der stehende Baum samt Handlern ist der des letzten
+/// gelungenen Builds.
 pub(crate) fn begin_build() {
     velt_core::signal::clear_tracking();
-    let mut dead: Vec<Slot> = Vec::new();
-    HOOKS.with(|h| {
+    let dead: Vec<Slot> = HOOKS.with(|h| {
         let mut h = h.borrow_mut();
         h.epoch += 1;
-        let keep_from = h.epoch.saturating_sub(1);
+        debug_assert!(h.changes.is_none());
+        h.changes = Some(Vec::new());
         h.scopes.clear();
         h.touch_stack.clear();
         let seed = h.seed;
         h.scopes.push((seed, FxHashMap::default()));
-        let keys: Vec<u64> = h.slots.iter().filter(|(_, s)| s.epoch < keep_from).map(|(k, _)| *k).collect();
-        for k in keys {
-            if let Some(s) = h.slots.remove(&k) {
-                dead.push(s);
+        let committed = h.committed;
+        h.slots.extract_if(|_, slot| slot.epoch < committed).map(|(_, slot)| slot).collect()
+    });
+    // Erst nach dem Ausleihen freigeben: ein `Drop` darf selbst Hooks oder Signals anfassen.
+    for s in dead {
+        dispose_slot(s);
+    }
+}
+
+/// Die View fertigstellen. Bei einem Abbruch die vorherigen Slots wieder einsetzen und neue
+/// freigeben. Änderungen an den Werten bereits existierender Signals bleiben bestehen.
+pub(crate) fn finish_view(committed: bool) {
+    let changes = HOOKS.with(|h| {
+        let mut h = h.borrow_mut();
+        let mut changes = h.changes.take().unwrap_or_default();
+        if committed {
+            h.committed = h.epoch;
+        } else {
+            h.scopes.truncate(1);
+            h.touch_stack.clear();
+            for (key, previous) in changes.iter_mut().rev() {
+                *previous =
+                    if let Some(slot) = previous.take() { h.slots.insert(*key, slot) } else { h.slots.remove(key) };
             }
         }
+        changes
     });
-    for s in dead {
-        (s.dispose)(s.value.as_ref());
+    if !committed {
+        velt_core::signal::clear_tracking();
+    }
+    for (_, slot) in changes {
+        if let Some(slot) = slot {
+            dispose_slot(slot);
+        }
     }
 }
 
@@ -441,6 +471,14 @@ pub(crate) fn live_hook_keys() -> std::collections::HashSet<u64> {
 mod tests {
     use super::*;
 
+    /// Nächster Build; ein noch offener vorheriger gilt als gelungen.
+    fn begin_build() {
+        if HOOKS.with(|h| h.borrow().changes.is_some()) {
+            finish_view(true);
+        }
+        super::begin_build();
+    }
+
     fn widget() -> Signal<i32> {
         use_state(|| 7)
     }
@@ -456,9 +494,20 @@ mod tests {
         let a2 = widget();
         let b2 = widget();
         assert_eq!((a2.get(), b2.get()), (1, 2));
-        // Ein Build ohne die Komponenten → eingesammelt.
+        // Abgebrochene Builds geben nichts frei – auch mehrere nicht: Der stehende Baum ist der
+        // vom letzten gelungenen Build.
         begin_build();
+        finish_view(false);
         begin_build();
+        finish_view(false);
+        begin_build();
+        finish_view(false);
+        assert_eq!(a.try_get(), Some(1));
+        // Ein gelungener Build ohne die Komponenten → vor dem nächsten eingesammelt.
+        begin_build();
+        finish_view(true);
+        begin_build();
+        assert_eq!(a.try_get(), None);
         let fresh = widget();
         assert_eq!(fresh.get(), 7);
         // Schlüssel trennen Zustand unabhängig von der Reihenfolge.
