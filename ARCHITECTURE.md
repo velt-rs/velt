@@ -104,7 +104,10 @@ Alles ist dieselbe Struktur: Fläche, Schatten, Glyphe, Farb-Glyphe, Glas.
 - **Glas**: An jeder Glasfläche wird der bisherige Frame per Dual-Kawase (4 Stufen bis 1/16)
   geblurt, gesättigt und eingefärbt; danach geht es im selben Ziel weiter.
 - **Glyphen-Atlas**: Shelf-Packing, 2048² R8 + 2048² RGBA; jede Glyphe wird genau einmal
-  gerastert. Während Skalier-Animationen werden Glyphen gestreckt statt neu gerastert.
+  gerastert. Während Skalier-Animationen werden Glyphen gestreckt statt neu gerastert. Jedes
+  Text-Layout merkt sich die Atlas-Einträge seiner Glyphen je Subpixel-Lage
+  (`TextLayout::draw_glyphs`): Neu zeichnen und Scrollen kosten je Glyphe nur noch die Instanz,
+  kein `CacheKey` und kein Nachschlagen; die Generation des Atlas macht den Cache beim Leeren ungültig.
   Bilder (Mip-Stufe passend zur Anzeigegröße), SVGs und Vektorpfade liegen im selben Atlas;
   je Frame dürfen sie höchstens die Hälfte einer Seite belegen, sonst nehmen sie kleinere Stufen.
 - Farben bleiben im **sRGB-Gamma-Raum** (Nicht-sRGB-Swapchain): Blending verhält sich wie in

@@ -1,6 +1,7 @@
 //! Glyphen-Atlas: CPU-seitige Verwaltung (Shelf-Packing) + ausstehende Uploads.
 //! Die GPU-Texturen gehören dem Renderer; der Atlas sammelt nur, was hochmuss.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use velt_core::FxHashMap;
 
 pub const MASK_ATLAS_SIZE: u32 = 2048;
@@ -94,6 +95,15 @@ pub struct GlyphAtlas {
     color: Shelves,
     pub(crate) uploads: Vec<Upload>,
     overflow: bool,
+    /// Stand der Einträge, siehe [`GlyphAtlas::generation`].
+    generation: u64,
+}
+
+/// Quelle für [`GlyphAtlas::generation`]: eindeutig über alle Atlanten des Prozesses, nie 0.
+static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+fn next_generation() -> u64 {
+    NEXT_GENERATION.fetch_add(1, Ordering::Relaxed)
 }
 
 impl Default for GlyphAtlas {
@@ -110,7 +120,17 @@ impl GlyphAtlas {
             color: Shelves::new(COLOR_ATLAS_SIZE),
             uploads: Vec::new(),
             overflow: false,
+            generation: next_generation(),
         }
+    }
+
+    /// Stand der Einträge: bleibt gleich, solange jeder Schlüssel dasselbe Ergebnis liefert, und
+    /// ändert sich beim Leeren und wenn ein Eintrag keinen Platz mehr fand. Über alle Atlanten
+    /// eindeutig und nie 0 – wer Einträge zwischenspeichert (die Glyphen eines Text-Layouts), prüft
+    /// damit, ob sie noch gelten.
+    #[inline]
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
 
     /// Liefert die Glyphe aus dem Cache oder rastert sie genau einmal.
@@ -126,7 +146,10 @@ impl GlyphAtlas {
                     if b.color { (&mut self.color, COLOR_ATLAS_SIZE) } else { (&mut self.mask, MASK_ATLAS_SIZE) };
                 match shelves.alloc(b.width + PAD * 2, b.height + PAD * 2) {
                     None => {
+                        // Kein Platz: dieses `None` gilt nur bis zum Leeren – wer es zwischenspeichert,
+                        // muss es dann neu anfragen.
                         self.overflow = true;
+                        self.generation = next_generation();
                         return None;
                     }
                     Some((x, y)) => {
@@ -169,6 +192,7 @@ impl GlyphAtlas {
     }
 
     pub fn clear(&mut self) {
+        self.generation = next_generation();
         self.map.clear();
         self.mask = Shelves::new(MASK_ATLAS_SIZE);
         self.color = Shelves::new(COLOR_ATLAS_SIZE);
@@ -182,5 +206,43 @@ impl GlyphAtlas {
     /// Belegung (0..1) der Masken- und Farbseite.
     pub fn usage(&self) -> (f32, f32) {
         (self.mask.used_fraction(), self.color.used_fraction())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bitmap(w: u32, h: u32) -> Option<GlyphBitmap> {
+        Some(GlyphBitmap { left: 0, top: 0, width: w, height: h, color: false, data: vec![255; (w * h) as usize] })
+    }
+
+    /// Die Generation sagt Zwischenspeichern (Glyphen-Cache der Text-Layouts), ob ihre Einträge noch
+    /// gelten: gleich beim Nachschlagen, Einfügen und Überschreiben, neu beim Leeren und bei Platzmangel.
+    #[test]
+    fn generation_changes_exactly_when_entries_become_invalid() {
+        let mut atlas = GlyphAtlas::new();
+        let other = GlyphAtlas::new();
+        let g0 = atlas.generation();
+        assert_ne!(g0, 0);
+        assert_ne!(g0, other.generation(), "zwei Atlanten teilen nie eine Generation");
+
+        let a = atlas.get_or_insert(1, || bitmap(10, 12)).expect("Platz");
+        assert_eq!(atlas.get_or_insert(1, || unreachable!()).map(|e| e.uv), Some(a.uv));
+        assert!(atlas.get_or_insert(2, || None).is_none());
+        assert!(atlas.update(1, vec![0; 120]));
+        assert_eq!(atlas.generation(), g0, "Einfügen und Überschreiben lassen alte Einträge gültig");
+
+        atlas.clear();
+        let g1 = atlas.generation();
+        assert!(g1 != g0 && g1 != other.generation(), "Leeren macht alle Einträge ungültig");
+
+        // Platzmangel: das `None` gilt nur bis zum Leeren.
+        let mut key = 10;
+        while atlas.get_or_insert(key, || bitmap(MASK_ATLAS_SIZE - 2, 600)).is_some() {
+            key += 1;
+        }
+        assert!(atlas.take_overflow());
+        assert_ne!(atlas.generation(), g1, "volle Seite: neue Generation");
     }
 }
