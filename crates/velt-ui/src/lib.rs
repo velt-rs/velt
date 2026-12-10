@@ -107,10 +107,11 @@ pub use ui::{
 };
 #[cfg(feature = "vector")]
 pub use vector::{Stroke, StrokeCap, StrokeJoin, VectorPath};
-pub use window::{Window, WindowHandle, current_window, open_window};
+pub use window::{Window, WindowHandle, current_window, open_window, raw_window_handle};
 #[doc(hidden)]
 pub use window::{
-    WindowParts, WindowRequest, WindowView, has_window_requests, open_windows, take_window_requests, window_closed,
+    WindowParts, WindowRequest, WindowView, has_window_requests, in_window, open_windows, set_main_always_on_top,
+    set_raw_handles, take_window_requests, window_closed,
 };
 
 #[cfg(test)]

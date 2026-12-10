@@ -49,6 +49,7 @@ mod headless;
 mod locale;
 #[cfg(target_os = "macos")]
 mod macos;
+mod monitors;
 #[cfg(feature = "notifications")]
 mod notify;
 pub mod os;
@@ -68,6 +69,7 @@ mod tray;
 pub mod updater;
 #[cfg(test)]
 mod wake_tests;
+mod window_options;
 #[cfg(feature = "window-state")]
 mod window_state;
 mod windows;
@@ -140,6 +142,9 @@ pub struct App {
     updater_cfg: Option<updater::UpdaterConfig>,
     /// Desktop-Integration (Tray, Single-Instance, Deep Links …), siehe `desktop.rs`.
     desktop: desktop::Config,
+    /// Platz, „immer oben“, Symbol & Co. des Hauptfensters (Titel und Größe stehen oben),
+    /// siehe `window_options.rs`.
+    window: velt_ui::Window,
     view: View,
 }
 
@@ -155,6 +160,7 @@ impl App {
             #[cfg(feature = "updater")]
             updater_cfg: None,
             desktop: desktop::Config::default(),
+            window: velt_ui::Window::default(),
             view: Box::new(view),
         }
     }
@@ -270,6 +276,8 @@ impl App {
         let fixed_locale = headless_opts.as_ref().and_then(|o| o.locale.clone()).or(self.locale.take());
         if let Some(opts) = headless_opts {
             desktop::start_headless(&self);
+            // Ohne Fenster: ein gedachter Bildschirm, damit `os::monitors()` nie leer ist.
+            monitors::set_virtual(Some(vec![monitors::virtual_default(opts.scale)]));
             velt_ui::i18n::set_locale(&fixed_locale.unwrap_or_else(locale::system_locale));
             headless::run(self.view, opts, &self.title, self.size);
             return;
@@ -279,6 +287,7 @@ impl App {
         }
         // Single-Instance (ein zweiter Start endet hier), Fensterzustand, Desktop-Handler.
         desktop::launch(&mut self);
+        window_options::launch(&self.window);
         t_step("desktop::launch");
         let locale_probe: Option<JoinHandle<String>> = match fixed_locale {
             Some(tag) => {
@@ -361,6 +370,7 @@ impl App {
         // Standard-Theme folgen hier dem System.
         velt_ui::set_system_dark_instant(system_dark);
         let mut runner = Runner {
+            spec: self.window.size(self.size.0, self.size.1),
             title: self.title,
             size: self.size,
             min_size: self.min_size,
@@ -872,6 +882,8 @@ impl Bench {
 
 struct Runner {
     bench: Option<Bench>,
+    /// Optionen des Hauptfensters aus `App` (Platz, immer oben, Symbol, `on_open` …).
+    spec: velt_ui::Window,
     title: String,
     size: (f32, f32),
     min_size: (f32, f32),
@@ -917,7 +929,7 @@ impl Runner {
             use winit::platform::macos::WindowAttributesExtMacOS;
             attrs.with_titlebar_transparent(true).with_fullsize_content_view(true).with_title_hidden(true)
         };
-        attrs
+        window_options::attributes(attrs, &self.spec.parts())
     }
 
     fn attach_window(&mut self, window: Arc<Window>, mut mark: Instant) {
@@ -930,6 +942,8 @@ impl Runner {
         }
         let needs_full = !text.has_full_fonts();
         let mut view = self.view.take().unwrap_or_else(|| Box::new(|_| velt_ui::div()));
+        // Erst der Platz aus dem Code, dann der gemerkte Fensterzustand (der geht vor).
+        window_options::created(WindowHandle::MAIN, &window, &self.spec.parts());
         desktop::window_created(&window);
         #[cfg(target_os = "macos")]
         macos::sync_metal_layer_resize(&window, false);
@@ -982,6 +996,7 @@ impl Runner {
             window.set_visible(true);
         }
         step("Fenster zeigen");
+        window_options::shown(WindowHandle::MAIN, &window, &self.spec.parts());
         self.startup_done = true;
         let ms = clock.elapsed_ms();
         self.windows[0].ui.set_startup_ms(ms);
@@ -1226,7 +1241,10 @@ impl ApplicationHandler<UserEvent> for Runner {
             return;
         }
         let mut mark = self.clock.phase("Event-Loop bis resumed()", false, self.loop_start);
-        let attrs = desktop::window_attributes(self.window_attributes(), el);
+        let attrs = self.window_attributes();
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let attrs = window_options::initial_position(attrs, &self.spec.parts(), self.size, el);
+        let attrs = desktop::window_attributes(attrs, el);
         let window = Arc::new(el.create_window(attrs).expect("Fenster"));
         mark = self.clock.phase("Fenster anlegen", false, mark);
         #[cfg(all(feature = "a11y", not(target_os = "macos")))]

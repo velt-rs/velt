@@ -230,6 +230,8 @@ impl Offscreen {
                         self.windows[i].title = title;
                     }
                 }
+                // Steht schon im Fenster-Register (`WindowHandle::is_always_on_top`, `list`).
+                WindowRequest::SetAlwaysOnTop(..) => {}
             }
         }
     }
@@ -407,6 +409,7 @@ impl Host for Offscreen {
                     visible: true,
                     selected: i == cur,
                     size: (v.w, v.h),
+                    always_on_top: w.handle.is_always_on_top(),
                 }
             })
             .collect()

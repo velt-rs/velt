@@ -435,16 +435,6 @@ fn clean_up() {
 // ====================================================================== Hilfen für die Module
 
 /// Ruft App-Code auf und fängt Panics ab (Fehlerhinweis statt Absturz, wie bei Klick-Handlern).
-#[cfg_attr(
-    not(any(
-        feature = "tray",
-        feature = "notifications",
-        feature = "single-instance",
-        feature = "deep-link",
-        feature = "global-shortcut"
-    )),
-    allow(dead_code)
-)]
 pub(crate) fn call(what: &str, f: impl FnOnce()) {
     if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
         let msg = payload

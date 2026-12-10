@@ -175,6 +175,7 @@ impl Slot {
             visible: self.window.is_visible().unwrap_or(true),
             selected,
             size: (v.w, v.h),
+            always_on_top: self.handle.is_always_on_top(),
         }
     }
 }
@@ -319,6 +320,7 @@ impl Runner {
         // Screenreader-Brücke zuerst: sie hängt am View des Fensters.
         #[cfg(feature = "a11y")]
         drop(slot.a11y.take());
+        crate::window_options::closed(slot.handle);
         velt_ui::window_closed(slot.handle);
         desktop::extra_window_closed(slot.handle, slot.key.as_deref(), &slot.window);
         if self.last_focused == slot.handle {
@@ -365,6 +367,11 @@ impl Runner {
                         s.title = title;
                     }
                 }
+                WindowRequest::SetAlwaysOnTop(h, on) => {
+                    if let Some(i) = self.index_of(h) {
+                        crate::window_options::set_always_on_top(&self.windows[i].window, on);
+                    }
+                }
             }
         }
     }
@@ -409,6 +416,10 @@ impl Runner {
             use winit::platform::macos::WindowAttributesExtMacOS;
             attrs = attrs.with_titlebar_transparent(true).with_fullsize_content_view(true).with_title_hidden(true);
         }
+        // Platz, immer oben, Rahmen, Symbol – vor dem ersten Zeigen; der gemerkte Zustand geht vor.
+        let attrs = crate::window_options::attributes(attrs, &p);
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let attrs = crate::window_options::initial_position(attrs, &p, size, el);
         let attrs = desktop::extra_window_attributes(key.as_deref(), attrs, el);
         let window = match el.create_window(attrs) {
             Ok(w) => Arc::new(w),
@@ -436,6 +447,7 @@ impl Runner {
         {
             slot.a11y = crate::a11y::A11y::new(el, &window);
         }
+        crate::window_options::created(handle, &window, &p);
         desktop::extra_window_created(handle, slot.key.as_deref(), &window);
         #[cfg(target_os = "macos")]
         crate::macos::sync_metal_layer_resize(&window, false);
@@ -456,6 +468,7 @@ impl Runner {
         self.last_focused = handle;
         self.devtools_window = None;
         desktop::extra_window_shown(self.windows[i].key.as_deref(), &window);
+        crate::window_options::shown(handle, &window, &p);
         if self.clock.trace {
             eprintln!(
                 "velt trace: Fenster #{} „{}“ offen nach {:.1} ms",

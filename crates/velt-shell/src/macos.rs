@@ -534,3 +534,29 @@ pub(crate) fn haptic_tap() {
         let _: () = msg_send![performer, performFeedbackPattern: 1isize, performanceTime: 0usize];
     }
 }
+
+/// `App::icon`: Dock-Symbol aus PNG-/JPEG-Bytes (`NSApplication.applicationIconImage`). Ein
+/// `.app`-Bundle hat sein Symbol schon – das hier zählt vor allem bei `cargo run`.
+pub(crate) fn set_dock_icon(png: &[u8]) -> Result<(), String> {
+    let mtm = MainThreadMarker::new().ok_or("nicht auf dem Main-Thread")?;
+    // SAFETY: Main-Thread; NSData kopiert die Bytes, NSImage hält die Daten selbst. Beide sind
+    // nach `alloc`/`init` mit +1 gezählt und werden unten freigegeben, die App behält das Bild.
+    unsafe {
+        let data_cls = objc2::runtime::AnyClass::get("NSData").ok_or("NSData fehlt")?;
+        let image_cls = objc2::runtime::AnyClass::get("NSImage").ok_or("NSImage fehlt")?;
+        let data: *mut AnyObject =
+            msg_send![data_cls, dataWithBytes: png.as_ptr().cast::<std::ffi::c_void>(), length: png.len()];
+        if data.is_null() {
+            return Err("keine Daten".into());
+        }
+        let image: *mut AnyObject = msg_send![image_cls, alloc];
+        let image: *mut AnyObject = msg_send![image, initWithData: data];
+        if image.is_null() {
+            return Err("kein lesbares Bild".into());
+        }
+        let app = NSApplication::sharedApplication(mtm);
+        let _: () = msg_send![&*app, setApplicationIconImage: image];
+        let _: () = msg_send![image, release];
+    }
+    Ok(())
+}
