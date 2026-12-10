@@ -259,6 +259,7 @@ pub(crate) fn measure_window(window: &Window, focused: bool, system_dark: bool) 
         corner_radius,
         titlebar_height,
         fullscreen,
+        maximized: !fullscreen && window.is_maximized(),
         focused,
         system_dark,
         refresh_rate_hz,

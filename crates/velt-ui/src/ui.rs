@@ -19,7 +19,7 @@ use crate::inspector;
 use crate::layout::{LayoutCx, PortalRef, arrange, layout_root, measure_free, reuse_layout};
 use crate::overlay::{Anchor, place_portal};
 use crate::paint::{Ctx, PaintCx, paint};
-use crate::state::StateStore;
+use crate::state::{BAR_HIT, StateStore};
 use crate::style::{Cursor, TextProps};
 use crate::theme::{self, Theme};
 use crate::window::{self, WindowHandle};
@@ -475,6 +475,10 @@ pub struct Ui {
     focused: Option<u64>,
     /// Scrollbereich der laufenden Trackpad-Geste.
     scroll_latch: Option<ScrollTarget>,
+    /// Gezogener Daumen einer Scrollleiste: Bereich und Griffpunkt im Daumen (pt entlang der Achse).
+    scroll_drag: Option<(ScrollTarget, f32)>,
+    /// Scrollbereich, über dessen Leiste der Zeiger steht.
+    bar_hover: Option<u64>,
     /// `.autofocus()`-Elemente dieses und des letzten Frames (nur neu erschienene bekommen Fokus).
     autofocus_now: Vec<(u64, Option<u64>)>,
     autofocus_prev: Vec<u64>,
@@ -542,6 +546,8 @@ impl Ui {
             focused: None,
             sweep_due: false,
             scroll_latch: None,
+            scroll_drag: None,
+            bar_hover: None,
             autofocus_now: Vec::new(),
             autofocus_prev: Vec::new(),
             modifiers: Modifiers::default(),
@@ -1326,6 +1332,10 @@ impl Ui {
         };
         let ids: Vec<u64> = chain.iter().map(|&i| self.regions[i].id).collect();
         self.cursor = chain.iter().find_map(|&i| self.regions[i].cursor).unwrap_or(Cursor::Default);
+        // Über der Scrollleiste der normale Pfeil, auch über Textfeldern und Links darunter.
+        if self.bar_hover.is_some() || self.scroll_drag.is_some() {
+            self.cursor = Cursor::Default;
+        }
         if let Some(p) = &self.pressed
             && p.region.handlers.drag.is_some()
         {
@@ -1417,6 +1427,11 @@ impl Ui {
     pub fn pointer_move(&mut self, p: Point) {
         let _scope = self.scope();
         self.pointer = Some(p);
+        if let Some((target, grab)) = self.scroll_drag {
+            self.drag_scrollbar(target, grab, p);
+            return;
+        }
+        self.hover_scrollbar(p);
         if let Some(pr) = &self.pressed {
             let region = pr.region.clone();
             let (start, last, clicks, id) = (pr.start, pr.last, pr.clicks, pr.id);
@@ -1456,8 +1471,11 @@ impl Ui {
 
     pub fn pointer_leave(&mut self) {
         let _scope = self.scope();
-        if self.pressed.is_none() {
+        if self.pressed.is_none() && self.scroll_drag.is_none() {
             self.pointer = None;
+            if self.bar_hover.is_some() {
+                self.set_bar_hover(None);
+            }
             if self.update_hover() {
                 self.needs_paint = true;
             }
@@ -1485,6 +1503,11 @@ impl Ui {
             return;
         }
         if button != MouseButton::Left {
+            return;
+        }
+        // Scrollleisten liegen über dem Inhalt: Daumen ziehen oder in die Leiste klicken.
+        if let Some((target, thumb)) = self.scrollbar_at(p) {
+            self.press_scrollbar(target, thumb, p);
             return;
         }
         let chain = self.chain(self.hit(p));
@@ -1545,6 +1568,17 @@ impl Ui {
     pub fn pointer_up(&mut self, button: MouseButton) {
         let _scope = self.scope();
         if button != MouseButton::Left {
+            return;
+        }
+        if let Some((target, _)) = self.scroll_drag.take() {
+            let st = self.store.scroll(target.id);
+            st.bar_drag = false;
+            st.last_input = Some(velt_core::clock::now());
+            self.needs_paint = true;
+            if let Some(p) = self.pointer {
+                self.hover_scrollbar(p);
+                self.update_hover();
+            }
             return;
         }
         let Some(pr) = self.pressed.take() else { return };
@@ -1627,6 +1661,111 @@ impl Ui {
         if let Some(target) = self.scroll_latch.take() {
             self.send_scroll(target, 0.0, true, ScrollPhase::Ended, velt_core::clock::now());
         }
+    }
+
+    /// Scrollleiste unter `p`: Bereich und Daumen (pt). Der innerste Bereich mit Leiste gewinnt;
+    /// über einem undurchlässigen Element (Dialog, Menü) gibt es keine.
+    fn scrollbar_at(&self, p: Point) -> Option<(ScrollTarget, Rect)> {
+        for i in self.chain(self.hit(p)) {
+            let r = &self.regions[i];
+            if r.scroll {
+                let horizontal = r.scroll_x;
+                let zone = if horizontal {
+                    Rect::new(r.rect.x, r.rect.bottom() - BAR_HIT, r.rect.w, BAR_HIT)
+                } else {
+                    Rect::new(r.rect.right() - BAR_HIT, r.rect.y, BAR_HIT, r.rect.h)
+                };
+                if zone.contains(p)
+                    && let Some((_, thumb)) = self
+                        .store
+                        .peek(r.id)
+                        .and_then(|e| e.scroll.as_ref())
+                        .and_then(|s| s.bar_rects(r.rect, horizontal))
+                {
+                    let target =
+                        ScrollTarget { id: r.id, horizontal, virtual_list: r.scroll_virtual, provisional: false };
+                    return Some((target, thumb));
+                }
+            }
+            if r.opaque {
+                return None;
+            }
+        }
+        None
+    }
+
+    /// Maustaste auf einer Scrollleiste: auf dem Daumen beginnt das Ziehen, daneben blättert
+    /// es eine Seite in diese Richtung (wie unter Windows und Linux).
+    fn press_scrollbar(&mut self, target: ScrollTarget, thumb: Rect, p: Point) {
+        let now = velt_core::clock::now();
+        let (at, from, to) =
+            if target.horizontal { (p.x, thumb.x, thumb.right()) } else { (p.y, thumb.y, thumb.bottom()) };
+        let st = self.store.scroll(target.id);
+        if (from..=to).contains(&at) {
+            st.bar_drag = true;
+            st.target = None;
+            st.velocity = 0.0;
+            st.last_input = Some(now);
+            self.scroll_drag = Some((target, at - from));
+        } else {
+            let page = (st.viewport * 0.9).max(1.0);
+            st.input(if at < from { -page } else { page }, false, ScrollPhase::None, now);
+        }
+        self.needs_layout |= target.virtual_list;
+        self.needs_paint = true;
+    }
+
+    /// Gezogenen Daumen der Maus nachführen.
+    fn drag_scrollbar(&mut self, target: ScrollTarget, grab: f32, p: Point) {
+        let Some(rect) = self.region_by_id(target.id).map(|r| r.rect) else { return };
+        let start = if target.horizontal { p.x } else { p.y } - grab;
+        self.store.scroll(target.id).drag_thumb_to(start, rect, target.horizontal, velt_core::clock::now());
+        self.needs_layout |= target.virtual_list;
+        self.needs_paint = true;
+    }
+
+    /// Zeiger bewegt: Leiste darunter hervorheben; unter Windows/Linux zeigt ein Scrollbereich
+    /// seine Leiste kurz, sobald sich der Zeiger über ihm bewegt (macOS: nur beim Scrollen).
+    fn hover_scrollbar(&mut self, p: Point) {
+        let over = self.scrollbar_at(p).map(|(t, _)| t.id);
+        if over != self.bar_hover {
+            self.set_bar_hover(over);
+        }
+        if KeyScheme::current() != KeyScheme::Pc {
+            return;
+        }
+        let mut area = None;
+        for i in self.chain(self.hit(p)) {
+            let r = &self.regions[i];
+            if r.scroll {
+                area = Some(r.id);
+                break;
+            }
+            if r.opaque {
+                break;
+            }
+        }
+        if let Some(id) = area
+            && self.store.peek(id).and_then(|e| e.scroll.as_ref()).is_some_and(|s| s.max > 0.5)
+        {
+            let st = self.store.scroll(id);
+            let hidden = st.bar.target() < 0.5;
+            st.peek = Some(velt_core::clock::now());
+            self.needs_paint |= hidden;
+        }
+    }
+
+    fn set_bar_hover(&mut self, over: Option<u64>) {
+        if let Some(old) = self.bar_hover
+            && self.store.peek(old).is_some_and(|e| e.scroll.is_some())
+        {
+            self.store.scroll(old).bar_hover = false;
+        }
+        if let Some(new) = over {
+            self.store.scroll(new).bar_hover = true;
+        }
+        self.bar_hover = over;
+        self.needs_paint = true;
     }
 
     /// Der Scrollbereich unter `p`, der dieses Delta bekommt, und das Delta entlang seiner Achse.
@@ -3322,6 +3461,123 @@ mod tests {
         ui.end_scroll_gesture();
         assert!(ui.scroll_latch.is_none());
         assert!(!ui.store.scroll(page).gesture);
+    }
+
+    /// Scrollleiste für die Tests: Bereich 200 × 100 pt mit 1000 pt Inhalt und einem klickbaren
+    /// Streifen unter der Leiste. Daumen: 32 pt lang, 64 pt Weg, oben bei y = 2.
+    fn scrollbar_ui(clicks: Signal<u32>) -> (Ui, impl FnMut(&mut Cx) -> Element) {
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 60.0);
+        ui.set_viewport(Size::new(400.0, 300.0), 1.0);
+        let view = move |_: &mut Cx| {
+            col().child(scroll().size(200.0, 100.0).test_id("liste").child(
+                div().h(1000.0).w_full().child(div().h(100.0).w_full().on_click(move |_| clicks.update(|c| *c += 1))),
+            ))
+        };
+        (ui, view)
+    }
+
+    fn scroll_id(ui: &Ui) -> u64 {
+        ui.regions.iter().find(|r| r.scroll).expect("Scrollbereich").id
+    }
+
+    /// Daumen ziehen scrollt proportional, über das Ende hinaus bis ans Ende; der Klick darunter
+    /// kommt nicht an, der Zeiger ist ein Pfeil.
+    #[test]
+    fn scrollleiste_daumen_ziehen() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        velt_core::clock::freeze();
+        let clicks = Signal::new(0u32);
+        let (mut ui, mut view) = scrollbar_ui(clicks);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let id = scroll_id(&ui);
+        ui.pointer_move(Point::new(195.0, 20.0));
+        assert_eq!(ui.bar_hover, Some(id), "Zeiger steht auf der Leiste");
+        assert_eq!(ui.cursor(), Cursor::Default);
+        for _ in 0..30 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        assert!(ui.store.scroll(id).wide.value() > 0.9, "Leiste wird beim Überfahren breit");
+        ui.pointer_down(MouseButton::Left);
+        assert!(ui.scroll_drag.is_some(), "Daumen gegriffen (Griff 18 pt unter seinem Anfang)");
+        ui.pointer_move(Point::new(195.0, 52.0));
+        assert!((ui.store.scroll(id).offset - 450.0).abs() < 0.5, "halber Weg = halber Inhalt");
+        ui.pointer_move(Point::new(260.0, 400.0));
+        assert_eq!(ui.store.scroll(id).offset, 900.0, "weiter als das Ende: am Ende");
+        ui.pointer_up(MouseButton::Left);
+        assert!(ui.scroll_drag.is_none() && !ui.store.scroll(id).bar_drag);
+        for _ in 0..30 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        assert_eq!(ui.store.scroll(id).offset, 900.0, "bleibt stehen, federt nicht zurück");
+        assert_eq!(clicks.get(), 0, "der Streifen unter der Leiste bekam keinen Klick");
+        velt_core::clock::unfreeze();
+    }
+
+    /// Klick in die Leiste neben den Daumen blättert eine Seite (90 % des Bereichs) in diese Richtung.
+    #[test]
+    fn scrollleiste_klick_blaettert() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        velt_core::clock::freeze();
+        let clicks = Signal::new(0u32);
+        let (mut ui, mut view) = scrollbar_ui(clicks);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let id = scroll_id(&ui);
+        ui.pointer_move(Point::new(195.0, 80.0));
+        ui.pointer_down(MouseButton::Left);
+        ui.pointer_up(MouseButton::Left);
+        for _ in 0..90 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        assert!((ui.store.scroll(id).offset - 90.0).abs() < 0.5, "eine Seite weiter: {}", ui.store.scroll(id).offset);
+        // Daumen liegt jetzt bei y ≈ 8.4: darüber geklickt geht es zurück.
+        ui.pointer_move(Point::new(195.0, 4.0));
+        ui.pointer_down(MouseButton::Left);
+        ui.pointer_up(MouseButton::Left);
+        for _ in 0..90 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        assert_eq!(ui.store.scroll(id).offset, 0.0);
+        assert_eq!(clicks.get(), 0);
+        // Mitten im Inhalt klickt es wie immer.
+        ui.pointer_move(Point::new(100.0, 50.0));
+        ui.pointer_down(MouseButton::Left);
+        ui.pointer_up(MouseButton::Left);
+        assert_eq!(clicks.get(), 1);
+        velt_core::clock::unfreeze();
+    }
+
+    /// Windows/Linux: Zeiger über dem Bereich zeigt die Leiste kurz; macOS erst beim Scrollen.
+    #[test]
+    fn scrollleiste_zeigt_sich_beim_ueberfahren_unter_windows() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        velt_core::clock::freeze();
+        for (scheme, visible) in [(KeyScheme::Mac, false), (KeyScheme::Pc, true)] {
+            KeyScheme::set_for_thread(Some(scheme));
+            let (mut ui, mut view) = scrollbar_ui(Signal::new(0));
+            let mut scene = Scene::new();
+            let mut atlas = GlyphAtlas::new();
+            ui.frame(&mut view, &mut scene, &mut atlas);
+            let id = scroll_id(&ui);
+            ui.pointer_move(Point::new(100.0, 50.0));
+            for _ in 0..30 {
+                ui.frame(&mut view, &mut scene, &mut atlas);
+            }
+            assert_eq!(ui.store.scroll(id).bar.target() > 0.5, visible, "{scheme:?}");
+            if visible {
+                velt_core::clock::advance(Duration::from_secs(2));
+                for _ in 0..30 {
+                    ui.frame(&mut view, &mut scene, &mut atlas);
+                }
+                assert_eq!(ui.store.scroll(id).bar.target(), 0.0, "verschwindet wieder");
+            }
+        }
+        KeyScheme::set_for_thread(None);
+        velt_core::clock::unfreeze();
     }
 
     #[test]

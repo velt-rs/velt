@@ -118,11 +118,24 @@ pub(crate) struct ScrollState {
     pub snap_now: bool,
     pub is_virtual: bool,
     pub bar: Animated<f32>,
+    /// Zeiger über der Scrollleiste: sie bleibt sichtbar und wird breiter.
+    pub bar_hover: bool,
+    /// Der Daumen der Leiste wird gezogen.
+    pub bar_drag: bool,
+    /// Zeiger bewegte sich über dem Bereich (Windows/Linux zeigen die Leiste dann kurz).
+    pub peek: Option<Instant>,
+    /// 0 = schmale Leiste, 1 = breite (beim Überfahren und Ziehen).
+    pub wide: Animated<f32>,
 }
 
 const SCROLL_IDLE: Duration = Duration::from_millis(32);
 pub(crate) const SCROLLBAR_LINGER: Duration = Duration::from_millis(900);
 pub(crate) const MAX_OVERSCROLL: f64 = 44.0;
+/// Scrollleiste: Abstand zum Rand, Dicke schmal und breit, Greifzone am Rand (alles pt).
+const BAR_EDGE: f32 = 2.5;
+const BAR_THIN: f32 = 5.0;
+const BAR_WIDE: f32 = 9.0;
+pub(crate) const BAR_HIT: f32 = 14.0;
 
 impl ScrollState {
     pub fn new() -> Self {
@@ -138,7 +151,57 @@ impl ScrollState {
             snap_now: false,
             is_virtual: false,
             bar: Animated::new(0.0, Spring::new(0.3, 1.0)),
+            bar_hover: false,
+            bar_drag: false,
+            peek: None,
+            wide: Animated::new(0.0, Spring::new(0.18, 1.0)),
         }
+    }
+
+    /// Scrollleiste im Bereich `screen` (pt): (Leiste, Daumen) – `None`, wenn nichts zu scrollen ist.
+    pub fn bar_rects(&self, screen: Rect, horizontal: bool) -> Option<(Rect, Rect)> {
+        if self.max <= 0.5 {
+            return None;
+        }
+        let len = if horizontal { screen.w } else { screen.h };
+        let vh = self.viewport.max(1.0);
+        let ch = self.content.max(vh);
+        let mut thumb = (len * vh / ch).max(32.0).min(len - 4.0);
+        // Gummiband: Daumen staucht sich beim Überziehen.
+        let over = if self.offset < 0.0 {
+            -self.offset
+        } else if self.offset > self.max {
+            self.offset - self.max
+        } else {
+            0.0
+        } as f32;
+        thumb = (thumb - over * 0.5).max(12.0);
+        let travel = (len - 4.0 - thumb).max(0.0);
+        let t = (self.offset / self.max).clamp(0.0, 1.0) as f32;
+        let thick = BAR_THIN + (BAR_WIDE - BAR_THIN) * self.wide.value().clamp(0.0, 1.0);
+        Some(if horizontal {
+            let y = screen.bottom() - BAR_EDGE - thick;
+            (Rect::new(screen.x + 2.0, y, len - 4.0, thick), Rect::new(screen.x + 2.0 + travel * t, y, thumb, thick))
+        } else {
+            let x = screen.right() - BAR_EDGE - thick;
+            (Rect::new(x, screen.y + 2.0, thick, len - 4.0), Rect::new(x, screen.y + 2.0 + travel * t, thick, thumb))
+        })
+    }
+
+    /// Daumen ziehen: Anfang des Daumens soll bei `start` (pt, entlang der Achse) liegen.
+    pub fn drag_thumb_to(&mut self, start: f32, screen: Rect, horizontal: bool, now: Instant) {
+        let Some((track, thumb)) = self.bar_rects(screen, horizontal) else { return };
+        let (track_start, travel) =
+            if horizontal { (track.x, track.w - thumb.w) } else { (track.y, track.h - thumb.h) };
+        if travel <= 0.5 {
+            return;
+        }
+        let t = ((start - track_start) / travel).clamp(0.0, 1.0) as f64;
+        self.offset = t * self.max;
+        self.target = None;
+        self.velocity = 0.0;
+        self.snap_now = false;
+        self.last_input = Some(now);
     }
 
     /// `dy` > 0 = weiter nach unten scrollen.
@@ -242,10 +305,13 @@ impl ScrollState {
                 self.snap_now = false;
             }
         }
+        let recent = |t: Option<Instant>| t.is_some_and(|t| now.duration_since(t) < SCROLLBAR_LINGER);
         let show = self.max > 0.5
-            && (self.gesture || self.last_input.is_some_and(|t| now.duration_since(t) < SCROLLBAR_LINGER));
+            && (self.gesture || self.bar_hover || self.bar_drag || recent(self.last_input) || recent(self.peek));
         self.bar.set_target(if show { 1.0 } else { 0.0 });
+        self.wide.set_target(if self.bar_hover || self.bar_drag { 1.0 } else { 0.0 });
         anim |= self.bar.step(dt);
+        anim |= self.wide.step(dt);
         anim
     }
 }
@@ -339,11 +405,13 @@ impl StateStore {
                 if s.is_virtual && (a || (s.offset - prev).abs() > 1e-4) {
                     virtual_anim = true;
                 }
-                if let Some(t) = s.last_input {
+                for t in [s.last_input, s.peek].into_iter().flatten() {
                     let hide_at = t + SCROLLBAR_LINGER;
                     if hide_at > now && s.bar.target() > 0.5 {
                         wake = Some(wake.map_or(hide_at, |w| w.min(hide_at)));
                     }
+                }
+                if let Some(t) = s.last_input {
                     let settle_at = t + SCROLL_IDLE;
                     if settle_at > now && (s.offset < 0.0 || s.offset > s.max) {
                         wake = Some(wake.map_or(settle_at, |w| w.min(settle_at)));

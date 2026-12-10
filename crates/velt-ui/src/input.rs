@@ -201,6 +201,9 @@ pub struct WindowMetrics {
     /// Empfohlene Titelleisten-Höhe in pt, in der die Ampeln vertikal zentriert sitzen.
     pub titlebar_height: f32,
     pub fullscreen: bool,
+    /// Fenster ist maximiert (Windows/Linux) bzw. gezoomt (macOS, grüne Ampel mit ⌥) – z. B. für
+    /// das Symbol „Wiederherstellen“ einer eigenen Titelleiste. Im Vollbild `false`.
+    pub maximized: bool,
     pub focused: bool,
     pub system_dark: bool,
     /// Bildschirm-Bildwiederholrate in Hz (z. B. 60 Hz oder 120 Hz ProMotion).
@@ -220,6 +223,7 @@ impl Default for WindowMetrics {
             corner_radius: 0.0,
             titlebar_height: 0.0,
             fullscreen: false,
+            maximized: false,
             focused: true,
             system_dark: true,
             refresh_rate_hz: 60,
@@ -275,6 +279,7 @@ impl WindowMetrics {
             corner_radius: 16.0,
             titlebar_height: tb,
             fullscreen: false,
+            maximized: false,
             focused: true,
             system_dark: dark,
             refresh_rate_hz: 120,

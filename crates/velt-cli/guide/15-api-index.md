@@ -17,7 +17,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `request_frame()` | repaint the next frame without rebuilding |
 | `set_timeout(after, f)` | run `f` once on the UI thread after a delay; a signal changed in `f` rebuilds on time, also when idle |
 | `window_metrics()` | current `WindowMetrics` (of the window being built) |
-| `WindowMetrics` | safe area, title bar height, traffic-light rect, fullscreen, focus, system dark/accent, refresh rate, reduce motion |
+| `WindowMetrics` | safe area, title bar height, traffic-light rect, fullscreen, maximized, focus, system dark/accent, refresh rate, reduce motion |
 | `window_action(a)` | ask the window (the one whose handler runs) to drag, maximize, enter fullscreen, minimize or close |
 | `WindowAction` | `Drag`, `ToggleMaximize`, `ToggleFullscreen`, `Minimize`, `Close` |
 | `ControlsSide` | which side the window controls are on |

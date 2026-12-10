@@ -596,31 +596,21 @@ fn visible_children(el: &Element, cctx: &Ctx) -> (usize, usize) {
 fn paint_scrollbar(cx: &mut PaintCx, id: u64, screen: Rect, horizontal: bool, opacity: f32, clip: Clip) {
     let Some(st) = cx.store.touch(id).and_then(|e| e.scroll.as_ref()) else { return };
     let a = st.bar.value();
-    if a <= 0.01 || st.max <= 0.5 {
+    if a <= 0.01 {
         return;
     }
-    let vh = st.viewport.max(1.0);
-    let ch = st.content.max(vh);
-    let mut thumb = (vh * vh / ch).max(32.0).min(vh - 4.0);
-    // Gummiband: Daumen staucht sich beim Überziehen.
-    let over = if st.offset < 0.0 {
-        -st.offset
-    } else if st.offset > st.max {
-        st.offset - st.max
-    } else {
-        0.0
-    } as f32;
-    thumb = (thumb - over * 0.5).max(12.0);
-    let travel = vh - 4.0 - thumb;
-    let t = (st.offset / st.max).clamp(0.0, 1.0) as f32;
-    let r = if horizontal {
-        Rect::new(screen.x + 2.0 + travel * t, screen.bottom() - 7.5, thumb, 5.0)
-    } else {
-        Rect::new(screen.right() - 7.5, screen.y + 2.0 + travel * t, 5.0, thumb)
+    let Some((track, thumb)) = st.bar_rects(screen, horizontal) else { return };
+    // Breit (Zeiger darüber oder Daumen gezogen): Leiste dahinter und kräftigerer Daumen.
+    let wide = st.wide.value().clamp(0.0, 1.0);
+    let alpha = 0.34 + 0.18 * wide + if st.bar_drag { 0.12 } else { 0.0 };
+    let s = cx.scale;
+    let radius = (if horizontal { thumb.h } else { thumb.w }) * 0.5 * s;
+    if wide > 0.01 {
+        let c = cx.theme.foreground.fade(0.07 * wide * a * opacity);
+        cx.scene.rect(track.scale(s), radius, c, clip);
     }
-    .scale(cx.scale);
-    let color = cx.theme.foreground.fade(0.34 * a * opacity);
-    cx.scene.rect(r, 2.5 * cx.scale, color, clip);
+    let c = cx.theme.foreground.fade(alpha * a * opacity);
+    cx.scene.rect(thumb.scale(s), radius, c, clip);
 }
 
 /// Zeichnet gesetzten Text. Ohne Skalierung pixelgenau gerastert; während einer

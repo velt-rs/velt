@@ -99,7 +99,7 @@ log a warning with the call site when a view creates signals.
 | A `use_resource` result arrives | yes | |
 | Theme change or theme fade (`set_theme*`, `set_dark`, `set_theme_mode`, OS appearance) | yes, every frame of the fade | |
 | `set_locale(..)`, loading translations | yes | |
-| Window resize, scale change, window metrics (fullscreen, focus) | yes | |
+| Window resize, scale change, window metrics (fullscreen, maximized, focus) | yes | |
 | `wake_ui()` from another thread (also after `spawn_bg`) | yes | |
 | Live patch from `velt dev` | yes | |
 | Hover, press, focus ring, tooltip | | yes |

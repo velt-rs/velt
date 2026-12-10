@@ -38,6 +38,8 @@ pub(crate) struct Slot {
     cursor: Cursor,
     pub(crate) focused: bool,
     last_fullscreen: bool,
+    /// Zuletzt gemeldeter Maximiert-Zustand (Änderung → Fenstermaße neu).
+    last_maximized: bool,
     pub(crate) last_live_resize: bool,
     /// Ein gezeichneter Frame kam nicht auf den Bildschirm (Fenster verdeckt – macOS liefert dann
     /// keine Zeichenfläche). Wird das Fenster wieder sichtbar, zeichnet es neu, sonst bliebe der
@@ -76,6 +78,7 @@ impl Slot {
             cursor: Cursor::Default,
             focused: true,
             last_fullscreen: false,
+            last_maximized: false,
             last_live_resize: false,
             missed_frame: false,
             #[cfg(target_os = "macos")]
@@ -98,6 +101,7 @@ impl Slot {
         let mut slot = Slot::new(WindowHandle::MAIN, None, title, window, surface, None, first.ui, view);
         slot.scene = first.scene;
         slot.last_fullscreen = first.fullscreen;
+        slot.last_maximized = first.maximized;
         #[cfg(target_os = "macos")]
         {
             slot.last_appearance = first.appearance;
@@ -109,8 +113,10 @@ impl Slot {
         let (size, scale) = viewport_of(&self.window);
         self.ui.set_viewport(size, scale);
         let is_fs = self.window.fullscreen().is_some();
-        if remeasure_os || is_fs != self.last_fullscreen {
+        let is_max = self.window.is_maximized();
+        if remeasure_os || is_fs != self.last_fullscreen || is_max != self.last_maximized {
             self.last_fullscreen = is_fs;
+            self.last_maximized = is_max;
             self.sync_metrics(system_dark);
         }
     }
@@ -188,6 +194,7 @@ fn metrics_of(window: &Window, focused: bool, system_dark: bool) -> WindowMetric
     #[cfg(not(target_os = "macos"))]
     let metrics = WindowMetrics {
         fullscreen: window.fullscreen().is_some(),
+        maximized: window.fullscreen().is_none() && window.is_maximized(),
         focused,
         system_dark,
         refresh_rate_hz: window
@@ -230,6 +237,7 @@ pub(crate) struct FirstFrame {
     ui: Ui,
     scene: Scene,
     fullscreen: bool,
+    maximized: bool,
     #[cfg(target_os = "macos")]
     appearance: Option<(bool, velt_core::Color)>,
 }
@@ -260,6 +268,7 @@ impl FirstFrame {
             ui,
             scene,
             fullscreen: window.fullscreen().is_some(),
+            maximized: window.is_maximized(),
             #[cfg(target_os = "macos")]
             appearance,
         }

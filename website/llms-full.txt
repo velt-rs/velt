@@ -267,7 +267,7 @@ log a warning with the call site when a view creates signals.
 | A `use_resource` result arrives | yes | |
 | Theme change or theme fade (`set_theme*`, `set_dark`, `set_theme_mode`, OS appearance) | yes, every frame of the fade | |
 | `set_locale(..)`, loading translations | yes | |
-| Window resize, scale change, window metrics (fullscreen, focus) | yes | |
+| Window resize, scale change, window metrics (fullscreen, maximized, focus) | yes | |
 | `wake_ui()` from another thread (also after `spawn_bg`) | yes | |
 | Live patch from `velt dev` | yes | |
 | Hover, press, focus ring, tooltip | | yes |
@@ -348,6 +348,11 @@ let page = col()
         ),
     );
 ```
+
+Every scroll area brings an overlay scroll bar: it appears while scrolling (on Windows and Linux
+also when the pointer moves over the area), widens under the pointer, its thumb can be dragged and a
+click beside the thumb pages by 90 % of the area. The bar sits on top of the content along the
+trailing 14 pt, so keep a little right padding in scroll areas with controls at the edge.
 
 `scroll_x()` is the horizontal counterpart — a strip of cards or a wide table. Inside a vertical
 `scroll()` a horizontal swipe scrolls the strip and a vertical one the page; the plain mouse
@@ -5474,7 +5479,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `request_frame()` | repaint the next frame without rebuilding |
 | `set_timeout(after, f)` | run `f` once on the UI thread after a delay; a signal changed in `f` rebuilds on time, also when idle |
 | `window_metrics()` | current `WindowMetrics` (of the window being built) |
-| `WindowMetrics` | safe area, title bar height, traffic-light rect, fullscreen, focus, system dark/accent, refresh rate, reduce motion |
+| `WindowMetrics` | safe area, title bar height, traffic-light rect, fullscreen, maximized, focus, system dark/accent, refresh rate, reduce motion |
 | `window_action(a)` | ask the window (the one whose handler runs) to drag, maximize, enter fullscreen, minimize or close |
 | `WindowAction` | `Drag`, `ToggleMaximize`, `ToggleFullscreen`, `Minimize`, `Close` |
 | `ControlsSide` | which side the window controls are on |

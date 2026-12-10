@@ -34,6 +34,11 @@ let page = col()
 # let _ = page;
 ```
 
+Every scroll area brings an overlay scroll bar: it appears while scrolling (on Windows and Linux
+also when the pointer moves over the area), widens under the pointer, its thumb can be dragged and a
+click beside the thumb pages by 90 % of the area. The bar sits on top of the content along the
+trailing 14 pt, so keep a little right padding in scroll areas with controls at the edge.
+
 `scroll_x()` is the horizontal counterpart — a strip of cards or a wide table. Inside a vertical
 `scroll()` a horizontal swipe scrolls the strip and a vertical one the page; the plain mouse
 wheel scrolls the strip only when nothing around it scrolls vertically (Shift+wheel always does):
