@@ -83,7 +83,7 @@ zbus = { version = "5.19", optional = true, default-features = false, features =
 [target.'cfg(target_os = "macos")'.dependencies]
 accesskit_macos = { version = "0.27", optional = true }
 objc2 = "0.5"
-objc2-foundation = { version = "0.2", features = ["NSArray", "NSGeometry", "NSLocale", "NSObjCRuntime", "NSString", "NSURL"] }
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSGeometry", "NSLocale", "NSObjCRuntime", "NSString", "NSURL"] }
 # UNUserNotificationCenter (braucht ein App-Bundle) – gleiche objc2-Generation wie AppKit oben.
 objc2-user-notifications = { version = "0.2", optional = true, features = [
     "UNNotification",
