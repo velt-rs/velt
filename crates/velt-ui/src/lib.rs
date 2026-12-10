@@ -79,8 +79,8 @@ pub use resource::{Resource, ResourceState, resource_cancelled, use_resource};
 pub use router::Router;
 pub use scroll_handle::{ScrollHandle, use_scroll_handle};
 pub use style::{
-    Align, Background, Cursor, Direction, Effect, Glass, HAIRLINE, Inset, Justify, LayoutStyle, Length, Shadow,
-    TextProps, TextTransform, Visual, sides,
+    Align, Background, Cursor, Direction, Effect, Glass, HAIRLINE, Inset, Justify, LayoutRare, LayoutStyle, Length,
+    Shadow, TextProps, TextTransform, Visual, sides,
 };
 #[cfg(feature = "svg")]
 pub use svg::{svg, svg_bytes, svg_file};

@@ -146,8 +146,9 @@ impl LayoutStyle {
         self.rare.as_deref().unwrap_or(&LayoutRare::DEFAULT)
     }
 
+    /// Selten Gesetztes zum Ändern – legt die Box beim ersten Zugriff an.
     #[inline]
-    pub(crate) fn rare_mut(&mut self) -> &mut LayoutRare {
+    pub fn rare_mut(&mut self) -> &mut LayoutRare {
         self.rare.get_or_insert_with(|| Box::new(LayoutRare::DEFAULT))
     }
 }
