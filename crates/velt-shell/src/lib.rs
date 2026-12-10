@@ -2,7 +2,9 @@
 //!
 //! Natives Fenster + Event-Loop (winit) + GPU-Oberfläche (wgpu) + Frame-Pacing.
 //! - Flackerfreier Start: Fenster wird erst nach dem ersten fertigen Frame gezeigt.
-//! - Schriften laden parallel zum GPU-Start; voller Fallback kommt im Hintergrund.
+//! - Schriften, GPU-Device und alle Pipelines entstehen parallel zum AppKit/Fenster-Start; der
+//!   erste Frame wird auf der CPU gezeichnet, bevor auf die GPU gewartet wird. Voller
+//!   Schrift-Fallback kommt im Hintergrund. Messung und Phasen: `docs/perf.md`.
 //! - Kein Event, keine Animation → kein Frame (0 % CPU im Leerlauf).
 //! - Headless-Modus für Screenshots & visuelle Tests: `--screenshot out.png`.
 
@@ -21,7 +23,7 @@ use velt_render::{Renderer, wgpu};
 use velt_text::TextSystem;
 use velt_text::cosmic_text::fontdb;
 use velt_ui::{
-    Cursor, Cx, Element, FrameStats, Key, KeyEvent, Modifiers, MouseButton, ScrollPhase, Theme, Ui, WindowAction,
+    Cursor, Cx, Element, FrameStats, Key, KeyEvent, Modifiers, MouseButton, ScrollPhase, Theme, WindowAction,
     WindowHandle,
 };
 use winit::application::ApplicationHandler;
@@ -69,7 +71,7 @@ mod wake_tests;
 mod window_state;
 mod windows;
 
-use windows::Slot;
+use windows::{FirstFrame, Slot};
 
 #[cfg(feature = "updater")]
 pub use updater::{
@@ -300,11 +302,19 @@ impl App {
         // Schriften UND GPU-Device/Shader parallel zum AppKit/Fenster-Start initialisieren!
         let fonts: JoinHandle<TextSystem> = std::thread::spawn(move || {
             let t0 = Instant::now();
-            let ts = TextSystem::new_fast();
+            let mut ts = TextSystem::new_fast();
+            let t1 = Instant::now();
+            // Schriften lesen, zerlegen und anschießen, solange der UI-Thread noch auf AppKit/winit wartet.
+            ts.warm_up();
             if trace {
                 eprintln!(
                     "velt trace: [bg] TextSystem::new_fast  {:>7.1} ms   (gesamt {:>6.1} ms)",
-                    t0.elapsed().as_secs_f32() * 1000.0,
+                    t1.duration_since(t0).as_secs_f32() * 1000.0,
+                    t1.duration_since(start).as_secs_f32() * 1000.0
+                );
+                eprintln!(
+                    "velt trace: [bg] TextSystem::warm_up   {:>7.1} ms   (gesamt {:>6.1} ms)",
+                    t1.elapsed().as_secs_f32() * 1000.0,
                     start.elapsed().as_secs_f32() * 1000.0
                 );
             }
@@ -441,8 +451,9 @@ impl PreGpu {
         )
         .ok()?;
         bg_step("[bg] request_device");
-        let renderer = Renderer::new(&device, &queue, wgpu::TextureFormat::Bgra8Unorm);
-        bg_step("[bg] Renderer::new");
+        // „fx“ und Blur kompiliert ein weiterer Thread parallel zu „ui“ (siehe `Renderer::new_warm`).
+        let renderer = Renderer::new_warm(&device, &queue, wgpu::TextureFormat::Bgra8Unorm);
+        bg_step("[bg] Renderer::new_warm");
         Some(PreGpu { instance, adapter, device, queue, renderer })
     }
 }
@@ -561,7 +572,7 @@ impl Gpu {
         velt_ui::set_gpu_info(gpu_info(&adapter, format, Some((&caps, config.present_mode))));
         let renderer = match renderer.take() {
             Some(r) if r.format() == format => r,
-            _ => Renderer::new(&device, &queue, format),
+            _ => Renderer::new_warm(&device, &queue, format),
         };
         (Gpu { instance, adapter, device, queue, renderer }, Surface { surface, config })
     }
@@ -884,30 +895,25 @@ impl Runner {
                 mark = now;
             }
         };
-        let pre = self.pre_gpu.take().and_then(|h| h.join().ok().flatten());
-        step("pre_gpu.join");
-        let (gpu, surface) = Gpu::new(window.clone(), pre);
-        step("Gpu::new (surface)");
         let text = self.fonts.take().map(|h| h.join().expect("Schriften")).unwrap_or_else(TextSystem::new_fast);
         step("fonts.join");
         if let Some(tag) = self.locale_probe.take().and_then(|h| h.join().ok()) {
             velt_ui::i18n::set_locale(&tag);
         }
         let needs_full = !text.has_full_fonts();
-        let view = self.view.take().unwrap_or_else(|| Box::new(|_| velt_ui::div()));
-        let slot =
-            Slot::new(WindowHandle::MAIN, None, self.title.clone(), window.clone(), surface, None, Ui::new(text), view);
-        self.gpu = Some(gpu);
-        self.windows.push(slot);
+        let mut view = self.view.take().unwrap_or_else(|| Box::new(|_| velt_ui::div()));
         desktop::window_created(&window);
         #[cfg(target_os = "macos")]
         macos::sync_metal_layer_resize(&window, false);
-        let system_dark = self.system_dark;
-        self.windows[0].sync_appearance();
-        self.windows[0].sync_viewport(system_dark, true);
-        step("sync_appearance+viewport");
+        // Erst den ersten Frame auf der CPU (Build, Layout, Paint, Glyphen rastern), dann auf die GPU
+        // warten: Device und Pipelines entstehen solange weiter im Hintergrund – unter Windows
+        // übersetzt FXC/DXC die Shader, unter Linux startet der Vulkan-Treiber.
+        let bench_cpu0 = if self.bench.is_some() { perf::thread_cpu_us() } else { 0 };
+        let mut atlas = velt_render::GlyphAtlas::new();
+        let first = FirstFrame::paint(&window, text, &mut view, &mut atlas, self.system_dark);
+        step("erster Frame (CPU)");
         if self.trace {
-            let m = self.windows[0].ui.window_metrics();
+            let m = first.ui().window_metrics();
             eprintln!(
                 "velt macos: ampeln=({:.1},{:.1} {:.1}x{:.1}) corner_radius={:.1} safe_top={:.1} titlebar={:.1} {}Hz dark={} reduce_motion={}",
                 m.window_controls.x,
@@ -922,8 +928,17 @@ impl Runner {
                 m.reduce_motion
             );
         }
-        self.render(0);
-        step("erster Frame");
+        let pre = self.pre_gpu.take().and_then(|h| h.join().ok().flatten());
+        step("pre_gpu.join");
+        let (mut gpu, surface) = Gpu::new(window.clone(), pre);
+        // Der Atlas des ersten Frames gehört ab jetzt dem Renderer (dessen eigener ist noch leer);
+        // `render` lädt seine Glyphen mit hoch.
+        gpu.renderer.atlas = atlas;
+        step("Gpu::new (surface)");
+        self.gpu = Some(gpu);
+        self.windows.push(Slot::with_first_frame(self.title.clone(), window.clone(), surface, first, view));
+        self.present(0, bench_cpu0);
+        step("erster Frame (GPU)");
         // Screenreader-Brücke muss vor dem ersten Sichtbarwerden hängen (AccessKit-Vorgabe).
         #[cfg(all(feature = "a11y", target_os = "macos"))]
         {
@@ -973,21 +988,24 @@ impl Runner {
         let Some(gpu) = &mut self.gpu else { return };
         let Some(s) = self.windows.get_mut(i) else { return };
         // Gemessen wird das Hauptfenster (`VELT_BENCH`).
-        let mut bench = if i == 0 { self.bench.as_mut() } else { None };
-        let cpu0 = if bench.is_some() { perf::thread_cpu_us() } else { 0 };
+        let cpu0 = if i == 0 && self.bench.is_some() { perf::thread_cpu_us() } else { 0 };
         #[cfg(feature = "a11y")]
         if s.a11y.as_ref().is_some_and(|a| a.apply_actions(&mut s.ui)) {
             velt_core::mark_dirty();
         }
-        s.ui.frame(&mut *s.view, &mut s.scene, &mut gpu.renderer.atlas);
-        let mut atlas_cleared = false;
-        if gpu.renderer.atlas.take_overflow() {
-            // Atlas voll: leeren und gleich nochmal (passiert praktisch nie). Andere Fenster zeigen
-            // danach auf verworfene Plätze – sie zeichnen neu (unten).
-            gpu.renderer.atlas.clear();
-            atlas_cleared = true;
-            s.ui.frame(&mut *s.view, &mut s.scene, &mut gpu.renderer.atlas);
+        let atlas_cleared = windows::paint_frame(&mut s.ui, &mut s.view, &mut s.scene, &mut gpu.renderer.atlas);
+        self.present(i, cpu0);
+        if atlas_cleared {
+            self.invalidate_others(i);
         }
+    }
+
+    /// Die gezeichnete Szene des Fensters an Stelle `i` auf die GPU bringen und anzeigen.
+    /// `cpu0`: Thread-CPU-Zeit zu Beginn des Frames (`VELT_BENCH`).
+    fn present(&mut self, i: usize, cpu0: u64) {
+        let Some(gpu) = &mut self.gpu else { return };
+        let Some(s) = self.windows.get_mut(i) else { return };
+        let mut bench = if i == 0 { self.bench.as_mut() } else { None };
         let frame = match s.surface.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => Some(f),
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
@@ -1030,9 +1048,6 @@ impl Runner {
                 a.update(&mut s.ui, &s.title, s.window.scale_factor() as f32);
             }
             s.sync_appearance();
-        }
-        if atlas_cleared {
-            self.invalidate_others(i);
         }
     }
 }

@@ -136,8 +136,9 @@ ergibt Hover-Zustände und Cursor. Klicks gehen an die oberste klickbare Region 
 ## Text
 
 cosmic-text übernimmt Shaping (HarfBuzz-Port), Umbruch, Bidi und Fallback. Velt ergänzt:
-- **Schnellstart**: Beim Start werden nur 7 Kernschriften geladen (~1 ms, parallel zum
-  GPU-Aufbau). Die volle Systemdatenbank (~800 Schnitte) lädt ein Hintergrund-Thread; sie wird
+- **Schnellstart**: Beim Start werden nur die Kernschriften geladen (macOS 7 Dateien, Windows
+  die Dateien der gewählten Familien; ~1 ms, parallel zum GPU-Aufbau) und mit einem Mustertext
+  vorgewärmt. Die volle Systemdatenbank (~800 Schnitte) lädt ein Hintergrund-Thread; sie wird
   danach **eingemischt**, nicht ausgetauscht – Font-IDs bleiben gültig, der Atlas bleibt warm.
 - **Layout-Cache** über (Text, Stil, Breite) → `Arc<TextLayout>`; Einträge altern nach Frames.
 - **Familien je System** (`velt-text/src/families.rs`): macOS über die Dateien von SF Pro/New York/
@@ -151,8 +152,10 @@ cosmic-text übernimmt Shaping (HarfBuzz-Port), Umbruch, Bidi und Fallback. Velt
 
 ## Plattform & Shell
 
-`velt-shell` kapselt winit + wgpu-Surface. Start: Schriften-Thread → Fenster (unsichtbar) →
-GPU → erster Frame → Fenster zeigen (kein weißer Blitz). Auf macOS: transparente Titelleiste
+`velt-shell` kapselt winit + wgpu-Surface. Start: Schriften-Thread und GPU-Thread (Adapter,
+Gerät, UI-Pipeline; Effekt- und Blur-Pipelines auf einem weiteren Thread) laufen, während der
+Haupt-Thread das Fenster (unsichtbar) anlegt → erster Frame auf der CPU → erst dann auf die GPU
+warten, Surface, präsentieren → Fenster zeigen (kein weißer Blitz). Auf macOS: transparente Titelleiste
 mit Inhalt darunter, Ampel-Buttons bleiben; `.drag_window()` macht eigene Flächen ziehbar.
 Event-Loop schläft mit `ControlFlow::Wait`/`WaitUntil`; gerendert wird nur bei Bedarf.
 
@@ -207,7 +210,7 @@ lokal als frischer Nutzer durch. Das Dev-Image für Container und Cloud-Agents b
 | `--screenshot` + `--script` | Headless rendern mit abgespielten Eingaben – Basis für visuelle Regressionstests |
 | `velt devtools`, `velt mcp` | Laufende App (Fenster oder headless) sehen und steuern – Menschen, Skripte, KI-Agents |
 | `VELT_BENCH`, `VELT_BENCH_GPU`, `VELT_BENCH_REBUILD`, `VELT_NO_VSYNC` | Messung im echten Fenster |
-| `VELT_TRACE` | Dauer jeder Startphase |
+| `VELT_TRACE`, `VELT_BENCH_STARTUP` | Dauer jeder Startphase; Zeit bis zum ersten sichtbaren Frame (docs/perf.md) |
 | `examples/gpu_bench`, `shader_check`, `msl_dump` | GPU-Kosten je Primitiv, WGSL-Validierung, erzeugtes Metal ansehen |
 
 ## Bekannte Grenzen

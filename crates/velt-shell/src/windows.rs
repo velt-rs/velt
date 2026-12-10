@@ -12,10 +12,9 @@
 
 use std::sync::Arc;
 
-use velt_render::{RenderTarget, Scene};
-#[cfg(not(target_os = "macos"))]
-use velt_ui::WindowMetrics;
-use velt_ui::{Cursor, Ui, WindowHandle, WindowRequest};
+use velt_render::{GlyphAtlas, RenderTarget, Scene};
+use velt_text::TextSystem;
+use velt_ui::{Cursor, Ui, WindowHandle, WindowMetrics, WindowRequest};
 use winit::dpi::LogicalSize;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::Window;
@@ -87,10 +86,28 @@ impl Slot {
         }
     }
 
+    /// Hauptfenster beim Start: übernimmt UI und Szene des vorab gezeichneten ersten Frames samt
+    /// dem Stand von Erscheinungsbild und Vollbild, den [`FirstFrame::paint`] schon gesetzt hat.
+    pub(crate) fn with_first_frame(
+        title: String,
+        window: Arc<Window>,
+        surface: Surface,
+        first: FirstFrame,
+        view: View,
+    ) -> Slot {
+        let mut slot = Slot::new(WindowHandle::MAIN, None, title, window, surface, None, first.ui, view);
+        slot.scene = first.scene;
+        slot.last_fullscreen = first.fullscreen;
+        #[cfg(target_os = "macos")]
+        {
+            slot.last_appearance = first.appearance;
+        }
+        slot
+    }
+
     pub(crate) fn sync_viewport(&mut self, system_dark: bool, remeasure_os: bool) {
-        let s = self.window.inner_size();
-        let scale = self.window.scale_factor() as f32;
-        self.ui.set_viewport(velt_core::Size::new(s.width as f32 / scale, s.height as f32 / scale), scale);
+        let (size, scale) = viewport_of(&self.window);
+        self.ui.set_viewport(size, scale);
         let is_fs = self.window.fullscreen().is_some();
         if remeasure_os || is_fs != self.last_fullscreen {
             self.last_fullscreen = is_fs;
@@ -114,35 +131,12 @@ impl Slot {
     }
 
     pub(crate) fn sync_metrics(&mut self, system_dark: bool) {
-        #[cfg(target_os = "macos")]
-        let metrics = crate::macos::measure_window(&self.window, self.focused, system_dark);
-        // Windows/Linux: native Titelleiste über dem Inhalt – nichts reservieren.
-        #[cfg(not(target_os = "macos"))]
-        let metrics = WindowMetrics {
-            fullscreen: self.window.fullscreen().is_some(),
-            focused: self.focused,
-            system_dark,
-            refresh_rate_hz: self
-                .window
-                .current_monitor()
-                .and_then(|m| m.refresh_rate_millihertz())
-                .filter(|&mhz| mhz > 0)
-                .map_or(60, |mhz| mhz.div_ceil(1000)),
-            ..WindowMetrics::default()
-        };
-        self.ui.set_window_metrics(metrics);
+        self.ui.set_window_metrics(metrics_of(&self.window, self.focused, system_dark));
     }
 
     pub(crate) fn sync_appearance(&mut self) {
         #[cfg(target_os = "macos")]
-        {
-            let th = velt_ui::target_theme();
-            let key = (th.dark, th.background);
-            if self.last_appearance != Some(key) {
-                crate::macos::sync_window_appearance(&self.window, th.dark, th.background);
-                self.last_appearance = Some(key);
-            }
-        }
+        sync_appearance_of(&self.window, &mut self.last_appearance);
     }
 
     /// IME nur bei fokussiertem Textfeld (Kandidatenfenster folgt dem Cursor); Mauszeiger.
@@ -176,6 +170,103 @@ impl Slot {
             selected,
             size: (v.w, v.h),
         }
+    }
+}
+
+/// Logische Größe und Skalierung des Fensters für [`Ui::set_viewport`].
+fn viewport_of(window: &Window) -> (velt_core::Size, f32) {
+    let s = window.inner_size();
+    let scale = window.scale_factor() as f32;
+    (velt_core::Size::new(s.width as f32 / scale, s.height as f32 / scale), scale)
+}
+
+/// Fenstermaße für [`Ui::set_window_metrics`]: macOS misst Ampeln, Titelleiste und Eckenradius.
+fn metrics_of(window: &Window, focused: bool, system_dark: bool) -> WindowMetrics {
+    #[cfg(target_os = "macos")]
+    let metrics = crate::macos::measure_window(window, focused, system_dark);
+    // Windows/Linux: native Titelleiste über dem Inhalt – nichts reservieren.
+    #[cfg(not(target_os = "macos"))]
+    let metrics = WindowMetrics {
+        fullscreen: window.fullscreen().is_some(),
+        focused,
+        system_dark,
+        refresh_rate_hz: window
+            .current_monitor()
+            .and_then(|m| m.refresh_rate_millihertz())
+            .filter(|&mhz| mhz > 0)
+            .map_or(60, |mhz| mhz.div_ceil(1000)),
+        ..WindowMetrics::default()
+    };
+    metrics
+}
+
+/// macOS: Erscheinungsbild (hell/dunkel) und Hintergrund des Fensters ans Ziel-Theme angleichen,
+/// wenn es sich seit `last` geändert hat.
+#[cfg(target_os = "macos")]
+fn sync_appearance_of(window: &Window, last: &mut Option<(bool, velt_core::Color)>) {
+    let th = velt_ui::target_theme();
+    let key = (th.dark, th.background);
+    if *last != Some(key) {
+        crate::macos::sync_window_appearance(window, th.dark, th.background);
+        *last = Some(key);
+    }
+}
+
+/// UI-Teil eines Frames: Build, Layout und Paint in `scene`, neue Glyphen in den Atlas. Läuft
+/// der Atlas über, wird er geleert und der Frame neu gezeichnet (passiert praktisch nie) – dann
+/// `true`: andere Fenster zeigen auf verworfene Plätze und müssen neu zeichnen.
+pub(crate) fn paint_frame(ui: &mut Ui, view: &mut View, scene: &mut Scene, atlas: &mut GlyphAtlas) -> bool {
+    ui.frame(&mut **view, scene, atlas);
+    if !atlas.take_overflow() {
+        return false;
+    }
+    atlas.clear();
+    ui.frame(&mut **view, scene, atlas);
+    true
+}
+
+/// Der erste Frame des Hauptfensters, auf der CPU gezeichnet, bevor die GPU bereitsteht.
+pub(crate) struct FirstFrame {
+    ui: Ui,
+    scene: Scene,
+    fullscreen: bool,
+    #[cfg(target_os = "macos")]
+    appearance: Option<(bool, velt_core::Color)>,
+}
+
+impl FirstFrame {
+    /// UI anlegen, an Fenstergröße, -maße und Erscheinungsbild anpassen und den ersten Frame
+    /// bauen, layouten und zeichnen – Glyphen landen im (noch GPU-losen) `atlas`. Braucht nur das
+    /// Fenster und die Schriften: Device, Queue und Pipelines dürfen noch im Hintergrund entstehen.
+    pub(crate) fn paint(
+        window: &Window,
+        text: TextSystem,
+        view: &mut View,
+        atlas: &mut GlyphAtlas,
+        system_dark: bool,
+    ) -> FirstFrame {
+        #[cfg(target_os = "macos")]
+        let mut appearance = None;
+        #[cfg(target_os = "macos")]
+        sync_appearance_of(window, &mut appearance);
+        let mut ui = Ui::new(text);
+        let (size, scale) = viewport_of(window);
+        ui.set_viewport(size, scale);
+        // Neue Fenster gelten als fokussiert (wie `Slot::new`).
+        ui.set_window_metrics(metrics_of(window, true, system_dark));
+        let mut scene = Scene::new();
+        paint_frame(&mut ui, view, &mut scene, atlas);
+        FirstFrame {
+            ui,
+            scene,
+            fullscreen: window.fullscreen().is_some(),
+            #[cfg(target_os = "macos")]
+            appearance,
+        }
+    }
+
+    pub(crate) fn ui(&self) -> &Ui {
+        &self.ui
     }
 }
 

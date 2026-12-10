@@ -52,7 +52,7 @@ Names of Velt's own crates and Rust's reserved crate names are rejected. The pro
 
 | File | Purpose |
 |---|---|
-| `Cargo.toml` | the `velt` dependency, a fast dev profile and `panic = "unwind"` for release |
+| `Cargo.toml` | the `velt` dependency, a fast dev profile, `panic = "unwind"` for release and a fat-LTO `dist` profile for `velt bundle` |
 | `src/main.rs` | the app (plugin: `src/lib.rs` plus `examples/demo.rs`, started with `cargo run --example demo`) |
 | `build.rs` | puts the icon and version info into the Windows `.exe` (`velt-build`, a build dependency); does nothing on macOS and Linux |
 | `README.md`, `.gitignore` | how to run it; ignores `target/`, `dist/`, `keys/` and `*.key` |

@@ -282,6 +282,110 @@ neu auf, ein abgebrochenes Füllen gilt nicht); `velt-render`
 mit Cache zeichnet bei Scrollen, Hover-Versatz und Skalier-Animation (Skalierung 1,5) jede Glyphe
 genau wie eines, dessen Atlas vor jedem Frame geleert wird, und löst nach dem Leeren alles neu auf.
 
+## Start bis zum ersten Frame (Messung)
+
+Gemessen wird von Prozessstart (inkl. dyld) bis das Fenster mit dem ersten präsentierten Frame
+sichtbar wird (`VELT_BENCH_STARTUP=1`: `process_ms`; `run_ms` zählt ab `App::run`). Die Phasen
+kommen aus `VELT_TRACE=1`. Das Fenster wird wie bisher erst nach dem ersten präsentierten Frame
+sichtbar: kein weißer oder schwarzer Blitz, das erste Bild ist die echte Oberfläche.
+
+```sh
+scripts/bench.sh --ab <A> <B> -n 30 --only startup-hello,startup-showcase,startup-stress --no-rss
+VELT_TRACE=1 VELT_BENCH_STARTUP=1 target/release/hello     # Phasen einzeln
+```
+
+### Wohin die Zeit geht
+
+Median aus 20 verschränkten Läufen mit `VELT_TRACE=1` (die Ausgabe kostet selbst, die absoluten
+Werte liegen über den ungetraceten unten), Release, Apple Silicon, macOS 27, Load 6–8. „vorher“
+= Stand vor dieser Arbeit, „nachher“ = jetzt. Alle Werte in ms.
+
+| Phase (Haupt-Thread) | Hello vorher | nachher | Showcase vorher | nachher | Stress vorher | nachher |
+|---|---:|---:|---:|---:|---:|---:|
+| `EventLoop::build` (NSApplication) | 46,7 | 54,2 | 48,7 | 56,1 | 48,7 | 57,1 |
+| `create_window` (NSWindow) | 51,8 | 44,3 | 54,0 | 46,8 | 54,5 | 45,8 |
+| erster Frame: Build, Layout, Paint (CPU) | 6,1¹ | 1,6 | 18,0¹ | 7,7 | 48,5¹ | 40,5 |
+| erster Frame: Surface, Submit, Present | ¹ | 3,0 | ¹ | 3,5 | ¹ | 3,6 |
+| `set_visible` | 5,3 | 5,9 | 5,8 | 5,2 | 5,5 | 5,7 |
+| **`run_ms`** | 110,0 | 109,2 | 127,1 | 120,8 | 157,3 | 155,2 |
+| **`process_ms`** (dazu dyld und `main`) | 120,0 | 119,2 | 138,3 | 131,7 | 168,4 | 165,9 |
+
+¹ vorher eine Phase: Surface, Erscheinungsbild, Build, Layout, Paint und GPU zusammen.
+
+Nebenläufig (nachher, Zeitpunkt seit `App::run`): Schriften fertig nach 1,9 ms, aufgewärmt nach
+3,8 ms; wgpu-Adapter und -Gerät nach 30 ms, Renderer mit UI-Pipeline nach 32 ms – lange bevor das
+Fenster nach ≈ 100 ms steht. Die Effekt- und Blur-Pipelines kompilieren parallel auf einem
+eigenen Thread.
+
+**Fazit:** Gut 85 % der Zeit bis zum ersten Frame sind AppKit auf dem Haupt-Thread (NSApplication
+und NSWindow zusammen ≈ 100 ms bei Load 6; im Profil vor allem Frameworks, die AppKit erst beim
+ersten Gebrauch lädt – SwiftUI für die Fensterknöpfe, AppIntents, Writing Tools, ViewBridge –
+und deren Initialisierung). Velts eigener Anteil am ersten Frame ist 4,6 ms (Hello), 11 ms
+(Showcase) und 44 ms (Stress, ≈ 16.000 Elemente).
+
+### Vorher / nachher (ohne Trace)
+
+Verschränkt, 30 Läufe je Variante, Load 5,3–5,8:
+
+| Start → sichtbarer Frame | vorher p50 / p90 | nachher p50 / p90 | Δ p50 |
+|---|---:|---:|---:|
+| Hello | 94,5 / 95,9 ms | **90,0 / 93,7 ms** | −4,8 % |
+| Showcase-Übersicht | 103,5 / 108,1 ms | **96,8 / 99,0 ms** | −6,5 % |
+| Stresstest | 155,8 / 163,0 ms | 150,9 / 162,5 ms | −3,1 % |
+
+`scripts/bench.sh --ab -n 15` unter Last (Load 16–18): Hello 160,4 → 154,9 ms (p90 166,6 →
+162,8), Showcase 178,6 → 166,9 ms (p90 192,1 → 185,2), Stress 220,5 → 214,3 ms (p90 232,7 →
+234,3). Ein Showcase-Lauf mit 508 ms war der erste Start des neuen Binaries (dyld/Gatekeeper
+354 ms vor `main`, `run_ms` normal); `bench.sh` wärmt die Showcase seitdem vor der Messung auf.
+Footprint beim ersten Frame ±0,5 MB, Binary +0,06 MB. `scripts/bench-shots.sh`: identisch
+(zweiter Lauf 0 abweichende Pixel außerhalb der Uhr-abhängigen Bereiche).
+
+**Nachtrag:** Diese Messungen enthalten noch das Framework-Vorladen unter macOS (Hello
+−3,6…−4,5 ms), das vor dem Merge herausgenommen wurde (siehe Tabelle der Maßnahmen). Ohne es
+bleibt auf dem Mac nur ein kleiner Gewinn (Hello ≈ −1 ms, Showcase ≈ −4 ms, geschätzt aus beiden
+Serien, nicht neu gemessen); der Nutzen der übrigen Maßnahmen liegt vor allem bei Windows und Linux
+(Shader-Übersetzung und Schriftenordner abseits des kritischen Pfads). Neu messen auf ruhiger
+Maschine, dazu Velt Check auf Windows (`process_to_first_frame_ms`).
+
+Ziel „unter 100 ms bei warmem OS-Cache“: Hello und Showcase erreichen es auf einer ruhigen
+Maschine (Hello lag schon vorher bei 94,5 ms p50); unter Last nicht – die AppKit-Phasen wachsen
+mit der Last.
+
+### Was gemacht wurde
+
+| Maßnahme | Wirkung |
+|---|---|
+| **Erster Frame vor dem Warten auf die GPU.** Nach `create_window` baut, layoutet und zeichnet der Haupt-Thread den ersten Frame (in einen eigenen Glyphen-Atlas), erst danach wartet er auf den GPU-Thread und präsentiert. Auf macOS ist der GPU-Thread längst fertig; unter Windows (DX12, FXC/DXC) und Linux (Vulkan), wo Gerät und Shader länger brauchen können als das Fenster, überlappt der CPU-Frame damit. | macOS: Reihenfolge, kein messbarer Gewinn allein |
+| **Pipelines vom kritischen Pfad.** `Renderer::new_warm` startet die Effekt- und Blur-Pipelines auf einem eigenen Thread, während der GPU-Thread die UI-Pipeline baut. Vorher kompilierte die Blur-Pipeline beim ersten Glas-Element auf dem Haupt-Thread, die Effekt-Pipeline erst nach dem ersten Frame. | erster Frame Showcase 18,0 → 11,2 ms (zusammen mit den beiden nächsten Zeilen) |
+| **Schriften vorwärmen.** Der Schrift-Thread setzt und rastert nach dem Laden je einen Mustertext in Sans 400–700 und Mono (cosmic-text-Caches, Font-Matching), danach wird der Glyphen-Cache geleert – sichtbar ändert sich nichts (Test `warm_up_changes_nothing_visible`). | CPU-Teil erster Frame −0,6…0,8 ms |
+| **Atlas-Uploads zusammengelegt.** Benachbarte Glyphen einer Regalzeile gehen in einem `write_texture` hoch statt einzeln – jeder Aufruf legte einen eigenen Staging-Puffer an. Jeder Slot reserviert seine Spalte über die ganze Zeilenhöhe, das zusammengelegte Rechteck berührt also nur eigene Pixel (Test gegen eine CPU-Leinwand mit 600 Zufallsglyphen). | erster Frame, ebenso nach Schrift- oder Größenwechsel |
+| **Windows: nur die Schriften, die Velt wählt.** Statt des ganzen Fonts-Ordners (oft > 1.000 Dateien) lädt der Start nur die Familien, die `Families::resolve` nimmt (Segoe UI, Cascadia, Consolas, Georgia, Nunito); die volle Datenbank folgt im Hintergrund, wie auf macOS. | nicht gemessen (kein Windows-Rechner) |
+| **macOS: Frameworks vorladen – gemessen, verworfen.** Ein Hintergrund-Thread lud per `dlopen` die sieben Frameworks vor, die AppKit sonst während `EventLoop::build`/`create_window` nachlädt (SwiftUI, AppIntents, ViewBridge, WritingToolsUI …). Herausgenommen: der Gewinn liegt knapp über dem Rauschen, dafür stünden feste Pfade zu privaten Apple-Frameworks im Binary (Prüfung im Mac App Store, Bruch mit neuen macOS-Versionen) und fremder Framework-Code liefe auf einem Nebenthread. | Hello −3,6 / −4,5 ms, Showcase +0,5 / −2,3 ms – nicht übernommen |
+
+Nicht möglich: den View *während* `create_window` bauen. Auf macOS laufen beide auf dem
+Haupt-Thread (AppKit verlangt ihn, Signale sind `!Send`), und der View braucht Größe,
+Skalierung und Fenster-Metriken, die erst mit dem Fenster feststehen.
+
+### Release-Profil für Apps (Messung)
+
+Dieselben Quellen, drei Profile; Größe gestrippt, Start verschränkt (30 Läufe, Load 5,4–6,3),
+Instruktionen je Frame mit `scripts/bench.sh --ab -n 5` gegen `release`:
+
+| | `release` (thin, 4 CGU) | `dist` (fat, 1 CGU) | `dist` + `opt-level = "s"` |
+|---|---:|---:|---:|
+| Binary Hello / Showcase / Bench-App | 10,19 / 12,46 / 10,51 MB | 8,35 / 10,59 / 8,70 MB (−15…18 %) | 6,87 / 8,48 / 7,11 MB (−32 %) |
+| Instruktionen/Frame Übersicht / Stress-Rebuild / Tippen | 1,25 / 38,5 / 39,1 Mio. | −9,0 / −7,9 / −7,6 % | +10,8 / +15,5 / +15,0 % |
+| Frame-CPU p50 Übersicht / Stress-Rebuild / Tippen | 0,136 / 6,35 / 6,21 ms | −16 / −3 / −5 % | streut, eher langsamer |
+| Start p50 Hello / Showcase / Stress | 89,5 / 97,2 / 120,8 ms | 88,9 / 96,5 / 119,6 ms | 89,7 / 97,5 / 124,5 ms |
+| Neubau nach Änderung an `hello` (3 Jobs, Load 7–8) | 46 s | 138 s | – |
+
+Der Start ändert sich nicht (er hängt an AppKit), Größe und Frame-Kosten deutlich – aber jeder
+Neubau verlinkt das ganze Programm in einer Einheit. Deshalb bleibt `release` schnell, und
+`velt new` legt zusätzlich `[profile.dist]` an (`inherits = "release"`, `lto = "fat"`,
+`codegen-units = 1`); `velt bundle`/`velt install` bauen damit, sobald die Wurzel-Cargo.toml es
+definiert, sonst wie bisher mit `--release`. Der Workspace hier hat dasselbe Profil.
+`opt-level = "s"` bleibt eine Option für Apps, bei denen die Downloadgröße zählt.
+
 ## Was noch offen ist
 
 Nach erwartetem Gewinn und Aufwand sortiert; die Schätzungen beruhen auf den Profilen der
@@ -314,11 +418,11 @@ Stressszene (`sample` auf `cargo build --profile profiling`) und sind nicht geme
    vermessen. Abgleich über `key` (und Präfix/Suffix bei Kindern ohne Schlüssel) wie in React:
    beim Filtern großer Listen fällt das Layout auf das Niveau eines unveränderten Rebuilds
    (Stressszene: 4 ms → < 0,1 ms je Frame).
-6. **Start.** Den größten Teil bis zum ersten Frame verbringt das System in
-   `EventLoop::build` und `create_window` (unter Last je bis zu 1 s); Velts eigener erster Frame
-   dauert rund 30 ms. Den View schon bauen und layouten, während das Fenster entsteht:
-   −10…20 ms.
-7. **Release-Profil für Apps.** `lto = "fat"`, `codegen-units = 1` bringt typischerweise
-   −5…10 % CPU und kleinere Binaries, verlängert aber jeden Release-Build deutlich. Im
-   Workspace-Profil wirkt es nur auf die Beispiele – sinnvoller als Empfehlung in der
-   App-Dokumentation.
+6. **Start, Rest.** Erledigt ist die Überlappung, soweit sie geht (siehe „Start bis zum ersten
+   Frame“). Offen: (a) Glyphen des ersten Frames parallel rastern – der Stresstest verbringt
+   40 ms im CPU-Teil des ersten Frames, großteils beim Setzen und Rastern von Text; braucht einen
+   `Send`-fähigen Rasterpfad in velt-text. (b) Unter Windows und Linux messen: der neue Ablauf
+   ist dort auf Überlappung mit DX12-/Vulkan-Init ausgelegt, gemessen ist nur macOS (Velt Check
+   meldet `process_to_first_frame_ms`).
+7. ~~**Release-Profil für Apps.**~~ Erledigt: `[profile.dist]` in `velt new` und im Workspace,
+   `velt bundle` baut damit (Messung oben).

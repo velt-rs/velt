@@ -46,6 +46,14 @@ strip = true
 # "unwind": Panics in Handlern werden abgefangen (Fehlerhinweis statt Absturz).
 panic = "unwind"
 
+# Was `velt bundle` ausliefert (wie in `velt new`): Fat-LTO, eine Codegen-Einheit – Binaries 15–18 %
+# kleiner, 8–9 % weniger Instruktionen je Frame, Start gleich; ein Neubau dauert aber rund
+# dreimal so lange (Messung in docs/perf.md, „Release-Profil für Apps“).
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+
 # Profilieren mit `sample`, Instruments/`xctrace` oder perf: Release mit Symbolen und Zeilentabellen.
 # cargo build --profile profiling -p showcase   →   target/profiling/showcase
 [profile.profiling]

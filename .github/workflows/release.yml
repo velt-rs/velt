@@ -185,7 +185,8 @@ jobs:
   # Checkout, Feature `updater` über `velt add updater-ui`) wird verpackt und geprüft – Dateinamen,
   # URL-Schema, eingebettete Update-Konfiguration, ein Headless-Start; Windows mit Versionsinfo aus
   # velt-build und einem echten Installer-Durchlauf, Linux mit installiertem .deb. Veröffentlicht
-  # wird davon nichts. Release-Profil ohne LTO, damit der Lauf kurz bleibt.
+  # wird davon nichts. Profile release und dist (das baut velt bundle) ohne LTO, damit der Lauf kurz
+  # bleibt.
   bundle-smoke:
     name: velt bundle (${{ matrix.os }})
     needs: prepare
@@ -201,6 +202,8 @@ jobs:
       UPDATE_URL: https://example.invalid/smoke/manifest.json
       CARGO_PROFILE_RELEASE_LTO: "false"
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_DIST_LTO: "false"
+      CARGO_PROFILE_DIST_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

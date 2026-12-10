@@ -89,6 +89,30 @@ impl Shelves {
     }
 }
 
+/// Benachbarte Uploads eines Regals (gleiche Zeile, Lücke höchstens der Rand) als ein Rechteck.
+fn flush_run(run: &mut Vec<Upload>, out: &mut Vec<Upload>) {
+    if run.len() < 2 {
+        out.append(run);
+        return;
+    }
+    let bpp = if run[0].color { 4 } else { 1 };
+    let (x0, y) = (run[0].x, run[0].y);
+    let last = &run[run.len() - 1];
+    let w = last.x + last.w - x0;
+    let h = run.iter().map(|u| u.h).max().unwrap_or(0);
+    let stride = (w * bpp) as usize;
+    let mut data = vec![0u8; stride * h as usize];
+    for u in run.iter() {
+        let row = (u.w * bpp) as usize;
+        let at = ((u.x - x0) * bpp) as usize;
+        for (r, src) in u.data.chunks_exact(row).take(u.h as usize).enumerate() {
+            data[r * stride + at..][..row].copy_from_slice(src);
+        }
+    }
+    out.push(Upload { color: run[0].color, x: x0, y, w, h, data });
+    run.clear();
+}
+
 pub struct GlyphAtlas {
     map: FxHashMap<u64, Option<AtlasEntry>>,
     mask: Shelves,
@@ -186,6 +210,36 @@ impl GlyphAtlas {
         true
     }
 
+    /// Ausstehende Uploads, nebeneinander liegende zu einem Rechteck zusammengefasst.
+    ///
+    /// Jeder Upload kostet den Renderer einen eigenen Staging-Puffer (`queue.write_texture`) – im
+    /// ersten Frame sind das Hunderte Glyphen. Glyphen eines Regals liegen Spalte an Spalte; ein
+    /// Rechteck über benachbarte Glyphen deckt nur deren eigene Spalten (samt Rand und der Fläche
+    /// unter kürzeren Glyphen, die nie vergeben wird) und wird dort mit Nullen gefüllt.
+    pub(crate) fn take_uploads(&mut self) -> Vec<Upload> {
+        let mut ups = std::mem::take(&mut self.uploads);
+        if ups.len() < 2 {
+            return ups;
+        }
+        // Unvollständige Daten verwirft der Renderer ohnehin – nicht in ein Rechteck übernehmen.
+        ups.retain(|u| u.data.len() >= (u.w * u.h * if u.color { 4 } else { 1 }) as usize);
+        // Stabil: zwei Uploads an dieselbe Stelle (GIF-Frames) bleiben in ihrer Reihenfolge.
+        ups.sort_by_key(|u| (u.color, u.y, u.x));
+        let mut out: Vec<Upload> = Vec::with_capacity(ups.len());
+        let mut run: Vec<Upload> = Vec::new();
+        for u in ups {
+            let joins = run
+                .last()
+                .is_some_and(|l| l.color == u.color && l.y == u.y && u.x >= l.x + l.w && u.x <= l.x + l.w + 2 * PAD);
+            if !joins {
+                flush_run(&mut run, &mut out);
+            }
+            run.push(u);
+        }
+        flush_run(&mut run, &mut out);
+        out
+    }
+
     /// War der Atlas in diesem Frame voll? Dann leeren und neu zeichnen.
     pub fn take_overflow(&mut self) -> bool {
         std::mem::replace(&mut self.overflow, false)
@@ -244,5 +298,64 @@ mod tests {
         }
         assert!(atlas.take_overflow());
         assert_ne!(atlas.generation(), g1, "volle Seite: neue Generation");
+    }
+
+    /// Uploads auf eine Null-Fläche schreiben (wie die GPU-Textur), je Seite des Atlas.
+    fn apply<'a>(ups: impl IntoIterator<Item = &'a Upload>) -> (Vec<u8>, Vec<u8>) {
+        let mut mask = vec![0u8; (MASK_ATLAS_SIZE * MASK_ATLAS_SIZE) as usize];
+        let mut color = vec![0u8; (COLOR_ATLAS_SIZE * COLOR_ATLAS_SIZE * 4) as usize];
+        for u in ups {
+            let (canvas, size, bpp) =
+                if u.color { (&mut color, COLOR_ATLAS_SIZE, 4) } else { (&mut mask, MASK_ATLAS_SIZE, 1) };
+            let row = (u.w * bpp) as usize;
+            for r in 0..u.h as usize {
+                let at = ((u.y as usize + r) * size as usize + u.x as usize) * bpp as usize;
+                canvas[at..at + row].copy_from_slice(&u.data[r * row..][..row]);
+            }
+        }
+        (mask, color)
+    }
+
+    fn glyph(w: u32, h: u32, color: bool, fill: u8) -> Option<GlyphBitmap> {
+        let len = (w * h * if color { 4 } else { 1 }) as usize;
+        Some(GlyphBitmap { left: 0, top: 0, width: w, height: h, color, data: vec![fill; len] })
+    }
+
+    #[test]
+    fn merged_uploads_write_the_same_pixels() {
+        let mut atlas = GlyphAtlas::new();
+        // Pseudozufällige Größen und Inhalte, Masken und Farbglyphen gemischt, wie im ersten Frame.
+        let mut seed = 0x9e37_79b9_u32;
+        let mut next = |m: u32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed % m
+        };
+        for key in 0..600u64 {
+            let (w, h, color) = (1 + next(40), 1 + next(48), next(9) == 0);
+            atlas.get_or_insert(key, || glyph(w, h, color, (key % 251) as u8 + 1));
+        }
+        // Eine GIF-Glyphe zweimal überschrieben: der spätere Inhalt muss gewinnen.
+        atlas.get_or_insert(9999, || glyph(12, 9, true, 1));
+        assert!(atlas.update(9999, vec![2; 12 * 9 * 4]));
+        assert!(atlas.update(9999, vec![3; 12 * 9 * 4]));
+
+        let single = apply(&atlas.uploads);
+        let n = atlas.uploads.len();
+        let merged = atlas.take_uploads();
+        assert!(merged.len() * 4 < n, "zu wenig zusammengefasst: {} von {n}", merged.len());
+        assert!(single == apply(&merged), "zusammengefasste Uploads schreiben andere Pixel");
+        assert!(atlas.uploads.is_empty());
+    }
+
+    #[test]
+    fn single_and_empty_uploads_pass_through() {
+        let mut atlas = GlyphAtlas::new();
+        assert!(atlas.take_uploads().is_empty());
+        atlas.get_or_insert(1, || glyph(3, 2, false, 7));
+        let ups = atlas.take_uploads();
+        assert_eq!(ups.len(), 1);
+        assert_eq!((ups[0].x, ups[0].y, ups[0].w, ups[0].h), (PAD, PAD, 3, 2));
     }
 }

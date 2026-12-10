@@ -427,30 +427,44 @@ impl TextSystem {
     /// Lädt ALLE Systemschriften (langsam, ~200 ms) – für vollständigen Fallback.
     pub fn new() -> Self {
         let t = Instant::now();
-        Self::from_font_system(FontSystem::new(), t)
+        let fonts = FontSystem::new();
+        let full = fonts.db().len() > 32;
+        Self::from_font_system(fonts, t, full)
     }
 
-    /// Schnellstart: nur die Kernschriften (System, Rounded, Serif, Mono, Emoji, Symbole).
+    /// Schnellstart: nur die Kernschriften (System, Rounded, Serif, Mono, Emoji, Symbole) –
+    /// macOS und Windows; sonst alle Systemschriften wie [`TextSystem::new`].
     /// Den vollen Fallback lädt man mit [`TextSystem::load_system_db`] im Hintergrund nach.
     pub fn new_fast() -> Self {
         let t = Instant::now();
-        let core: &[&str] = &[
-            "/System/Library/Fonts/SFNS.ttf",
-            "/System/Library/Fonts/SFNSRounded.ttf",
-            "/System/Library/Fonts/NewYork.ttf",
-            "/System/Library/Fonts/SFNSMono.ttf",
-            "/System/Library/Fonts/Apple Color Emoji.ttc",
-            "/System/Library/Fonts/Apple Symbols.ttf",
-        ];
-        if !core.iter().all(|p| std::path::Path::new(p).exists()) {
-            return Self::new();
-        }
+        let Some(core) = families::core_font_files() else { return Self::new() };
         let mut db = fontdb::Database::new();
-        for p in core {
+        for p in &core {
             let _ = db.load_font_file(p);
         }
         let fonts = FontSystem::new_with_locale_and_db(system_locale(), db);
-        Self::from_font_system(fonts, t)
+        Self::from_font_system(fonts, t, false)
+    }
+
+    /// Lädt die Schriften der häufigsten Stile schon einmal: Dateien lesen und zerlegen,
+    /// Schrift-Treffer je Gewicht, Shaping und je Schnitt eine gerasterte Glyphe. Für den
+    /// Schrift-Thread beim Start – der erste Frame im UI-Thread findet alles fertig vor.
+    /// Layout-Cache und Statistik bleiben unberührt; gesetzt wird damit nichts anders.
+    pub fn warm_up(&mut self) {
+        let sample = "Velt Aa 0123456789";
+        for (family, weight) in
+            [(FontFamily::Sans, 400), (FontFamily::Sans, 500), (FontFamily::Sans, 600), (FontFamily::Sans, 700)]
+                .into_iter()
+                .chain([(FontFamily::Mono, 400)])
+        {
+            let layout = self.layout(sample, &TextStyle { family, weight, ..Default::default() }, None);
+            if let Some(g) = layout.glyphs.first() {
+                let (key, _, _) = g.physical((0.0, 0.0), 2.0);
+                let _ = self.rasterize(key);
+            }
+        }
+        self.cache.clear();
+        self.stats = TextStats::default();
     }
 
     /// Vollständige System-Schriftdatenbank bauen (in einem Hintergrund-Thread aufrufen).
@@ -464,7 +478,8 @@ impl TextSystem {
     /// reproduzierbar, z. B. für UI-Tests: Datenbank einmal laden, je Test klonen.
     pub fn with_db(db: fontdb::Database, locale: &str) -> Self {
         let t = Instant::now();
-        Self::from_font_system(FontSystem::new_with_locale_and_db(locale.to_string(), db), t)
+        let full = db.len() > 32;
+        Self::from_font_system(FontSystem::new_with_locale_and_db(locale.to_string(), db), t, full)
     }
 
     /// Fallback-Schriften einmischen. Bestehende Font-IDs bleiben gültig → der
@@ -508,9 +523,9 @@ impl TextSystem {
         self.full
     }
 
+    /// `full`: die Datenbank enthält schon alle Systemschriften (kein Nachladen im Hintergrund).
     #[cfg_attr(not(feature = "fallback-font"), allow(unused_mut))]
-    fn from_font_system(mut fonts: FontSystem, t: Instant) -> Self {
-        let full = fonts.db().len() > 32;
+    fn from_font_system(mut fonts: FontSystem, t: Instant, full: bool) -> Self {
         #[cfg(feature = "fallback-font")]
         families::add_builtin(fonts.db_mut());
         let families = Families::resolve(fonts.db());
@@ -717,6 +732,35 @@ impl TextSystem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Das Aufwärmen im Schrift-Thread darf nichts anders setzen oder rastern – und keinen
+    /// Eintrag im Layout-Cache oder in der Statistik hinterlassen.
+    #[test]
+    fn warm_up_changes_nothing_visible() {
+        let mut cold = TextSystem::new_fast();
+        let mut warm = TextSystem::new_fast();
+        warm.warm_up();
+        assert_eq!((warm.cache.len(), warm.stats.misses, warm.stats.hits), (0, 0, 0));
+        assert_eq!(warm.has_full_fonts(), cold.has_full_fonts());
+        for (text, style) in [
+            ("Velt Aa 0123456789", TextStyle::default()),
+            ("Fett und größer", TextStyle { weight: 700, size: 22.0, ..Default::default() }),
+            ("let x = 42;", TextStyle { family: FontFamily::Mono, ..Default::default() }),
+        ] {
+            let (a, b) = (cold.layout(text, &style, None), warm.layout(text, &style, None));
+            assert_eq!(a.size, b.size, "{text}");
+            assert_eq!(a.glyphs.len(), b.glyphs.len(), "{text}");
+            for (ga, gb) in a.glyphs.iter().zip(&b.glyphs) {
+                let ((ka, xa, ya), (kb, xb, yb)) = (ga.physical((0.0, 0.0), 2.0), gb.physical((0.0, 0.0), 2.0));
+                assert_eq!((ka, xa, ya), (kb, xb, yb), "{text}");
+                let (ra, rb) = (cold.rasterize(ka), warm.rasterize(kb));
+                assert_eq!(
+                    ra.map(|r| (r.left, r.top, r.width, r.height, r.data)),
+                    rb.map(|r| (r.left, r.top, r.width, r.height, r.data))
+                );
+            }
+        }
+    }
 
     #[test]
     fn layout_is_cached_and_measures() {

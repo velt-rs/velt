@@ -50,6 +50,54 @@ pub(crate) const KNOWN: Known<'static> = Known {
 /// gefunden – je Rolle Sans, Rounded, Serif, Mono.
 const MAC_FILES: [&str; 4] = ["SFNS.ttf", "SFNSRounded.ttf", "NewYork.ttf", "SFNSMono.ttf"];
 
+/// Schriftdateien für den Schnellstart ([`crate::TextSystem::new_fast`]): genau die Schriften, die
+/// [`Families::resolve`] auch im vollen Bestand wählen würde, mit allen ihren Schnitten – der erste
+/// Frame sieht so aus wie nach dem Nachladen des vollen Bestands. `None`: kein bekannter Satz
+/// (Linux und andere), dann lädt der Start alle Systemschriften.
+pub(crate) fn core_font_files() -> Option<Vec<std::path::PathBuf>> {
+    #[cfg(target_os = "macos")]
+    {
+        let dir = std::path::Path::new("/System/Library/Fonts");
+        let files: Vec<_> =
+            MAC_FILES.iter().chain(&["Apple Color Emoji.ttc", "Apple Symbols.ttf"]).map(|f| dir.join(f)).collect();
+        files.iter().all(|p| p.exists()).then_some(files)
+    }
+    #[cfg(windows)]
+    {
+        // Systemweit und je Nutzer installierte Schriften – dieselben Ordner, die fontdb durchsucht.
+        let root = std::env::var_os("SYSTEMROOT").or_else(|| std::env::var_os("WINDIR"))?;
+        let mut dirs = vec![std::path::PathBuf::from(root).join("Fonts")];
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            dirs.push(std::path::PathBuf::from(local).join("Microsoft").join("Windows").join("Fonts"));
+        }
+        let files = windows_core(
+            dirs.iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().filter_map(|e| e.ok()).map(|e| e.path()),
+        );
+        // Ohne Segoe UI (sehr altes oder ausgedünntes System): lieber den vollen Bestand.
+        files.iter().any(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("segoeui.ttf"))).then_some(files)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        None
+    }
+}
+
+/// Windows: alle Dateien der Familien, die [`KNOWN`] dort wählt – Segoe UI (alle Gewichte, dazu
+/// Emoji, Symbol, Variable), Cascadia/Consolas, Georgia – und Nunito, falls installiert (sonst
+/// wechselte „Rounded“ nach dem Nachladen die Schrift). Groß-/Kleinschreibung egal.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn windows_core(paths: impl IntoIterator<Item = std::path::PathBuf>) -> Vec<std::path::PathBuf> {
+    const PREFIXES: [&str; 6] = ["segoeui", "segui", "cascadia", "consola", "georgia", "nunito"];
+    let font = |ext: &str| ["ttf", "ttc", "otf", "otc"].iter().any(|e| ext.eq_ignore_ascii_case(e));
+    paths
+        .into_iter()
+        .filter(|p| {
+            let name = p.file_stem().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
+            p.extension().and_then(|e| e.to_str()).is_some_and(font) && PREFIXES.iter().any(|x| name.starts_with(x))
+        })
+        .collect()
+}
+
 /// Woher die Textschrift (Sans) kommt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TextFont {
@@ -320,5 +368,58 @@ mod tests {
         }
         db = Database::new();
         assert_eq!(Families::resolve(&db).text, TextFont::Missing);
+    }
+
+    #[test]
+    fn windows_fast_start_takes_every_face_of_the_chosen_families() {
+        let dir = PathBuf::from(r"C:\Windows\Fonts");
+        let all = [
+            "segoeui.ttf",
+            "segoeuib.ttf",
+            "segoeuil.ttf",
+            "segoeuisl.ttf",
+            "seguisb.ttf",
+            "seguibl.ttf",
+            "seguibli.ttf",
+            "SegoeIcons.ttf",
+            "seguiemj.ttf",
+            "seguisym.ttf",
+            "SegUIVar.ttf",
+            "segoepr.ttf",
+            "CascadiaMono.ttf",
+            "consola.ttf",
+            "consolaz.ttf",
+            "georgia.ttf",
+            "georgiai.ttf",
+            "arial.ttf",
+            "msyh.ttc",
+            "SEGOEUII.TTF",
+            "segoeui.fon",
+            "Nunito-Regular.ttf",
+        ];
+        let got: Vec<String> = windows_core(all.iter().map(|f| dir.join(f)))
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        let want = [
+            "segoeui.ttf",
+            "segoeuib.ttf",
+            "segoeuil.ttf",
+            "segoeuisl.ttf",
+            "seguisb.ttf",
+            "seguibl.ttf",
+            "seguibli.ttf",
+            "seguiemj.ttf",
+            "seguisym.ttf",
+            "SegUIVar.ttf",
+            "CascadiaMono.ttf",
+            "consola.ttf",
+            "consolaz.ttf",
+            "georgia.ttf",
+            "georgiai.ttf",
+            "SEGOEUII.TTF",
+            "Nunito-Regular.ttf",
+        ];
+        assert_eq!(got, want);
     }
 }
