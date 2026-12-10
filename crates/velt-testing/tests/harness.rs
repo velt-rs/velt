@@ -505,6 +505,9 @@ fn zweites_fenster_oeffnen_bedienen_schliessen() {
 /// Bildschirme statt der des Rechners, und „immer oben“ ist abfragbar.
 #[test]
 fn ein_fenster_je_bildschirm_immer_oben() {
+    thread_local! {
+        static OPENED: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    }
     use velt_core::Rect;
     use velt_shell::os::{self, Monitor};
     use velt_ui::{Window, WindowHandle, current_window, open_window};
@@ -514,6 +517,7 @@ fn ein_fenster_je_bildschirm_immer_oben() {
             button_primary("Pause").on_click(|_| {
                 for (i, m) in os::monitors().iter().enumerate() {
                     let w = Window::new(format!("Pause {}", i + 1))
+                        .on_open(|w| OPENED.with(|o| o.borrow_mut().push(w.index())))
                         .monitor(i)
                         .centered()
                         .size(m.work_area.w / 2.0, 300.0)
@@ -535,6 +539,9 @@ fn ein_fenster_je_bildschirm_immer_oben() {
     assert!(os::monitors()[0].primary && !os::monitors()[1].primary);
     app.click("Pause");
     assert_eq!(app.windows(), ["Haupt", "Pause 1", "Pause 2"]);
+    // `on_open` lief für beide (nach ihrem ersten Frame), ohne nativen Griff.
+    assert_eq!(OPENED.with(|o| o.borrow().len()), 2);
+    assert!(WindowHandle::MAIN.raw_window_handle().is_none());
     // Das zuletzt geöffnete ist vorn: halb so breit wie sein Bildschirm, immer oben.
     assert_eq!(app.viewport(), (1280.0, 300.0));
     assert!(app.is_always_on_top());
@@ -544,4 +551,23 @@ fn ein_fenster_je_bildschirm_immer_oben() {
     app.window("Pause 1").click("Weiter");
     app.window("Pause 2").click("Weiter");
     assert_eq!(app.windows(), ["Haupt"]);
+}
+
+/// `App::on_open` und `App::always_on_top` gelten auch im Test: der Rückruf läuft nach dem ersten
+/// Frame im Kontext des Hauptfensters.
+#[test]
+fn app_on_open_und_immer_oben() {
+    use velt_shell::App;
+    use velt_ui::{WindowHandle, current_window};
+
+    let opened = Rc::new(Cell::new(None));
+    let seen = opened.clone();
+    let app = App::new(|_cx| text("Hallo"))
+        .always_on_top(true)
+        .centered()
+        .on_open(move |w| seen.set(Some((w, current_window()))));
+    let mut app = TestApp::from_app(app);
+    app.assert_text("Hallo", "Hallo");
+    assert_eq!(opened.get(), Some((WindowHandle::MAIN, WindowHandle::MAIN)));
+    assert!(app.is_always_on_top());
 }

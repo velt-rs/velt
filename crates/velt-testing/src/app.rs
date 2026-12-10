@@ -67,8 +67,13 @@ struct Config {
     /// `None`: `en-US`.
     locale: Option<String>,
     font_dir: Option<PathBuf>,
+    /// `App::on_open`.
+    on_open: Option<OnOpen>,
     view: Option<View>,
 }
+
+/// Rückruf aus `Window::on_open` / `App::on_open`.
+type OnOpen = std::rc::Rc<dyn Fn(WindowHandle)>;
 
 /// Eine Velt-App im Test: ohne Fenster, mit fester Größe, festem Theme und fester Sprache, einer
 /// virtuellen Uhr (ein Frame = 1/60 s) und denselben Befehlen wie `velt devtools`.
@@ -124,6 +129,7 @@ impl TestApp {
                 theme: None,
                 locale: None,
                 font_dir: None,
+                on_open: None,
                 view: Some(Box::new(view)),
             },
             host: None,
@@ -145,6 +151,7 @@ impl TestApp {
                 theme: p.theme,
                 locale: p.locale,
                 font_dir: None,
+                on_open: p.on_open,
                 view: Some(p.view),
             },
             host: None,
@@ -327,7 +334,11 @@ impl TestApp {
             view,
             scene: Scene::new(),
         };
-        Harness::new(main, cfg.scale)
+        let mut h = Harness::new(main, cfg.scale);
+        if let Some(f) = cfg.on_open.take() {
+            h.pending_open.push((WindowHandle::MAIN, f));
+        }
+        h
     }
 
     /// Einen Frame rechnen, falls etwas aussteht (Zustand geändert, Hintergrund-Thread hat geweckt).
@@ -1072,6 +1083,8 @@ pub(crate) struct Harness {
     gpu: Option<Gpu>,
     scale: f32,
     closed: bool,
+    /// `on_open` der Fenster, die seit dem letzten Frame aufgingen – läuft nach ihrem ersten Frame.
+    pending_open: Vec<(WindowHandle, OnOpen)>,
 }
 
 impl Harness {
@@ -1083,6 +1096,7 @@ impl Harness {
             gpu: None,
             scale,
             closed: false,
+            pending_open: Vec::new(),
         }
     }
 
@@ -1143,6 +1157,12 @@ impl Harness {
         for h in close {
             self.close(h);
         }
+        // Wie im Fenster: `on_open` nach dem ersten Frame (nur ohne nativen Griff).
+        for (h, f) in std::mem::take(&mut self.pending_open) {
+            if self.windows.iter().any(|w| w.handle == h) {
+                velt_ui::in_window(h, || f(h));
+            }
+        }
     }
 
     /// Das Fenster, dem Aktionen und Abfragen gelten.
@@ -1170,6 +1190,9 @@ impl Harness {
             match req {
                 WindowRequest::Open { handle, window, view } => {
                     let p = window.parts();
+                    if let Some(f) = p.on_open {
+                        self.pending_open.push((handle, f.clone()));
+                    }
                     let main = &self.windows[0].ui;
                     let mut ui = Ui::for_window(main.text.fork(), handle);
                     ui.fixed_dt = main.fixed_dt;

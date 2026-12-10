@@ -19,6 +19,8 @@ pub struct AppParts {
     pub min_size: (f32, f32),
     pub theme: Option<StartTheme>,
     pub locale: Option<String>,
+    /// `App::on_open`.
+    pub on_open: Option<Rc<dyn Fn(velt_ui::WindowHandle)>>,
     pub view: Box<dyn FnMut(&mut Cx) -> Element>,
 }
 
@@ -74,8 +76,9 @@ pub fn virtual_monitor(scale: f32) -> crate::os::Monitor {
 
 /// Zerlegt eine App in ihre Teile (Updater-Einstellungen fallen weg – Tests prüfen keine Updates).
 pub fn into_parts(app: App) -> AppParts {
-    let App { title, size, min_size, theme, locale, view, .. } = app;
-    AppParts { title, size, min_size, theme, locale, view }
+    let App { title, size, min_size, theme, locale, view, window, .. } = app;
+    let on_open = window.parts().on_open.cloned();
+    AppParts { title, size, min_size, theme, locale, on_open, view }
 }
 
 thread_local! {

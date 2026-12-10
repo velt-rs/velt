@@ -279,7 +279,8 @@ impl App {
             // Ohne Fenster: ein gedachter Bildschirm, damit `os::monitors()` nie leer ist.
             monitors::set_virtual(Some(vec![monitors::virtual_default(opts.scale)]));
             velt_ui::i18n::set_locale(&fixed_locale.unwrap_or_else(locale::system_locale));
-            headless::run(self.view, opts, &self.title, self.size);
+            let on_open = self.window.parts().on_open.cloned();
+            headless::run(self.view, opts, &self.title, self.size, on_open);
             return;
         }
         if let Some(ms) = before_run_ms {
