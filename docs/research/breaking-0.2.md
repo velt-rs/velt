@@ -16,6 +16,16 @@ appends a bullet under its area: what changed, the migration in one line, and th
   overtaken (new key, `refetch()`) or its component is gone, so long work can stop early instead
   of running to the end. `refetch()` now also drops a result of the old run that arrives before
   the next build (it used to show up as the previous value). (core-review)
+- Hook state (`use_state`, `use_memo`, `use_resource`, …) of a component that disappears is now
+  freed by the same rebuild that removes it (it used to live until the next rebuild, which an idle
+  app may never do); while a mouse button is held, right after its release. A rebuild whose view
+  panics frees nothing: the last good tree keeps its state. Migration: a `set_timeout` callback
+  that reads such state with `get()` must use `try_get()`, or start it with `use_timer()`.
+  (core-review, `28e6b78`, `398a612`)
+- New `use_timer()` and `Timer` (prelude): a timer owned by its component, `start(after, f)`
+  replaces the pending call (debounce), `cancel()`, `is_pending()`; it dies with the component.
+  `Timer` is a new prelude name: another `Timer` brought in by a second glob import needs a path.
+  (core-review, `398a612`)
 
 ## Theme
 - `App::theme(t)` now really keeps `t` in windowed mode (before, the start-up light/dark sync
@@ -82,6 +92,18 @@ appends a bullet under its area: what changed, the migration in one line, and th
   `.prefs.json.lock` file next to it; another process is waited for at most 5 s), so concurrent
   writers no longer lose each other's changes. Saving inside the `prefs_update` closure returns an
   error. Migration: replace `prefs_load` + insert + `prefs_save` with `prefs_update`. (core-review)
+
+## Testing (`velt::testing`)
+- A `TestApp` is woken only by work that belongs to its test thread: `wake_ui()` on that thread,
+  inside `spawn_bg` work started there, `use_resource`, or a `velt::core::wake::current()` handle
+  taken on it. A bare `wake_ui()` from a thread started with `std::thread::spawn` used to rebuild
+  every `TestApp` in the process (a global counter) and now reaches none. Migration: start such
+  work with `spawn_bg`, or move a `velt::core::wake::current()` handle into it and call `wake()`.
+  (core-review, `9aea175`)
+- `wait_until`, `wait_for` and `wait_gone` move the virtual clock by at most their frame budget:
+  queries inside the condition no longer render frames of their own (each advanced 1/60 s), and
+  results that arrive after the budget no longer advance the clock. A wait that only passed
+  thanks to those extra frames needs a larger budget. (core-review, `9aea175`)
 
 ## CLI and templates
 - `velt docs chart|theme|…` cheat sheets moved to `velt docs --quick`; plain words now search the guide. (docs)

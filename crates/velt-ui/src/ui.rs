@@ -104,11 +104,23 @@ impl Cx<'_> {
     }
 }
 
-/// Fälligkeit, Fenster (in dessen Kontext der Timer gestellt wurde), Funktion.
-type Timer = (Instant, u32, Box<dyn FnOnce()>);
+/// Ein gestellter Timer.
+struct TimerEntry {
+    at: Instant,
+    /// Fenster, in dessen Kontext er gestellt wurde.
+    window: u32,
+    /// Komponenten-Timer ([`crate::Timer`]) und Nummer dieses Laufs; 0 bei `set_timeout`.
+    owner: u64,
+    run: u64,
+    f: Box<dyn FnOnce()>,
+}
 
 thread_local! {
-    static TIMERS: RefCell<Vec<Timer>> = const { RefCell::new(Vec::new()) };
+    static TIMERS: RefCell<Vec<TimerEntry>> = const { RefCell::new(Vec::new()) };
+    /// Komponenten-Timer (`use_timer`): Besitzer → Nummer des gestellten Laufs (0 = keiner). Nur
+    /// dieser Lauf darf feuern; fehlt der Besitzer, ist er mit seiner Komponente verschwunden.
+    static OWNED_TIMERS: RefCell<FxHashMap<u64, u64>> = RefCell::new(FxHashMap::default());
+    static NEXT_TIMER_ID: Cell<u64> = const { Cell::new(1) };
     /// Ein Bit je Fenster (Nummer modulo 64): dieses Fenster will den nächsten Frame. Teilen sich
     /// zwei offene Fenster ein Bit, zeichnet eines schlimmstenfalls einen Frame zu viel.
     static WANT_FRAME: Cell<u64> = const { Cell::new(0) };
@@ -156,9 +168,71 @@ pub fn toggle_inspector() {
 /// Funktion nach `after` auf dem UI-Thread ausführen. Ändert sie ein Signal, baut der nächste Frame
 /// neu; die Shell wacht zur Fälligkeit auf (Fenster und headless), auch ohne Eingabe. Läuft im
 /// Kontext des Fensters, in dem sie gestellt wurde ([`crate::current_window`]).
+///
+/// Der Timer gehört der App: Er läuft auch, wenn die Komponente, die ihn gestellt hat, schon
+/// verschwunden ist (Schreiben auf ihren freigegebenen Zustand bleibt dann wirkungslos). Was mit
+/// einer Komponente verfallen oder sich abbrechen lassen soll, stellt [`crate::use_timer`].
 pub fn set_timeout(after: Duration, f: impl FnOnce() + 'static) {
+    push_timer(after, 0, 0, Box::new(f));
+}
+
+fn push_timer(after: Duration, owner: u64, run: u64, f: Box<dyn FnOnce()>) {
     let at = velt_core::clock::now() + after;
-    TIMERS.with(|t| t.borrow_mut().push((at, window::current_raw(), Box::new(f))));
+    let _ = TIMERS.try_with(|t| t.borrow_mut().push(TimerEntry { at, window: window::current_raw(), owner, run, f }));
+}
+
+fn next_timer_id() -> u64 {
+    NEXT_TIMER_ID.with(|n| {
+        let id = n.get();
+        n.set(id + 1);
+        id
+    })
+}
+
+/// Neuer Komponenten-Timer (`use_timer`), noch ohne gestellten Lauf.
+pub(crate) fn new_timer_owner() -> u64 {
+    let id = next_timer_id();
+    OWNED_TIMERS.with(|o| o.borrow_mut().insert(id, 0));
+    id
+}
+
+/// Lauf eines Komponenten-Timers stellen; ein schon gestellter verfällt. Ist der Besitzer schon
+/// abgeräumt (Komponente weg), passiert nichts.
+pub(crate) fn start_owned_timer(owner: u64, after: Duration, f: Box<dyn FnOnce()>) {
+    let run = next_timer_id();
+    let live = OWNED_TIMERS.try_with(|o| o.borrow_mut().get_mut(&owner).map(|r| *r = run).is_some()).unwrap_or(false);
+    if live {
+        let replaced = take_timers_of(owner);
+        push_timer(after, owner, run, f);
+        // Ein `Drop` der alten Captures kann den neuen Lauf erneut ändern.
+        drop(replaced);
+    }
+}
+
+/// Gestellten Lauf eines Komponenten-Timers zurücknehmen.
+pub(crate) fn cancel_owned_timer(owner: u64) {
+    let _ = OWNED_TIMERS.try_with(|o| {
+        if let Some(r) = o.borrow_mut().get_mut(&owner) {
+            *r = 0;
+        }
+    });
+    drop(take_timers_of(owner));
+}
+
+/// Ist ein Lauf dieses Komponenten-Timers gestellt (und noch nicht gelaufen)?
+pub(crate) fn owned_timer_pending(owner: u64) -> bool {
+    OWNED_TIMERS.try_with(|o| o.borrow().get(&owner).is_some_and(|r| *r != 0)).unwrap_or(false)
+}
+
+/// Komponente weg: ihr Timer verfällt für immer, späteres `start` stellt nichts mehr.
+pub(crate) fn retire_timer_owner(owner: u64) {
+    let _ = OWNED_TIMERS.try_with(|o| o.borrow_mut().remove(&owner));
+    drop(take_timers_of(owner));
+}
+
+/// Einträge dieses Besitzers aus der Liste nehmen (ohne Allokation, wenn keiner da ist).
+fn take_timers_of(owner: u64) -> Vec<TimerEntry> {
+    TIMERS.try_with(|t| t.borrow_mut().extract_if(.., |e| e.owner == owner).collect()).unwrap_or_default()
 }
 
 /// Frühester gestellter Timer (aller Fenster). Timer gehören der App, nicht einem Frame: Die Shell
@@ -166,7 +240,7 @@ pub fn set_timeout(after: Duration, f: impl FnOnce() + 'static) {
 /// Fenster bekommt evtl. nie ein `RedrawRequested`.
 #[doc(hidden)]
 pub fn next_timer() -> Option<Instant> {
-    TIMERS.with(|t| t.borrow().iter().map(|(at, ..)| *at).min())
+    TIMERS.with(|t| t.borrow().iter().map(|e| e.at).min())
 }
 
 /// Nächsten Frame anfordern (ohne Rebuild) – für das aktuelle Fenster.
@@ -352,6 +426,17 @@ struct Pressed {
     clicks: u32,
 }
 
+/// Scrollbereich einer laufenden Trackpad-Geste – mit allem, was ihr Ende braucht, auch wenn der
+/// Bereich inzwischen nicht mehr gezeichnet wird.
+#[derive(Clone, Copy)]
+struct ScrollTarget {
+    id: u64,
+    horizontal: bool,
+    virtual_list: bool,
+    /// Nur vorläufig (Geste ohne Bewegung): das erste Delta wählt den Bereich nach seiner Achse.
+    provisional: bool,
+}
+
 pub struct Ui {
     pub text: TextSystem,
     store: StateStore,
@@ -377,9 +462,13 @@ pub struct Ui {
     hover_tip: Option<(u64, Rc<str>, Rect, Instant)>,
     pointer: Option<Point>,
     pressed: Option<Pressed>,
+    /// Ein gelungener Build wartet aufs Abräumen des Zustands, den er nicht mehr abgefragt hat.
+    /// Solange die Maus gedrückt ist, wartet es weiter: Die Drag-Handler der gedrückten Region
+    /// stammen evtl. aus dem alten Baum und lesen dessen Zustand bis zum Loslassen.
+    sweep_due: bool,
     focused: Option<u64>,
     /// Scrollbereich der laufenden Trackpad-Geste.
-    scroll_latch: Option<u64>,
+    scroll_latch: Option<ScrollTarget>,
     /// `.autofocus()`-Elemente dieses und des letzten Frames (nur neu erschienene bekommen Fokus).
     autofocus_now: Vec<(u64, Option<u64>)>,
     autofocus_prev: Vec<u64>,
@@ -445,6 +534,7 @@ impl Ui {
             pointer: None,
             pressed: None,
             focused: None,
+            sweep_due: false,
             scroll_latch: None,
             autofocus_now: Vec::new(),
             autofocus_prev: Vec::new(),
@@ -565,7 +655,7 @@ impl Ui {
         let me = self.handle.index();
         self.needs_frame()
             || self.wakeup.is_some_and(|t| t <= now)
-            || TIMERS.with(|t| t.borrow().iter().any(|(at, h, _)| *h == me && *at <= now))
+            || TIMERS.with(|t| t.borrow().iter().any(|e| e.window == me && e.at <= now))
     }
 
     /// Wann soll die Shell spätestens wieder aufwachen (Cursor-Blinken, Timer, Scrollbar)?
@@ -588,7 +678,7 @@ impl Ui {
     /// gezeichnet wird (verdecktes Fenster). Was sich ändert, macht [`Self::needs_frame`] wahr;
     /// [`Self::frame`] erledigt dasselbe noch einmal zu Beginn.
     pub fn run_pending(&mut self) {
-        self.pump(Instant::now());
+        self.pump(velt_core::clock::now());
     }
 
     pub fn cursor(&self) -> Cursor {
@@ -677,10 +767,12 @@ impl Ui {
         self.seen_epoch = epoch;
         self.theme_rev = theme_rev;
         self.stats.rebuilt = rebuild;
+        // Weitere Fenster bauen und layouten mit ihrem eigenen Hook-Zustand (Zeilen einer
+        // `virtual_list` holen ihre Hooks erst im Layout).
+        let hooks = self.hooks.as_ref().map(component::Parked::enter);
+        let mut committed = false;
         if rebuild {
             let t = velt_core::clock::now();
-            // Weitere Fenster bauen mit ihrem eigenen Hook-Zustand.
-            let _hooks = self.hooks.as_ref().map(component::Parked::enter);
             component::begin_build();
             WINDOW_METRICS.with(|w| w.set(self.window));
             let mut cx = Cx { stats: &self.stats, viewport: self.viewport, window: self.window, time };
@@ -692,6 +784,10 @@ impl Ui {
                     root
                 })
             });
+            committed = built.is_some();
+            // Neue Hook-Slots eines abgebrochenen Builds gehen gleich wieder, der stehende Baum
+            // behält seine.
+            component::finish_view(committed);
             if let Some(mut el) = built {
                 resolve_text(&mut el, &TextProps::default());
                 // Unveränderte Teilbäume behalten ihre Messungen – das Layout misst nur Geändertes.
@@ -861,6 +957,7 @@ impl Ui {
             self.root = Some(root_el);
         }
 
+        drop(hooks);
         self.update_modal_focus(modal);
         self.apply_focus_requests();
 
@@ -997,6 +1094,14 @@ impl Ui {
 
         // 4) Hover mit den neuen Regionen abgleichen (Inhalt kann unter der Maus wegscrollen).
         let hover_changed = self.update_hover();
+        // Zustand verschwundener Komponenten gleich mit diesem Build freigeben – auch virtuelle
+        // Zeilen in Portalen sind jetzt gebaut. Eine ruhende App baut evtl. lange nicht mehr.
+        self.sweep_due |= committed;
+        if self.sweep_due {
+            let t = velt_core::clock::now();
+            self.sweep_hooks();
+            self.stats.build_us += velt_core::clock::now().duration_since(t).as_micros() as u32;
+        }
 
         self.store.gc();
         self.text.end_frame();
@@ -1054,12 +1159,26 @@ impl Ui {
 
     fn run_timers(&mut self, now: Instant) {
         // Nur fällige Timer herausnehmen: ohne fälligen Timer wird nichts umkopiert oder alloziert.
-        let mut due: Vec<Timer> = TIMERS.with(|t| t.borrow_mut().extract_if(.., |(at, ..)| *at <= now).collect());
-        due.sort_by_key(|(at, ..)| *at);
-        for (_, handle, f) in due {
+        let mut due: Vec<TimerEntry> = TIMERS.with(|t| t.borrow_mut().extract_if(.., |e| e.at <= now).collect());
+        due.sort_by_key(|e| e.at);
+        for e in due {
+            // Komponenten-Timer: nur der zuletzt gestellte Lauf eines lebenden Besitzers – ein
+            // früherer Timer dieser Runde kann ihn abgebrochen, neu gestellt oder abgeräumt haben.
+            if e.owner != 0 {
+                let current = OWNED_TIMERS.with(|o| match o.borrow_mut().get_mut(&e.owner) {
+                    Some(r) if *r == e.run => {
+                        *r = 0;
+                        true
+                    }
+                    _ => false,
+                });
+                if !current {
+                    continue;
+                }
+            }
             // Im Kontext des Fensters, in dem der Timer gestellt wurde (`current_window`, Aktionen).
-            let _scope = window::Scope::handle_only(handle);
-            guard("Timer", f);
+            let _scope = window::Scope::handle_only(e.window);
+            guard("Timer", e.f);
         }
     }
 
@@ -1250,6 +1369,17 @@ impl Ui {
         true
     }
 
+    /// Zustand freigeben, den der letzte gelungene Build nicht mehr abgefragt hat – sobald keine
+    /// Maustaste mehr gedrückt ist (siehe `sweep_due`).
+    fn sweep_hooks(&mut self) {
+        if !self.sweep_due || self.pressed.is_some() {
+            return;
+        }
+        self.sweep_due = false;
+        let _hooks = self.hooks.as_ref().map(component::Parked::enter);
+        component::sweep();
+    }
+
     fn event(
         &self,
         region: &HitRegion,
@@ -1421,46 +1551,88 @@ impl Ui {
         if inside && let Some(f) = pr.region.handlers.click.clone() {
             guard("Klick-Handler", || f(&ev));
         }
+        drop(pr);
+        // Die Handler des alten Baums sind gelaufen: jetzt darf sein Zustand gehen.
+        self.sweep_hooks();
         self.needs_paint = true;
         self.update_hover();
     }
 
     /// `delta` wie vom System geliefert (positiv = Inhalt nach unten/rechts).
+    ///
+    /// Eine Trackpad-Geste (`precise`, `Started` … `Ended`) gehört dem Bereich, in dem sie anfing –
+    /// auch wenn der Finger schräg weiterzieht, der Zeiger das Fenster verlässt oder der Bereich
+    /// unter ihm verschwindet. Sonst bliebe er in der Geste hängen: kein Zurückfedern aus dem
+    /// Überscrollen, die Scrollleiste bleibt stehen.
     pub fn scroll(&mut self, delta: Point, precise: bool, phase: ScrollPhase) {
         let _scope = self.scope();
-        let Some(p) = self.pointer else { return };
         let now = velt_core::clock::now();
+        // Gemerkt nach einem `Started` ohne Bewegung: welcher Bereich die Geste bekommt (Achse),
+        // entscheidet erst das erste Delta.
+        let mut provisional = None;
+        if precise && let Some(target) = self.scroll_latch {
+            let d = if target.horizontal { delta.x } else { delta.y };
+            match phase {
+                ScrollPhase::Started => {
+                    // Das System hat die vorige Geste nicht beendet.
+                    self.scroll_latch = None;
+                    self.send_scroll(target, 0.0, true, ScrollPhase::Ended, now);
+                }
+                ScrollPhase::Ended => {
+                    self.scroll_latch = None;
+                    self.send_scroll(target, d, true, phase, now);
+                    return;
+                }
+                ScrollPhase::Moved if !target.provisional || delta == Point::ZERO => {
+                    self.send_scroll(target, d, true, phase, now);
+                    return;
+                }
+                ScrollPhase::Moved => {
+                    self.scroll_latch = None;
+                    provisional = Some(target);
+                }
+                ScrollPhase::None => {}
+            }
+        }
         // Shift+Mausrad scrollt waagerecht (macOS liefert das schon so, Windows/Linux nicht).
         let delta = if self.modifiers.shift && !precise && delta.x == 0.0 { Point::new(delta.y, 0.0) } else { delta };
-        // Eine Trackpad-Geste bleibt bei dem Bereich, in dem sie anfing (auch wenn der Finger
-        // schräg weiterzieht oder der Zeiger den Bereich verlässt).
-        if precise
-            && matches!(phase, ScrollPhase::Moved | ScrollPhase::Ended)
-            && let Some(id) = self.scroll_latch
-            && let Some(r) = self.region_by_id(id)
+        let found = match self.pointer {
+            Some(p) if precise || delta != Point::ZERO => self.scroll_target(p, delta, precise),
+            // Zeiger schon weg: die Geste bleibt bei dem Bereich, auf dem sie anfing.
+            None => provisional.map(|t| (t, if t.horizontal { delta.x } else { delta.y })),
+            Some(_) => None,
+        };
+        if let Some(old) = provisional
+            && found.is_none_or(|(t, _)| t.id != old.id)
         {
-            let (horizontal, virt) = (r.scroll_x, r.scroll_virtual);
-            let d = if horizontal { delta.x } else { delta.y };
-            self.store.scroll(id).input(-d, precise, phase, now);
-            if phase == ScrollPhase::Ended {
-                self.scroll_latch = None;
-            }
-            if virt {
-                self.needs_layout = true;
-            }
-            self.needs_paint = true;
-            return;
+            self.send_scroll(old, 0.0, true, ScrollPhase::Ended, now);
         }
-        if phase == ScrollPhase::Ended {
-            self.scroll_latch = None;
+        let Some((target, d)) = found else { return };
+        if precise && matches!(phase, ScrollPhase::Started | ScrollPhase::Moved) {
+            self.scroll_latch = Some(ScrollTarget { provisional: delta == Point::ZERO, ..target });
         }
-        let phase_only = delta.x == 0.0 && delta.y == 0.0;
+        self.send_scroll(target, d, precise, phase, now);
+    }
+
+    /// Eine laufende Trackpad-Geste beenden – z. B. wenn das Fenster den Fokus verliert und ihr
+    /// Ende evtl. nicht mehr bekommt.
+    pub fn end_scroll_gesture(&mut self) {
+        let _scope = self.scope();
+        if let Some(target) = self.scroll_latch.take() {
+            self.send_scroll(target, 0.0, true, ScrollPhase::Ended, velt_core::clock::now());
+        }
+    }
+
+    /// Der Scrollbereich unter `p`, der dieses Delta bekommt, und das Delta entlang seiner Achse.
+    /// Ohne Bewegung (nur Gestenphase): der innerste.
+    fn scroll_target(&self, p: Point, delta: Point, precise: bool) -> Option<(ScrollTarget, f32)> {
+        let phase_only = delta == Point::ZERO;
         let sideways = delta.x.abs() > delta.y.abs();
         let chain = self.chain(self.hit(p));
         for (n, &i) in chain.iter().enumerate() {
             let r = &self.regions[i];
             if r.scroll {
-                let (id, virt, horizontal) = (r.id, r.scroll_virtual, r.scroll_x);
+                let horizontal = r.scroll_x;
                 let d = if phase_only || horizontal == sideways {
                     if horizontal { delta.x } else { delta.y }
                 } else if chain[n + 1..]
@@ -1477,20 +1649,20 @@ impl Ui {
                 } else {
                     delta.y
                 };
-                self.store.scroll(id).input(-d, precise, phase, now);
-                if precise && !phase_only && phase != ScrollPhase::Ended {
-                    self.scroll_latch = Some(id);
-                }
-                if virt {
-                    self.needs_layout = true;
-                }
-                self.needs_paint = true;
-                return;
+                let target = ScrollTarget { id: r.id, horizontal, virtual_list: r.scroll_virtual, provisional: false };
+                return Some((target, d));
             }
             if r.opaque {
-                return;
+                return None;
             }
         }
+        None
+    }
+
+    fn send_scroll(&mut self, target: ScrollTarget, delta: f32, precise: bool, phase: ScrollPhase, now: Instant) {
+        self.store.scroll(target.id).input(-delta, precise, phase, now);
+        self.needs_layout |= target.virtual_list;
+        self.needs_paint = true;
     }
 
     /// Tastatur. Rückgabe: verarbeitet?
@@ -3035,6 +3207,7 @@ mod tests {
         assert_eq!(ui.find_by_test_id("strip").unwrap().y, strip.y, "Seite steht still");
 
         // senkrechte Geste über der Leiste: die Seite scrollt
+        ui.scroll(Point::ZERO, true, ScrollPhase::Started);
         for _ in 0..3 {
             ui.scroll(Point::new(0.0, -30.0), true, ScrollPhase::Moved);
             frames(&mut ui, 1);
@@ -3043,6 +3216,104 @@ mod tests {
         frames(&mut ui, 60);
         let b2 = ui.find_by_test_id("block-2").unwrap();
         assert!((b2.y - (block2.y - 90.0)).abs() < 1.0, "Seite ist 90 pt nach oben gewandert: {b2:?}");
+    }
+
+    /// `run_pending` (die Shell vor dem Schlafen) misst Fälligkeit an derselben Uhr wie `frame` –
+    /// in Tests also an der virtuellen.
+    #[test]
+    fn run_pending_follows_the_virtual_clock() {
+        velt_core::clock::freeze();
+        let fired = Signal::new(false);
+        let mut ui = Ui::new(TextSystem::new_fast());
+        set_timeout(Duration::from_secs(10), move || fired.set(true));
+        ui.run_pending();
+        assert!(!fired.get(), "virtuell noch nicht fällig");
+        velt_core::clock::advance(Duration::from_secs(10));
+        ui.run_pending();
+        assert!(fired.get(), "virtuell fällig, ohne Frame");
+        velt_core::clock::unfreeze();
+    }
+
+    #[test]
+    fn precise_scroll_ends_after_the_cursor_leaves() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        velt_core::clock::freeze();
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 60.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let mut view = |_: &mut Cx| {
+            col().child(crate::element::scroll().size(200.0, 100.0).test_id("liste").child(div().h(300.0)))
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        ui.pointer_move(ui.find_by_test_id("liste").unwrap().center());
+        ui.scroll(Point::new(0.0, 50.0), true, ScrollPhase::Moved);
+        let id = ui.scroll_latch.expect("Geste gehört der Liste").id;
+        assert!(ui.store.scroll(id).offset < 0.0);
+        ui.pointer_leave();
+        ui.scroll(Point::ZERO, true, ScrollPhase::Ended);
+        assert!(ui.scroll_latch.is_none());
+        assert!(!ui.store.scroll(id).gesture);
+
+        velt_core::clock::advance(Duration::from_secs(1));
+        for _ in 0..60 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        let scroll = ui.store.scroll(id);
+        assert_eq!(scroll.offset, 0.0);
+        assert_eq!(scroll.bar.target(), 0.0);
+        velt_core::clock::unfreeze();
+    }
+
+    /// Finger aufs Trackpad (`Started` ohne Bewegung) hält den Bereich unter dem Zeiger fest; auch
+    /// dieses Festhalten endet bei ihm, wenn der Zeiger inzwischen weg ist. Das erste Delta wählt
+    /// den Bereich nach seiner Achse und gibt einen anderen wieder frei.
+    #[test]
+    fn precise_scroll_without_motion_is_latched_too() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 60.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let mut view = |_: &mut Cx| {
+            col().size(300.0, 200.0).child(
+                crate::element::scroll().size(300.0, 200.0).test_id("seite").child(
+                    col()
+                        .child(
+                            crate::element::scroll_x()
+                                .size(300.0, 60.0)
+                                .test_id("leiste")
+                                .child(div().size(900.0, 60.0)),
+                        )
+                        .child(div().h(600.0)),
+                ),
+            )
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        ui.pointer_move(ui.find_by_test_id("leiste").unwrap().center());
+
+        // Festhalten, Zeiger weg, Ende: der festgehaltene Bereich ist wieder frei.
+        ui.scroll(Point::ZERO, true, ScrollPhase::Started);
+        let strip = ui.scroll_latch.expect("Geste hält die Leiste").id;
+        assert!(ui.store.scroll(strip).gesture);
+        ui.pointer_leave();
+        ui.scroll(Point::ZERO, true, ScrollPhase::Ended);
+        assert!(ui.scroll_latch.is_none());
+        assert!(!ui.store.scroll(strip).gesture, "Leiste hängt in der Geste");
+
+        // Festhalten über der Leiste, dann senkrecht: die Seite übernimmt, die Leiste ist frei.
+        ui.pointer_move(ui.find_by_test_id("leiste").unwrap().center());
+        ui.scroll(Point::ZERO, true, ScrollPhase::Started);
+        ui.scroll(Point::new(0.0, -30.0), true, ScrollPhase::Moved);
+        let page = ui.scroll_latch.expect("Geste gehört der Seite").id;
+        assert_ne!(page, strip);
+        assert!(!ui.store.scroll(strip).gesture, "Leiste hängt in der Geste");
+        assert!(ui.store.scroll(page).gesture);
+
+        // Fenster verliert den Fokus: die Geste endet.
+        ui.end_scroll_gesture();
+        assert!(ui.scroll_latch.is_none());
+        assert!(!ui.store.scroll(page).gesture);
     }
 
     #[test]

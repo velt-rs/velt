@@ -92,7 +92,6 @@ static PROXY: OnceLock<Mutex<Option<EventLoopProxy<UserEvent>>>> = OnceLock::new
 /// Download in `cloud::spawn_bg`). Wirkt im Fenster (Event-Loop-Proxy) wie headless: Scripts und
 /// der Headless-Server holen den Weckruf im nächsten Frame ab. Vor `App::run` ohne Wirkung.
 pub fn wake_ui() {
-    test_support::note_wake();
     velt_core::wake::wake_main();
 }
 
@@ -109,7 +108,9 @@ fn send_user_event(event: UserEvent) {
 /// Führt eine Arbeit im Hintergrund-Thread aus und weckt anschließend das UI-Fenster auf.
 /// Braucht kein Feature (früher nur als `cloud::spawn_bg` erreichbar, dort weiter vorhanden).
 pub fn spawn_bg(f: impl FnOnce() + Send + 'static) {
+    let target = velt_core::wake::target();
     std::thread::spawn(move || {
+        let _route = target.map(velt_core::wake::bind);
         f();
         wake_ui();
     });
@@ -1172,6 +1173,9 @@ impl ApplicationHandler<UserEvent> for Runner {
                 s.focused = f;
                 if f {
                     self.last_focused = s.handle;
+                } else {
+                    // Das Ende einer laufenden Trackpad-Geste kommt evtl. nicht mehr an.
+                    s.ui.end_scroll_gesture();
                 }
                 s.sync_metrics(system_dark);
             }

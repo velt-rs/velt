@@ -39,6 +39,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 |---|---|
 | `Signal<T>` | `Copy` handle to reactive state: `get`, `with`, `try_get`, `try_with`, `set`, `update`, `set_if_changed`, `toggle`, `dispose` |
 | `use_state(init)` | component-local signal, identified by call site |
+| `use_timer()`, `Timer` | component-owned timer: `start(after, f)` replaces the pending call, `cancel()` clears it, `is_pending()` queries it |
 | `use_memo(deps, compute)` | cached derived value; recomputed only when `deps` or a signal read inside changes |
 | `use_resource(key, work)` | run blocking `work` on a background thread; reruns when `key` changes |
 | `resource_cancelled()` | inside `use_resource` work: `true` once the run is overtaken (new key, `refetch`) or its component is gone — stop early |

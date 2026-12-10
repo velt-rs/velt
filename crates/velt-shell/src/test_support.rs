@@ -1,10 +1,9 @@
 //! Brücke für `velt-testing` (`velt::testing`) – **kein stabiles API**, nur für Velts eigenes
-//! Test-Werkzeug: der Befehls-Ausführer der Devtools, eine App einsammeln statt ein Fenster zu
-//! öffnen, und ein Zähler für `wake_ui()`.
+//! Test-Werkzeug: der Befehls-Ausführer der Devtools und eine App einsammeln statt ein Fenster
+//! zu öffnen.
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use velt_ui::{BaseColor, Cx, Element, Theme, ThemeMode};
 
@@ -101,17 +100,4 @@ pub(crate) fn store(app: App) {
             *slot = Some(app);
         }
     });
-}
-
-static WAKES: AtomicU64 = AtomicU64::new(0);
-
-/// Von `wake_ui()` (beliebiger Thread).
-pub(crate) fn note_wake() {
-    WAKES.fetch_add(1, Ordering::Relaxed);
-}
-
-/// Wie oft `wake_ui()` bisher gerufen wurde (alle Threads) – Tests bauen die View neu, sobald
-/// sich der Wert ändert, so wie die Event-Loop es nach einem Wecken tut.
-pub fn wakes() -> u64 {
-    WAKES.load(Ordering::Relaxed)
 }

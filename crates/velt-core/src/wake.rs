@@ -12,12 +12,13 @@
 //!   Fortsetzung samt allem, was sie festhält: im Fenster über [`deliver_pending`], headless und in
 //!   Tests schon beim Aufwachen in [`park_until`].
 //!
-//! Jeder UI-Thread hat seinen eigenen Waker (parallele Tests stören sich nicht); `wake_ui()` ohne
-//! Kontext trifft den Thread, den die Shell mit [`set_main_thread`] angemeldet hat.
+//! Jeder UI-Thread hat seinen eigenen Waker. Hintergrundarbeit kann ihn mitnehmen; `wake_ui()`
+//! ohne Kontext trifft den Thread, den die Shell mit [`set_main_thread`] angemeldet hat.
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::marker::PhantomData;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
@@ -106,6 +107,8 @@ thread_local! {
         pending: RefCell::new(FxHashMap::default()),
         next: Cell::new(0),
     };
+    /// Wen `wake_ui()` auf diesem Thread weckt, wenn nicht die angemeldete App ([`MAIN`]).
+    static ROUTE: RefCell<Option<UiWaker>> = const { RefCell::new(None) };
 }
 
 static MAIN: Mutex<Option<UiWaker>> = Mutex::new(None);
@@ -120,10 +123,42 @@ pub fn set_main_thread() {
     *lock(&MAIN) = Some(current());
 }
 
-/// Aus jedem Thread: den UI-Thread der App neu bauen lassen (ohne angemeldete App: nichts).
+/// Solange er lebt, weckt `wake_ui()` auf diesem Thread den mitgebrachten UI-Thread ([`bind`]).
+#[doc(hidden)]
+pub struct WakeRoute(Option<UiWaker>, PhantomData<Rc<()>>);
+
+impl Drop for WakeRoute {
+    fn drop(&mut self) {
+        let _ = ROUTE.try_with(|r| r.replace(self.0.take()));
+    }
+}
+
+/// Die Arbeit dieses Threads gehört dem UI-Thread von `waker` (`spawn_bg` nimmt ihn mit):
+/// `wake_ui()` weckt ihn statt der angemeldeten App.
+#[doc(hidden)]
+pub fn bind(waker: UiWaker) -> WakeRoute {
+    WakeRoute(ROUTE.with(|r| r.replace(Some(waker))), PhantomData)
+}
+
+/// Tests (`velt::testing`): Dieser Thread ist selbst ein UI-Thread. `wake_ui()` auf ihm und in
+/// Arbeit, die er mit `spawn_bg` startet, weckt ihn – nicht die bei der Shell angemeldete App
+/// (parallele Tests wecken sich so nicht gegenseitig). Gilt bis zum Ende des Threads.
+#[doc(hidden)]
+pub fn route_to_this_thread() {
+    let _ = ROUTE.try_with(|r| *r.borrow_mut() = Some(current()));
+}
+
+/// Wen `wake_ui()` auf diesem Thread weckt: den UI-Thread, dem die Arbeit gehört ([`bind`],
+/// [`route_to_this_thread`]), sonst die angemeldete App ([`set_main_thread`]).
+#[doc(hidden)]
+pub fn target() -> Option<UiWaker> {
+    ROUTE.try_with(|r| r.borrow().clone()).ok().flatten().or_else(|| lock(&MAIN).clone())
+}
+
+/// Aus jedem Thread: den UI-Thread neu bauen lassen, dem die Arbeit gehört ([`target`]) – ohne
+/// angemeldete App und ohne Zuordnung: nichts.
 pub fn wake_main() {
-    let main = lock(&MAIN).clone();
-    if let Some(w) = main {
+    if let Some(w) = target() {
         w.wake();
     }
 }
@@ -283,6 +318,29 @@ mod tests {
         assert_eq!(got.get(), 42);
         assert_eq!(run_all(), 0);
         assert_eq!(pending_count(), 0);
+    }
+
+    /// `wake_ui()` aus fremder Arbeit trifft den UI-Thread, dem sie gehört (`spawn_bg` bindet
+    /// ihn), nicht die angemeldete App – parallele Tests wecken sich so nicht gegenseitig.
+    #[test]
+    fn wake_main_follows_the_thread_the_work_belongs_to() {
+        let other = std::thread::spawn(|| {
+            set_main_thread();
+            current()
+        })
+        .join()
+        .expect("Thread");
+        route_to_this_thread();
+        let owner = target().expect("Weckziel");
+        std::thread::spawn(move || {
+            let _route = bind(owner);
+            wake_main();
+        })
+        .join()
+        .expect("Thread");
+        assert!(take_rebuild(), "der besitzende Thread wurde geweckt");
+        assert!(!other.0.rebuild.load(Ordering::Acquire), "die angemeldete App nicht");
+        *lock(&MAIN) = None;
     }
 
     #[test]

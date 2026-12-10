@@ -109,13 +109,13 @@ Feature-gated as well: `svg`, `icons` and `vector`, or all media features at onc
 | Symptom | Cause | Fix |
 |---|---|---|
 | State resets on every click, memory grows | `Signal::new` inside the view or a component (debug builds log a warning with the call site) | create signals in `main()`, use `use_state` in components |
-| Panic "Signal#… wurde nach `dispose` gelesen" (read after dispose) | a timer or callback outlived its component and reads its `use_state` signal, or a disposed signal is still in use | read with `try_get()` / `try_with(..)` there, or keep the state in a parent or in `main()` |
+| Panic "Signal#… wurde nach `dispose` gelesen" (read after dispose) | a timer or callback outlived its component and reads its `use_state` signal, or a disposed signal is still in use | read with `try_get()` / `try_with(..)` there, start the timer with `use_timer()` (it dies with the component), or keep the state in a parent or in `main()` |
 | A handler panics with "already borrowed" | reading a signal inside its own `update` closure | read first, then `update`; use the `&mut` value you get |
 | CPU busy, view rebuilds every frame | setting a signal unconditionally in the view | set signals in handlers; in the view only with a change check (`set_if_changed`) |
 | Focus, animations or input text jump between list rows | elements identified by position | `.key(item.id)` on rows; wrap rows that call `use_state` in `with_key(id, \|\| ..)` |
 | Component state belongs to the wrong item after a condition changes | `use_state` identity is the call site plus call order | call hooks unconditionally, or wrap in `with_key` |
-| Background result never shows | UI not woken | load with `use_resource`, use `spawn_bg` (wakes automatically) or call `wake_ui()` after sending |
-| `set_timeout` callback seems to do nothing | it changes nothing the view reads, or its component is gone (writes to disposed signals are ignored) | set a signal the view reads (or call `request_rebuild()`); keep state that timers need in a parent or in `main()` |
+| Background result never shows | UI not woken | load with `use_resource`, use `spawn_bg` (wakes automatically) or call `wake_ui()` after sending; in a `TestApp` test, wake a `velt::core::wake::current()` handle from your own threads instead |
+| `set_timeout` callback seems to do nothing | it changes nothing the view reads, or its component is gone (writes to disposed signals are ignored) | set a signal the view reads (or call `request_rebuild()`); keep state that timers need in a parent or in `main()`, or use `use_timer()` so the callback goes with its component |
 | `.w_pct(50.0)` is huge | percent helpers take fractions | `.w_pct(0.5)` |
 | `.rounded()` didn't round the corners | `rounded()` selects the rounded font family | `.radius(8.0)`, `.squircle(12.0)`, `.rounded_full()` |
 | A Tailwind class has no effect | unsupported classes are ignored | debug builds log `velt tw: Klasse … ist unbekannt` once per class with the call site and a suggestion; the class table is in [Layout and styling](https://docs.rs/velt/latest/velt/guide/layout_and_styling/index.html) |
