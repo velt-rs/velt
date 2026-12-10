@@ -1043,8 +1043,9 @@ mod bench {
         let runs: usize = std::env::var("VELT_BENCH_RUNS").ok().and_then(|v| v.parse().ok()).unwrap_or(9);
         let (w, h) = (4032u32, 3024u32);
         let src = synthetic(w, h);
-        println!("quelle {w}×{h}, {runs} Läufe je Wert (Median), Obergrenzen 1000 und {MAX_IMAGE_PX}");
-        for cap in [1000u32, MAX_IMAGE_PX] {
+        let fit = fit_edge(w, h);
+        println!("quelle {w}×{h}, {runs} Läufe je Wert (Median), Obergrenzen 1000, {MAX_IMAGE_PX} und fit_edge {fit}");
+        for cap in [1000u32, MAX_IMAGE_PX, fit] {
             let (mut t_down, mut t_mips, mut t_bleed) = (vec![], vec![], vec![]);
             let mut bytes = 0usize;
             let mut dims = (0, 0);
@@ -1076,7 +1077,7 @@ mod bench {
         // Schärfe: Anzeige 1600×1200 px (800×600 pt bei Faktor 2) gegen die Referenz aus der Quelle.
         let (tw, th) = (1600u32, 1200u32);
         let (_, _, reference) = downscale(w, h, src.clone(), tw);
-        for cap in [1000u32, MAX_IMAGE_PX] {
+        for cap in [1000u32, MAX_IMAGE_PX, fit] {
             let (nw, nh, px) = downscale(w, h, src.clone(), cap);
             let shown = bilinear(nw, nh, &px, tw, th);
             println!("Schärfe bei {tw}×{th}: cap {cap:>4} → PSNR {:.2} dB gegen die Quelle", psnr(&reference, &shown));

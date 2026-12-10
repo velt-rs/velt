@@ -150,10 +150,10 @@ reduced motion (then it stands still).
 - Decoded images live in a memory cache with a budget, 256 MB by default; least recently
   used images are dropped first. `velt::ui::set_image_cache_budget(bytes)` changes it,
   `velt::ui::image_cache_usage()` returns `(images, bytes)`.
-- Images are scaled down to at most `MAX_IMAGE_PX` (2046) pixels per side when decoded – the
-  atlas side minus its border, so a photo stays sharp up to about 1000 pt on a 2× display. A
-  decoded 2046 px image with its mip chain takes about 22 MB of the cache budget; JPEG
-  EXIF orientation is applied.
+- Images are scaled down when decoded to the largest size a frame can actually draw: at most
+  2044 pixels per side and at most half of the 2048 × 2048 atlas. A 4032 × 3024 photo becomes
+  about 1665 × 1249 px, sharp up to about 830 pt wide on a 2× display, and takes about 11 MB
+  of the cache budget with its mip chain. JPEG EXIF orientation is applied.
 - The GPU gets the mip level that matches the size on screen, so a small thumbnail of a big
   photo is sharp and cheap. Images share a 2048 × 2048 texture atlas with emoji, colored SVGs
   and gradients; when one frame shows more than half of it, the remaining images use a smaller
