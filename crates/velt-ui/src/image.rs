@@ -127,7 +127,7 @@ pub(crate) fn report_once(msg: &str) {
 /// Höchstens dieser Anteil einer Atlas-Seite geht je Frame an Bilder, SVGs und Vektorpfade; der
 /// Rest bleibt für Text und Emoji. Was darüber hinausginge, wird kleiner gerastert – etwas
 /// unschärfer, aber ohne Atlas-Überlauf (der hieße: jeden Frame alles neu rastern).
-const ATLAS_BUDGET: f32 = 0.5;
+pub(crate) const ATLAS_BUDGET: f32 = 0.5;
 
 /// Bucht `w × h` Atlas-Pixel im Budget dieses Frames (`now` = Frame-Zeitpunkt). `false`: passt
 /// nicht mehr – der Aufrufer nimmt eine kleinere Stufe.
@@ -149,7 +149,8 @@ pub(crate) fn book_atlas(now: Instant, w: u32, h: u32, color: bool) {
 
 fn budget(now: Instant, w: u32, h: u32, color: bool, book: impl FnOnce(bool) -> bool) -> bool {
     let side = if color { COLOR_ATLAS_SIZE } else { MASK_ATLAS_SIZE } as f32;
-    let need = (w + 2) as f32 * (h + 2) as f32 / (side * side);
+    // Wirklicher Platz: Bild-Rand + Regal-Rand, Zeilenhöhe auf 4 gerundet (siehe `atlas_footprint`).
+    let need = decode::atlas_footprint(w, h) as f32 / (side * side);
     FRAME_USE.with(|c| {
         let (at, mut used) = c.get();
         if at != Some(now) {
@@ -232,17 +233,10 @@ fn raster(key: u64, input: Input, size: Option<(u32, u32)>) -> Element {
     element(Src::Raster { key, input: Some(input), ready, relayout }, natural)
 }
 
-/// Natürliche Größe nach dem Verkleinern auf [`MAX_IMAGE_PX`] (wie `decode` sie liefert).
+/// Natürliche Größe nach dem Verkleinern (wie `decode` sie liefert: Kante und Atlas-Budget).
 fn fit_max(w: u32, h: u32) -> (f32, f32) {
-    let k = (w.max(h) as f32 / MAX_IMAGE_PX as f32).max(1.0);
-    if k <= 1.0 {
-        (w as f32, h as f32)
-    } else {
-        (
-            ((w as f32 / k).round()).clamp(1.0, MAX_IMAGE_PX as f32),
-            ((h as f32 / k).round()).clamp(1.0, MAX_IMAGE_PX as f32),
-        )
-    }
+    let (w, h) = decode::scaled_dims(w, h, decode::fit_edge(w, h));
+    (w as f32, h as f32)
 }
 
 fn broken(msg: &str) -> Element {
@@ -311,7 +305,7 @@ pub fn image_rgba(width: u32, height: u32, rgba: impl Into<Arc<[u8]>>) -> Elemen
     }
     let key = hash_of(&(TAG_RGBA, content_key(TAG_RGBA, &px), width, height));
     let img = crate::image_cache::ready(key).unwrap_or_else(|| {
-        let (w, h, rgba) = decode::downscale(width, height, px[..need].to_vec(), MAX_IMAGE_PX);
+        let (w, h, rgba) = decode::downscale(width, height, px[..need].to_vec(), decode::fit_edge(width, height));
         let d = Arc::new(Decoded::new(decode::Frames {
             width: w,
             height: h,
@@ -657,7 +651,7 @@ mod tests {
         assert_eq!(intrinsic_size(spec, Size::new(f32::INFINITY, f32::INFINITY)), Size::new(300.0, 150.0));
         let big: &'static [u8] = Box::leak(png_bytes(3000, 1000).into_boxed_slice());
         let Kind::Image(spec) = &image_bytes(big).kind else { panic!() };
-        assert_eq!(spec.natural, (2046.0, 682.0), "wie nach dem Verkleinern auf MAX_IMAGE_PX");
+        assert_eq!(spec.natural, (2044.0, 681.0), "wie nach dem Verkleinern auf MAX_IMAGE_PX");
     }
 
     #[test]
@@ -714,8 +708,9 @@ mod tests {
     #[test]
     fn atlas_budget_is_per_frame_and_per_side() {
         let (t0, t1) = (Instant::now(), Instant::now() + Duration::from_millis(16));
-        // Ein Viertel der Farbseite passt zweimal, ein drittes Mal nicht mehr (Budget: die Hälfte).
-        let q = COLOR_ATLAS_SIZE / 2 - 2;
+        // Ein Viertel der Farbseite (samt Rändern) passt zweimal, ein drittes Mal nicht mehr
+        // (Budget: die Hälfte).
+        let q = COLOR_ATLAS_SIZE / 2 - decode::ATLAS_EDGE;
         assert!(reserve_atlas(t0, q, q, true));
         assert!(reserve_atlas(t0, q, q, true));
         assert!(!reserve_atlas(t0, q, q, true), "Budget des Frames erschöpft");
