@@ -461,6 +461,7 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32)) {
         eprintln!("velt headless: GPU {}", gpu.describe());
     }
     let (device, target_format) = (gpu.device.clone(), gpu.format);
+    velt_ui::set_gpu_info(crate::gpu_info(&gpu.adapter, target_format, None));
     let renderer = Renderer::new(&device, &gpu.queue, target_format);
     let mut ui = Ui::new(TextSystem::new());
     ui.fixed_dt = Some(1.0 / 120.0);

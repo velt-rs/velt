@@ -22,6 +22,7 @@ mod decode;
 pub mod devtools;
 mod element;
 pub mod form;
+mod gpu;
 pub mod i18n;
 mod icons;
 mod image;
@@ -63,6 +64,9 @@ pub use element::{
     scroll, scroll_x, spacer, stack, text, virtual_list,
 };
 pub use form::{Form, Rule, form_valid, parse_number, use_form, validate};
+#[doc(hidden)]
+pub use gpu::set_gpu_info;
+pub use gpu::{GpuInfo, gpu_info};
 pub use i18n::{format_number, locale, set_locale, tr, tr_n};
 pub use icons::{Icon, IconSpec, SvgIcon, icon};
 pub use image::{

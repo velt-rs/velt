@@ -424,7 +424,7 @@ impl PreGpu {
             }
         };
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::PRIMARY,
+            backends: window_backends(wgpu::Backends::PRIMARY),
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
         bg_step("[bg] wgpu::Instance");
@@ -444,6 +444,13 @@ impl PreGpu {
         bg_step("[bg] Renderer::new");
         Some(PreGpu { instance, adapter, device, queue, renderer })
     }
+}
+
+/// Grafikschnittstellen fürs Fenster aus `group` (Metal/DX12/Vulkan bzw. OpenGL als Rückfall).
+/// `WGPU_BACKEND=dx12` (oder `vulkan`, `metal`, `gl`, kommagetrennt) schränkt sie ein – zum Eingrenzen
+/// von Treiberproblemen, z. B. DirectX 12 statt Vulkan unter Windows.
+fn window_backends(group: wgpu::Backends) -> wgpu::Backends {
+    wgpu::Backends::from_env().map_or(group, |wanted| wanted & group)
 }
 
 /// Integrierte GPU bevorzugen: ein UI braucht keine dedizierte Grafikkarte, und auf Macs mit zwei
@@ -489,12 +496,22 @@ struct Surface {
 impl Gpu {
     /// GPU für das Hauptfenster (meist schon im Hintergrund vorbereitet) samt dessen Oberfläche.
     fn new(window: Arc<Window>, pre: Option<PreGpu>) -> (Gpu, Surface) {
-        let (instance, surface, adapter, device, queue, mut renderer) = if let Some(p) = pre {
+        // Die vorbereitete GPU wurde ohne Fenster gewählt. Kann sie nicht in dieses Fenster zeichnen
+        // (Laptops mit zwei GPUs, Remote-Desktop), wird neu gewählt – passend zur Oberfläche.
+        let pre = pre.and_then(|p| {
             let surface = p.instance.create_surface(window.clone()).unwrap_or_else(|e| fatal_gpu(&e.to_string()));
+            if p.adapter.is_surface_supported(&surface) {
+                Some((p, surface))
+            } else {
+                eprintln!("velt: {} kann nicht ins Fenster zeichnen – wähle die GPU neu", p.adapter.get_info().name);
+                None
+            }
+        });
+        let (instance, surface, adapter, device, queue, mut renderer) = if let Some((p, surface)) = pre {
             (p.instance, surface, p.adapter, p.device, p.queue, Some(p.renderer))
         } else {
             let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-                backends: wgpu::Backends::PRIMARY,
+                backends: window_backends(wgpu::Backends::PRIMARY),
                 ..wgpu::InstanceDescriptor::new_without_display_handle()
             });
             let surface = instance.create_surface(window.clone()).unwrap_or_else(|e| fatal_gpu(&e.to_string()));
@@ -508,7 +525,7 @@ impl Gpu {
                 Ok(a) => (instance, surface, a),
                 Err(e) => {
                     let gl = wgpu::Instance::new(wgpu::InstanceDescriptor {
-                        backends: wgpu::Backends::SECONDARY,
+                        backends: window_backends(wgpu::Backends::SECONDARY),
                         ..wgpu::InstanceDescriptor::new_without_display_handle()
                     });
                     let surface = gl.create_surface(window.clone()).unwrap_or_else(|_| fatal_gpu(&e.to_string()));
@@ -529,14 +546,18 @@ impl Gpu {
         };
         let size = window.inner_size();
         let caps = surface.get_capabilities(&adapter);
+        let Some(&first) = caps.formats.first() else {
+            fatal_gpu(&format!("{} bietet für dieses Fenster kein Pixelformat an", adapter.get_info().name))
+        };
         let format = caps
             .formats
             .iter()
             .copied()
             .find(|f| matches!(f, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm))
-            .unwrap_or(caps.formats[0]);
+            .unwrap_or(first);
         let config = surface_config(&surface, &adapter, &caps, format, size.width, size.height);
         surface.configure(&device, &config);
+        velt_ui::set_gpu_info(gpu_info(&adapter, format, Some((&caps, config.present_mode))));
         let renderer = match renderer.take() {
             Some(r) if r.format() == format => r,
             _ => Renderer::new(&device, &queue, format),
@@ -558,6 +579,46 @@ impl Gpu {
         surface.configure(&self.device, &config);
         Ok(Surface { surface, config })
     }
+}
+
+/// Für [`velt_ui::gpu_info`]: Adapter und Zeichenfläche; `surface` = Fähigkeiten und gewünschter
+/// Darstellungsmodus des Fensters (headless `None`).
+pub(crate) fn gpu_info(
+    adapter: &wgpu::Adapter,
+    format: wgpu::TextureFormat,
+    surface: Option<(&wgpu::SurfaceCapabilities, wgpu::PresentMode)>,
+) -> velt_ui::GpuInfo {
+    let info = adapter.get_info();
+    let (present_mode, present_modes) = match surface {
+        Some((caps, wanted)) => (
+            format!("{:?}", resolve_present_mode(wanted, &caps.present_modes)),
+            caps.present_modes.iter().map(|m| format!("{m:?}")).collect(),
+        ),
+        None => ("Offscreen".to_owned(), Vec::new()),
+    };
+    velt_ui::GpuInfo {
+        adapter: info.name,
+        backend: format!("{:?}", info.backend),
+        device_type: format!("{:?}", info.device_type),
+        driver: info.driver,
+        driver_info: info.driver_info,
+        vendor_id: info.vendor,
+        device_id: info.device,
+        present_mode,
+        present_modes,
+        surface_format: format!("{format:?}"),
+    }
+}
+
+/// Wie wgpu `AutoVsync`/`AutoNoVsync` beim Konfigurieren auflöst (`wgpu-core`, `surface_config.rs`).
+fn resolve_present_mode(wanted: wgpu::PresentMode, available: &[wgpu::PresentMode]) -> wgpu::PresentMode {
+    use velt_render::wgpu::PresentMode::*;
+    let fallbacks: &[wgpu::PresentMode] = match wanted {
+        AutoVsync => &[FifoRelaxed, Fifo],
+        AutoNoVsync => &[Immediate, Mailbox, Fifo],
+        _ => return wanted,
+    };
+    fallbacks.iter().copied().find(|m| available.contains(m)).unwrap_or(Fifo)
 }
 
 fn surface_config(
@@ -1378,5 +1439,20 @@ impl ApplicationHandler<UserEvent> for Runner {
             s.window.request_redraw();
         }
         el.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+    }
+}
+
+#[cfg(test)]
+mod gpu_info_tests {
+    use super::resolve_present_mode;
+    use velt_render::wgpu::PresentMode::*;
+
+    #[test]
+    fn present_mode_wird_wie_in_wgpu_aufgeloest() {
+        assert_eq!(resolve_present_mode(AutoVsync, &[Fifo, FifoRelaxed, Immediate]), FifoRelaxed);
+        assert_eq!(resolve_present_mode(AutoVsync, &[Fifo, Immediate, Mailbox]), Fifo);
+        assert_eq!(resolve_present_mode(AutoNoVsync, &[Fifo, Mailbox]), Mailbox);
+        assert_eq!(resolve_present_mode(AutoNoVsync, &[Fifo]), Fifo);
+        assert_eq!(resolve_present_mode(Mailbox, &[Fifo]), Mailbox);
     }
 }
