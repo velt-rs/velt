@@ -145,9 +145,9 @@ impl Probe for SystemProbe {
             Some(st) => CmdOut {
                 success: st.success(),
                 stdout,
-                stderr: if st.success() { String::new() } else { format!("Abfrage abgestürzt ({st})") },
+                stderr: if st.success() { String::new() } else { format!("probe crashed ({st})") },
             },
-            None => CmdOut { success: false, stdout, stderr: "keine Antwort nach 15 s".into() },
+            None => CmdOut { success: false, stdout, stderr: "no answer after 15 s".into() },
         })
     }
 }
@@ -402,13 +402,13 @@ fn gpu_windows(p: &dyn Probe) -> Check {
         match &vulkan {
             Vulkan::Gpus(gpus) => {
                 if let Some(best) = vk::pick(gpus, high).filter(|g| g.kind != Kind::Cpu) {
-                    let why = why_forced.clone().unwrap_or_else(|| "Velt nimmt unter Windows Vulkan zuerst".into());
+                    let why = why_forced.clone().unwrap_or_else(|| "Velt prefers Vulkan on Windows".into());
                     let mut detail = format!("{} – Vulkan {}.{} ({why})", best.name, best.api.0, best.api.1);
                     if !high
                         && best.kind == Kind::Integrated
                         && let Some(d) = gpus.iter().find(|g| g.usable() && g.kind == Kind::Discrete)
                     {
-                        detail.push_str(&format!("; {} bleibt frei (VELT_GPU=high nimmt sie)", d.name));
+                        detail.push_str(&format!("; {} stays idle (VELT_GPU=high uses it)", d.name));
                     }
                     return Check::ok("gpu", "GPU", detail);
                 }
@@ -418,10 +418,10 @@ fn gpu_windows(p: &dyn Probe) -> Check {
                     "gpu",
                     "GPU",
                     format!(
-                        "Vulkan-Treiber antwortet nicht ({e}) – Velt-Apps starten mit Vulkan und können dabei \
-                         hängen oder abstürzen"
+                        "Vulkan driver does not respond ({e}) – Velt apps start with Vulkan and may hang \
+                         or crash"
                     ),
-                    "Grafiktreiber aktualisieren – oder WGPU_BACKEND=dx12 setzen (DirectX 12 statt Vulkan)",
+                    "Update the graphics driver – or set WGPU_BACKEND=dx12 (DirectX 12 instead of Vulkan)",
                 );
             }
             Vulkan::NoLoader | Vulkan::NoInstance(_) | Vulkan::Unknown => {}
@@ -430,14 +430,14 @@ fn gpu_windows(p: &dyn Probe) -> Check {
     // Warum nicht Vulkan?
     let no_vulkan = match (&vulkan, &why_forced) {
         (_, Some(f)) if !want_vk => f.clone(),
-        (Vulkan::NoLoader, _) => "kein Vulkan installiert".into(),
-        (Vulkan::NoInstance(_), _) => "kein Vulkan-Treiber".into(),
+        (Vulkan::NoLoader, _) => "Vulkan not installed".into(),
+        (Vulkan::NoInstance(_), _) => "no Vulkan driver".into(),
         (Vulkan::Gpus(g), _) => match vk::pick(g, high) {
-            Some(soft) => format!("Vulkan nur als Software: {}", soft.name),
-            None if g.is_empty() => "kein Vulkan-Gerät".into(),
-            None => "Vulkan-Treiber zu alt (1.0)".into(),
+            Some(soft) => format!("Vulkan only in software: {}", soft.name),
+            None if g.is_empty() => "no Vulkan device".into(),
+            None => "Vulkan driver too old (1.0)".into(),
         },
-        (Vulkan::Unknown, _) => "Vulkan nicht abfragbar".into(),
+        (Vulkan::Unknown, _) => "Vulkan not queryable".into(),
         (Vulkan::Failed(_), _) => String::new(),
     };
 
@@ -458,12 +458,12 @@ fn gpu_windows(p: &dyn Probe) -> Check {
             .unwrap_or_default();
         let real: Vec<&String> = names.iter().filter(|n| !n.starts_with("Microsoft Basic")).collect();
         return match (names.is_empty(), real.is_empty()) {
-            (true, _) => Check::ok("gpu", "GPU", format!("DirectX 12 ({no_vulkan}; Grafikkarte nicht abfragbar)")),
+            (true, _) => Check::ok("gpu", "GPU", format!("DirectX 12 ({no_vulkan}; graphics card not queryable)")),
             (false, true) => Check::warn(
                 "gpu",
                 "GPU",
-                format!("nur {} – kein Grafiktreiber installiert", names.join(", ")),
-                "Grafiktreiber des Herstellers installieren (Windows Update → Optionale Updates)",
+                format!("only {} – no graphics driver installed", names.join(", ")),
+                "Install the vendor's graphics driver (Windows Update → Optional updates)",
             ),
             (false, false) => Check::ok(
                 "gpu",
@@ -481,14 +481,14 @@ fn gpu_windows(p: &dyn Probe) -> Check {
         Some(f) => Check::error(
             "gpu",
             "GPU",
-            format!("{f} lässt keine nutzbare Grafikschnittstelle übrig ({no_vulkan})"),
-            "WGPU_BACKEND entfernen (oder vulkan, dx12, gl)",
+            format!("{f} leaves no usable graphics API ({no_vulkan})"),
+            "Remove WGPU_BACKEND (or use vulkan, dx12, gl)",
         ),
         None => Check::error(
             "gpu",
             "GPU",
-            format!("DirectX 12 fehlt (d3d12.dll) und {no_vulkan}"),
-            "Windows 10 1909 oder neuer nötig – und den Grafiktreiber des Herstellers installieren",
+            format!("DirectX 12 missing (d3d12.dll) and {no_vulkan}"),
+            "Windows 10 1909 or newer required – and install the vendor's graphics driver",
         ),
     }
 }
@@ -1140,7 +1140,7 @@ mod tests {
         let with_tools = base().cmd(vswhere, "C:\\BuildTools\n").cmd("powershell", "NVIDIA GeForce RTX 4070\n");
         let c = check_windows(&with_tools);
         assert_eq!(find(&c, "msvc").level, Level::Ok);
-        assert_eq!(find(&c, "gpu").detail, "NVIDIA GeForce RTX 4070 – DirectX 12 (kein Vulkan installiert)");
+        assert_eq!(find(&c, "gpu").detail, "NVIDIA GeForce RTX 4070 – DirectX 12 (Vulkan not installed)");
 
         let basic = base().cmd(vswhere, "C:\\BuildTools\n").cmd("powershell", "Microsoft Basic Display Adapter\n");
         assert_eq!(find(&check_windows(&basic), "gpu").level, Level::Warn);
@@ -1161,8 +1161,8 @@ mod tests {
         assert_eq!(c.level, Level::Ok);
         assert_eq!(
             c.detail,
-            "AMD Radeon(TM) Graphics – Vulkan 1.3 (Velt nimmt unter Windows Vulkan zuerst); \
-             NVIDIA GeForce RTX 4070 bleibt frei (VELT_GPU=high nimmt sie)"
+            "AMD Radeon(TM) Graphics – Vulkan 1.3 (Velt prefers Vulkan on Windows); \
+             NVIDIA GeForce RTX 4070 stays idle (VELT_GPU=high uses it)"
         );
         assert!(gpu(base().vulkan(both).var("VELT_GPU", "high")).detail.starts_with("NVIDIA GeForce RTX 4070 – Vulkan 1.3"));
         // WGPU_BACKEND legt fest.
@@ -1174,11 +1174,11 @@ mod tests {
         assert_eq!(gpu(base().vulkan(both).var("WGPU_BACKEND", "metal")).level, Level::Error);
         // Ohne brauchbaren Vulkan-Treiber: DirectX 12 mit Grund.
         let soft = gpu(base().vulkan("gpu\tcpu\t1.3.0\tllvmpipe\ndone\n"));
-        assert_eq!(soft.detail, "AMD Radeon(TM) Graphics, NVIDIA GeForce RTX 4070 – DirectX 12 (Vulkan nur als Software: llvmpipe)");
-        assert!(gpu(base().vulkan("instance\t-9\n")).detail.ends_with("DirectX 12 (kein Vulkan-Treiber)"));
-        assert!(gpu(base().vulkan("gpu\tintegrated\t1.0.5\tIntel HD 4000\ndone\n")).detail.ends_with("(Vulkan-Treiber zu alt (1.0))"));
+        assert_eq!(soft.detail, "AMD Radeon(TM) Graphics, NVIDIA GeForce RTX 4070 – DirectX 12 (Vulkan only in software: llvmpipe)");
+        assert!(gpu(base().vulkan("instance\t-9\n")).detail.ends_with("DirectX 12 (no Vulkan driver)"));
+        assert!(gpu(base().vulkan("gpu\tintegrated\t1.0.5\tIntel HD 4000\ndone\n")).detail.ends_with("(Vulkan driver too old (1.0))"));
         // Abfrage abgestürzt: Warnung mit Ausweg.
-        let crashed = Fake { vulkan: Some(CmdOut { success: false, stdout: String::new(), stderr: "keine Antwort nach 15 s".into() }), ..base() };
+        let crashed = Fake { vulkan: Some(CmdOut { success: false, stdout: String::new(), stderr: "no answer after 15 s".into() }), ..base() };
         let c = gpu(crashed);
         assert_eq!(c.level, Level::Warn);
         assert!(c.fix.unwrap().contains("WGPU_BACKEND=dx12"));
