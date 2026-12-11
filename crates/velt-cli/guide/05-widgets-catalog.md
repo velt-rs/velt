@@ -190,7 +190,7 @@ let controls = col()
 | `toggle_group_icons(&[Icon], Signal<usize>)` *kit* | selected index | icon-only |
 | `toggle_group_multi(&[&str], Signal<Vec<usize>>)` *kit* | selected indices | multi-select |
 | `combobox(&[&str], Signal<Option<usize>>, placeholder)` *kit* | selected index | searchable select; `Signal<usize>` works too |
-| `number_input(Signal<f64>, min, max, step)` / `stepper(..)` *kit* | number | −/+ buttons, arrow keys |
+| `number_input(Signal<f64>, min, max, step)` / `stepper(..)` *kit* | number | type a value, −/+ buttons, ↑/↓ |
 | `rating(Signal<u8>, max)` *kit* | stars | `rating_display(4.5, 5)` is read-only |
 | `tag_input(Signal<Vec<String>>, placeholder)` *kit* | tags | Enter adds, × removes |
 | `slider_with(Signal<f32>, min, max, step)` *kit* | value in `min..=max` | snaps to `step` (`0.0` = continuous) |
@@ -251,10 +251,11 @@ updated, only when the value really changed (also by keyboard), and gets the new
 | Widget | `value` |
 |---|---|
 | `switch`, `toggle`, `checkbox` | `"true"` / `"false"` |
-| `slider`, `slider_with` *kit* | the number, e.g. `"0.25"` |
+| `slider`, `slider_with` *kit*, `number_input` *kit* | the number, e.g. `"0.25"` |
 | `select`, `segmented`, `tabs`, `radio_group` *kit*, `toggle_group` *kit*, `combobox` *kit* | label of the chosen option (`combobox`: `""` when cleared) |
 | `radio_cards` *kit* | title of the chosen card |
 | `toggle_group_icons` *kit* | index of the chosen icon (`"0"`, `"1"` …) |
+| `theme_switcher` | `"system"`, `"light"` or `"dark"` |
 
 ```rust
 use velt::prelude::*;
@@ -272,9 +273,39 @@ let settings = col()
 ```
 
 On a wrapper (a `row` with a label and a `switch`, a form row) `.on_change` goes to the first
-control inside. The other widgets in the table above (`slider_range`, `number_input`, the date
-and color pickers …) have no `on_change` yet: read their signal. Building your own control:
+control inside. The other widgets in the table above (`slider_range`, the date and color
+pickers …) have no `on_change` yet: read their signal. Building your own control:
 `velt::ui::ChangeSlot` connects `.on_change` to your handlers.
+
+`.on_change` is the place for side effects such as saving a setting (recipe "Settings that
+save" in [Recipes](https://docs.rs/velt/latest/velt/guide/recipes/index.html)). The view itself only reads signals; don't compare old
+and new values there to trigger work.
+
+### Number field *kit*
+
+`number_input(value, min, max, step)` is a text field between − and + buttons. Typing a valid
+number inside `min..=max` sets the signal right away; anything else shows a red border and
+leaves the signal alone. Enter or leaving the field (`.on_blur`) commits: the text is parsed
+(`1.5` and `1,5` both work), clamped to the range and rounded to the decimals of `step`; text
+that is not a number goes back to the current value. ↑/↓ step once, PageUp/PageDown ten steps.
+
+For screen readers and tests the field has the role `spinbutton` with value, minimum and
+maximum, and the buttons are named "Decrease" and "Increase" (i18n keys `kit.decrease`,
+`kit.increase`). Only the field is in the Tab order.
+
+```rust
+use velt::prelude::*;
+use velt::testing::TestApp;
+
+let minutes = Signal::new(10.0);
+let mut app = TestApp::new(move |_| number_input(minutes, 5.0, 120.0, 5.0).test_id("minutes"));
+app.fill("#minutes", "45"); // the test id sits on the control; `fill` finds the field inside
+assert_eq!(minutes.get(), 45.0);
+app.click("Increase");
+assert_eq!(minutes.get(), 50.0);
+let field = app.find("role:spinbutton");
+assert_eq!(field.range, Some((50.0, 5.0, 120.0)));
+```
 
 ## Chips *kit*
 
@@ -950,8 +981,9 @@ use velt::prelude::*;
 let header = row().gap(8.0).child(theme_switcher()).child(theme_toggle()).child(theme_switcher_width(62.0));
 ```
 
-`theme_switcher()` is a three-way System / Light / Dark control; `theme_toggle()` a compact
-light/dark button. See [Theming and motion](https://docs.rs/velt/latest/velt/guide/theming_and_motion/index.html).
+`theme_switcher()` is a three-way System / Light / Dark control; `.on_change(|mode| ..)` gets
+`"system"`, `"light"` or `"dark"` to save the choice. `theme_toggle()` is a compact light/dark
+button. See [Theming and motion](https://docs.rs/velt/latest/velt/guide/theming_and_motion/index.html).
 
 ## Icons and glyphs
 

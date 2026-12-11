@@ -284,9 +284,10 @@ let s = Settings {
 };
 ```
 
-Selection widgets write their signal and have no change callback. To apply a setting (for
-example the language), compare in the view and act only on a change:
-`let tag = ["en", "de"][s.language.get()]; if i18n::language() != tag { set_locale(tag); }`.
+Every control writes its signal. To apply or save a setting when the user changes it, add
+`.on_change(|value| ..)` to the control — for the language:
+`select(&["English", "Deutsch"], s.language).on_change(|label| set_locale(if label == "Deutsch" { "de" } else { "en" }))`.
+Recipe 20 saves the settings across restarts.
 
 ## 7. Searchable list with an empty state
 
@@ -861,50 +862,84 @@ fn api_key_field(key: &str) -> Element {
 }
 ```
 
-## 20. Remember settings across restarts (feature `cloud`)
+## 20. Settings that save
+
+Save a setting in the `.on_change` handler of its control — the moment the user changes it.
+The view only reads signals. Passing the `save` function in keeps the page testable: the app
+writes the prefs file, the test records the calls.
+
+```rust
+use std::rc::Rc;
+use velt::prelude::*;
+use velt::testing::TestApp;
+
+#[derive(Clone, Copy)]
+struct Settings {
+    text_size: Signal<usize>,
+    spell_check: Signal<bool>,
+}
+
+const SIZES: [&str; 3] = ["Small", "Medium", "Large"];
+
+/// Where a changed setting goes: `(key, value)`.
+type Save = Rc<dyn Fn(&str, &str)>;
+
+fn settings_page(s: Settings, save: Save) -> Element {
+    let (save_theme, save_size, save_spell) = (save.clone(), save.clone(), save);
+    col()
+        .p(24.0)
+        .gap(12.0)
+        .child(theme_switcher().on_change(move |mode| save_theme("theme", mode))) // "system" / "light" / "dark"
+        .child(select(&SIZES, s.text_size).w(160.0).on_change(move |size| save_size("text_size", size)))
+        .child(
+            row()
+                .gap(8.0)
+                .items_center()
+                .child(switch(s.spell_check).test_id("spell-check").on_change(move |on| save_spell("spell_check", on)))
+                .child(label("Check spelling")),
+        )
+}
+
+// The test: nothing is saved at start, every change is saved once.
+let s = Settings { text_size: Signal::new(1), spell_check: Signal::new(true) };
+let saved = Signal::new(Vec::<String>::new());
+let record: Save = Rc::new(move |key: &str, value: &str| saved.update(|l| l.push(format!("{key}={value}"))));
+let mut app = TestApp::new(move |_| settings_page(s, record.clone()));
+assert!(saved.get().is_empty());
+app.click("#spell-check").click("Dark");
+assert_eq!(saved.get(), ["spell_check=false", "theme=dark"]);
+```
+
+In the app, `save` writes the prefs file (feature `cloud`), and `main()` restores the values
+before the window opens:
 
 ```rust
 use velt::prelude::*;
 
 const APP_ID: &str = "com.example.notes";
 
-fn mode_name(m: ThemeMode) -> &'static str {
-    match m {
-        ThemeMode::Light => "light",
-        ThemeMode::Dark => "dark",
-        ThemeMode::System => "system",
-    }
-}
-
-// Before the window opens: restore.
 match cloud::pref_get_str(APP_ID, "theme").as_deref() {
     Some("light") => set_theme_mode(ThemeMode::Light),
     Some("dark") => set_theme_mode(ThemeMode::Dark),
     _ => {}
 }
-let font_size = Signal::new(cloud::pref_get_str(APP_ID, "font_size").and_then(|v| v.parse().ok()).unwrap_or(14.0_f32));
-
-let mut saved = (theme_mode(), font_size.get());
-App::new(move |_cx| {
-    // After every change: save (the view only compares, it writes only when something changed).
-    let now = (theme_mode(), font_size.get());
-    if now != saved {
-        let _ = cloud::pref_set_str(APP_ID, "theme", mode_name(now.0));
-        let _ = cloud::pref_set_str(APP_ID, "font_size", &now.1.to_string());
-        saved = now;
+let pref = |key: &str| cloud::pref_get_str(APP_ID, key);
+let s = Settings {
+    text_size: Signal::new(pref("text_size").and_then(|v| SIZES.iter().position(|s| *s == v)).unwrap_or(1)),
+    spell_check: Signal::new(pref("spell_check").as_deref() != Some("false")),
+};
+let save: Save = Rc::new(|key: &str, value: &str| {
+    if let Err(e) = cloud::pref_set_str(APP_ID, key, value) {
+        report_error(&format!("Could not save {key}: {e}"));
     }
-    col()
-        .p(24.0)
-        .gap(12.0)
-        .child(theme_switcher())
-        .child(text("The quick brown fox").font_size(font_size.get()))
-        .child(button("Larger text").on_click(move |_| font_size.update(|s| *s += 1.0)))
-})
-.run();
+});
+App::new(move |_cx| settings_page(s, save.clone())).run();
 ```
 
 Values are stored as JSON in the app's config folder (`cloud::prefs_path(APP_ID)`). Secrets
-such as API keys belong in the keychain instead (`velt::secrets`, feature `secrets`).
+such as API keys belong in the keychain instead (`velt::secrets`, feature `secrets`). A value
+that changes in several places (a menu entry, a shortcut and a settings page) gets one function
+that sets the signal and saves; every handler calls it.
 
 ## 21. Responsive layout
 
@@ -983,3 +1018,68 @@ fn title_bar(title_text: &str) -> Element {
 On Windows and Linux the system draws the title bar, and both spacers have no width or
 height there. Headless screenshots use the title bar of the system they run on, so a Linux CI
 run shows the Windows/Linux layout.
+
+## 24. Timer and virtual time
+
+A countdown with Start and Stop: `set_interval` returns a `TimerHandle`, Stop cancels it, and
+the interval cancels itself at zero. In a `velt::testing` test the clock is virtual, so a minute
+of countdown takes no real time.
+
+```rust
+use std::time::Duration;
+use velt::prelude::*;
+use velt::testing::TestApp;
+
+#[derive(Clone, Copy)]
+struct Countdown {
+    left: Signal<u32>,
+    timer: Signal<Option<TimerHandle>>,
+}
+
+impl Countdown {
+    fn new(seconds: u32) -> Self {
+        Countdown { left: Signal::new(seconds), timer: Signal::new(None) }
+    }
+
+    fn start(self) {
+        self.stop();
+        let tick = set_interval(Duration::from_secs(1), move || {
+            self.left.update(|s| *s = s.saturating_sub(1));
+            if self.left.get() == 0 {
+                self.stop();
+            }
+        });
+        self.timer.set(Some(tick));
+    }
+
+    fn stop(self) {
+        if let Some(tick) = self.timer.get() {
+            tick.cancel();
+        }
+        self.timer.set(None);
+    }
+}
+
+fn countdown_view(c: Countdown) -> Element {
+    row()
+        .gap(8.0)
+        .items_center()
+        .child(text(format!("{} s", c.left.get())).tabular().test_id("left"))
+        .child(button("Start").on_click(move |_| c.start()))
+        .child(button("Stop").on_click(move |_| c.stop()))
+}
+
+// The test: `wait_ms` moves the virtual clock, timers fire on time.
+let c = Countdown::new(20);
+let mut app = TestApp::new(move |_| countdown_view(c));
+app.click("Start").wait_ms(5_000);
+app.assert_text("#left", "15 s");
+app.click("Stop").wait_ms(5_000);
+app.assert_text("#left", "15 s");
+app.click("Start").wait_ms(60_000);
+app.assert_text("#left", "0 s");
+assert!(c.timer.get().is_none());
+```
+
+Your own time logic (a break scheduler, "saved 5 s ago") reads `velt::core::clock::now()`
+instead of `Instant::now()`: the real monotonic clock in the app, the virtual one in tests.

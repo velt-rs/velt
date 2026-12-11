@@ -14,7 +14,7 @@ cargo build && cargo test
 cargo run -- --screenshot /tmp/shot.png                       # render, then open the PNG
 cargo run -- --dump-tree /tmp/tree.json                        # UI tree as JSON (ids, roles, text, rects)
 cargo run -- --screenshot /tmp/flow.png \
-  --script "click-id inc-btn; wait 10; assert-text Klicks: 1"   # exit code 0 = passed
+  --script "click-id inc-btn; wait 10; assert-text Clicks: 1"   # exit code 0 = passed
 ```
 
 | Environment | Recommended setup |
@@ -237,7 +237,7 @@ screenshots.
 | `LANG`, `--locale de-DE` | UI language (headless defaults to the system language; `C.UTF-8` means English) |
 
 When headless mode renders in software it says so on stderr, e.g.
-`velt headless: GPU llvmpipe (LLVM 20.1.2, 128 bits) · vulkan · Software-Rendering (CPU)`.
+`velt headless: GPU llvmpipe (LLVM 20.1.2, 128 bits) · vulkan · software rendering (CPU)`.
 Without any usable adapter it exits with code 1 and lists every adapter it found and why it was
 skipped, plus the packages to install.
 
@@ -265,7 +265,7 @@ app --dump-tree tree.json                   # no image, just the UI tree
 ## Known limits
 
 - **No window without a display.** Plain `cargo run` (no headless flags) and `velt dev` (hot
-  reload) open a window and stop with "Kein Bildschirm verfügbar" in a container. Use the headless
+  reload) open a window and stop with "No display available" in a container. Use the headless
   flags; the dev image deliberately ships no Xvfb/VNC. To keep an app running and drive it like a
   user, start it headless with devtools – `VELT_HEADLESS=1 cargo run` (or `app --headless`) – and
   use `velt devtools tree|click|type|screenshot …` ([devtools.md](devtools.md)); `velt mcp` does

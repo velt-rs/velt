@@ -641,9 +641,11 @@ mod tests {
         assert!(!created && k1.public_key() == k2.public_key(), "vorhandener Schlüssel bleibt");
         fs::write(d.join(".gitignore"), "/target").unwrap();
         assert!(ensure_gitignored(&d, &key).unwrap());
-        assert!(fs::read_to_string(d.join(".gitignore")).unwrap().ends_with(
-            "/target\n# Signing key for updates (velt updates init) – secret, never commit it\n/keys\n"
-        ));
+        assert!(
+            fs::read_to_string(d.join(".gitignore"))
+                .unwrap()
+                .ends_with("/target\n# Signing key for updates (velt updates init) – secret, never commit it\n/keys\n")
+        );
         assert!(!ensure_gitignored(&d, &key).unwrap(), "nur einmal");
         assert!(!ensure_gitignored(&d, Path::new("/elsewhere/x.key")).unwrap());
 

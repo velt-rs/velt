@@ -174,45 +174,53 @@ result in its own signal.
 
 ## Side effects
 
-The view function must not have side effects. Put them where the change happens:
+The view function must not have side effects: no saving, no I/O, no "if the value changed, do
+X" comparisons. Put them where the change happens:
 
 | You want | Do it in |
 |---|---|
-| react to a user action | the event handler (`on_click`, `on_change`, `on_submit`, `on_select`) |
-| run something later or repeatedly | `use_timer()` for a component, `set_timeout(duration, ..)` for the whole app |
+| react to a user action | the event handler (`on_click`, `on_change`, `on_submit`, `on_blur`, `on_select`) |
+| save a setting when the user changes it | `.on_change(\|value\| ..)` on the control — text fields and every selection widget have it ([Widgets catalog](https://docs.rs/velt/latest/velt/guide/widgets_catalog/index.html)) |
+| run something later or repeatedly | `use_timer()` for a component, `set_timeout` / `set_interval` for the whole app |
 | load data for the view (network, disk, CPU) | `use_resource(key, ..)`: loading, error and result as state |
 | other blocking work, progress, streams | a background thread (`spawn_bg`) + channel |
 | run once when a component first appears | the `use_state` initializer: `use_state(\|\| start_loading())` |
 | keep two signals in sync | one function that sets both, used by every handler |
+| react to a value that changes in several places | one function that changes it and does the work (save, notify); every handler calls it |
 
 ## Timers
 
-`set_timeout(after, f)` runs `f` once on the UI thread. If `f` changes a signal, the view is
-rebuilt right away — the app wakes up at the deadline even when it is idle, in windowed apps
-as in headless runs.
+`set_timeout(after, f)` runs `f` once on the UI thread; `set_interval(every, f)` runs `f` every
+`every` until you cancel it. If `f` changes a signal, the view is rebuilt right away — the app
+wakes up at the deadline even when it is idle, in windowed apps as in headless runs.
+
+Both return a `TimerHandle`: `cancel()` stops the timer (an interval also from inside its own
+callback), `is_pending()` tells whether it will still run. The handle is `Copy`, so it fits in a
+`Signal<Option<TimerHandle>>`. **Dropping the handle does not cancel the timer** — ignore it for
+fire-and-forget timers.
 
 ```rust
-use std::rc::Rc;
 use std::time::Duration;
 use velt::prelude::*;
 
 let message = Signal::new(String::from("Saved"));
 set_timeout(Duration::from_secs(3), move || message.set(String::new())); // hide after 3 s
 
-/// Call `f` every `interval`, forever (re-arms itself).
-fn every(interval: Duration, f: Rc<dyn Fn()>) {
-    set_timeout(interval, move || {
-        f();
-        every(interval, f);
-    });
-}
-
 let seconds = Signal::new(0_u64);
-every(Duration::from_secs(1), Rc::new(move || seconds.update(|s| *s += 1)));
+let clock = set_interval(Duration::from_secs(1), move || seconds.update(|s| *s += 1));
+let stop = button("Stop").on_click(move |_| clock.cancel());
 ```
 
-Start app-wide timers in `main()` or in a handler. To stop a repeating `set_timeout`, check a
-`Signal<bool>` inside `f` and return before re-arming.
+An interval runs at most once per frame and does not catch up after the app was blocked (for
+example while the computer slept): it goes on from the current time. Start app-wide timers in
+`main()` or in a handler. Timers follow the virtual clock in tests, so `TestApp::wait_ms(60_000)`
+fires a one-minute interval without waiting (recipe "Timer and virtual time" in
+[Recipes](https://docs.rs/velt/latest/velt/guide/recipes/index.html)).
+
+For your own time-based logic (a scheduler, "last saved 5 s ago"), read the time from
+`velt::core::clock::now()` instead of `Instant::now()`: it is monotonic, real time in the app and
+the virtual test clock under `velt::testing`. `velt::core::clock::system_now()` is the same for
+the calendar time (`SystemTime`).
 
 Use `use_timer()` for a callback tied to a component. Each `start` replaces its previous
 pending callback, so it also works for debouncing. `cancel()` clears a pending callback,
@@ -236,8 +244,9 @@ fn saved_hint() -> Element {
 }
 ```
 
-App-wide `set_timeout` callbacks still run after their originating component is removed.
-For these callbacks, use `try_get()` to read a signal whose component might be gone.
+App-wide `set_timeout` and `set_interval` callbacks still run after their originating
+component is removed. For these callbacks, use `try_get()` to read a signal whose component
+might be gone, or keep the `TimerHandle` and cancel it when you remove the component.
 
 For smooth continuous animation don't use timers: springs animate on their own
 ([Theming and motion](https://docs.rs/velt/latest/velt/guide/theming_and_motion/index.html)), and `canvas` can call

@@ -279,7 +279,7 @@ let tile = col()
 and cached, then applied like the equivalent builder calls — in order, so later classes and
 later builder calls win. Theme colors are resolved at build time and follow light/dark mode.
 Unknown classes are ignored; debug builds log a warning once per class with the call site and
-the closest known class (`velt tw: Klasse `space-y4` … Meinten Sie `space-y-4`?`) — check this
+the closest known class (``class `space-y4` in .tw(..) is unknown … Did you mean `space-y-4`?``) — check this
 table when a class has no effect.
 
 ```rust

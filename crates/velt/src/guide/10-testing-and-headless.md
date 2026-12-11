@@ -192,13 +192,13 @@ A failure names the line of your test and says what was looked for, what is simi
 is visible:
 
 ```text
-click("+2") fehlgeschlagen: kein sichtbares Element mit Text '+2'
-  Ähnlich: "+1"
-  Tipp: app.tree_text() zeigt alles Sichtbare mit Rolle, Name und #test_id. …
-  Sichtbar (app.tree_text()):
+click("+2") failed: no visible element with text '+2'
+  Similar: "+1"
+  Tip: app.tree_text() lists everything visible with role, name and #test_id. …
+  Visible (app.tree_text()):
     window "demo" 860x580
       heading "demo"
-      label "Klicks: 0"
+      label "Clicks: 0"
       button "Reset" #reset-btn
       button "+1" #inc-btn
 ```
@@ -217,8 +217,8 @@ window "demo" 860x580
   button "Auto"
   button "Light"
   button "Dark"
-  label "Gebaut mit Velt – GPU-native Desktop-UI in Rust."
-  label "Klicks: 2"
+  label "Built with Velt – GPU-native desktop UI in Rust."
+  label "Clicks: 2"
   button "Reset" #reset-btn
   button "+1" #inc-btn
 ```
@@ -316,7 +316,8 @@ show the window the script ended in (see the `window` step below).
 Velt reads only these flags (and `--headless`, `--autostart`) and leaves every other argument
 to your app, so `my-app --open settings --screenshot shot.png` works when your `main()` reads
 `--open` from `std::env::args()`. An argument that looks like a misspelt Velt flag
-(`--screenshots`, `--dump_tree`) gets a warning on stderr that names the right one. Apps that
+(`--screenshots`, `--dump_tree`, `-size`) gets a warning on stderr that names the right one;
+so does `--size=900x600` — Velt flags take their value after a space. Apps that
 need these flag names themselves can opt out with `App::new(..).cli_flags(false)`.
 
 `--headless` (or the environment variable `VELT_HEADLESS=1`, which also works with

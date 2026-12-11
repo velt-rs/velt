@@ -37,6 +37,12 @@ pub trait Host {
     fn quit(&mut self);
     fn headless(&self) -> bool;
 
+    /// Wartet das gewählte Fenster noch auf Frames (Animation, Neubau)? Ein verstecktes Fenster
+    /// zeichnet nicht – sein offener Frame-Wunsch hieße sonst „animiert noch“, bis die Frist abläuft.
+    fn busy(&mut self) -> bool {
+        self.ui().needs_frame()
+    }
+
     /// Alle offenen Fenster, das Hauptfenster zuerst (Vorgabe: nur das eine).
     fn windows(&mut self) -> Vec<WindowInfo> {
         let title = self.title();
@@ -838,7 +844,7 @@ impl Exec {
     }
 
     fn settle_step(&mut self, host: &mut dyn Host, result: Json, deadline: Instant, frames: u32) -> Poll {
-        let busy = host.ui().needs_frame();
+        let busy = host.busy();
         if frames > 0 && !busy {
             return Poll::Ready(Ok(self.decorate(host, result, true)));
         }

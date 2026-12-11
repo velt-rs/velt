@@ -506,6 +506,13 @@ impl Host for WindowHost<'_> {
         false
     }
 
+    fn busy(&mut self) -> bool {
+        // Versteckt oder minimiert (auch: gerade geschlossen und auf ein verstecktes
+        // zurückgefallen): es zeichnet nicht, also wartet auch nichts.
+        let s = self.slot();
+        s.window.is_visible() != Some(false) && s.window.is_minimized() != Some(true) && s.ui.needs_frame()
+    }
+
     fn windows(&mut self) -> Vec<WindowInfo> {
         self.r.window_infos()
     }
