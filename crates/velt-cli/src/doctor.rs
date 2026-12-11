@@ -421,7 +421,7 @@ fn gpu_windows(p: &dyn Probe) -> Check {
                         "Vulkan driver does not respond ({e}) – Velt apps start with Vulkan and may hang \
                          or crash"
                     ),
-                    "Update the graphics driver – or set WGPU_BACKEND=dx12 (DirectX 12 instead of Vulkan)",
+                    "update the graphics driver – or set WGPU_BACKEND=dx12 (DirectX 12 instead of Vulkan)",
                 );
             }
             Vulkan::NoLoader | Vulkan::NoInstance(_) | Vulkan::Unknown => {}
@@ -463,7 +463,7 @@ fn gpu_windows(p: &dyn Probe) -> Check {
                 "gpu",
                 "GPU",
                 format!("only {} – no graphics driver installed", names.join(", ")),
-                "Install the vendor's graphics driver (Windows Update → Optional updates)",
+                "install the vendor's graphics driver (Windows Update → Optional updates)",
             ),
             (false, false) => Check::ok(
                 "gpu",
@@ -482,13 +482,13 @@ fn gpu_windows(p: &dyn Probe) -> Check {
             "gpu",
             "GPU",
             format!("{f} leaves no usable graphics API ({no_vulkan})"),
-            "Remove WGPU_BACKEND (or use vulkan, dx12, gl)",
+            "remove WGPU_BACKEND (or use vulkan, dx12, gl)",
         ),
         None => Check::error(
             "gpu",
             "GPU",
             format!("DirectX 12 missing (d3d12.dll) and {no_vulkan}"),
-            "Windows 10 1909 or newer required – and install the vendor's graphics driver",
+            "Windows 10 1909 or newer needed – and install the vendor's graphics driver",
         ),
     }
 }
