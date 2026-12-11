@@ -25,16 +25,15 @@ const SLEEP_AFTER: Duration = Duration::from_secs(5);
 /// Windows; `VELT_GPU_SLEEP=0` schaltet ab, `VELT_GPU_SLEEP=<s>` setzt die Frist (Tests).
 fn sleep_after() -> Option<Duration> {
     static AFTER: std::sync::OnceLock<Option<Duration>> = std::sync::OnceLock::new();
-    *AFTER.get_or_init(|| {
-        if !cfg!(windows) {
-            return None;
-        }
-        match std::env::var("VELT_GPU_SLEEP").ok().and_then(|v| v.trim().parse::<f32>().ok()) {
-            Some(s) if s <= 0.0 => None,
-            Some(s) => Some(Duration::from_secs_f32(s)),
-            None => Some(SLEEP_AFTER),
-        }
-    })
+    *AFTER.get_or_init(|| if cfg!(windows) { parse_sleep_after(std::env::var("VELT_GPU_SLEEP").ok()) } else { None })
+}
+
+fn parse_sleep_after(var: Option<String>) -> Option<Duration> {
+    match var.and_then(|v| v.trim().parse::<f32>().ok()) {
+        Some(s) if s <= 0.0 || !s.is_finite() => None,
+        Some(s) => Some(Duration::from_secs_f32(s)),
+        None => Some(SLEEP_AFTER),
+    }
 }
 
 /// Wann die GPU schlafen darf, solange alle Fenster versteckt bleiben (`None`: gar nicht).
@@ -149,4 +148,19 @@ impl Runner {
 
 fn ms(t: Instant) -> f32 {
     t.elapsed().as_secs_f32() * 1000.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frist_aus_der_umgebung() {
+        assert_eq!(parse_sleep_after(None), Some(SLEEP_AFTER));
+        assert_eq!(parse_sleep_after(Some("0".into())), None);
+        assert_eq!(parse_sleep_after(Some(" 0.5 ".into())), Some(Duration::from_millis(500)));
+        assert_eq!(parse_sleep_after(Some("-1".into())), None);
+        assert_eq!(parse_sleep_after(Some("inf".into())), None);
+        assert_eq!(parse_sleep_after(Some("aus".into())), Some(SLEEP_AFTER), "Unlesbares: Vorgabe");
+    }
 }

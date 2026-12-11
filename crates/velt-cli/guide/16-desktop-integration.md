@@ -95,6 +95,11 @@ App::new(|_cx| button("Hide").on_click(|_| os::hide_window()))
   menu entry, a global shortcut or a second launch (single instance).
 - `start_hidden(true)` opens no window at start — for tray apps and launch at login:
   `.start_hidden(os::autostarted())`.
+- On Windows, once every window has been hidden for 5 s, Velt releases the GPU (device, swapchains,
+  glyph atlas): a hidden tray app drops from about 76 MB (RAM plus GPU memory) to about 5 MB.
+  `os::show_window()` recreates it and draws the first frame before the window appears, which adds
+  about 90 ms to that one show. `VELT_GPU_SLEEP=0` keeps the GPU, `VELT_GPU_SLEEP=<seconds>`
+  changes the delay.
 - `os::quit()` ends the app cleanly from any thread: the window state is saved, the tray icon is
   removed. ⌘Q (Ctrl+Q) always quits.
 - Wayland does not let apps hide or raise their own windows. Velt minimizes instead of hiding,

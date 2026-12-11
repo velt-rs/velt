@@ -62,6 +62,13 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 
 ### Changed
 
+- **Hidden apps release the GPU on Windows.** Once every window has been hidden for 5 s (a tray app
+  after "close", `start_hidden`, `os::hide_window()`), Velt drops swapchains, renderer, device and
+  instance; UI state stays. Measured with a tray app on a Ryzen iGPU (Vulkan): private working set
+  35.8 → 5.4 MB, private bytes 59 → 8 MB, GPU memory 20 + 20 → 0 MB. `os::show_window()` (tray,
+  second launch, notification), `open_window`, `WindowHandle::focus` and devtools screenshots
+  recreate it first and draw the first frame before the window appears (~90 ms). No growth over 30
+  hide/show cycles. `VELT_GPU_SLEEP=0` turns it off, `VELT_GPU_SLEEP=<seconds>` sets the delay.
 - `App::auto_check_updates(..)` and `App::auto_download_updates(..)` now also apply to the
   configuration `velt bundle` builds into the app; before they only worked together with
   `App::updater(..)`.
@@ -109,8 +116,8 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
   apps draw with Vulkan (Velt tries Vulkan first on Windows and DirectX 12 only without a usable
   Vulkan driver). Doctor now asks the Vulkan driver in a child process (a crashing or hanging driver
   becomes a warning with the `WGPU_BACKEND=dx12` way out) and mirrors the app's choice: adapter,
-  Vulkan version and why – e.g. `AMD Radeon(TM) Graphics – Vulkan 1.3 (Velt nimmt unter Windows
-  Vulkan zuerst)`, `… – DirectX 12 (kein Vulkan-Treiber)` or `… (WGPU_BACKEND=dx12)`; it honours
+  Vulkan version and why – e.g. `AMD Radeon(TM) Graphics – Vulkan 1.3 (Velt prefers Vulkan on
+  Windows)`, `… – DirectX 12 (no Vulkan driver)` or `… (WGPU_BACKEND=dx12)`; it honours
   `WGPU_BACKEND` and `VELT_GPU=high` and names an idle discrete GPU.
 - **Quitting on Windows.** `velt devtools quit`, `os::quit()` (e.g. from a tray menu), closing the last
   window from a handler and the end of a `VELT_BENCH` run no longer leave the process waiting for the
