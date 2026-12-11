@@ -327,11 +327,12 @@ fn decode_png(bytes: &[u8]) -> Result<Frames, String> {
 #[cfg(feature = "jpeg")]
 fn decode_jpeg(bytes: &[u8]) -> Result<Frames, String> {
     use zune_jpeg::JpegDecoder;
+    use zune_jpeg::zune_core::bytestream::ZCursor;
     use zune_jpeg::zune_core::colorspace::ColorSpace;
     use zune_jpeg::zune_core::options::DecoderOptions;
     // Nicht strikt: echte Kamera-/Web-JPEGs enthalten oft Füllbytes zwischen den Segmenten.
     let opts = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA).set_strict_mode(false);
-    let mut dec = JpegDecoder::new_with_options(bytes, opts);
+    let mut dec = JpegDecoder::new_with_options(ZCursor::new(bytes), opts);
     let px = dec.decode().map_err(|e| format!("JPEG: {e:?}"))?;
     let (w, h) = dec.dimensions().ok_or("JPEG: no dimensions")?;
     // Handyfotos liegen oft gedreht in der Datei – die EXIF-Ausrichtung sagt, wie herum.
@@ -917,6 +918,32 @@ pub(crate) mod tests {
         assert_eq!(img.frames[0].0.len(), 16 * 8 * 4);
         assert_eq!(img.frames[0].0[3], 255);
         assert_eq!(probe_size(JPG), Some((16, 8)));
+        // Farbverlauf, alle Zeilen gleich. Referenz: macOS ImageIO (libjpeg-Verhalten) – jedes
+        // Pixel höchstens 2 daneben, auch die vorletzte Spalte (zune-jpeg 0.4 lag dort um 11 daneben).
+        const REF: [[u8; 3]; 16] = [
+            [6, 57, 198],
+            [17, 60, 201],
+            [33, 60, 201],
+            [48, 59, 201],
+            [65, 61, 200],
+            [81, 60, 201],
+            [95, 61, 199],
+            [113, 60, 200],
+            [128, 59, 201],
+            [145, 58, 201],
+            [161, 60, 202],
+            [177, 60, 201],
+            [192, 59, 200],
+            [208, 60, 200],
+            [225, 61, 200],
+            [235, 63, 203],
+        ];
+        for (i, px) in img.frames[0].0.chunks_exact(4).enumerate() {
+            let want = REF[i % 16];
+            for c in 0..3 {
+                assert!(px[c].abs_diff(want[c]) <= 2, "Pixel {i}, Kanal {c}: {} statt {}", px[c], want[c]);
+            }
+        }
     }
 
     #[cfg(feature = "gif")]
