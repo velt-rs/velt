@@ -1443,6 +1443,19 @@ impl ApplicationHandler<UserEvent> for Runner {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        self.before_wait(el);
+        // Beenden aus `about_to_wait` (Devtools `quit`, `os::quit()` aus dem Tray, Ende von
+        // `VELT_BENCH`): winit 0.30 ruft `about_to_wait` unter Windows direkt vor dem Warten auf die
+        // nächste Nachricht auf und prüft `exit()` erst danach. Ohne `Poll` wartete die Schleife –
+        // und der Prozess – auf irgendeine Nachricht: gemessen 78 s bis nie (verstecktes Fenster).
+        if el.exiting() {
+            el.set_control_flow(ControlFlow::Poll);
+        }
+    }
+}
+
+impl Runner {
+    fn before_wait(&mut self, el: &ActiveEventLoop) {
         desktop::pump(el);
         if let Some(db) = take_loaded(&mut self.full_fonts) {
             let t = Instant::now();

@@ -96,6 +96,11 @@ pub(crate) fn discover() -> Result<Vec<AppInfo>, String> {
         let Some(info) = std::fs::read_to_string(&path).ok().and_then(|t| AppInfo::parse(&path, &t)) else {
             continue;
         };
+        // Prozess beendet (abgestürzt, hart beendet): ohne Verbindungsversuch aufräumen.
+        if process_gone(info.pid) {
+            remove_stale(&info);
+            continue;
+        }
         match Stream::connect(&info.endpoint) {
             Ok(_) => apps.push(info),
             Err(e) if matches!(e.kind(), io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound) => {
@@ -106,6 +111,42 @@ pub(crate) fn discover() -> Result<Vec<AppInfo>, String> {
     }
     apps.sort_by_key(|a| std::cmp::Reverse(a.started));
     Ok(apps)
+}
+
+/// Ist der Prozess sicher beendet? Unter Windows fragt das den Prozess selbst: ein Verbindungsversuch
+/// auf einen geschlossenen Port von 127.0.0.1 dauert dort rund 2 s (Windows wiederholt den
+/// Verbindungsaufbau nach jedem Reset), je verwaister Entdeckungsdatei – gemessen 2,1 s pro Aufruf
+/// nach einem hart beendeten Lauf. Unix-Sockets melden einen toten Endpunkt sofort.
+#[cfg(windows)]
+fn process_gone(pid: u32) -> bool {
+    type Handle = *mut std::ffi::c_void;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
+        fn GetExitCodeProcess(process: Handle, code: *mut u32) -> i32;
+        fn CloseHandle(handle: Handle) -> i32;
+        fn GetLastError() -> u32;
+    }
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const STILL_ACTIVE: u32 = 259;
+    const ERROR_INVALID_PARAMETER: u32 = 87;
+    // SAFETY: einfache Win32-Aufrufe; der Handle wird nur hier benutzt und wieder geschlossen.
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            // Keine solche PID; „Zugriff verweigert“ (fremder Benutzer) heißt dagegen: läuft.
+            return GetLastError() == ERROR_INVALID_PARAMETER;
+        }
+        let mut code = 0u32;
+        let ok = GetExitCodeProcess(h, &mut code) != 0;
+        CloseHandle(h);
+        ok && code != STILL_ACTIVE
+    }
+}
+
+#[cfg(not(windows))]
+fn process_gone(_pid: u32) -> bool {
+    false
 }
 
 fn remove_stale(info: &AppInfo) {
