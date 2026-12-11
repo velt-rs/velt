@@ -978,6 +978,7 @@ pub(crate) fn reuse_layout(new: &mut Element, old: &mut Element, inherited: Opti
 }
 
 /// Das Element selbst (ohne Kinder) ist für das Layout gleich: Art, Layout-Stil, Schlüssel, Text.
+#[inline]
 fn same_node(new: &Element, old: &Element) -> bool {
     new.layout == old.layout
         && new.key == old.key
@@ -1013,7 +1014,7 @@ fn same_subtree(new: &Element, old: &Element) -> bool {
 /// Reihenfolge sind und jedes Paar gleich ist.
 ///
 /// - Gleiche Anzahl und Schlüssel an gleicher Stelle (auch beide ohne): nach Index – der häufigste
-///   Fall, genau wie vor dem Abgleich.
+///   Fall, genau wie vor dem Abgleich. Ab dem ersten anderen Schlüssel übernimmt `reuse_moved`.
 /// - Sonst zuerst die gleichen Enden. Paare mit gleichem Schlüssel gehören immer zusammen; ohne
 ///   Schlüssel endet ein Ende am ersten ungleichen Paar und verbraucht dessen altes Kind. Deshalb
 ///   zuerst hinten (oben eingefügt oder entfernt), außer das erste Paar ist gleich (unten
@@ -1023,19 +1024,29 @@ fn same_subtree(new: &Element, old: &Element) -> bool {
 /// Die Zuordnung entscheidet nur, wie viel übernommen wird, nie über das Ergebnis: `reuse_layout`
 /// vergleicht jedes Paar vollständig. Ein verschobenes Kind behält Messungen und Text-Layouts; Lage
 /// und (ohne Schlüssel) Id rechnet `arrange` neu.
+#[inline]
 fn reuse_children(new: &mut [Element], old: &mut [Element], inherited: Option<&TextProps>) -> bool {
+    if new.len() != old.len() {
+        reuse_moved(new, old, inherited);
+        return false;
+    }
+    let mut same = true;
+    for k in 0..new.len() {
+        if new[k].key != old[k].key {
+            reuse_moved(&mut new[k..], &mut old[k..], inherited);
+            return false;
+        }
+        same &= reuse_layout(&mut new[k], &mut old[k], inherited);
+    }
+    same
+}
+
+/// `reuse_children` ab dem ersten Unterschied in Anzahl oder Schlüsseln: gleiche Enden, dann nach
+/// Schlüssel bzw. der Reihe nach.
+#[inline(never)]
+fn reuse_moved(new: &mut [Element], old: &mut [Element], inherited: Option<&TextProps>) {
     let (n, m) = (new.len(), old.len());
     let mut i = 0;
-    if n == m {
-        let mut same = true;
-        while i < n && new[i].key == old[i].key {
-            same &= reuse_layout(&mut new[i], &mut old[i], inherited);
-            i += 1;
-        }
-        if i == n {
-            return same;
-        }
-    }
     // Ab hier sind Kinder hinzugekommen, weggefallen oder umgeordnet: das Elternelement ist geändert.
     // Die Probe vergleicht aufgelöste Stile – das erste neue Kind dafür vorher auflösen.
     let mut first_resolved = false;
@@ -1082,7 +1093,7 @@ fn reuse_children(new: &mut [Element], old: &mut [Element], inherited: Option<&T
                 None => alone(c, lo + k),
             }
         }
-        return false;
+        return;
     }
     let mut keyed: velt_core::FxHashMap<u64, usize> = Default::default();
     keyed.reserve(old.len());
@@ -1108,7 +1119,6 @@ fn reuse_children(new: &mut [Element], old: &mut [Element], inherited: Option<&T
             None => alone(c, lo + k),
         }
     }
-    false
 }
 
 #[cfg(test)]
