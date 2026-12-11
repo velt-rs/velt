@@ -1702,6 +1702,16 @@ pub(crate) fn compose(prev: Option<Refine>, f: impl Fn(Visual) -> Visual + 'stat
 /// Text-Eigenschaften auflösen (nach dem Build, vor dem Layout): jedes Text-Element
 /// bekommt seinen endgültigen Stil aus eigenen + geerbten Eigenschaften.
 pub(crate) fn resolve_text(el: &mut Element, inherited: &TextProps) {
+    resolve_node(el, inherited);
+    for c in &mut el.children {
+        resolve_text(c, &el.text_props);
+    }
+}
+
+/// `resolve_text` für das Element selbst (und den Inhalt eines Memo), ohne seine Kinder – die
+/// Layout-Übernahme löst Kind für Kind im selben Durchgang auf. Danach stehen in `text_props` die
+/// aufgelösten Eigenschaften, die die Kinder erben.
+pub(crate) fn resolve_node(el: &mut Element, inherited: &TextProps) {
     let merged = inherited.merge(&el.text_props);
     match &mut el.kind {
         Kind::Text(spec) => {
@@ -1729,9 +1739,6 @@ pub(crate) fn resolve_text(el: &mut Element, inherited: &TextProps) {
             c.last_inherit = merged;
             c.resolved = true;
         }
-    }
-    for c in &mut el.children {
-        resolve_text(c, &merged);
     }
 }
 
