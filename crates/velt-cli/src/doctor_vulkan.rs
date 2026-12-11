@@ -86,7 +86,7 @@ pub fn parse(out: Option<&crate::doctor::CmdOut>) -> Vulkan {
         return Vulkan::Unknown;
     };
     if !out.success {
-        let why = out.stderr.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("Absturz oder Zeitlimit");
+        let why = out.stderr.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("crash or timeout");
         return Vulkan::Failed(why.to_string());
     }
     let mut gpus = Vec::new();
@@ -106,7 +106,7 @@ pub fn parse(out: Option<&crate::doctor::CmdOut>) -> Vulkan {
     if out.stdout.lines().any(|l| l.starts_with("done")) {
         Vulkan::Gpus(gpus)
     } else {
-        Vulkan::Failed("Ausgabe unvollständig".into())
+        Vulkan::Failed("incomplete output".into())
     }
 }
 
@@ -285,8 +285,8 @@ mod tests {
         assert_eq!(parse(Some(&out("instance\t-9\n"))), Vulkan::NoInstance(-9));
         // Abgebrochen (Treiber abgestürzt) oder ohne Abschlusszeile.
         assert!(matches!(parse(Some(&out("gpu\tcpu\t1.3.0\tllvmpipe\n"))), Vulkan::Failed(_)));
-        let crashed = CmdOut { success: false, stdout: String::new(), stderr: "Zeitlimit (15 s)".into() };
-        assert_eq!(parse(Some(&crashed)), Vulkan::Failed("Zeitlimit (15 s)".into()));
+        let crashed = CmdOut { success: false, stdout: String::new(), stderr: "timeout (15 s)".into() };
+        assert_eq!(parse(Some(&crashed)), Vulkan::Failed("timeout (15 s)".into()));
         // Nur Software oder zu alt: nichts Brauchbares.
         let Vulkan::Gpus(g) = parse(Some(&out("gpu\tcpu\t1.3.0\tllvmpipe\ngpu\tintegrated\t1.0.61\tIntel HD 4000\ndone\n")))
         else {
