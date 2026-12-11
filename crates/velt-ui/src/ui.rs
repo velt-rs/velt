@@ -112,6 +112,8 @@ struct TimerEntry {
     /// Komponenten-Timer ([`crate::Timer`]) und Nummer dieses Laufs; 0 bei `set_timeout`.
     owner: u64,
     run: u64,
+    /// Nummer des [`TimerHandle`] von `set_timeout`/`set_interval`; 0 bei Komponenten-Timern.
+    handle: u64,
     f: Box<dyn FnOnce()>,
 }
 
@@ -121,6 +123,8 @@ thread_local! {
     /// dieser Lauf darf feuern; fehlt der Besitzer, ist er mit seiner Komponente verschwunden.
     static OWNED_TIMERS: RefCell<FxHashMap<u64, u64>> = RefCell::new(FxHashMap::default());
     static NEXT_TIMER_ID: Cell<u64> = const { Cell::new(1) };
+    /// Laufende `set_interval`-Timer (Handle-Nummern); `cancel` nimmt sie heraus.
+    static LIVE_INTERVALS: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
     /// Ein Bit je Fenster (Nummer modulo 64): dieses Fenster will den nächsten Frame. Teilen sich
     /// zwei offene Fenster ein Bit, zeichnet eines schlimmstenfalls einen Frame zu viel.
     static WANT_FRAME: Cell<u64> = const { Cell::new(0) };
@@ -172,13 +176,90 @@ pub fn toggle_inspector() {
 /// Der Timer gehört der App: Er läuft auch, wenn die Komponente, die ihn gestellt hat, schon
 /// verschwunden ist (Schreiben auf ihren freigegebenen Zustand bleibt dann wirkungslos). Was mit
 /// einer Komponente verfallen oder sich abbrechen lassen soll, stellt [`crate::use_timer`].
-pub fn set_timeout(after: Duration, f: impl FnOnce() + 'static) {
-    push_timer(after, 0, 0, Box::new(f));
+///
+/// Das Ergebnis ist ein [`TimerHandle`]: `cancel()` nimmt den Timer zurück. Wer es verwirft,
+/// bricht nichts ab – der Timer läuft trotzdem.
+pub fn set_timeout(after: Duration, f: impl FnOnce() + 'static) -> TimerHandle {
+    let id = next_timer_id();
+    push_entry(velt_core::clock::now() + after, 0, 0, id, Box::new(f));
+    TimerHandle::new(id)
 }
 
-fn push_timer(after: Duration, owner: u64, run: u64, f: Box<dyn FnOnce()>) {
-    let at = velt_core::clock::now() + after;
-    let _ = TIMERS.try_with(|t| t.borrow_mut().push(TimerEntry { at, window: window::current_raw(), owner, run, f }));
+/// `f` alle `every` auf dem UI-Thread ausführen, bis [`TimerHandle::cancel`] – erster Lauf nach
+/// `every`. Läuft im Kontext des Fensters, in dem es gestellt wurde, und folgt der virtuellen Uhr
+/// in Tests. Höchstens ein Lauf je Frame; war die App länger blockiert (Ruhezustand), wird nicht
+/// nachgeholt, sondern ab jetzt weitergezählt. `every` unter 1 ms gilt als 1 ms.
+///
+/// Wie bei [`set_timeout`] gehört das Intervall der App: Verwerfen des Handles bricht es nicht
+/// ab. Für ein Intervall, das mit einer Komponente enden soll, das Handle in ihrem Zustand halten
+/// und beim Abbau abbrechen – oder `use_timer()` in jedem Lauf neu stellen.
+pub fn set_interval(every: Duration, f: impl FnMut() + 'static) -> TimerHandle {
+    let id = next_timer_id();
+    let every = every.max(Duration::from_millis(1));
+    let _ = LIVE_INTERVALS.try_with(|l| l.borrow_mut().push(id));
+    arm_interval(id, velt_core::clock::now() + every, every, Rc::new(RefCell::new(f)));
+    TimerHandle::new(id)
+}
+
+/// Nächsten Lauf eines Intervalls stellen. Der Folgelauf wird vor `f` gestellt: `cancel()` in
+/// `f` nimmt ihn wieder zurück, und eine Panik in `f` beendet das Intervall nicht.
+fn arm_interval(id: u64, at: Instant, every: Duration, f: Rc<RefCell<dyn FnMut()>>) {
+    let run = move || {
+        if !interval_live(id) {
+            return;
+        }
+        let now = velt_core::clock::now();
+        let next = if at + every > now { at + every } else { now + every };
+        arm_interval(id, next, every, f.clone());
+        if let Ok(mut f) = f.try_borrow_mut() {
+            f();
+        }
+    };
+    push_entry(at, 0, 0, id, Box::new(run));
+}
+
+fn interval_live(id: u64) -> bool {
+    LIVE_INTERVALS.try_with(|l| l.borrow().contains(&id)).unwrap_or(false)
+}
+
+/// Griff auf einen Timer aus [`set_timeout`] oder [`set_interval`].
+///
+/// `Copy` und an den UI-Thread gebunden, wie ein Signal: in Signale oder Closures legen und von
+/// dort abbrechen. **Verwerfen bricht nichts ab** – ein Timer, dessen Handle niemand hält, läuft
+/// wie bisher. Für Timer, die mit einer Komponente enden sollen: [`crate::use_timer`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TimerHandle {
+    id: u64,
+    _ui_thread: std::marker::PhantomData<Rc<()>>,
+}
+
+impl TimerHandle {
+    fn new(id: u64) -> Self {
+        TimerHandle { id, _ui_thread: std::marker::PhantomData }
+    }
+
+    /// Timer zurücknehmen: ein `set_timeout` läuft nicht mehr, ein `set_interval` hört auf –
+    /// auch aus seinem eigenen Lauf heraus. Schon gelaufen oder abgebrochen: nichts.
+    pub fn cancel(&self) {
+        let id = self.id;
+        let _ = LIVE_INTERVALS.try_with(|l| l.borrow_mut().retain(|&i| i != id));
+        // Erst nach dem Herausnehmen fallen lassen: ein `Drop` der Captures darf neue Timer stellen.
+        let gone: Vec<TimerEntry> =
+            TIMERS.try_with(|t| t.borrow_mut().extract_if(.., |e| e.handle == id).collect()).unwrap_or_default();
+        drop(gone);
+    }
+
+    /// Steht noch ein Lauf aus? `set_timeout`: bis er gelaufen oder abgebrochen ist;
+    /// `set_interval`: bis zum Abbruch.
+    pub fn is_pending(&self) -> bool {
+        let id = self.id;
+        interval_live(id) || TIMERS.try_with(|t| t.borrow().iter().any(|e| e.handle == id)).unwrap_or(false)
+    }
+}
+
+fn push_entry(at: Instant, owner: u64, run: u64, handle: u64, f: Box<dyn FnOnce()>) {
+    let window = window::current_raw();
+    let _ = TIMERS.try_with(|t| t.borrow_mut().push(TimerEntry { at, window, owner, run, handle, f }));
 }
 
 fn next_timer_id() -> u64 {
@@ -203,7 +284,7 @@ pub(crate) fn start_owned_timer(owner: u64, after: Duration, f: Box<dyn FnOnce()
     let live = OWNED_TIMERS.try_with(|o| o.borrow_mut().get_mut(&owner).map(|r| *r = run).is_some()).unwrap_or(false);
     if live {
         let replaced = take_timers_of(owner);
-        push_timer(after, owner, run, f);
+        push_entry(velt_core::clock::now() + after, owner, run, 0, f);
         // Ein `Drop` der alten Captures kann den neuen Lauf erneut ändern.
         drop(replaced);
     }
@@ -357,7 +438,7 @@ pub(crate) fn guard<R>(what: &str, f: impl FnOnce() -> R) -> Option<R> {
                 .downcast_ref::<&str>()
                 .map(|s| s.to_string())
                 .or_else(|| payload.downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "unbekannter Fehler".into());
+                .unwrap_or_else(|| "unknown error".into());
             let at = LAST_PANIC_AT.lock().ok().and_then(|mut g| g.take());
             let text = match &at {
                 Some(at) => format!("{what}: {msg} ({at})"),
@@ -473,6 +554,8 @@ pub struct Ui {
     /// stammen evtl. aus dem alten Baum und lesen dessen Zustand bis zum Loslassen.
     sweep_due: bool,
     focused: Option<u64>,
+    /// Textfeld mit `on_blur`, das zuletzt den Fokus hatte (für `on_blur` beim Verlassen).
+    blur_watch: Option<(u64, crate::element::SubmitFn, velt_core::Signal<String>)>,
     /// Scrollbereich der laufenden Trackpad-Geste.
     scroll_latch: Option<ScrollTarget>,
     /// Gezogener Daumen einer Scrollleiste: Bereich und Griffpunkt im Daumen (pt entlang der Achse).
@@ -544,6 +627,7 @@ impl Ui {
             pointer: None,
             pressed: None,
             focused: None,
+            blur_watch: None,
             sweep_due: false,
             scroll_latch: None,
             scroll_drag: None,
@@ -758,6 +842,7 @@ impl Ui {
             self.inspector = !self.inspector;
         }
         self.pump(now);
+        self.fire_blur();
 
         let theme_wake = theme::poll_theme_file(now);
         let theme_anim = theme::step_theme(dt, self.handle.index(), now);
@@ -1164,9 +1249,27 @@ impl Ui {
             velt_core::mark_dirty();
         }
         velt_core::wake::deliver_pending(|then| {
-            guard("Hintergrund-Ergebnis", then);
+            guard("Background result", then);
         });
         self.run_timers(now);
+    }
+
+    /// `on_blur` des Textfelds rufen, das den Fokus seit dem letzten Frame verloren hat; danach
+    /// das jetzt fokussierte Feld merken (Handler und Signal aus dem letzten Paint).
+    fn fire_blur(&mut self) {
+        if self.blur_watch.as_ref().is_some_and(|w| Some(w.0) != self.focused)
+            && let Some((_, f, value)) = self.blur_watch.take()
+            && let Some(text) = value.try_get()
+        {
+            guard("on_blur", || f(&text));
+        }
+        let focused = self.focused.and_then(|id| self.region_by_id(id)).and_then(|r| {
+            let i = r.input.as_ref()?;
+            Some((r.id, i.on_blur.clone()?, i.value))
+        });
+        if focused.is_some() {
+            self.blur_watch = focused;
+        }
     }
 
     fn run_timers(&mut self, now: Instant) {
@@ -1244,12 +1347,12 @@ impl Ui {
                 crate::devtools::log::log_with(
                     crate::devtools::Level::Warn,
                     "focus",
-                    &format!("focus(\"{tid}\"): kein sichtbares, fokussierbares Element mit dieser test_id"),
+                    &format!("focus(\"{tid}\"): no visible, focusable element with this test_id"),
                     vec![(
                         "hint".to_string(),
                         crate::devtools::Json::from(
-                            "Das Element braucht `.test_id(..)` und muss gerade zu sehen sein; fokussierbar sind \
-                             Eingabefelder und alles mit `on_click`.",
+                            "The element needs `.test_id(..)` and must be visible right now; focusable are \
+                             input fields and everything with `on_click`.",
                         ),
                     )],
                 );
@@ -1380,7 +1483,7 @@ impl Ui {
         }
         self.hovered = ids;
         for (h, on) in calls {
-            guard("Hover-Handler", || h(on));
+            guard("Hover handler", || h(on));
         }
         true
     }
@@ -1443,7 +1546,7 @@ impl Ui {
             }
             if let Some(d) = region.handlers.drag.clone() {
                 let ev = self.event(&region, p, p - last, p - start, DragPhase::Move, clicks);
-                guard("Drag-Handler", || d(&ev));
+                guard("Drag handler", || d(&ev));
             }
             if let Some(pr) = &mut self.pressed {
                 pr.last = p;
@@ -1459,7 +1562,7 @@ impl Ui {
             let r = &self.regions[i];
             if let Some(f) = r.handlers.pointer_move.clone() {
                 let ev = self.event(r, p, Point::ZERO, Point::ZERO, DragPhase::Move, 0);
-                guard("Pointer-Handler", || f(&ev));
+                guard("Pointer handler", || f(&ev));
                 self.needs_paint = true;
                 break;
             }
@@ -1492,7 +1595,7 @@ impl Ui {
                 let r = &self.regions[i];
                 if let Some(f) = r.handlers.context.clone() {
                     let ev = self.event(r, p, Point::ZERO, Point::ZERO, DragPhase::Start, 1);
-                    guard("Kontextmenü-Handler", || f(&ev));
+                    guard("Context menu handler", || f(&ev));
                     self.needs_paint = true;
                     return;
                 }
@@ -1557,10 +1660,10 @@ impl Ui {
         }
         let ev = self.event(&region, p, Point::ZERO, Point::ZERO, DragPhase::Start, clicks);
         if let Some(f) = region.handlers.press.clone() {
-            guard("Press-Handler", || f(&ev));
+            guard("Press handler", || f(&ev));
         }
         if let Some(f) = region.handlers.drag.clone() {
-            guard("Drag-Handler", || f(&ev));
+            guard("Drag handler", || f(&ev));
         }
         self.pressed = Some(Pressed { id: region.id, region, start: p, last: p, clicks });
     }
@@ -1585,11 +1688,11 @@ impl Ui {
         let p = self.pointer.unwrap_or(pr.last);
         let ev = self.event(&pr.region, p, p - pr.last, p - pr.start, DragPhase::End, pr.clicks);
         if let Some(f) = pr.region.handlers.drag.clone() {
-            guard("Drag-Handler", || f(&ev));
+            guard("Drag handler", || f(&ev));
         }
         let inside = self.region_by_id(pr.id).is_some_and(|r| r.rect.contains(p) && r.clip.contains(p));
         if inside && let Some(f) = pr.region.handlers.click.clone() {
-            guard("Klick-Handler", || f(&ev));
+            guard("Click handler", || f(&ev));
         }
         drop(pr);
         // Die Handler des alten Baums sind gelaufen: jetzt darf sein Zustand gehen.
@@ -1865,13 +1968,13 @@ impl Ui {
             && let Some(click) = r.handlers.click.clone()
         {
             let ev_cx = self.event(&r, r.rect.center(), Point::ZERO, Point::ZERO, DragPhase::End, 1);
-            guard("Klick-Handler", || click(&ev_cx));
+            guard("Click handler", || click(&ev_cx));
             self.needs_paint = true;
             return true;
         }
         let handlers = self.key_handlers.clone();
         for h in handlers.iter().rev() {
-            if guard("Tasten-Handler", || h(&ev)).unwrap_or(false) {
+            if guard("Key handler", || h(&ev)).unwrap_or(false) {
                 self.needs_paint = true;
                 return true;
             }
@@ -1893,6 +1996,14 @@ impl Ui {
         };
         // Kein Textfeld (Button, Schalter …): Taste weiterreichen – Enter/Leertaste lösen ihn aus.
         let Some(info) = region.input.clone() else { return false };
+        // Zahlenfeld & Co.: Pfeile hoch/runter gehören den Tasten-Handlern (`pass_arrow_keys`).
+        if info.pass_arrows
+            && !info.multiline
+            && matches!(ev.key, Key::Up | Key::Down | Key::PageUp | Key::PageDown)
+            && !ev.modifiers.shift
+        {
+            return false;
+        }
         let m = ev.modifiers;
         // macOS: ⌘←/⌘→/⌘⌫ wirken auf die Zeile, ⌥ auf Wörter. Windows/Linux: Strg auf Wörter,
         // Zeilen über Pos1/Ende; Alt+←/→ gehört der App (Zurück/Vor im Router).
@@ -2291,7 +2402,7 @@ impl Ui {
                     self.focused = Some(id);
                 } else if let Some(f) = r.handlers.click.clone().or_else(|| r.handlers.press.clone()) {
                     let ev = self.event(&r, r.rect.center(), Point::ZERO, Point::ZERO, DragPhase::End, 1);
-                    guard("Klick-Handler", || f(&ev));
+                    guard("Click handler", || f(&ev));
                 } else {
                     return false;
                 }
