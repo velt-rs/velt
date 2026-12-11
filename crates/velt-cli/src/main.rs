@@ -267,12 +267,11 @@ fn cmd_keygen(args: &[String]) -> Result<(), String> {
     }
     let sk = SigningKey::generate().map_err(|e| e.to_string())?;
     let pk = sk.public_key();
-    fs::write(&out, sk.to_key_file(&app_id)).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&out, fs::Permissions::from_mode(0o600));
+    if out.exists() {
+        // `--force`: erst weg, dann neu mit 0600 anlegen (nie eine lesbare Zwischenfassung).
+        fs::remove_file(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     }
+    updates::write_secret_file(&out, &sk.to_key_file(&app_id)).map_err(|e| format!("{}: {e}", out.display()))?;
     println!("✓ Ed25519-Schlüssel gespeichert: {} (geheim halten, nie einchecken – sicher sichern!)", out.display());
     println!("  Public Key (in die App einbetten): {}", pk.to_base64());
     Ok(())

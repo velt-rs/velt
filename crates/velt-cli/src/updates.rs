@@ -236,9 +236,15 @@ fn cmd_init(args: &[String]) -> Result<(), String> {
     let mut secret_set = false;
     if let (Feed::GitHub { owner, repo }, true) = (&feed, has_flag(args, "--set-secret")) {
         let file = fs::File::open(&key_path).map_err(|e| format!("{}: {e}", key_path.display()))?;
+        // Ohne Debug-/Trace-Variablen: `gh` soll beim Übertragen des Geheimnisses nichts mitloggen.
         let ok = Command::new("gh")
             .args(["secret", "set", "VELT_SIGNING_KEY", "--repo", &format!("{owner}/{repo}")])
+            .env_remove("GH_DEBUG")
+            .env_remove("DEBUG")
+            .env_remove("GIT_TRACE")
+            .env_remove("GIT_CURL_VERBOSE")
             .stdin(Stdio::from(file))
+            .stdout(Stdio::null())
             .status()
             .is_ok_and(|s| s.success());
         if !ok {
@@ -318,13 +324,25 @@ fn load_or_create_key(path: &Path, app_id: &str) -> Result<(SigningKey, bool), S
         fs::create_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
     }
     let key = SigningKey::generate().map_err(|e| e.to_string())?;
-    fs::write(path, key.to_key_file(app_id)).map_err(|e| format!("{}: {e}", path.display()))?;
+    write_secret_file(path, &key.to_key_file(app_id)).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok((key, true))
+}
+
+/// Schreibt eine geheime Datei (Signierschlüssel) neu an: unter Unix gleich mit Modus 0600 angelegt –
+/// kein Moment, in dem andere Benutzer sie lesen könnten. Existiert die Datei schon, schlägt das
+/// fehl (`AlreadyExists`); wer ersetzen will, löscht sie vorher.
+pub(crate) fn write_secret_file(path: &Path, contents: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
     }
-    Ok((key, true))
+    let mut f = opts.open(path)?;
+    f.write_all(contents.as_bytes())?;
+    f.sync_all()
 }
 
 /// Liegt der Schlüssel unter `keys/` im Workspace und ignoriert die .gitignore das nicht, kommt
@@ -533,6 +551,26 @@ mod tests {
             platforms: vec![Platform::Macos, Platform::Windows, Platform::Linux],
             velt_version: "9.9.9".into(),
         }
+    }
+
+    /// Der Schlüssel entsteht gleich mit 0600 und überschreibt nie still eine vorhandene Datei.
+    #[test]
+    fn secret_file_is_private_and_never_overwritten() {
+        let d = std::env::temp_dir().join(format!("velt-secret-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        let f = d.join("k.key");
+        let _ = fs::remove_file(&f);
+        write_secret_file(&f, "geheim").unwrap();
+        assert_eq!(fs::read_to_string(&f).unwrap(), "geheim");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        let err = write_secret_file(&f, "anders").unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(&f).unwrap(), "geheim");
+        fs::remove_dir_all(&d).unwrap();
     }
 
     /// Schnappschuss des erzeugten Workflows (`VELT_UPDATE_SNAPSHOTS=1` schreibt ihn neu).
