@@ -62,8 +62,9 @@ fn main() {
 - **Built for AI agents too.** `velt mcp` lets Claude Code, Codex and others build, run, see and click
   your app. Every app can also render headless into a PNG, which makes UI tests one CLI line.
 - **Ships for you.** `velt bundle` builds a signed and notarised `.app`/`.dmg`, a Windows installer,
-  or `.deb`/AppImage. Optional delta updates are Ed25519-signed and roll back by themselves when
-  a new version fails to start.
+  or `.deb`/AppImage. Updates work like electron-updater: `velt updates init --github you/app` once,
+  then every pushed tag builds, signs and publishes to GitHub Releases, and installed apps update
+  themselves (Ed25519-signed; delta patches and automatic rollback on macOS).
 
 ## Get started
 
@@ -95,7 +96,7 @@ Or try the demo from this repository: `cargo run --release -p showcase`
 | **Project** | `new` · `add` · `list` · `search` |
 | **Develop** | `dev` (hot patch / rebuild) · `docs` (the guide offline, searchable) · `doctor` |
 | **See and drive a running app** | `devtools tree / screenshot / click / type / assert / perf …` · `mcp` (MCP server for AI agents) |
-| **Ship** | `bundle` · `install` · `keygen` · `release` (signed delta updates) · `self-update` |
+| **Ship** | `bundle` · `install` · `updates init` · `publish` (signed updates via GitHub Releases) · `keygen` · `release` · `self-update` |
 
 ## Packages
 
@@ -167,10 +168,12 @@ lists every step.
 | | Status |
 |---|---|
 | **macOS** (Metal) | used daily |
-| **Windows** (DirectX 12) | builds and is tested in CI, installer included; little real-hardware mileage yet ([Velt Check](examples/velt-check) helps) |
+| **Windows** (Vulkan, DirectX 12 as fallback) | tested in CI and on real hardware (AMD integrated graphics); installer and in-app updates included ([Velt Check](examples/velt-check) helps test yours) |
 | **Linux** (Vulkan) | builds and is tested in CI, `.deb` and AppImage; little real-hardware mileage yet |
 
-In-app updates install on macOS today. On Windows and Linux the updater only checks for new versions.
+In-app updates install on macOS (delta patches, automatic rollback) and on Windows (the new
+installer runs silently when the app quits, no admin prompt). On Linux and for portable Windows
+copies the updater reports new versions.
 
 ## Repository
 
