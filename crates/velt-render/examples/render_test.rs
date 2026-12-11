@@ -113,11 +113,11 @@ fn main() {
     );
     let t = std::time::Instant::now();
     let px = r.capture(&s, w, h);
-    println!("capture {} Instanzen in {:?}", s.len(), t.elapsed());
+    println!("capture {} instances in {:?}", s.len(), t.elapsed());
     let file = std::fs::File::create(&out).unwrap();
     let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
     enc.write_header().unwrap().write_image_data(&px).unwrap();
-    println!("gespeichert: {out}");
+    println!("saved: {out}");
 }

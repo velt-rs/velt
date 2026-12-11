@@ -731,7 +731,7 @@ impl Renderer {
         let slice =
             self.belt.allocate(wgpu::BufferSize::new(len.next_power_of_two()).unwrap_or(COPY_ALIGN), COPY_ALIGN);
         let (staging, at) = (slice.buffer().clone(), slice.offset());
-        slice.get_mapped_range_mut().expect("Upload-Puffer ist gemappt").slice(..bytes.len()).copy_from_slice(bytes);
+        slice.get_mapped_range_mut().expect("upload buffer is mapped").slice(..bytes.len()).copy_from_slice(bytes);
         encoder.copy_buffer_to_buffer(&staging, at, &self.t.instances, 0, len);
     }
 
@@ -1013,7 +1013,7 @@ impl Renderer {
         let bgra = matches!(self.format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb);
         let mut out = Vec::with_capacity((width * height * 4) as usize);
         {
-            let data = buf.get_mapped_range(..).expect("readback buffer gemappt");
+            let data = buf.get_mapped_range(..).expect("readback buffer is mapped");
             for y in 0..height {
                 let row = &data[(y * bpr) as usize..][..(width * 4) as usize];
                 for px in row.as_chunks::<4>().0 {

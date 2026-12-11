@@ -41,15 +41,15 @@ impl IconSet {
             let bytes = bytes.as_ref();
             if velt_ui::is_svg(bytes) {
                 // Einmal probehalber rastern: Fehler (kaputt, Feature `svg` fehlt) gleich melden.
-                velt_ui::decode_image_fit(bytes, 16).map_err(|e| format!("Tray-Symbol: {e}"))?;
+                velt_ui::decode_image_fit(bytes, 16).map_err(|e| format!("tray icon: {e}"))?;
                 sources.push(Source::Vector(bytes.into()));
             } else if let Some(images) = parse_ico(bytes) {
                 if images.is_empty() {
-                    return Err("Tray-Symbol: ICO ohne lesbares Bild (unterstützt: PNG und BMP)".into());
+                    return Err("tray icon: ICO without a readable image (supported: PNG and BMP)".into());
                 }
                 sources.extend(images.into_iter().map(Source::Pixels));
             } else {
-                let img = velt_ui::decode_image(bytes).map_err(|e| format!("Tray-Symbol: {e}"))?;
+                let img = velt_ui::decode_image(bytes).map_err(|e| format!("tray icon: {e}"))?;
                 sources.push(Source::Pixels(Img { rgba: img.rgba.to_vec(), w: img.width, h: img.height }));
             }
         }

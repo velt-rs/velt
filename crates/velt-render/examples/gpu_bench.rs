@@ -25,9 +25,9 @@ fn main() {
     let view = tex.create_view(&Default::default());
     let clip = Clip { rect: Rect::new(10.0, 10.0, 2600.0, 1600.0), radius: 20.0 };
     let scenes: Vec<(&str, Build)> = vec![
-        ("leer (nur Clear)", Box::new(|_s: &mut Scene| {})),
+        ("empty (clear only)", Box::new(|_s: &mut Scene| {})),
         (
-            "1 Vollbild-Quad",
+            "1 fullscreen quad",
             Box::new(|s: &mut Scene| {
                 s.rect(Rect::new(0.0, 0.0, 2640.0, 1680.0), 0.0, Color::hex(0x202020), Clip::NONE)
             }),
@@ -59,7 +59,7 @@ fn main() {
             }),
         ),
         (
-            "1000 Quads mit Clip",
+            "1000 quads with clip",
             Box::new(move |s: &mut Scene| {
                 for i in 0..1000 {
                     let (x, y) = ((i % 12) as f32 * 215.0, (i / 12) as f32 * 20.0);
@@ -68,7 +68,7 @@ fn main() {
             }),
         ),
         (
-            "1000 Verläufe",
+            "1000 gradients",
             Box::new(|s: &mut Scene| {
                 for i in 0..1000 {
                     let (x, y) = ((i % 12) as f32 * 215.0, (i / 12) as f32 * 20.0);
@@ -90,7 +90,7 @@ fn main() {
             }),
         ),
         (
-            "100 Schatten σ=20",
+            "100 shadows σ=20",
             Box::new(|s: &mut Scene| {
                 for i in 0..100 {
                     let (x, y) = ((i % 10) as f32 * 260.0, (i / 10) as f32 * 160.0);
@@ -137,7 +137,7 @@ fn main() {
             best = best.min(t.elapsed().as_secs_f32() * 1000.0 / n as f32);
         }
         println!(
-            "{:<26} {:>5} Instanzen   {:>6.3} ms/Frame (Dauerlast)  → {:>5.0} fps möglich",
+            "{:<26} {:>5} instances   {:>6.3} ms/frame (sustained)  → {:>5.0} fps possible",
             name,
             scene.len(),
             best,
