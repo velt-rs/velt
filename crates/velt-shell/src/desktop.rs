@@ -587,7 +587,7 @@ pub(crate) fn macos_bundle_id() -> Option<String> {
     // SAFETY: Klassenmethoden ohne Vorbedingungen; die zurückgegebenen Objekte gehören dem
     // Bundle (autoreleased) und werden nur gelesen.
     unsafe {
-        let cls = AnyClass::get("NSBundle")?;
+        let cls = AnyClass::get(c"NSBundle")?;
         let bundle: *mut AnyObject = msg_send![cls, mainBundle];
         if bundle.is_null() {
             return None;
@@ -637,7 +637,7 @@ mod hidden {
 
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject, NSObject};
-    use objc2::{ClassType, DeclaredClass, declare_class, msg_send, msg_send_id, mutability, sel};
+    use objc2::{AllocAnyThread, define_class, msg_send, sel};
     use objc2_foundation::NSString;
 
     const K_CORE_EVENT_CLASS: u32 = u32::from_be_bytes(*b"aevt");
@@ -647,20 +647,14 @@ mod hidden {
         static DONE: Cell<bool> = const { Cell::new(false) };
     }
 
-    declare_class!(
+    define_class!(
+        // SAFETY: NSObject hat keine Anforderungen an Unterklassen; kein Drop, keine Ivars.
+        #[unsafe(super(NSObject))]
+        #[name = "VeltReopenHandler"]
         struct ReopenHandler;
 
-        // SAFETY: NSObject hat keine Anforderungen an Unterklassen; kein Drop, keine Ivars.
-        unsafe impl ClassType for ReopenHandler {
-            type Super = NSObject;
-            type Mutability = mutability::InteriorMutable;
-            const NAME: &'static str = "VeltReopenHandler";
-        }
-
-        impl DeclaredClass for ReopenHandler {}
-
-        unsafe impl ReopenHandler {
-            #[method(handleReopenEvent:withReplyEvent:)]
+        impl ReopenHandler {
+            #[unsafe(method(handleReopenEvent:withReplyEvent:))]
             fn handle_reopen(&self, _event: *mut AnyObject, _reply: *mut AnyObject) {
                 super::show_window();
             }
@@ -675,21 +669,21 @@ mod hidden {
         // SAFETY: Main-Thread; `processInfo` und `sharedAppleEventManager` sind Singletons. Der
         // Manager hält den Handler nicht, deshalb wird er absichtlich nie freigegeben.
         unsafe {
-            if let Some(cls) = AnyClass::get("NSProcessInfo") {
+            if let Some(cls) = AnyClass::get(c"NSProcessInfo") {
                 let info: *mut AnyObject = msg_send![cls, processInfo];
                 if !info.is_null() {
                     let reason = NSString::from_str("Window hidden, the app keeps running");
                     let _: () = msg_send![info, disableAutomaticTermination: &*reason];
                 }
             }
-            let Some(cls) = AnyClass::get("NSAppleEventManager") else {
+            let Some(cls) = AnyClass::get(c"NSAppleEventManager") else {
                 return;
             };
             let manager: *mut AnyObject = msg_send![cls, sharedAppleEventManager];
             if manager.is_null() {
                 return;
             }
-            let handler: Retained<ReopenHandler> = msg_send_id![super(ReopenHandler::alloc().set_ivars(())), init];
+            let handler: Retained<ReopenHandler> = msg_send![super(ReopenHandler::alloc().set_ivars(())), init];
             let _: () = msg_send![
                 manager,
                 setEventHandler: &*handler,

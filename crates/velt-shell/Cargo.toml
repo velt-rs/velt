@@ -82,10 +82,23 @@ zbus = { version = "5.19", optional = true, default-features = false, features =
 
 [target.'cfg(target_os = "macos")'.dependencies]
 accesskit_macos = { version = "0.27", optional = true }
-objc2 = "0.5"
-objc2-foundation = { version = "0.2", features = ["NSArray", "NSGeometry", "NSLocale", "NSObjCRuntime", "NSString", "NSURL"] }
-# UNUserNotificationCenter (braucht ein App-Bundle) – gleiche objc2-Generation wie AppKit oben.
-objc2-user-notifications = { version = "0.2", optional = true, features = [
+# Gleiche objc2-Generation wie wgpu, arboard, tray-icon und global-hotkey (winit 0.30 bringt noch
+# seine eigene 0.5 mit; Velt reicht keine objc2-Typen über die winit-Grenze, nur rohe Zeiger).
+# Die Framework-Crates schalten ohne `default-features = false` jede Klasse ein – nur das Nötige.
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSGeometry",
+    "NSLocale",
+    "NSObjCRuntime",
+    "NSString",
+    "NSURL",
+    "objc2-core-foundation",
+] }
+# UNUserNotificationCenter (braucht ein App-Bundle).
+objc2-user-notifications = { version = "0.3", optional = true, default-features = false, features = [
+    "std",
     "UNNotification",
     "UNNotificationAction",
     "UNNotificationCategory",
@@ -97,8 +110,9 @@ objc2-user-notifications = { version = "0.2", optional = true, features = [
     "UNUserNotificationCenter",
     "block2",
 ] }
-block2 = { version = "0.5", optional = true }
-objc2-app-kit = { version = "0.2", features = [
+block2 = { version = "0.6", optional = true }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
     "NSAlert",
     "NSAppearance",
     "NSApplication",
@@ -115,6 +129,7 @@ objc2-app-kit = { version = "0.2", features = [
     "NSSavePanel",
     "NSView",
     "NSWindow",
+    "objc2-core-foundation",
 ] }
 
 [dev-dependencies]

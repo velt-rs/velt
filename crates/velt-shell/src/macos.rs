@@ -60,7 +60,7 @@ fn ns_view_and_window(window: &Window) -> Option<(Retained<NSView>, Retained<NSW
 /// Liest die macOS-Major-Version (z. B. 15 = Sequoia, 26/27 = Tahoe/Liquid Glass).
 fn macos_major_version() -> isize {
     unsafe {
-        let Some(cls) = objc2::runtime::AnyClass::get("NSProcessInfo") else { return 15 };
+        let Some(cls) = objc2::runtime::AnyClass::get(c"NSProcessInfo") else { return 15 };
         let info: *mut AnyObject = msg_send![cls, processInfo];
         if info.is_null() {
             return 15;
@@ -117,11 +117,7 @@ fn detect_traffic_lights(view: &NSView, win: &NSWindow, fullscreen: bool) -> Rec
     let view_h = bounds.size.height;
     let is_flipped = view.isFlipped();
 
-    let buttons = [
-        NSWindowButton::NSWindowCloseButton,
-        NSWindowButton::NSWindowMiniaturizeButton,
-        NSWindowButton::NSWindowZoomButton,
-    ];
+    let buttons = [NSWindowButton::CloseButton, NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton];
     let mut min_x = f64::INFINITY;
     let mut min_y = f64::INFINITY;
     let mut max_x = f64::NEG_INFINITY;
@@ -130,13 +126,13 @@ fn detect_traffic_lights(view: &NSView, win: &NSWindow, fullscreen: bool) -> Rec
 
     for kind in buttons {
         let Some(btn): Option<Retained<NSButton>> = win.standardWindowButton(kind) else { continue };
-        let hidden = unsafe { btn.isHidden() };
+        let hidden = btn.isHidden();
         if hidden {
             continue;
         }
         let Some(superview) = (unsafe { btn.superview() }) else { continue };
         let frame_in_super: NSRect = btn.frame();
-        let rect_in_view: NSRect = unsafe { view.convertRect_fromView(frame_in_super, Some(&superview)) };
+        let rect_in_view: NSRect = view.convertRect_fromView(frame_in_super, Some(&superview));
         let top_y = if is_flipped {
             rect_in_view.origin.y
         } else {
@@ -177,7 +173,7 @@ pub(crate) fn system_is_dark() -> bool {
     let Some(mtm) = MainThreadMarker::new() else { return true };
     let app = NSApplication::sharedApplication(mtm);
     let appearance = app.effectiveAppearance();
-    let name = unsafe { appearance.name() };
+    let name = appearance.name();
     name.to_string().contains("Dark")
 }
 
@@ -217,7 +213,7 @@ fn detect_system_accent() -> Color {
 /// Prüft macOS-Bedienungshilfe „Bewegung reduzieren“ (`accessibilityDisplayShouldReduceMotion`).
 fn detect_reduce_motion() -> bool {
     unsafe {
-        let Some(cls) = objc2::runtime::AnyClass::get("NSWorkspace") else { return false };
+        let Some(cls) = objc2::runtime::AnyClass::get(c"NSWorkspace") else { return false };
         let ws: *mut AnyObject = msg_send![cls, sharedWorkspace];
         if ws.is_null() {
             return false;
@@ -402,14 +398,14 @@ pub(crate) fn install_menu_bar(app_title: &str) {
         );
         app_menu.addItem(&NSMenuItem::separatorItem(mtm));
         let hide_title = t("os.menu.hide");
-        add_item(&app_menu, mtm, &hide_title, Some(sel!(hide:)), "h", NSEventModifierFlags::NSEventModifierFlagCommand);
+        add_item(&app_menu, mtm, &hide_title, Some(sel!(hide:)), "h", NSEventModifierFlags::Command);
         add_item(
             &app_menu,
             mtm,
             &t("os.menu.hide_others"),
             Some(sel!(hideOtherApplications:)),
             "h",
-            NSEventModifierFlags::NSEventModifierFlagCommand | NSEventModifierFlags::NSEventModifierFlagOption,
+            NSEventModifierFlags::Command | NSEventModifierFlags::Option,
         );
         add_item(
             &app_menu,
@@ -421,52 +417,17 @@ pub(crate) fn install_menu_bar(app_title: &str) {
         );
         app_menu.addItem(&NSMenuItem::separatorItem(mtm));
         let quit_title = t("os.menu.quit");
-        add_item(
-            &app_menu,
-            mtm,
-            &quit_title,
-            Some(sel!(terminate:)),
-            "q",
-            NSEventModifierFlags::NSEventModifierFlagCommand,
-        );
+        add_item(&app_menu, mtm, &quit_title, Some(sel!(terminate:)), "q", NSEventModifierFlags::Command);
         app_item.setSubmenu(Some(&app_menu));
         main_menu.addItem(&app_item);
 
         // --- Bearbeiten ---
         let edit_item = NSMenuItem::new(mtm);
         let edit_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(&t("os.menu.edit")));
-        add_item(
-            &edit_menu,
-            mtm,
-            &t("os.menu.cut"),
-            Some(sel!(cut:)),
-            "x",
-            NSEventModifierFlags::NSEventModifierFlagCommand,
-        );
-        add_item(
-            &edit_menu,
-            mtm,
-            &t("os.menu.copy"),
-            Some(sel!(copy:)),
-            "c",
-            NSEventModifierFlags::NSEventModifierFlagCommand,
-        );
-        add_item(
-            &edit_menu,
-            mtm,
-            &t("os.menu.paste"),
-            Some(sel!(paste:)),
-            "v",
-            NSEventModifierFlags::NSEventModifierFlagCommand,
-        );
-        add_item(
-            &edit_menu,
-            mtm,
-            &t("os.menu.select_all"),
-            Some(sel!(selectAll:)),
-            "a",
-            NSEventModifierFlags::NSEventModifierFlagCommand,
-        );
+        add_item(&edit_menu, mtm, &t("os.menu.cut"), Some(sel!(cut:)), "x", NSEventModifierFlags::Command);
+        add_item(&edit_menu, mtm, &t("os.menu.copy"), Some(sel!(copy:)), "c", NSEventModifierFlags::Command);
+        add_item(&edit_menu, mtm, &t("os.menu.paste"), Some(sel!(paste:)), "v", NSEventModifierFlags::Command);
+        add_item(&edit_menu, mtm, &t("os.menu.select_all"), Some(sel!(selectAll:)), "a", NSEventModifierFlags::Command);
         edit_item.setSubmenu(Some(&edit_menu));
         main_menu.addItem(&edit_item);
 
@@ -479,7 +440,7 @@ pub(crate) fn install_menu_bar(app_title: &str) {
             &t("os.menu.minimize"),
             Some(sel!(performMiniaturize:)),
             "m",
-            NSEventModifierFlags::NSEventModifierFlagCommand,
+            NSEventModifierFlags::Command,
         );
         add_item(&win_menu, mtm, &t("os.menu.zoom"), Some(sel!(performZoom:)), "", NSEventModifierFlags::empty());
         add_item(
@@ -488,17 +449,10 @@ pub(crate) fn install_menu_bar(app_title: &str) {
             &t("os.menu.fullscreen"),
             Some(sel!(toggleFullScreen:)),
             "f",
-            NSEventModifierFlags::NSEventModifierFlagCommand | NSEventModifierFlags::NSEventModifierFlagControl,
+            NSEventModifierFlags::Command | NSEventModifierFlags::Control,
         );
         win_menu.addItem(&NSMenuItem::separatorItem(mtm));
-        add_item(
-            &win_menu,
-            mtm,
-            &t("os.menu.close"),
-            Some(sel!(performClose:)),
-            "w",
-            NSEventModifierFlags::NSEventModifierFlagCommand,
-        );
+        add_item(&win_menu, mtm, &t("os.menu.close"), Some(sel!(performClose:)), "w", NSEventModifierFlags::Command);
         win_item.setSubmenu(Some(&win_menu));
         main_menu.addItem(&win_item);
 
@@ -536,51 +490,47 @@ unsafe fn add_item(
 #[cfg_attr(feature = "dialogs", allow(dead_code))]
 pub(crate) fn open_panel(choose_dirs: bool, title: Option<&str>) -> Option<std::path::PathBuf> {
     let mtm = MainThreadMarker::new()?;
-    unsafe {
-        let panel = objc2_app_kit::NSOpenPanel::openPanel(mtm);
-        panel.setCanChooseFiles(!choose_dirs);
-        panel.setCanChooseDirectories(choose_dirs);
-        panel.setAllowsMultipleSelection(false);
-        if let Some(t) = title {
-            panel.setTitle(Some(&NSString::from_str(t)));
-        }
-        let resp = panel.runModal();
-        // NSModalResponseOK = 1
-        if resp != 1 {
-            return None;
-        }
-        let url = panel.URL()?;
-        let path = url.path()?;
-        Some(std::path::PathBuf::from(path.to_string()))
+    let panel = objc2_app_kit::NSOpenPanel::openPanel(mtm);
+    panel.setCanChooseFiles(!choose_dirs);
+    panel.setCanChooseDirectories(choose_dirs);
+    panel.setAllowsMultipleSelection(false);
+    if let Some(t) = title {
+        panel.setTitle(Some(&NSString::from_str(t)));
     }
+    let resp = panel.runModal();
+    // NSModalResponseOK = 1
+    if resp != 1 {
+        return None;
+    }
+    let url = panel.URL()?;
+    let path = url.path()?;
+    Some(std::path::PathBuf::from(path.to_string()))
 }
 
 /// Nativer macOS-Speichern-Dialog (`NSSavePanel`).
 #[cfg_attr(feature = "dialogs", allow(dead_code))]
 pub(crate) fn save_panel(title: Option<&str>, default_name: Option<&str>) -> Option<std::path::PathBuf> {
     let mtm = MainThreadMarker::new()?;
-    unsafe {
-        let panel = objc2_app_kit::NSSavePanel::savePanel(mtm);
-        if let Some(t) = title {
-            panel.setTitle(Some(&NSString::from_str(t)));
-        }
-        if let Some(name) = default_name {
-            panel.setNameFieldStringValue(&NSString::from_str(name));
-        }
-        let resp = panel.runModal();
-        if resp != 1 {
-            return None;
-        }
-        let url = panel.URL()?;
-        let path = url.path()?;
-        Some(std::path::PathBuf::from(path.to_string()))
+    let panel = objc2_app_kit::NSSavePanel::savePanel(mtm);
+    if let Some(t) = title {
+        panel.setTitle(Some(&NSString::from_str(t)));
     }
+    if let Some(name) = default_name {
+        panel.setNameFieldStringValue(&NSString::from_str(name));
+    }
+    let resp = panel.runModal();
+    if resp != 1 {
+        return None;
+    }
+    let url = panel.URL()?;
+    let path = url.path()?;
+    Some(std::path::PathBuf::from(path.to_string()))
 }
 
 /// Subtiles taktiles Trackpad-Feedback (MacBook Force-Touch-Haptik).
 pub(crate) fn haptic_tap() {
     unsafe {
-        let Some(cls) = objc2::runtime::AnyClass::get("NSHapticFeedbackManager") else { return };
+        let Some(cls) = objc2::runtime::AnyClass::get(c"NSHapticFeedbackManager") else { return };
         let performer: *mut AnyObject = msg_send![cls, defaultPerformer];
         if performer.is_null() {
             return;
@@ -597,8 +547,8 @@ pub(crate) fn set_dock_icon(png: &[u8]) -> Result<(), String> {
     // SAFETY: Main-Thread; NSData kopiert die Bytes, NSImage hält die Daten selbst. Beide sind
     // nach `alloc`/`init` mit +1 gezählt und werden unten freigegeben, die App behält das Bild.
     unsafe {
-        let data_cls = objc2::runtime::AnyClass::get("NSData").ok_or("NSData missing")?;
-        let image_cls = objc2::runtime::AnyClass::get("NSImage").ok_or("NSImage missing")?;
+        let data_cls = objc2::runtime::AnyClass::get(c"NSData").ok_or("NSData missing")?;
+        let image_cls = objc2::runtime::AnyClass::get(c"NSImage").ok_or("NSImage missing")?;
         let data: *mut AnyObject =
             msg_send![data_cls, dataWithBytes: png.as_ptr().cast::<std::ffi::c_void>(), length: png.len()];
         if data.is_null() {

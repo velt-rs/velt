@@ -210,7 +210,7 @@ mod imp {
     use block2::RcBlock;
     use objc2::rc::Retained;
     use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
-    use objc2::{ClassType, DeclaredClass, declare_class, msg_send_id, mutability};
+    use objc2::{AllocAnyThread, define_class, msg_send};
     use objc2_foundation::{NSArray, NSError, NSSet, NSString};
     use objc2_user_notifications::{
         UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationAction,
@@ -224,45 +224,37 @@ mod imp {
 
     const ACTION_ID: &str = "velt.action";
 
-    declare_class!(
-        struct Delegate;
-
+    define_class!(
         // SAFETY: NSObject hat keine Anforderungen an Unterklassen; kein Drop, keine Ivars.
-        unsafe impl ClassType for Delegate {
-            type Super = NSObject;
-            type Mutability = mutability::InteriorMutable;
-            const NAME: &'static str = "VeltNotificationDelegate";
-        }
-
-        impl DeclaredClass for Delegate {}
+        #[unsafe(super(NSObject))]
+        #[name = "VeltNotificationDelegate"]
+        struct Delegate;
 
         unsafe impl NSObjectProtocol for Delegate {}
 
         unsafe impl UNUserNotificationCenterDelegate for Delegate {
             /// Auch zeigen, wenn die App vorn ist (sonst schluckt macOS die Mitteilung).
-            #[method(userNotificationCenter:willPresentNotification:withCompletionHandler:)]
+            #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
             fn will_present(
                 &self,
                 _center: &UNUserNotificationCenter,
                 _notification: &UNNotification,
-                completion: &block2::Block<dyn Fn(UNNotificationPresentationOptions)>,
+                completion: &block2::DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
             ) {
-                completion.call((UNNotificationPresentationOptions::UNNotificationPresentationOptionBanner
-                    | UNNotificationPresentationOptions::UNNotificationPresentationOptionList
-                    | UNNotificationPresentationOptions::UNNotificationPresentationOptionSound,));
+                completion.call((UNNotificationPresentationOptions::Banner
+                    | UNNotificationPresentationOptions::List
+                    | UNNotificationPresentationOptions::Sound,));
             }
 
-            #[method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:)]
+            #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
             fn did_receive(
                 &self,
                 _center: &UNUserNotificationCenter,
                 response: &UNNotificationResponse,
-                completion: &block2::Block<dyn Fn()>,
+                completion: &block2::DynBlock<dyn Fn()>,
             ) {
-                // SAFETY: Getter ohne Vorbedingungen auf gültigen Objekten von UserNotifications.
-                let (ident, action) = unsafe {
-                    (response.notification().request().identifier().to_string(), response.actionIdentifier())
-                };
+                let ident = response.notification().request().identifier().to_string();
+                let action = response.actionIdentifier();
                 let id = ident.strip_prefix("velt.").and_then(|n| n.parse().ok());
                 // SAFETY: Konstante aus dem Framework.
                 let default = unsafe { UNNotificationDefaultActionIdentifier };
@@ -298,7 +290,7 @@ mod imp {
         // er absichtlich nie freigegeben.
         unsafe {
             let center = UNUserNotificationCenter::currentNotificationCenter();
-            let delegate: Retained<Delegate> = msg_send_id![super(Delegate::alloc().set_ivars(())), init];
+            let delegate: Retained<Delegate> = msg_send![super(Delegate::alloc().set_ivars(())), init];
             center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
             std::mem::forget(delegate);
         }
@@ -340,7 +332,7 @@ mod imp {
                 add_to.addNotificationRequest_withCompletionHandler(&request, Some(&done));
             });
             center.requestAuthorizationWithOptions_completionHandler(
-                UNAuthorizationOptions::UNAuthorizationOptionAlert | UNAuthorizationOptions::UNAuthorizationOptionSound,
+                UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
                 &handler,
             );
         }
@@ -348,9 +340,7 @@ mod imp {
     }
 
     /// Kategorie mit genau einem Knopf; neue Beschriftungen werden nachregistriert.
-    ///
-    /// SAFETY: wie `show`.
-    unsafe fn category_for(center: &UNUserNotificationCenter, label: &str) -> String {
+    fn category_for(center: &UNUserNotificationCenter, label: &str) -> String {
         let Ok(mut cats) = CATEGORIES.lock() else { return String::new() };
         if let Some(id) = cats.get(label) {
             return id.clone();
@@ -359,26 +349,21 @@ mod imp {
         cats.insert(label.to_string(), id.clone());
         let all: Vec<Retained<UNNotificationCategory>> = cats
             .iter()
-            .map(|(label, id)| unsafe {
+            .map(|(label, id)| {
                 let action = UNNotificationAction::actionWithIdentifier_title_options(
                     &NSString::from_str(ACTION_ID),
                     &NSString::from_str(label),
-                    UNNotificationActionOptions::UNNotificationActionOptionForeground,
+                    UNNotificationActionOptions::Foreground,
                 );
                 UNNotificationCategory::categoryWithIdentifier_actions_intentIdentifiers_options(
                     &NSString::from_str(id),
-                    &NSArray::from_vec(vec![action]),
-                    &NSArray::from_vec(Vec::<Retained<NSString>>::new()),
+                    &NSArray::from_retained_slice(&[action]),
+                    &NSArray::<NSString>::new(),
                     UNNotificationCategoryOptions::empty(),
                 )
             })
             .collect();
-        // SAFETY: siehe oben; `setWithArray:` kopiert die Kategorien in ein neues NSSet.
-        unsafe {
-            let set: Retained<NSSet<UNNotificationCategory>> =
-                msg_send_id![objc2::class!(NSSet), setWithArray: &*NSArray::from_vec(all)];
-            center.setNotificationCategories(&set);
-        }
+        center.setNotificationCategories(&NSSet::from_retained_slice(&all));
         id
     }
 

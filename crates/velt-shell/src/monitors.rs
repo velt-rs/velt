@@ -355,7 +355,7 @@ mod native {
         // SAFETY: Klassenmethoden ohne Vorbedingungen; NSScreen nur auf dem Main-Thread (geprüft).
         // Die Objekte gehören dem System (autoreleased) und werden nur gelesen.
         unsafe {
-            let (Some(thread), Some(cls)) = (AnyClass::get("NSThread"), AnyClass::get("NSScreen")) else {
+            let (Some(thread), Some(cls)) = (AnyClass::get(c"NSThread"), AnyClass::get(c"NSScreen")) else {
                 return Vec::new();
             };
             let main: Bool = msg_send![thread, isMainThread];
