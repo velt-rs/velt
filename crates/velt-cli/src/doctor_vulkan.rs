@@ -27,6 +27,8 @@ impl Kind {
         }
     }
 
+    // Nur die Probe unter Windows schreibt den Gerätetyp aus.
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn as_str(self) -> &'static str {
         match self {
             Kind::Integrated => "integrated",
@@ -274,7 +276,9 @@ mod tests {
 
     #[test]
     fn probe_output_is_parsed() {
-        let o = out("gpu\tdiscrete\t1.3.277\tNVIDIA GeForce RTX 4070\r\ngpu\tintegrated\t1.3.260\tAMD Radeon(TM) Graphics\r\ndone\r\n");
+        let o = out(
+            "gpu\tdiscrete\t1.3.277\tNVIDIA GeForce RTX 4070\r\ngpu\tintegrated\t1.3.260\tAMD Radeon(TM) Graphics\r\ndone\r\n",
+        );
         let Vulkan::Gpus(g) = parse(Some(&o)) else { panic!() };
         assert_eq!(g.len(), 2);
         assert_eq!(g[1], Gpu { name: "AMD Radeon(TM) Graphics".into(), kind: Kind::Integrated, api: (1, 3) });
@@ -288,7 +292,8 @@ mod tests {
         let crashed = CmdOut { success: false, stdout: String::new(), stderr: "timeout (15 s)".into() };
         assert_eq!(parse(Some(&crashed)), Vulkan::Failed("timeout (15 s)".into()));
         // Nur Software oder zu alt: nichts Brauchbares.
-        let Vulkan::Gpus(g) = parse(Some(&out("gpu\tcpu\t1.3.0\tllvmpipe\ngpu\tintegrated\t1.0.61\tIntel HD 4000\ndone\n")))
+        let Vulkan::Gpus(g) =
+            parse(Some(&out("gpu\tcpu\t1.3.0\tllvmpipe\ngpu\tintegrated\t1.0.61\tIntel HD 4000\ndone\n")))
         else {
             panic!()
         };
