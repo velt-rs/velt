@@ -106,7 +106,7 @@ jobs:
       - name: UI-Klicktest (Exit-Code ≠ 0 lässt die CI scheitern)
         run: |
           ./target/release/hello --screenshot shots/hello-flow.png --size 900x600 --locale de-DE \
-            --script "click-text +1; click-text +1; wait 10; assert-text 2; click-text Dialog testen; wait 20; assert-text Live-Patch Testdialog; type Ada; key escape; wait 20"
+            --script "click-text +1; click-text +1; wait 10; assert-text 2; click-text Open dialog; wait 20; assert-text Live patch test dialog; type Ada; key escape; wait 20"
           # Kontextmenü per echtem Rechtsklick
           ./target/release/showcase --screenshot shots/kit-context.png --page kit --size 1320x900 --locale de-DE \
             --script "right-click-text Rechtsklick hier; wait 300ms; assert-text Kopieren"
