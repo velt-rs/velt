@@ -6,6 +6,12 @@
 //! Liste zeichnet nur neu (kein Layout). Feste Spaltenbreiten halten die Koordinaten für
 //! `scripts/bench.sh` stabil (Headless 1280×820: Liste x 16–496, Mitte ≈ 256/450).
 //!
+//! Zwei Varianten messen Listen, die sich beim Tippen *verschieben* statt gleich zu bleiben:
+//! `--scene stress-insert` setzt je Zeichen im Suchfeld eine Zeile oben in die Liste (ohne
+//! Schlüssel, Rücktaste nimmt sie wieder heraus), `--scene stress-filter` blendet bei ungerader
+//! Zeichenzahl jede dritte Zeile aus (Zeilen mit `.key(i)`, 667 von 2.000 verschwinden und kommen
+//! beim nächsten Zeichen wieder).
+//!
 //! ```text
 //! velt-bench-app --scene stress                       # nur die Szene (ohne App-Rahmen, ohne Timer)
 //! VELT_BENCH=1 velt-bench-app --scene stress --script "wait 300" --frames 0
@@ -48,10 +54,44 @@ const LOREM: [&str; 6] = [
      Instanzen derselben Pipeline teilen sich einen einzigen Draw-Call.",
 ];
 
+/// Was die Liste beim Tippen tut.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ListMode {
+    /// Bleibt gleich (nur der Zähler im Kopf ändert sich).
+    Fixed,
+    /// Je Zeichen eine neue Zeile oben, ohne Schlüssel.
+    Insert,
+    /// Ungerade Zeichenzahl: jede dritte Zeile ausgeblendet; Zeilen mit Schlüssel.
+    Filter,
+}
+
+impl ListMode {
+    /// `--scene stress`, `stress-insert`, `stress-filter`.
+    pub fn from_scene(scene: &str) -> Option<Self> {
+        match scene {
+            "stress" => Some(Self::Fixed),
+            "stress-insert" => Some(Self::Insert),
+            "stress-filter" => Some(Self::Filter),
+            _ => None,
+        }
+    }
+}
+
 /// Die ganze Szene. `query` ist der Inhalt des Suchfelds (Test-ID `stress-search`).
-pub fn stress_scene(query: Signal<String>) -> Element {
+pub fn stress_scene(query: Signal<String>, mode: ListMode) -> Element {
     let t = theme();
     let typed = query.with(|q| q.chars().count());
+    let rows = col().w_full();
+    let rows = match mode {
+        ListMode::Fixed => rows.children((0..ROWS).map(|i| list_row(i, t))),
+        // Neueste zuerst: die Zeile zum letzten Zeichen steht ganz oben.
+        ListMode::Insert => {
+            rows.children((0..typed).rev().map(|k| list_row(ROWS + k, t)).chain((0..ROWS).map(|i| list_row(i, t))))
+        }
+        ListMode::Filter => rows.children(
+            (0..ROWS).filter(|i| typed.is_multiple_of(2) || !i.is_multiple_of(3)).map(|i| list_row(i, t).key(i)),
+        ),
+    };
     let header = row()
         .w_full()
         .gap(12.0)
@@ -69,7 +109,7 @@ pub fn stress_scene(query: Signal<String>) -> Element {
         .squircle(t.radius_lg())
         .hairline(t.border)
         .test_id("stress-list")
-        .child(col().w_full().children((0..ROWS).map(|i| list_row(i, t))));
+        .child(rows);
 
     let cards = scroll()
         .grow(1.0)
