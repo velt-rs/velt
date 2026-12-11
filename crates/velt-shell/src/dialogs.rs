@@ -220,84 +220,73 @@ mod imp {
 
     /// Gemeinsame Einstellungen für Öffnen- und Speichern-Dialoge.
     #[allow(deprecated)] // setAllowedFileTypes: der Nachfolger braucht UTType – Endungen reichen hier.
-    unsafe fn configure(panel: &NSSavePanel, d: &FileDialog) {
-        unsafe {
-            panel.setCanCreateDirectories(true);
-            if let Some(t) = &d.title {
-                let t = NSString::from_str(t);
-                panel.setTitle(Some(&t));
-                panel.setMessage(Some(&t));
-            }
-            if let Some(dir) = &d.directory {
-                let url = NSURL::fileURLWithPath(&NSString::from_str(&dir.to_string_lossy()));
-                panel.setDirectoryURL(Some(&url));
-            }
-            if !d.filters.is_empty() {
-                let exts: Vec<Retained<NSString>> =
-                    d.filters.iter().flat_map(|(_, e)| e.iter()).map(|e| NSString::from_str(e)).collect();
-                panel.setAllowedFileTypes(Some(&NSArray::from_vec(exts)));
-            }
+    fn configure(panel: &NSSavePanel, d: &FileDialog) {
+        panel.setCanCreateDirectories(true);
+        if let Some(t) = &d.title {
+            let t = NSString::from_str(t);
+            panel.setTitle(Some(&t));
+            panel.setMessage(Some(&t));
+        }
+        if let Some(dir) = &d.directory {
+            let url = NSURL::fileURLWithPath(&NSString::from_str(&dir.to_string_lossy()));
+            panel.setDirectoryURL(Some(&url));
+        }
+        if !d.filters.is_empty() {
+            let exts: Vec<Retained<NSString>> =
+                d.filters.iter().flat_map(|(_, e)| e.iter()).map(|e| NSString::from_str(e)).collect();
+            panel.setAllowedFileTypes(Some(&NSArray::from_retained_slice(&exts)));
         }
     }
 
     pub(super) fn pick(d: &FileDialog, folders: bool, multiple: bool) -> Vec<PathBuf> {
         let Some(mtm) = main_thread() else { return Vec::new() };
-        // SAFETY: Main-Thread (MainThreadMarker); das Panel lebt bis zum Ende der Funktion.
-        unsafe {
-            let panel = NSOpenPanel::openPanel(mtm);
-            panel.setCanChooseFiles(!folders);
-            panel.setCanChooseDirectories(folders);
-            panel.setAllowsMultipleSelection(multiple);
-            configure(&panel, &if folders { FileDialog { filters: Vec::new(), ..d.clone() } } else { d.clone() });
-            if panel.runModal() != 1 {
-                return Vec::new(); // NSModalResponseOK = 1
-            }
-            panel.URLs().iter().filter_map(|u| u.path()).map(|p| PathBuf::from(p.to_string())).collect()
+        let panel = NSOpenPanel::openPanel(mtm);
+        panel.setCanChooseFiles(!folders);
+        panel.setCanChooseDirectories(folders);
+        panel.setAllowsMultipleSelection(multiple);
+        configure(&panel, &if folders { FileDialog { filters: Vec::new(), ..d.clone() } } else { d.clone() });
+        if panel.runModal() != 1 {
+            return Vec::new(); // NSModalResponseOK = 1
         }
+        panel.URLs().iter().filter_map(|u| u.path()).map(|p| PathBuf::from(p.to_string())).collect()
     }
 
     pub(super) fn save(d: &FileDialog) -> Option<PathBuf> {
         let mtm = main_thread()?;
-        // SAFETY: wie oben.
-        unsafe {
-            let panel = NSSavePanel::savePanel(mtm);
-            configure(&panel, d);
-            if let Some(name) = &d.file_name {
-                panel.setNameFieldStringValue(&NSString::from_str(name));
-            }
-            if panel.runModal() != 1 {
-                return None;
-            }
-            let path = panel.URL()?.path()?;
-            Some(PathBuf::from(path.to_string()))
+        let panel = NSSavePanel::savePanel(mtm);
+        configure(&panel, d);
+        if let Some(name) = &d.file_name {
+            panel.setNameFieldStringValue(&NSString::from_str(name));
         }
+        if panel.runModal() != 1 {
+            return None;
+        }
+        let path = panel.URL()?.path()?;
+        Some(PathBuf::from(path.to_string()))
     }
 
     pub(super) fn message(m: &MessageDialog, buttons: Buttons) -> bool {
         let Some(mtm) = main_thread() else { return false };
-        // SAFETY: Main-Thread; der Alert lebt bis zum Ende der Funktion.
-        unsafe {
-            let alert = NSAlert::new(mtm);
-            alert.setMessageText(&NSString::from_str(&m.title));
-            alert.setInformativeText(&NSString::from_str(&m.text));
-            alert.setAlertStyle(match m.kind {
-                MessageKind::Info => NSAlertStyle::Informational,
-                MessageKind::Warning => NSAlertStyle::Warning,
-                MessageKind::Error => NSAlertStyle::Critical,
-            });
-            let (first, second) = match buttons {
-                Buttons::Ok => ("os.dialog.ok", None),
-                Buttons::OkCancel => ("os.dialog.ok", Some("os.dialog.cancel")),
-                Buttons::YesNo => ("os.dialog.yes", Some("os.dialog.no")),
-            };
-            alert.addButtonWithTitle(&NSString::from_str(&label(first)));
-            if let Some(second) = second {
-                let b = alert.addButtonWithTitle(&NSString::from_str(&label(second)));
-                // Escape = zweiter Knopf (Abbrechen/Nein).
-                b.setKeyEquivalent(&NSString::from_str("\u{1b}"));
-            }
-            alert.runModal() == NSAlertFirstButtonReturn
+        let alert = NSAlert::new(mtm);
+        alert.setMessageText(&NSString::from_str(&m.title));
+        alert.setInformativeText(&NSString::from_str(&m.text));
+        alert.setAlertStyle(match m.kind {
+            MessageKind::Info => NSAlertStyle::Informational,
+            MessageKind::Warning => NSAlertStyle::Warning,
+            MessageKind::Error => NSAlertStyle::Critical,
+        });
+        let (first, second) = match buttons {
+            Buttons::Ok => ("os.dialog.ok", None),
+            Buttons::OkCancel => ("os.dialog.ok", Some("os.dialog.cancel")),
+            Buttons::YesNo => ("os.dialog.yes", Some("os.dialog.no")),
+        };
+        alert.addButtonWithTitle(&NSString::from_str(&label(first)));
+        if let Some(second) = second {
+            let b = alert.addButtonWithTitle(&NSString::from_str(&label(second)));
+            // Escape = zweiter Knopf (Abbrechen/Nein).
+            b.setKeyEquivalent(&NSString::from_str("\u{1b}"));
         }
+        alert.runModal() == NSAlertFirstButtonReturn
     }
 }
 

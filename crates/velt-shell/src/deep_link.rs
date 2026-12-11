@@ -115,7 +115,7 @@ mod imp {
     use crate::desktop::{Event, post};
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject};
-    use objc2::{ClassType, DeclaredClass, declare_class, msg_send, msg_send_id, mutability, sel};
+    use objc2::{AllocAnyThread, define_class, msg_send, sel};
     use objc2_foundation::{NSString, NSURL};
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -124,20 +124,14 @@ mod imp {
     const K_AE_GET_URL: u32 = u32::from_be_bytes(*b"GURL");
     const KEY_DIRECT_OBJECT: u32 = u32::from_be_bytes(*b"----");
 
-    declare_class!(
+    define_class!(
+        // SAFETY: NSObject hat keine Anforderungen an Unterklassen; kein Drop, keine Ivars.
+        #[unsafe(super(NSObject))]
+        #[name = "VeltUrlEventHandler"]
         struct UrlEventHandler;
 
-        // SAFETY: NSObject hat keine Anforderungen an Unterklassen; kein Drop, keine Ivars.
-        unsafe impl ClassType for UrlEventHandler {
-            type Super = NSObject;
-            type Mutability = mutability::InteriorMutable;
-            const NAME: &'static str = "VeltUrlEventHandler";
-        }
-
-        impl DeclaredClass for UrlEventHandler {}
-
-        unsafe impl UrlEventHandler {
-            #[method(handleGetURLEvent:withReplyEvent:)]
+        impl UrlEventHandler {
+            #[unsafe(method(handleGetURLEvent:withReplyEvent:))]
             fn handle_get_url(&self, event: *mut AnyObject, _reply: *mut AnyObject) {
                 // SAFETY: AppKit übergibt einen gültigen NSAppleEventDescriptor (oder nil).
                 if let Some(url) = unsafe { url_of(event) } {
@@ -146,7 +140,7 @@ mod imp {
             }
 
             /// AppKit setzt beim Start eigene Apple-Event-Handler – danach noch einmal unseren.
-            #[method(applicationWillFinishLaunching:)]
+            #[unsafe(method(applicationWillFinishLaunching:))]
             fn will_finish_launching(&self, _note: *mut AnyObject) {
                 // SAFETY: Main-Thread (Benachrichtigung aus `finishLaunching`).
                 unsafe { set_event_handler(self) };
@@ -172,7 +166,7 @@ mod imp {
 
     /// SAFETY: nur auf dem Main-Thread aufrufen; `handler` lebt bis zum Prozessende.
     unsafe fn set_event_handler(handler: &UrlEventHandler) {
-        let Some(cls) = AnyClass::get("NSAppleEventManager") else { return };
+        let Some(cls) = AnyClass::get(c"NSAppleEventManager") else { return };
         // SAFETY: dokumentierte API; der Manager hält den Handler nicht, deshalb wird er nie freigegeben.
         unsafe {
             let manager: *mut AnyObject = msg_send![cls, sharedAppleEventManager];
@@ -202,9 +196,9 @@ mod imp {
         // freigegeben: Apple-Event-Manager und Notification Center halten es nicht selbst.
         unsafe {
             let this = UrlEventHandler::alloc().set_ivars(());
-            let handler: Retained<UrlEventHandler> = msg_send_id![super(this), init];
+            let handler: Retained<UrlEventHandler> = msg_send![super(this), init];
             set_event_handler(&handler);
-            if let Some(center_cls) = AnyClass::get("NSNotificationCenter") {
+            if let Some(center_cls) = AnyClass::get(c"NSNotificationCenter") {
                 let center: *mut AnyObject = msg_send![center_cls, defaultCenter];
                 let name = NSString::from_str("NSApplicationWillFinishLaunchingNotification");
                 if !center.is_null() {
@@ -230,7 +224,7 @@ mod imp {
     /// Die Schemata aus `CFBundleURLTypes` des laufenden Bundles.
     fn declared_schemes() -> Vec<String> {
         let mut out = Vec::new();
-        let Some(cls) = AnyClass::get("NSBundle") else { return out };
+        let Some(cls) = AnyClass::get(c"NSBundle") else { return out };
         // SAFETY: nur lesende Zugriffe; jedes Objekt wird vor der Benutzung auf nil und Typ geprüft.
         unsafe {
             let bundle: *mut AnyObject = msg_send![cls, mainBundle];
@@ -242,12 +236,12 @@ mod imp {
             let Some(types) = as_array(types) else { return out };
             let schemes_key = NSString::from_str("CFBundleURLSchemes");
             for t in types {
-                if !is_kind(t, "NSDictionary") {
+                if !is_kind(t, c"NSDictionary") {
                     continue;
                 }
                 let schemes: *mut AnyObject = msg_send![t, objectForKey: &*schemes_key];
                 for s in as_array(schemes).unwrap_or_default() {
-                    if is_kind(s, "NSString") {
+                    if is_kind(s, c"NSString") {
                         out.push((*(s as *mut NSString)).to_string().to_ascii_lowercase());
                     }
                 }
@@ -257,7 +251,7 @@ mod imp {
     }
 
     /// SAFETY: `obj` ist nil oder ein gültiges Objekt.
-    unsafe fn is_kind(obj: *mut AnyObject, class: &str) -> bool {
+    unsafe fn is_kind(obj: *mut AnyObject, class: &std::ffi::CStr) -> bool {
         let Some(cls) = AnyClass::get(class) else { return false };
         if obj.is_null() {
             return false;
@@ -271,7 +265,7 @@ mod imp {
     unsafe fn as_array(obj: *mut AnyObject) -> Option<Vec<*mut AnyObject>> {
         // SAFETY: Typ vorher geprüft; Indizes innerhalb von `count`.
         unsafe {
-            if !is_kind(obj, "NSArray") {
+            if !is_kind(obj, c"NSArray") {
                 return None;
             }
             let n: usize = msg_send![obj, count];
@@ -296,7 +290,7 @@ mod imp {
                 "macOS: \"{scheme}\" is missing from the Info.plist of {id} (CFBundleURLTypes → CFBundleURLSchemes)"
             ));
         }
-        let Some(cls) = AnyClass::get("NSBundle") else { return Ok(()) };
+        let Some(cls) = AnyClass::get(c"NSBundle") else { return Ok(()) };
         // SAFETY: Pfad des eigenen Bundles; LSRegisterURL liest die URL nur.
         unsafe {
             let bundle: *mut AnyObject = msg_send![cls, mainBundle];
