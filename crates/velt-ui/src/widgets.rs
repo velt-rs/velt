@@ -925,7 +925,7 @@ pub(crate) fn dismiss_layer(open: Signal<bool>) -> Element {
 ///     .footer(button_outline("Abbrechen").on_click(move |_| open.set(false)))
 ///     .footer(button_primary("Anlegen").on_click(move |_| create()))
 /// ```
-#[must_use = "ein Dialog erscheint erst als Kind: `.child(Dialog::new(open)…)`"]
+#[must_use = "a dialog only appears as a child: `.child(Dialog::new(open)…)`"]
 pub struct Dialog {
     open: Signal<bool>,
     width: f32,
@@ -1077,7 +1077,7 @@ impl From<Dialog> for Element {
 /// Alter Dialog mit Breite und festen Teilen.
 #[deprecated(
     since = "0.2.0",
-    note = "Dialog::new(open).width(..).title(..).description(..).child(..).footer(..) – leere Teile einfach weglassen"
+    note = "use Dialog::new(open).width(..).title(..).description(..).child(..).footer(..) – just leave out empty parts"
 )]
 #[track_caller]
 pub fn dialog_with_width(
@@ -1106,7 +1106,7 @@ pub fn dialog_with_width(
 /// Alter Dialog mit festen Teilen.
 #[deprecated(
     since = "0.2.0",
-    note = "Dialog::new(open).title(..).description(..).child(..).footer(..) – leere Teile einfach weglassen"
+    note = "use Dialog::new(open).title(..).description(..).child(..).footer(..) – just leave out empty parts"
 )]
 #[track_caller]
 pub fn dialog(open: Signal<bool>, title_text: &str, description: &str, content: Element, footer: Element) -> Element {
@@ -1125,7 +1125,8 @@ pub fn dialog(open: Signal<bool>, title_text: &str, description: &str, content: 
 }
 
 /// 3-Wege-Umschalter für natives Hell / Dunkel / System (`Auto | Hell | Dunkel`)
-/// mit gleitender Feder-Pille und stufenloser OKLab-Überblendung.
+/// mit gleitender Feder-Pille und stufenloser OKLab-Überblendung. `.on_change(..)` meldet die
+/// Wahl als `"system"`, `"light"` oder `"dark"`.
 pub fn theme_switcher() -> Element {
     theme_switcher_width(74.0)
 }
@@ -1146,6 +1147,8 @@ pub fn theme_switcher_width(cell_w: f32) -> Element {
     };
     let pill = t.surface_pill();
     let pill_border = t.border.fade(t.dark_t);
+    // `.on_change(..)` meldet "system" / "light" / "dark" (zum Speichern der Wahl).
+    let changed = crate::element::ChangeSlot::new();
 
     let indicator = row().h_full().child(div().w(cell_w * idx as f32).animate_layout(Spring::new(0.26, 0.86))).child(
         div()
@@ -1161,13 +1164,23 @@ pub fn theme_switcher_width(cell_w: f32) -> Element {
     let labels = row().h_full().children(modes.into_iter().map(|(m, ic, lbl)| {
         let active = m == mode;
         let fg = if active { t.foreground } else { t.muted_foreground };
+        let ch = changed.clone();
         row()
             .w(cell_w)
             .h_full()
             .center()
             .gap(4.0)
             .cursor(Cursor::Pointer)
-            .on_click(move |_| set_theme_mode(m))
+            .on_click(move |_| {
+                if theme_mode() != m {
+                    set_theme_mode(m);
+                    ch.emit(match m {
+                        ThemeMode::System => "system",
+                        ThemeMode::Light => "light",
+                        ThemeMode::Dark => "dark",
+                    });
+                }
+            })
             .child_opt(ic.map(|i| icon(i).icon_size(12.0).color(fg)))
             .child(text(lbl).font_size(11.5).medium().color(fg).nowrap())
     }));
@@ -1178,6 +1191,7 @@ pub fn theme_switcher_width(cell_w: f32) -> Element {
         .p(3.0)
         .squircle(t.radius_md().max(7.0))
         .bg(t.muted)
+        .change_slot(&changed)
         .child(indicator)
         .child(labels)
 }

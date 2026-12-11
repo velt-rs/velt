@@ -836,6 +836,8 @@ fn paint_input_value(
             empty: value.is_empty(),
             on_submit: spec.on_submit.clone(),
             on_change: spec.on_change.clone(),
+            on_blur: spec.on_blur.clone(),
+            pass_arrows: spec.pass_arrows,
             secure: spec.secure,
         });
     }

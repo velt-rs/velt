@@ -190,6 +190,8 @@ pub(crate) struct InputSpec {
     pub style: TextStyle,
     pub on_submit: Option<SubmitFn>,
     pub on_change: Option<SubmitFn>,
+    /// Fokus verlassen (`on_blur`), mit dem aktuellen Text.
+    pub on_blur: Option<SubmitFn>,
     pub secure: bool,
     /// Mehrzeilig (`textarea`): Enter fügt einen Umbruch ein, Text bricht um.
     pub multiline: bool,
@@ -197,6 +199,8 @@ pub(crate) struct InputSpec {
     pub rows: u16,
     /// Mehrzeilig wie ein Chat-Eingabefeld: Enter sendet ab, ⇧Enter fügt einen Umbruch ein.
     pub submit_on_enter: bool,
+    /// ↑/↓/Bild↑/Bild↓ gehen an die `on_key`-Handler statt an den Cursor (`pass_arrow_keys`).
+    pub pass_arrows: bool,
 }
 
 pub(crate) enum Kind {
@@ -515,9 +519,9 @@ pub fn check_handler_return<R>() {
         warn_at(
             Location::caller(),
             "result",
-            "Handler gibt ein `Result` zurück, das verworfen wird".to_string(),
-            "Fehler im Handler behandeln (`if let Err(e) = … { report_error(e.to_string()) }`) oder bewusst \
-             mit `.ok();` verwerfen.",
+            "handler returns a `Result` that is discarded".to_string(),
+            "Handle the error in the handler (`if let Err(e) = … { report_error(e.to_string()) }`) or discard it \
+             on purpose with `.ok();`.",
         );
     }
 }
@@ -560,12 +564,12 @@ fn warn_no_field(method: &'static str, at: &'static Location<'static>) {
     warn_at(
         at,
         method,
-        format!(".{method}(..) wirkt hier nicht: das Element ist kein Textfeld und enthält keins"),
+        format!(".{method}(..) has no effect here: the element is not a text field and contains none"),
         if method == "on_change" {
-            "Wirkt auf Textfelder, Auswahl-Widgets (`switch`, `checkbox`, `select`, `tabs`, `segmented`, `slider`, \
-             `radio_group`, `toggle_group`, `combobox`) und Elemente, die eins davon enthalten."
+            "Works on text fields, selection widgets (`switch`, `checkbox`, `select`, `tabs`, `segmented`, `slider`, \
+             `radio_group`, `toggle_group`, `combobox`) and elements that contain one of them."
         } else {
-            "Wirkt auf `input`, `text_input`, `textarea`, `raw_input` und auf Elemente, die eins enthalten \
+            "Works on `input`, `text_input`, `textarea`, `raw_input` and on elements that contain one \
              (`search_input`, `form.field` …)."
         },
     );
@@ -610,10 +614,12 @@ pub fn raw_input(value: Signal<String>, placeholder: String) -> Element {
         style: TextStyle::default(),
         on_submit: None,
         on_change: None,
+        on_blur: None,
         secure: false,
         multiline: false,
         rows: 1,
         submit_on_enter: false,
+        pass_arrows: false,
     })));
     e.cursor = Some(Cursor::Text);
     e.focusable = true;
@@ -732,7 +738,7 @@ impl Element {
     }
 
     /// Früher für zur Laufzeit gebaute Klassen – `tw` nimmt inzwischen jeden String.
-    #[deprecated(since = "0.2.0", note = "`.tw(..)` nimmt jeden String (auch `String` und `&str`)")]
+    #[deprecated(since = "0.2.0", note = "`.tw(..)` takes any string (also `String` and `&str`)")]
     #[track_caller]
     pub fn tw_dyn(self, classes: &str) -> Self {
         crate::tw::apply(self, classes, Location::caller())
@@ -1472,6 +1478,35 @@ impl Element {
             Some(ChangeTarget::Field(s)) => s.on_change = Some(f),
             Some(ChangeTarget::Slot(slot)) => slot.set(f),
             None => warn_no_field("on_change", Location::caller()),
+        }
+        self
+    }
+
+    /// Textfeld verliert den Tastaturfokus (Klick daneben, Tab, Fenster-Fokus per `focus(..)`),
+    /// mit dem aktuellen Text – der Ort für „beim Verlassen prüfen/übernehmen“. Wie `on_submit`
+    /// auch auf Elementen, die ein Textfeld enthalten.
+    #[track_caller]
+    pub fn on_blur<R>(mut self, f: impl Fn(&str) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        match self.field_spec() {
+            Some(s) => {
+                s.on_blur = Some(Rc::new(move |t: &str| {
+                    f(t);
+                }))
+            }
+            None => warn_no_field("on_blur", Location::caller()),
+        }
+        self
+    }
+
+    /// Einzeiliges Textfeld: ↑/↓ und Bild↑/Bild↓ bewegen nicht den Cursor, sondern gehen an die
+    /// `.on_key(..)`-Handler – für Zahlenfelder (Schritt hoch/runter) und Vorschlagslisten. Wie
+    /// `on_submit` auch auf Elementen, die ein Textfeld enthalten.
+    #[track_caller]
+    pub fn pass_arrow_keys(mut self) -> Self {
+        match self.field_spec() {
+            Some(s) => s.pass_arrows = true,
+            None => warn_no_field("pass_arrow_keys", Location::caller()),
         }
         self
     }

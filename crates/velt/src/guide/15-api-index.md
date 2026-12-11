@@ -15,7 +15,10 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `spawn_bg(f)` | run `f` on a background thread, then `wake_ui()`; no feature needed |
 | `request_rebuild()` | rebuild the view on the next frame |
 | `request_frame()` | repaint the next frame without rebuilding |
-| `set_timeout(after, f)` | run `f` once on the UI thread after a delay; a signal changed in `f` rebuilds on time, also when idle |
+| `set_timeout(after, f)` | run `f` once on the UI thread after a delay; a signal changed in `f` rebuilds on time, also when idle; returns a `TimerHandle` |
+| `set_interval(every, f)` | run `f` on the UI thread every `every` until cancelled (at most once per frame, no catch-up after sleep); returns a `TimerHandle` |
+| `TimerHandle` | `Copy` handle of a `set_timeout`/`set_interval` timer: `cancel()` (also from inside the callback), `is_pending()`; dropping it does **not** cancel |
+| `velt::core::clock::now()` | monotonic `Instant`: real time in the app, the virtual clock in `velt::testing` tests — use it for your own time logic; `clock::system_now()` is the calendar time (`SystemTime`) |
 | `window_metrics()` | current `WindowMetrics` (of the window being built) |
 | `WindowMetrics` | safe area, title bar height, traffic-light rect, fullscreen, maximized, focus, system dark/accent, refresh rate, reduce motion |
 | `window_action(a)` | ask the window (the one whose handler runs) to drag, maximize, enter fullscreen, minimize or close |
@@ -115,7 +118,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `BaseColor` | shadcn base scheme: `Neutral`, `Zinc`, `Slate`, `Stone`, `Gray` |
 | `base_color()` / `set_base_color(b)` | read / switch the base scheme |
 | `watch_theme_file(path)` | reload a shadcn CSS theme file on change |
-| `theme_switcher()` | System / Light / Dark segmented control |
+| `theme_switcher()` | System / Light / Dark segmented control; `.on_change` gets `"system"`/`"light"`/`"dark"` |
 | `theme_switcher_width(cell_w)` | the same with a custom cell width |
 | `theme_toggle()` | compact light/dark icon button |
 
@@ -193,7 +196,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `tabs(options, selected)` | tab bar (`Signal<usize>`) |
 | `combobox(options, selected, placeholder)` | *kit* searchable select (`Signal<Option<usize>>`, or `Signal<usize>` that never clears) |
 | `SelectedIndex` | what `select` and `combobox` accept: `Signal<usize>` or `Signal<Option<usize>>` |
-| `number_input(value, min, max, step)` | *kit* number field with − / + (`Signal<f64>`) |
+| `number_input(value, min, max, step)` | *kit* number field (`Signal<f64>`): type a value (clamped to `min..=max` on Enter or blur), − / + buttons named "Decrease"/"Increase", ↑/↓; role `spinbutton` |
 | `stepper(value, min, max, step)` | *kit* same as `number_input` |
 | `radio_group(options, selected)` | *kit* radio buttons (`Signal<usize>`) |
 | `radio_cards(options, selected)` | *kit* radio choices as cards with title and description |
@@ -219,7 +222,9 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `color_input(value)` | *kit* text field for a CSS color with preview |
 | `color_swatches(value, colors)` | *kit* clickable color swatches |
 | `color_swatch(color, size)` | *kit* static color square |
-| `.on_change(\|value\| ..)` | after the user changed a text field or a selection widget (`switch`, `checkbox`, `slider`, `select`, `tabs`, `segmented`, `radio_group`, `toggle_group`, `combobox` …); `value` is the text, the chosen label, `"true"`/`"false"` or the number |
+| `.on_change(\|value\| ..)` | after the user changed a text field or a selection widget (`switch`, `checkbox`, `slider`, `select`, `tabs`, `segmented`, `radio_group`, `toggle_group`, `combobox`, `number_input`, `theme_switcher` …); `value` is the text, the chosen label, `"true"`/`"false"`, the number or `"system"`/`"light"`/`"dark"` — the place to save a setting |
+| `.on_blur(\|text\| ..)` | a text field lost the keyboard focus (click elsewhere, Tab); validate or commit there |
+| `.pass_arrow_keys()` | single-line text field: ↑/↓ and PageUp/PageDown go to `.on_key(..)` handlers instead of moving the cursor (spin buttons, suggestion lists) |
 
 ## Display and feedback
 

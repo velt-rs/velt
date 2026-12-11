@@ -302,6 +302,9 @@ pub(crate) struct InputInfo {
     pub empty: bool,
     pub on_submit: Option<crate::element::SubmitFn>,
     pub on_change: Option<crate::element::SubmitFn>,
+    pub on_blur: Option<crate::element::SubmitFn>,
+    /// ↑/↓/Bild↑/Bild↓ an die Tasten-Handler weiterreichen (einzeilig).
+    pub pass_arrows: bool,
     /// Passwortfeld: Layout zeigt Maskenzeichen, Cursor-Indizes zeigen in den Klartext.
     pub secure: bool,
 }

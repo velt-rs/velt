@@ -8,8 +8,8 @@ use velt_core::{Color, Signal, Spring};
 use super::glyphs::star;
 use super::{claim_keys, focus_ring, owns_keys, solid_mix};
 use velt_ui::*;
+use velt_ui::{ChangeSlot, Key, KeyEvent, Role};
 use velt_ui::{Icon, icon};
-use velt_ui::{Key, KeyEvent};
 use velt_ui::{Theme, theme};
 use velt_ui::{use_id, use_state};
 
@@ -272,18 +272,28 @@ pub(crate) fn step_value(v: f64, dir: i32, step: f64, min: f64, max: f64) -> f64
     (raw * p).round() / p
 }
 
-/// Zahl im deutschen Format mit passender Nachkommastellenzahl.
-pub(crate) fn format_number(v: f64, step: f64) -> String {
+/// Zahl für das Eingabefeld: Nachkommastellen der Schrittweite, Dezimaltrenner der Sprache,
+/// ohne Tausendertrenner (sonst liest `parse_number` „1,234“ als 1,234) und mit ASCII-Minus.
+pub(crate) fn field_text(v: f64, step: f64) -> String {
     let d = decimals_for(step);
     // −0 vermeiden.
     let v = if v == 0.0 { 0.0 } else { v };
-    format!("{v:.d$}").replace('.', ",")
+    let s = format!("{v:.d$}");
+    if velt_ui::format_number(0.5, 1).contains(',') { s.replace('.', ",") } else { s }
 }
 
-fn stepper_button(ic: Icon, enabled: bool, t: Theme) -> Element {
+/// Getippten Text übernehmen: Zahl (beide Dezimaltrenner), auf [min, max] begrenzt und auf die
+/// Nachkommastellen der Schrittweite gerundet. `None` bei keiner Zahl.
+pub(crate) fn parse_field(s: &str, step: f64, min: f64, max: f64) -> Option<f64> {
+    let x = velt_ui::parse_number(s)?;
+    let p = 10f64.powi(decimals_for(step) as i32);
+    Some(((x * p).round() / p).clamp(min, max))
+}
+
+fn stepper_button(ic: Icon, name: String, enabled: bool, t: Theme) -> Element {
     let (hover, fg) = (t.accent, t.accent_foreground);
-    let b = stack()
-        .w(32.0)
+    stack()
+        .w(30.0)
         .h_full()
         .center()
         .color(t.muted_foreground)
@@ -292,60 +302,141 @@ fn stepper_button(ic: Icon, enabled: bool, t: Theme) -> Element {
         .hover(move |v| v.bg(hover).color(fg))
         .active(|v| v.scale(0.92))
         .disabled(!enabled)
-        .child(icon(ic).icon_size(14.0).icon_stroke(2.0));
-    focus_ring(b, t)
+        .role(Role::Button)
+        .aria_label(name)
+        .child(icon(ic).icon_size(14.0).icon_stroke(2.0))
 }
 
-/// Zahlenfeld mit −/+ (min/max/Schrittweite). Nach Klick: ↑/↓ ein Schritt, Bild↑/↓ zehn, Pos1/Ende Grenzen.
+/// Zahlenfeld (shadcn-Stil): Textfeld zum Tippen zwischen −/+ (min/max/Schrittweite).
+///
+/// - Tippen: eine gültige Zahl im Bereich gilt sofort; außerhalb oder keine Zahl wird der
+///   Rahmen rot, der Wert bleibt. Enter oder Verlassen des Felds übernimmt: begrenzt auf
+///   [min, max], gerundet auf die Nachkommastellen von `step` (ungültig → alter Wert).
+/// - ↑/↓ ein Schritt, Bild↑/↓ zehn, im Feld und nach einem Klick auf −/+.
+/// - −/+ heißen „Decrease“/„Increase“ (i18n `kit.decrease`/`kit.increase`) – Tests klicken
+///   sie per Name, Screenreader lesen sie vor; per Tab erreicht man nur das Feld.
+/// - Screenreader: Rolle `spinbutton` mit Wert, Minimum und Maximum.
+/// - `.on_change(|v| ..)` nach jeder Änderung durch den Nutzer, mit dem Wert als Text (`"2.5"`).
 #[track_caller]
 pub fn number_input(value: Signal<f64>, min: f64, max: f64, step: f64) -> Element {
     let owner = use_id();
-    let t = theme();
     let v = value.get();
+    let draft = use_state(|| field_text(v, step));
+    // Wert, den `draft` zeigt: weicht `value` ab, hat ihn die App geändert → Text nachziehen.
+    let shown = use_state(|| v);
+    if shown.get() != v {
+        draft.set(field_text(v, step));
+        shown.set(v);
+    }
+    let t = theme();
+    let changed = ChangeSlot::new();
+    let set = {
+        let changed = changed.clone();
+        move |x: f64| {
+            shown.set(x);
+            if value.get() != x {
+                value.set(x);
+                changed.emit(&x.to_string());
+            }
+        }
+    };
+    let bump = {
+        let set = set.clone();
+        move |dir: i32| {
+            let x = step_value(value.get(), dir, step, min, max);
+            set(x);
+            draft.set(field_text(x, step));
+        }
+    };
+    let commit = {
+        let set = set.clone();
+        move |s: &str| {
+            let x = parse_field(s, step, min, max).unwrap_or_else(|| value.get());
+            set(x);
+            draft.set(field_text(x, step));
+        }
+    };
+    let text_now = draft.get();
+    let invalid = !text_now.trim().is_empty()
+        && velt_ui::parse_number(&text_now).is_none_or(|x| x < min - 1e-9 || x > max + 1e-9);
     let can_dec = v > min + 1e-9;
     let can_inc = v < max - 1e-9;
-    let bump = move |dir: i32| value.update(|x| *x = step_value(*x, dir, step, min, max));
-    let chars = format_number(max, step).chars().count().max(format_number(min, step).chars().count()) as f32;
+    let chars = field_text(max, step).chars().count().max(field_text(min, step).chars().count()) as f32;
+    let (ring_col, bad) = (t.ring, t.destructive);
+    // Gestreckt (z. B. in einer `col`) wächst das Feld, −/+ bleiben außen.
+    let field = raw_input(draft, String::new())
+        .w((chars * 8.0 + 28.0).max(56.0))
+        .grow(1.0)
+        .h_full()
+        .px(6.0)
+        .font_size(13.0)
+        .medium()
+        .tabular()
+        .text_center()
+        .color(t.foreground)
+        .pass_arrow_keys()
+        .role(Role::SpinButton)
+        .aria_range(v as f32, min as f32, max as f32)
+        .on_change({
+            let set = set.clone();
+            move |s| {
+                if let Some(x) = velt_ui::parse_number(s).filter(|x| (min..=max).contains(x)) {
+                    set(parse_field(s, step, min, max).unwrap_or(x));
+                }
+            }
+        })
+        .on_submit({
+            let commit = commit.clone();
+            move |s| commit(s)
+        })
+        .on_blur(move |s| commit(s))
+        .focused(move |v| {
+            // Pfeiltasten gehören ab jetzt diesem Feld (wie nach einem Klick auf −/+).
+            if !owns_keys(owner) {
+                claim_keys(owner);
+            }
+            v.bg(ring_col.fade(0.12))
+        });
+    let border = if invalid { bad } else { t.input };
     row()
         .h(34.0)
         .items_center()
         .squircle(t.radius_md().max(6.0))
         .bg(t.surface_input())
-        .hairline(t.input)
+        .hairline(border)
         .shadows(t.shadow_2xs())
         .clip()
+        .transition(Spring::SNAPPY)
+        .when(invalid, move |r| r.ring(2.5, bad.fade(0.25)))
         .name("NumberInput")
-        .on_key(move |k| {
-            if !owns_keys(owner) {
-                return false;
+        .change_slot(&changed)
+        .on_key({
+            let bump = bump.clone();
+            move |k| {
+                if !owns_keys(owner) || k.modifiers.primary() {
+                    return false;
+                }
+                match k.key {
+                    Key::Up => bump(1),
+                    Key::Down => bump(-1),
+                    Key::PageUp => bump(10),
+                    Key::PageDown => bump(-10),
+                    _ => return false,
+                }
+                true
             }
-            match k.key {
-                Key::Up | Key::Right => bump(1),
-                Key::Down | Key::Left => bump(-1),
-                Key::PageUp => bump(10),
-                Key::PageDown => bump(-10),
-                Key::Home => value.set(min),
-                Key::End => value.set(max),
-                _ => return false,
-            }
-            true
         })
-        .child(stepper_button(Icon::Minus, can_dec, t).tooltip(crate::tr("kit.less")).on_click(move |_| {
-            claim_keys(owner);
-            bump(-1);
+        .child(stepper_button(Icon::Minus, crate::tr("kit.decrease"), can_dec, t).no_focus().on_click({
+            let bump = bump.clone();
+            move |_| {
+                claim_keys(owner);
+                bump(-1);
+            }
         }))
         .child(div().w(0.5).h_full().bg(t.input))
-        .child(
-            stack()
-                .w((chars * 8.0 + 28.0).max(56.0))
-                .h_full()
-                .center()
-                .cursor(Cursor::Default)
-                .on_press(move |_| claim_keys(owner))
-                .child(text(format_number(v, step)).font_size(13.0).medium().tabular().color(t.foreground).nowrap()),
-        )
+        .child(field)
         .child(div().w(0.5).h_full().bg(t.input))
-        .child(stepper_button(Icon::Plus, can_inc, t).tooltip(crate::tr("kit.more")).on_click(move |_| {
+        .child(stepper_button(Icon::Plus, crate::tr("kit.increase"), can_inc, t).no_focus().on_click(move |_| {
             claim_keys(owner);
             bump(1);
         }))
@@ -455,11 +546,20 @@ mod tests {
     }
 
     #[test]
-    fn german_number_format() {
-        assert_eq!(format_number(2.5, 0.5), "2,5");
-        assert_eq!(format_number(3.0, 1.0), "3");
-        assert_eq!(format_number(1.25, 0.25), "1,25");
-        assert_eq!(format_number(-1.5, 0.5), "-1,5");
+    fn field_text_and_parse() {
+        // Tests laufen in `en-US`: Punkt als Dezimaltrenner, keine Tausendertrenner.
+        assert_eq!(field_text(2.5, 0.5), "2.5");
+        assert_eq!(field_text(3.0, 1.0), "3");
+        assert_eq!(field_text(1234.0, 1.0), "1234");
+        assert_eq!(field_text(-1.5, 0.5), "-1.5");
+        assert_eq!(field_text(-0.0, 1.0), "0");
+        assert_eq!(parse_field("15", 1.0, 0.0, 100.0), Some(15.0));
+        assert_eq!(parse_field("150", 1.0, 0.0, 100.0), Some(100.0), "begrenzt");
+        assert_eq!(parse_field("-3", 1.0, 0.0, 100.0), Some(0.0));
+        assert_eq!(parse_field("2,5", 0.5, 0.0, 10.0), Some(2.5), "Komma als Dezimaltrenner");
+        assert_eq!(parse_field("1.26", 0.1, 0.0, 10.0), Some(1.3), "auf die Stellen von step gerundet");
+        assert_eq!(parse_field("abc", 1.0, 0.0, 10.0), None);
+        assert_eq!(parse_field("", 1.0, 0.0, 10.0), None);
     }
 
     #[test]

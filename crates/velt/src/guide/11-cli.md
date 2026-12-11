@@ -5,8 +5,7 @@
 Install it with the one-line installer from the GitHub release or `cargo install velt-cli` (the
 binary is called `velt`). `velt --help` lists every command with its options,
 `velt <command> --help` (or `velt help <command>`) explains one in detail, and `velt --version`
-(or `-V`) prints the version. Messages are currently in German; commands and flags are the same
-everywhere.
+(or `-V`) prints the version. Commands and flags are the same on every system.
 
 | Command | Purpose |
 |---|---|
