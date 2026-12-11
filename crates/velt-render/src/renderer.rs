@@ -454,7 +454,10 @@ impl Renderer {
     ) -> wgpu::RenderPipeline {
         let fx_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("velt-fx-shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/fx.wgsl").into()),
+            // „fx“ kann alles, was „ui“ kann (siehe `compute_runs`): fx.wgsl baut auf ui.wgsl auf.
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(include_str!("shaders/ui.wgsl"), "\n", include_str!("shaders/fx.wgsl")).into(),
+            ),
         });
         Self::build_pipeline(device, layout, &fx_shader, "velt-fx", "fs_fx", format)
     }
@@ -784,31 +787,12 @@ impl Renderer {
     }
 
     /// Zusammenhängende Läufe gleicher Pipeline (für möglichst wenige Draw-Calls).
+    /// Läufe je Pipeline (Anfang, Ende, 0 = „ui“, 1 = „fx“). Flächen, Glyphen und Linien zwischen
+    /// zwei FX-Läufen zeichnet „fx“ gleich mit, solange es höchstens [`ABSORB_UI`] sind – in
+    /// derselben Reihenfolge, ein Draw-Call statt drei (Karten mit Schatten: zwei je Karte).
+    /// Längere Strecken (Text) bleiben bei der schlanken „ui“-Pipeline.
     fn compute_runs(&mut self, inst: &[Instance]) {
-        self.t.runs.clear();
-        let group = |k: u32| -> u8 {
-            if matches!(
-                k,
-                crate::scene::KIND_SHADOW
-                    | crate::scene::KIND_BACKDROP
-                    | crate::scene::KIND_AREA
-                    | crate::scene::KIND_ARC
-            ) {
-                1
-            } else {
-                0
-            }
-        };
-        let mut start = 0u32;
-        for (i, x) in inst.iter().enumerate() {
-            if i > 0 && group(x.kind[0]) != group(inst[i - 1].kind[0]) {
-                self.t.runs.push((start, i as u32, group(inst[i - 1].kind[0])));
-                start = i as u32;
-            }
-        }
-        if let Some(last) = inst.last() {
-            self.t.runs.push((start, inst.len() as u32, group(last.kind[0])));
-        }
+        compute_runs(inst, &mut self.t.runs);
     }
 
     fn fullscreen_pass(
@@ -1027,5 +1011,92 @@ impl Renderer {
         }
         buf.unmap();
         out
+    }
+}
+
+/// Höchstens so viele Instanzen der „ui“-Pipeline zwischen zwei FX-Läufen zeichnet „fx“ mit.
+const ABSORB_UI: u32 = 128;
+
+/// Siehe [`Renderer::compute_runs`].
+fn compute_runs(inst: &[Instance], runs: &mut Vec<(u32, u32, u8)>) {
+    runs.clear();
+    let group = |k: u32| -> u8 {
+        if matches!(
+            k,
+            crate::scene::KIND_SHADOW | crate::scene::KIND_BACKDROP | crate::scene::KIND_AREA | crate::scene::KIND_ARC
+        ) {
+            1
+        } else {
+            0
+        }
+    };
+    let mut start = 0u32;
+    for (i, x) in inst.iter().enumerate() {
+        if i > 0 && group(x.kind[0]) != group(inst[i - 1].kind[0]) {
+            runs.push((start, i as u32, group(inst[i - 1].kind[0])));
+            start = i as u32;
+        }
+    }
+    if let Some(last) = inst.last() {
+        runs.push((start, inst.len() as u32, group(last.kind[0])));
+    }
+    // Kurze „ui“-Läufe zwischen zwei FX-Läufen an „fx“ geben und Nachbarn zusammenlegen.
+    let mut w = 0;
+    for r in 0..runs.len() {
+        let (s, e, mut p) = runs[r];
+        if p == 0 && e - s <= ABSORB_UI && w > 0 && runs[w - 1].2 == 1 && runs.get(r + 1).is_some_and(|n| n.2 == 1) {
+            p = 1;
+        }
+        if w > 0 && runs[w - 1].2 == p {
+            runs[w - 1].1 = e;
+        } else {
+            runs[w] = (s, e, p);
+            w += 1;
+        }
+    }
+    runs.truncate(w);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::{KIND_GLYPH, KIND_QUAD, KIND_SHADOW};
+
+    fn inst(kinds: &[(u32, usize)]) -> Vec<Instance> {
+        let mut out = Vec::new();
+        for &(k, n) in kinds {
+            for _ in 0..n {
+                let mut i: Instance = bytemuck::Zeroable::zeroed();
+                i.kind[0] = k;
+                out.push(i);
+            }
+        }
+        out
+    }
+
+    /// Kurze Flächen-Läufe zwischen zwei Schatten zeichnet „fx“ mit, Anfang und Ende und lange
+    /// Strecken bleiben bei „ui“; die Läufe decken alle Instanzen lückenlos in Reihenfolge ab.
+    #[test]
+    fn short_ui_runs_between_effects_join_the_fx_run() {
+        let mut runs = Vec::new();
+        let long = ABSORB_UI as usize + 1;
+        let cases: [(&[(u32, usize)], &[(u32, u32, u8)]); 5] = [
+            (&[(KIND_QUAD, 3)], &[(0, 3, 0)]),
+            // Hintergrund, dann Karten: Schatten, Fläche, Glyphen, Schatten, Fläche.
+            (
+                &[(KIND_QUAD, 1), (KIND_SHADOW, 2), (KIND_QUAD, 3), (KIND_GLYPH, 5), (KIND_SHADOW, 2), (KIND_QUAD, 3)],
+                &[(0, 1, 0), (1, 13, 1), (13, 16, 0)],
+            ),
+            (&[(KIND_SHADOW, 1), (KIND_QUAD, 4), (KIND_SHADOW, 1)], &[(0, 6, 1)]),
+            (
+                &[(KIND_SHADOW, 1), (KIND_GLYPH, long), (KIND_SHADOW, 1)],
+                &[(0, 1, 1), (1, 1 + long as u32, 0), (1 + long as u32, 2 + long as u32, 1)],
+            ),
+            (&[], &[]),
+        ];
+        for (kinds, want) in cases {
+            compute_runs(&inst(kinds), &mut runs);
+            assert_eq!(runs, want, "{kinds:?}");
+        }
     }
 }
