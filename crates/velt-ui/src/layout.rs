@@ -7,9 +7,9 @@
 use velt_core::{Edges, Rect, Size, combine};
 use velt_text::{TextAlign, TextSystem};
 
-use crate::element::{Element, Kind, TextSpec, resolve_text};
+use crate::element::{Element, Kind, TextSpec, resolve_node, resolve_text};
 use crate::state::StateStore;
-use crate::style::{Align, Direction, Justify, Length, sides};
+use crate::style::{Align, Direction, Justify, Length, TextProps, sides};
 
 /// Verweis auf ein Portal im Baum (Index-Pfad ab der Wurzel).
 #[derive(Clone, Debug)]
@@ -935,14 +935,26 @@ pub(crate) fn measure_free(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> 
 /// Kinder werden wie in React zugeordnet (`reuse_children`): nach `key`, ohne Schlüssel über
 /// gleiche Enden – eine oben eingefügte oder herausgefilterte Zeile kostet nicht mehr die Messungen
 /// aller Zeilen dahinter.
-pub(crate) fn reuse_layout(new: &mut Element, old: &mut Element) -> bool {
+///
+/// Löst im selben Durchgang die Text-Stile des neuen Baums auf (`resolve_text`) – vorher ein
+/// eigener Lauf über den ganzen Baum. `inherited` sind die aufgelösten Eigenschaften des
+/// Elternelements; `None`: der neue Baum ist schon aufgelöst.
+pub(crate) fn reuse_layout(new: &mut Element, old: &mut Element, inherited: Option<&TextProps>) -> bool {
+    if let Some(inherited) = inherited {
+        resolve_node(new, inherited);
+    }
     // Portal-Inhalt bekommt seine Id vom Portal, nicht vom Elternelement: gar nichts übernehmen.
     if matches!(new.kind, Kind::Portal(_)) {
+        if inherited.is_some() {
+            for c in &mut new.children {
+                resolve_text(c, &new.text_props);
+            }
+        }
         return false;
     }
     let mut same = same_node(new, old);
     // Auch unter einem geänderten Element bleiben gleiche Teilbäume erhalten.
-    same &= reuse_children(&mut new.children, &mut old.children);
+    same &= reuse_children(&mut new.children, &mut old.children, inherited.map(|_| &new.text_props));
     // Die Rekursion hat die Enkel schon freigegeben – jetzt die verglichenen Kinder, solange sie warm sind.
     drop(std::mem::take(&mut old.children));
     if same {
@@ -989,14 +1001,16 @@ fn same_node(new: &Element, old: &Element) -> bool {
 }
 
 /// Würde `reuse_layout` den ganzen Teilbaum übernehmen? Nur lesend, endet beim ersten Unterschied.
+/// Erwartet einen aufgelösten neuen Teilbaum.
 fn same_subtree(new: &Element, old: &Element) -> bool {
     same_node(new, old)
         && new.children.len() == old.children.len()
         && new.children.iter().zip(&old.children).all(|(n, o)| same_subtree(n, o))
 }
 
-/// Ordnet jedem neuen Kind höchstens ein altes zu und übernimmt paarweise (`reuse_layout`). `true`
-/// nur, wenn es gleich viele Kinder in derselben Reihenfolge sind und jedes Paar gleich ist.
+/// Ordnet jedem neuen Kind höchstens ein altes zu und übernimmt paarweise (`reuse_layout`); neue
+/// Kinder ohne Partner werden nur aufgelöst. `true` nur, wenn es gleich viele Kinder in derselben
+/// Reihenfolge sind und jedes Paar gleich ist.
 ///
 /// - Gleiche Anzahl und Schlüssel an gleicher Stelle (auch beide ohne): nach Index – der häufigste
 ///   Fall, genau wie vor dem Abgleich.
@@ -1009,13 +1023,13 @@ fn same_subtree(new: &Element, old: &Element) -> bool {
 /// Die Zuordnung entscheidet nur, wie viel übernommen wird, nie über das Ergebnis: `reuse_layout`
 /// vergleicht jedes Paar vollständig. Ein verschobenes Kind behält Messungen und Text-Layouts; Lage
 /// und (ohne Schlüssel) Id rechnet `arrange` neu.
-fn reuse_children(new: &mut [Element], old: &mut [Element]) -> bool {
+fn reuse_children(new: &mut [Element], old: &mut [Element], inherited: Option<&TextProps>) -> bool {
     let (n, m) = (new.len(), old.len());
     let mut i = 0;
     if n == m {
         let mut same = true;
         while i < n && new[i].key == old[i].key {
-            same &= reuse_layout(&mut new[i], &mut old[i]);
+            same &= reuse_layout(&mut new[i], &mut old[i], inherited);
             i += 1;
         }
         if i == n {
@@ -1023,13 +1037,23 @@ fn reuse_children(new: &mut [Element], old: &mut [Element]) -> bool {
         }
     }
     // Ab hier sind Kinder hinzugekommen, weggefallen oder umgeordnet: das Elternelement ist geändert.
-    let front_first = n != m && n > 0 && m > 0 && new[0].key.is_none() && same_subtree(&new[0], &old[0]);
+    // Die Probe vergleicht aufgelöste Stile – das erste neue Kind dafür vorher auflösen.
+    let mut first_resolved = false;
+    let front_first = n != m && n > 0 && m > 0 && new[0].key.is_none() && {
+        if let Some(p) = inherited {
+            resolve_text(&mut new[0], p);
+            first_resolved = true;
+        }
+        same_subtree(&new[0], &old[0])
+    };
+    let inherited_at = |k: usize| if k == 0 && first_resolved { None } else { inherited };
+    let pair = |a: &mut Element, b: &mut Element, k: usize| reuse_layout(a, b, inherited_at(k));
     let (mut ne, mut oe) = (n, m);
     for pass in 0..2 {
         if (pass == 0) == front_first {
             while i < ne && i < oe && new[i].key == old[i].key {
                 i += 1;
-                if !reuse_layout(&mut new[i - 1], &mut old[i - 1]) && new[i - 1].key.is_none() {
+                if !pair(&mut new[i - 1], &mut old[i - 1], i - 1) && new[i - 1].key.is_none() {
                     break;
                 }
             }
@@ -1037,19 +1061,26 @@ fn reuse_children(new: &mut [Element], old: &mut [Element]) -> bool {
             while ne > i && oe > i && new[ne - 1].key == old[oe - 1].key {
                 ne -= 1;
                 oe -= 1;
-                if !reuse_layout(&mut new[ne], &mut old[oe]) && new[ne].key.is_none() {
+                if !pair(&mut new[ne], &mut old[oe], ne) && new[ne].key.is_none() {
                     break;
                 }
             }
         }
     }
-    let (new, old) = (&mut new[i..ne], &mut old[i..oe]);
-    if new.is_empty() || old.is_empty() {
-        return false;
-    }
+    let (lo, new, old) = (i, &mut new[i..ne], &mut old[i..oe]);
+    let alone = |c: &mut Element, k: usize| {
+        if let Some(p) = inherited_at(k) {
+            resolve_text(c, p);
+        }
+    };
     if new.iter().all(|c| c.key.is_none()) && old.iter().all(|c| c.key.is_none()) {
-        for (a, b) in new.iter_mut().zip(old.iter_mut()) {
-            reuse_layout(a, b);
+        for (k, c) in new.iter_mut().enumerate() {
+            match old.get_mut(k) {
+                Some(o) => {
+                    pair(c, o, lo + k);
+                }
+                None => alone(c, lo + k),
+            }
         }
         return false;
     }
@@ -1065,13 +1096,16 @@ fn reuse_children(new: &mut [Element], old: &mut [Element]) -> bool {
         }
     }
     let mut unkeyed = unkeyed.into_iter();
-    for c in new.iter_mut() {
+    for (k, c) in new.iter_mut().enumerate() {
         let j = match c.key {
-            Some(k) => keyed.remove(&k),
+            Some(key) => keyed.remove(&key),
             None => unkeyed.next(),
         };
-        if let Some(j) = j {
-            reuse_layout(c, &mut old[j]);
+        match j {
+            Some(j) => {
+                pair(c, &mut old[j], lo + k);
+            }
+            None => alone(c, lo + k),
         }
     }
     false
@@ -1130,7 +1164,7 @@ mod tests {
 
         // Gleicher Baum neu gebaut: nichts wird neu gesetzt, Ergebnis identisch.
         let mut same = tree("Titel");
-        assert!(reuse_layout(&mut same, &mut old));
+        assert!(reuse_layout(&mut same, &mut old, None));
         ts.reset_stats();
         assert_eq!(lay(&mut same, &mut ts, 400.0), first);
         assert_eq!(ts.stats.hits + ts.stats.misses, 0, "unveränderter Baum neu vermessen: {:?}", ts.stats);
@@ -1138,7 +1172,7 @@ mod tests {
 
         // Geänderter Titel: nur er wird neu gesetzt – und das Ergebnis gleicht einem frischen Layout.
         let mut changed = tree("Ein deutlich längerer Titel");
-        assert!(!reuse_layout(&mut changed, &mut same));
+        assert!(!reuse_layout(&mut changed, &mut same, None));
         ts.reset_stats();
         let got = lay(&mut changed, &mut ts, 400.0);
         // 103 Texte im Baum: neu gesetzt wird nur der Titel, abgefragt nur seine Zeile.
@@ -1149,7 +1183,7 @@ mod tests {
         // Andere Breite nach dem Rebuild: übernommene Umbrüche dürfen nicht stehen bleiben.
         let changed_lines = lines(&changed);
         let mut narrow = tree("Ein deutlich längerer Titel");
-        assert!(reuse_layout(&mut narrow, &mut changed));
+        assert!(reuse_layout(&mut narrow, &mut changed, None));
         let got = lay(&mut narrow, &mut ts, 220.0);
         let mut fresh = tree("Ein deutlich längerer Titel");
         assert_eq!(got, lay(&mut fresh, &mut ts, 220.0));
@@ -1165,7 +1199,7 @@ mod tests {
         }
         clear(&mut narrow);
         let mut next = tree("Ein deutlich längerer Titel");
-        assert!(!reuse_layout(&mut next, &mut narrow));
+        assert!(!reuse_layout(&mut next, &mut narrow, None));
         assert_eq!(lay(&mut next, &mut ts, 220.0), got);
         assert_eq!(lines(&next), lines(&fresh));
         assert!(next.children[0].children[1].text_layout.is_some(), "Text nach Schriftwechsel ohne Layout");
@@ -1182,18 +1216,21 @@ mod tests {
                 ids_rects(c, out);
             }
         }
-        let tree = |rows: &[usize], keyed: bool, fixed: bool| {
-            let mut root =
-                col().p(8.0).gap(2.0).child(text("Kopf")).child(col().gap(1.0).children(rows.iter().map(|&i| {
-                    let r = row()
-                        .gap(4.0)
-                        .items_center()
-                        .child(text(format!("Zeile {i}")).grow(1.0))
-                        .child(text(format!("{} €", i * 7)).w(80.0));
-                    let r = if fixed { r.h(20.0) } else { r };
-                    if keyed { r.key(i) } else { r }
-                })));
-            resolve_text(&mut root, &crate::style::TextProps::default());
+        // Die Schriftgröße erbt jede Zeile von der Liste: ungelöste Stile ergäben andere Rechtecke.
+        let tree = |rows: &[usize], keyed: bool, fixed: bool, resolve: bool| {
+            let list = col().gap(1.0).font_size(12.0);
+            let mut root = col().p(8.0).gap(2.0).child(text("Kopf")).child(list.children(rows.iter().map(|&i| {
+                let r = row()
+                    .gap(4.0)
+                    .items_center()
+                    .child(text(format!("Zeile {i}")).grow(1.0))
+                    .child(text(format!("{} €", i * 7)).w(80.0));
+                let r = if fixed { r.h(20.0) } else { r };
+                if keyed { r.key(i) } else { r }
+            })));
+            if resolve {
+                resolve_text(&mut root, &TextProps::default());
+            }
             root
         };
         let mut ts = TextSystem::new_fast();
@@ -1242,11 +1279,16 @@ mod tests {
             (&all, cat(&[101, 100], &filtered), true, 2 * ROW),
         ];
         for (k, (before, after, keyed, max_queries)) in cases.into_iter().enumerate() {
-            for fixed in [true, false] {
-                let mut old = tree(before, keyed, fixed);
+            // Mit `fused` löst die Übernahme die Text-Stile selbst auf (wie im Frame), sonst vorher.
+            for (fixed, fused) in [(true, false), (true, true), (false, false), (false, true)] {
+                let mut old = tree(before, keyed, fixed, true);
                 lay(&mut old, &mut ts);
-                let mut new = tree(&after, keyed, fixed);
-                assert!(!reuse_layout(&mut new, &mut old), "Fall {k}: geänderter Baum gilt als gleich");
+                let mut new = tree(&after, keyed, fixed, !fused);
+                let inherited = fused.then(TextProps::default);
+                assert!(
+                    !reuse_layout(&mut new, &mut old, inherited.as_ref()),
+                    "Fall {k}: geänderter Baum gilt als gleich"
+                );
                 ts.reset_stats();
                 let got = lay(&mut new, &mut ts);
                 let queries = ts.stats.hits + ts.stats.misses;
@@ -1254,8 +1296,8 @@ mod tests {
                     !fixed || queries <= max_queries,
                     "Fall {k}: {queries} Text-Layouts abgefragt, erwartet ≤ {max_queries}"
                 );
-                let fresh = lay(&mut tree(&after, keyed, fixed), &mut ts);
-                assert_eq!(got, fresh, "Fall {k} (feste Höhe: {fixed}): anders als frisch gelayoutet");
+                let fresh = lay(&mut tree(&after, keyed, fixed, true), &mut ts);
+                assert_eq!(got, fresh, "Fall {k} (feste Höhe: {fixed}, {fused}): anders als frisch gelayoutet");
             }
         }
     }

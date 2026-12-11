@@ -886,10 +886,13 @@ impl Ui {
             // behält seine.
             component::finish_view(committed);
             if let Some(mut el) = built {
-                resolve_text(&mut el, &TextProps::default());
-                // Unveränderte Teilbäume behalten ihre Messungen – das Layout misst nur Geändertes.
-                if let Some(mut old) = self.root.take() {
-                    reuse_layout(&mut el, &mut old);
+                // Text-Stile auflösen; unveränderte Teilbäume behalten dabei ihre Messungen – das
+                // Layout misst nur Geändertes.
+                match self.root.take() {
+                    Some(mut old) => {
+                        reuse_layout(&mut el, &mut old, Some(&TextProps::default()));
+                    }
+                    None => resolve_text(&mut el, &TextProps::default()),
                 }
                 self.root = Some(el);
             } else if self.root.is_none() {
