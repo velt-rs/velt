@@ -131,4 +131,54 @@ mod tests {
         assert_eq!(pk, key.public_key());
         assert!(PublicKey::from_base64("AAAA").is_err());
     }
+
+    /// Schlüssel und Signatur von velt-update 0.2.1 (ed25519-dalek 2, sha2 0.10) müssen mit
+    /// jeder neueren Krypto-Version byte-genau gleich bleiben: ausgelieferte Apps tragen den
+    /// öffentlichen Schlüssel, Entwickler behalten ihre Schlüsseldatei.
+    #[test]
+    fn schluessel_und_signatur_aus_0_2_1_bleiben_gueltig() {
+        // Erzeugt mit velt-update 0.2.1 von crates.io: Seed i*7+3, `to_key_file` (damals mit
+        // deutschem Kopf), `sign_to_file_contents` und `sha256_hex` über `manifest`.
+        let key_file = "# Velt Update-Signierschlüssel (Ed25519) für com.example.demo\n\
+                        # GEHEIM halten! Wer diese Datei hat, kann Updates für die App ausliefern.\n\
+                        # Öffentlicher Schlüssel (für Velt.toml): dVxMuSVsp83ErP3Gz+7ahJAX5bn5UU6ZGRvWfgsNQnY=\n\
+                        AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dw=\n";
+        let public = "dVxMuSVsp83ErP3Gz+7ahJAX5bn5UU6ZGRvWfgsNQnY=";
+        let manifest = br#"{"app_id":"com.example.demo","version":"0.2.1","files":[]}"#;
+        let sig = "uMGraLUsTXnCUzQ5xyjXKSH/p4KfDsxCB0yUduA0DLy5vltS/2TO9hAnqWNP84ZyOs557rxI3uKlMBbOx52RCQ==\n";
+
+        let key = SigningKey::from_key_file(key_file).unwrap();
+        let seed: [u8; 32] = std::array::from_fn(|i| (i as u8).wrapping_mul(7).wrapping_add(3));
+        assert_eq!(key.to_base64(), SigningKey::from_seed(seed).to_base64());
+        assert_eq!(key.public_key().to_base64(), public);
+        // Ed25519 ist deterministisch: dieselbe Signatur wie damals, Byte für Byte.
+        assert_eq!(key.sign_to_file_contents(manifest), sig);
+        let pk = PublicKey::from_base64(public).unwrap();
+        pk.verify(manifest, sig.as_bytes()).unwrap();
+        assert!(matches!(pk.verify(&manifest[1..], sig.as_bytes()), Err(Error::Signature(_))));
+        assert_eq!(
+            crate::util::sha256_hex(manifest),
+            "3f4c85b779acc0db5e57f5ea6018a22c0dc561f4c9eab7c907613de6739b379b"
+        );
+    }
+
+    /// RFC 8032, Abschnitt 7.1, TEST 1 (leere Nachricht) – unabhängig von Velt.
+    #[test]
+    fn rfc8032_testvektor() {
+        let hex = |s: &str| -> Vec<u8> {
+            (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+        };
+        let seed: [u8; 32] =
+            hex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60").try_into().unwrap();
+        let key = SigningKey::from_seed(seed);
+        assert_eq!(
+            key.public_key().0.to_vec(),
+            hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
+        );
+        let expected = hex(
+            "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
+        );
+        assert_eq!(key.sign_to_file_contents(b""), format!("{}\n", B64.encode(&expected)));
+        key.public_key().verify(b"", B64.encode(&expected).as_bytes()).unwrap();
+    }
 }
