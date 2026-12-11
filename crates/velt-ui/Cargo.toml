@@ -24,7 +24,7 @@ image-webp = { version = "0.2", optional = true }
 # Rasterisierer für Vektorpfade (`VectorPath`); dieselbe Version wie in resvg.
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"], optional = true }
 # 0.50: letzte Version mit MSRV ≤ 1.88 (0.51 verlangt 1.89). Ohne Text/Fonts (zweiter Font-Stack).
-resvg = { version = "0.50", default-features = false, optional = true }
+resvg = { version = "0.51", default-features = false, optional = true }
 # SVG-Pfaddaten für `VectorPath::from_svg` (steckt ohnehin in usvg).
 svgtypes = { version = "0.16", optional = true }
 
