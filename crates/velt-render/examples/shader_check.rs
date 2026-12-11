@@ -2,7 +2,7 @@
 fn main() {
     for (name, src) in [
         ("ui.wgsl", include_str!("../src/shaders/ui.wgsl")),
-        ("fx.wgsl", include_str!("../src/shaders/fx.wgsl")),
+        ("fx.wgsl", concat!(include_str!("../src/shaders/ui.wgsl"), "\n", include_str!("../src/shaders/fx.wgsl"))),
         ("blur.wgsl", include_str!("../src/shaders/blur.wgsl")),
     ] {
         match naga::front::wgsl::parse_str(src) {

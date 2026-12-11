@@ -1,96 +1,8 @@
 // Velt FX-Shader – Gauß-Schatten (analytisch), Milchglas (Backdrop-Blur), Area-Strips & Ringbögen.
 // Wird erst kompiliert, wenn eine Szene FX-Instanzen enthält (oder nach Frame 1 im Hintergrund).
-
-struct Globals {
-    viewport: vec2<f32>,
-    text_contrast: f32,
-    _pad: f32,
-};
-
-@group(0) @binding(0) var<uniform> globals: Globals;
-@group(0) @binding(1) var samp: sampler;
-@group(0) @binding(2) var mask_atlas: texture_2d<f32>;
-@group(0) @binding(3) var color_atlas: texture_2d<f32>;
-@group(0) @binding(4) var backdrop_tex: texture_2d<f32>;
-
-struct Inst {
-    bounds: vec4<f32>,
-    shape: vec4<f32>,
-    radii: vec4<f32>,
-    color: vec4<f32>,
-    color2: vec4<f32>,
-    border: vec4<f32>,
-    grad: vec4<f32>,
-    clip: vec4<f32>,
-    params: vec4<f32>,
-    kind: vec4<u32>,
-};
-
-@group(0) @binding(5) var<storage, read> insts: array<Inst>;
-
-struct VOut {
-    @builtin(position) pos: vec4<f32>,
-    @location(0) p: vec2<f32>,
-    @location(1) uv: vec2<f32>,
-    @location(2) @interpolate(flat) idx: u32,
-};
-
-@vertex
-fn vs_main(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> VOut {
-    var corners = array<vec2<f32>, 6>(
-        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0),
-        vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0),
-    );
-    let c = corners[vi];
-    let bounds = insts[ii].bounds;
-    let shape = insts[ii].shape;
-    let p = bounds.xy + c * bounds.zw;
-    var o: VOut;
-    o.pos = vec4<f32>(p.x / globals.viewport.x * 2.0 - 1.0, 1.0 - p.y / globals.viewport.y * 2.0, 0.0, 1.0);
-    o.p = p;
-    o.uv = shape.xy + c * shape.zw;
-    o.idx = ii;
-    return o;
-}
-
-fn pick_radius(p: vec2<f32>, r: vec4<f32>) -> f32 {
-    if (p.x < 0.0) {
-        return select(r.w, r.x, p.y < 0.0);
-    }
-    return select(r.z, r.y, p.y < 0.0);
-}
-
-fn sd_box(p: vec2<f32>, half: vec2<f32>, rad: f32, smoothing: f32) -> f32 {
-    let q = abs(p) - half + vec2<f32>(rad);
-    let m = max(q, vec2<f32>(0.0));
-    var outer = length(m);
-    if (smoothing > 0.01) {
-        let n = 2.0 + 2.0 * smoothing;
-        let k = max(m.x, m.y);
-        if (k > 0.0) {
-            let u = m / k;
-            outer = k * pow(pow(u.x, n) + pow(u.y, n), 1.0 / n);
-        }
-    }
-    return outer + min(max(q.x, q.y), 0.0) - rad;
-}
-
-fn ign(p: vec2<f32>) -> f32 {
-    return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
-}
-
-fn premul(c: vec4<f32>) -> vec4<f32> {
-    return vec4<f32>(c.rgb * c.a, c.a);
-}
-
-fn clip_alpha(v: VOut, inst: Inst) -> f32 {
-    if ((inst.kind.y & 8u) == 0u) {
-        return 1.0;
-    }
-    let ch = inst.clip.zw * 0.5;
-    let cd = sd_box(v.p - (inst.clip.xy + ch), ch, min(inst.params.w, min(ch.x, ch.y)), 0.0);
-    return saturate(0.5 - cd);
-}
+// Der Renderer hängt diese Datei an ui.wgsl an (Bindungen, Instanzen, SDF, Flächen, Glyphen): „fx“
+// zeichnet auch die Flächen, Glyphen und Linien zwischen zwei Effekten – mit demselben Code wie „ui“,
+// ohne Pipeline-Wechsel und eigenen Draw-Call (siehe `compute_runs`).
 
 // ------------------------------------------------------------ Schatten ----
 const PI: f32 = 3.14159265;
@@ -244,8 +156,12 @@ fn fs_fx(v: VOut) -> @location(0) vec4<f32> {
     }
     var out = vec4<f32>(0.0);
     switch inst.kind.x {
+        case 0u: { out = quad(v, inst); }
         case 1u: { out = shadow(v, inst); }
+        case 2u: { out = mono_glyph(v, inst); }
+        case 3u: { out = color_glyph(v, inst); }
         case 4u: { out = backdrop(v, inst); }
+        case 5u: { out = line_seg(v, inst); }
         case 6u: { out = area_strip(v, inst); }
         case 7u: { out = arc_seg(v, inst); }
         default: { }
