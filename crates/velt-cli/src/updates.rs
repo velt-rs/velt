@@ -475,7 +475,7 @@ env:
           VELT_SIGNING_KEY: ${{ secrets.VELT_SIGNING_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
 "#;
-    let common = "      - uses: actions/checkout@v4\n      - uses: dtolnay/rust-toolchain@stable\n      - uses: Swatinem/rust-cache@v2\n";
+    let common = "      - uses: actions/checkout@v7\n      - uses: dtolnay/rust-toolchain@stable\n      - uses: Swatinem/rust-cache@v2\n";
     let install_sh = "      - name: velt CLI\n        run: curl -fsSL \"https://github.com/velt-rs/velt/releases/download/v$VELT_VERSION/install.sh\" | VELT_NO_MODIFY_PATH=1 VELT_NO_DOCTOR=1 sh -s -- -y --version \"$VELT_VERSION\"\n";
     for &p in &o.platforms {
         let needs = if p == first { String::new() } else { format!("    needs: {}\n", job(first)) };

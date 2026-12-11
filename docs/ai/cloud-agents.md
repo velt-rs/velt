@@ -202,7 +202,7 @@ runs format, clippy, tests and dark/light screenshots on `ubuntu-latest` and upl
   env:
     VELT_GPU: software
   run: cargo run -- --screenshot shots/app.png --script "theme light; wait 30"
-- uses: actions/upload-artifact@v4
+- uses: actions/upload-artifact@v7
   with: { name: screenshots, path: shots/ }
 ```
 
@@ -214,7 +214,7 @@ jobs:
     runs-on: ubuntu-latest
     container: ghcr.io/velt-rs/velt-dev:0.2
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: cargo test
       - run: cargo run -- --screenshot shot.png
 ```

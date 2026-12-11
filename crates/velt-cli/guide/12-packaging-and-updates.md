@@ -207,7 +207,7 @@ jobs:
         os: [macos-latest, windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -217,7 +217,7 @@ jobs:
         run: choco install innosetup -y --no-progress   # for the installer; skip for .zip only
       - run: cargo install velt-cli --locked
       - run: velt bundle --id com.example.notes ${{ runner.os == 'macOS' && '--dmg' || '' }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: notes-${{ runner.os }}
           path: |

@@ -19,7 +19,7 @@ jobs:
     name: Build, test & screenshots (Linux)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
@@ -50,7 +50,7 @@ jobs:
           {{run}} -- --screenshot shots/{{name}}-dark.png --script "theme dark; wait 30"
           {{run}} -- --screenshot shots/{{name}}-light.png --script "theme light; wait 30"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: screenshots
