@@ -57,11 +57,11 @@ Agents that fix an item mark it `[x]` and add the commit or a short note. Items 
 - [ ] 42. The `t!` macro name clashes visually with the common `let t = theme();` → document it.
 
 **Platform, i18n and runtime strings**
-- [ ] 43. `Date::month_name`/`weekday_short` are German only, alongside `*_label` → remove them or route through i18n.
+- [x] 43. `Date::month_name`/`weekday_short` are German only, alongside `*_label` → remove them or route through i18n. — done: both deprecated in favour of `month_label`/`weekday_label`.
 - [ ] 44. The `os` module docs mention `dropped_files` (real name: `take_dropped_files`); file dialogs return `None` off macOS → fix the docs, use `rfd` on Windows/Linux. **owner:** desktop agent
 - [x] 45. `prefs_path` uses the macOS path on every OS; `prefs_save` is documented as atomic but uses plain `fs::write` → per-OS directories, write to a temp file and rename. **owner:** platform agent — done in ab4e100: new `velt::paths` (config/data/state/cache per OS, `write_atomic` with temp file + `sync_all` + rename); `prefs_save` uses it, old macOS-style path is still read on Windows/Linux.
 - [x] 46. `spawn_bg` lives in the `cloud` module although it needs no feature → re-export it at the root. **owner:** platform agent — done: `velt_shell::spawn_bg`, re-exported as `velt::spawn_bg` and in the prelude; `cloud::spawn_bg` stays as the same function.
-- [ ] 47. Panic texts, the headless summary and cloud errors are German, while the docs are English → English, or translated via i18n.
+- [x] 47. Panic texts, the headless summary and cloud errors are German, while the docs are English → English, or translated via i18n. — done: everything users read is English (CLI, runtime messages, test failures, devtools/MCP).
 
 **Headless runner**
 - [ ] 48. `find_by_text` uses the layout rectangle but `find_by_test_id` the painted one, so `assert-text` passes for text scrolled out of view → use painted rectangles for both.

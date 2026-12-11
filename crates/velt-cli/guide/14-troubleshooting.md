@@ -109,7 +109,7 @@ Feature-gated as well: `svg`, `icons` and `vector`, or all media features at onc
 | Symptom | Cause | Fix |
 |---|---|---|
 | State resets on every click, memory grows | `Signal::new` inside the view or a component (debug builds log a warning with the call site) | create signals in `main()`, use `use_state` in components |
-| Panic "Signal#… wurde nach `dispose` gelesen" (read after dispose) | a timer or callback outlived its component and reads its `use_state` signal, or a disposed signal is still in use | read with `try_get()` / `try_with(..)` there, start the timer with `use_timer()` (it dies with the component), or keep the state in a parent or in `main()` |
+| Panic "Signal#… was read after `dispose`" | a timer or callback outlived its component and reads its `use_state` signal, or a disposed signal is still in use | read with `try_get()` / `try_with(..)` there, start the timer with `use_timer()` (it dies with the component), or keep the state in a parent or in `main()` |
 | A handler panics with "already borrowed" | reading a signal inside its own `update` closure | read first, then `update`; use the `&mut` value you get |
 | CPU busy, view rebuilds every frame | setting a signal unconditionally in the view | set signals in handlers; in the view only with a change check (`set_if_changed`) |
 | Focus, animations or input text jump between list rows | elements identified by position | `.key(item.id)` on rows; wrap rows that call `use_state` in `with_key(id, \|\| ..)` |
@@ -118,10 +118,10 @@ Feature-gated as well: `svg`, `icons` and `vector`, or all media features at onc
 | `set_timeout` callback seems to do nothing | it changes nothing the view reads, or its component is gone (writes to disposed signals are ignored) | set a signal the view reads (or call `request_rebuild()`); keep state that timers need in a parent or in `main()`, or use `use_timer()` so the callback goes with its component |
 | `.w_pct(50.0)` is huge | percent helpers take fractions | `.w_pct(0.5)` |
 | `.rounded()` didn't round the corners | `rounded()` selects the rounded font family | `.radius(8.0)`, `.squircle(12.0)`, `.rounded_full()` |
-| A Tailwind class has no effect | unsupported classes are ignored | debug builds log `velt tw: Klasse … ist unbekannt` once per class with the call site and a suggestion; the class table is in [Layout and styling](https://docs.rs/velt/latest/velt/guide/layout_and_styling/index.html) |
+| A Tailwind class has no effect | unsupported classes are ignored | debug builds log ``class `…` in .tw(..) is unknown and is ignored`` once per class with the call site and a suggestion; the class table is in [Layout and styling](https://docs.rs/velt/latest/velt/guide/layout_and_styling/index.html) |
 | Custom theme lost after switching light/dark | `App::theme(t)` and `set_theme(t)` are one fixed theme for one mode | `App::theme_recipe(\|dark\| ..)` or `set_theme_recipe` |
 | Translated text stays in the old language inside `memo` | memo key doesn't change with the locale | add `i18n::locale_rev()` to the key |
-| `on_submit` / `on_change` never fire | attached to an element without a text field (debug builds log `.on_submit(..) wirkt hier nicht`) | attach it to the field or to a wrapper that contains one (`search_input`, `form.field`) |
+| `on_submit` / `on_change` never fire | attached to an element without a text field (debug builds log `.on_submit(..) has no effect here`) | attach it to the field or to a wrapper that contains one (`search_input`, `form.field`) |
 | Other shortcuts stop working | an `on_key` handler returns `true` for keys it ignores | return `false` for unhandled keys |
 | Handler panicked, red banner appears | panic caught by Velt | read stderr or `set_error_hook`; keep `panic = "unwind"` in release |
 | Window stays blank on Linux | no Vulkan driver | install the GPU's Vulkan driver (`mesa-vulkan-drivers`) |

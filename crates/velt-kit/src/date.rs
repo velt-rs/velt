@@ -30,11 +30,13 @@ const MONTHS: [&str; 12] = [
 const WEEKDAYS: [&str; 7] = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 
 /// Deutscher Monatsname (1 = Januar).
+#[deprecated(since = "0.2.2", note = "German only – use `month_label(month)`, which follows the UI language")]
 pub fn month_name(month: u8) -> &'static str {
     MONTHS[(month.clamp(1, 12) - 1) as usize]
 }
 
-/// Kurzer Wochentag (0 = Montag … 6 = Sonntag).
+/// Kurzer deutscher Wochentag (0 = Montag … 6 = Sonntag).
+#[deprecated(since = "0.2.2", note = "German only – use `weekday_label(weekday)`, which follows the UI language")]
 pub fn weekday_short(weekday: u8) -> &'static str {
     WEEKDAYS[(weekday % 7) as usize]
 }

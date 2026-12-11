@@ -60,9 +60,68 @@ fn usage_error(msg: &str) -> ! {
     std::process::exit(EXIT_SCRIPT_ERROR);
 }
 
+/// Velts eigene Startoptionen. Alles andere auf der Kommandozeile gehört der App.
+pub(crate) const VELT_FLAGS: [&str; 11] = [
+    "--screenshot",
+    "--dump-tree",
+    "--script",
+    "--headless",
+    "--size",
+    "--scale",
+    "--frames",
+    "--inspector",
+    "--fullscreen",
+    "--locale",
+    crate::autostart::AUTOSTART_ARG,
+];
+
+/// Optionen, die wie ein Tippfehler einer Velt-Option aussehen (`--screenshoot`, `-size`,
+/// `--size=800x600`). Unbekannte Optionen reicht Velt still an die App weiter – die eigenen der
+/// App (`--open`) bleiben ohne Warnung, nur Beinahe-Treffer werden gemeldet.
+pub(crate) fn flag_warnings(args: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for a in args.iter().skip(1) {
+        if a == "--" {
+            break;
+        }
+        if !a.starts_with('-') || VELT_FLAGS.contains(&a.as_str()) {
+            continue;
+        }
+        let (name, value) = match a.split_once('=') {
+            Some((n, v)) => (n, Some(v)),
+            None => (a.as_str(), None),
+        };
+        if let Some(v) = value
+            && VELT_FLAGS.contains(&name)
+        {
+            out.push(format!("option `{a}` is ignored – write it with a space: `{name} {v}`"));
+            continue;
+        }
+        let dashed = format!("--{}", name.trim_start_matches('-'));
+        if dashed.len() < 5 {
+            continue;
+        }
+        let near = VELT_FLAGS.iter().find(|f| **f == dashed).or_else(|| {
+            VELT_FLAGS
+                .iter()
+                .filter(|f| velt_ui::devtools::edit_distance(&dashed, f) <= 2)
+                .min_by_key(|f| velt_ui::devtools::edit_distance(&dashed, f))
+        });
+        if let Some(f) = near {
+            out.push(format!(
+                "unknown option `{a}` – did you mean `{f}`? Velt passes options it does not know on to the app"
+            ));
+        }
+    }
+    out
+}
+
 impl Options {
     pub fn from_args() -> Option<Options> {
         let args: Vec<String> = std::env::args().collect();
+        for w in flag_warnings(&args) {
+            eprintln!("velt: {w}");
+        }
         Options::parse(&args, velt_core::devtools::headless_by_env()).unwrap_or_else(|e| usage_error(&e))
     }
 
@@ -731,6 +790,19 @@ mod tests {
 
     fn args(v: &[&str]) -> Vec<String> {
         std::iter::once("app").chain(v.iter().copied()).map(String::from).collect()
+    }
+
+    #[test]
+    fn near_misses_of_velt_flags_warn_but_app_flags_do_not() {
+        let w = flag_warnings(&args(&["--screenshoot", "out.png", "--open", "break", "-size", "900x600"]));
+        assert_eq!(w.len(), 2, "{w:?}");
+        assert!(w[0].contains("`--screenshoot`") && w[0].contains("did you mean `--screenshot`"), "{w:?}");
+        assert!(w[1].contains("`-size`") && w[1].contains("`--size`"), "{w:?}");
+        let w = flag_warnings(&args(&["--size=900x600"]));
+        assert_eq!(w, ["option `--size=900x600` is ignored – write it with a space: `--size 900x600`"]);
+        // Richtige Velt-Optionen, Werte, eigene Optionen der App und alles nach `--`: still.
+        let quiet = ["--screenshot", "a.png", "--script", "click-id x", "--open", "--verbose", "--", "--sise"];
+        assert!(flag_warnings(&args(&quiet)).is_empty());
     }
 
     #[test]

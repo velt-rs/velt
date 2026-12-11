@@ -73,8 +73,8 @@ Errors carry a machine-readable `code`, a `hint` for the next attempt and, where
 `suggestions`:
 
 ```text
-→ {"cmd": "click", "text": "Zurücksetzn", "token": "…", "req": 2}
-← {"req": 2, "ok": false, "cmd": "click", "error": "kein sichtbares Element mit Text 'Zurücksetzn'", "code": "not_found", "hint": "Ähnlich: \"Zurücksetzen\". `tree` zeigt alle sichtbaren Elemente mit Rolle, Name und #test_id; …", "suggestions": ["\"Zurücksetzen\""]}
+→ {"cmd": "click", "text": "Rset", "token": "…", "req": 2}
+← {"req": 2, "ok": false, "cmd": "click", "error": "no visible element with text 'Rset'", "code": "not_found", "hint": "Similar: \"Reset\". `tree` lists all visible elements with role, name and #test_id; …", "suggestions": ["\"Reset\""]}
 ```
 
 | Code | Meaning |
@@ -106,7 +106,7 @@ Every command that targets an element accepts these fields (combine them to narr
 
 | Field | Matches |
 | --- | --- |
-| `id` | `test_id` set in code: `button("Speichern").test_id("save")` – the most robust choice |
+| `id` | `test_id` set in code: `button("Save").test_id("save")` – the most robust choice |
 | `text` | visible text or accessible name: exact match wins, then case-insensitive, then substring |
 | `role` | `button`, `textbox`, `checkbox`, `switch`, `tab`, `menuitem`, `dialog`, … |
 | `node` | node id printed by `tree` (stable while the element exists) |
@@ -173,25 +173,25 @@ for app shortcuts so the same command works on every platform).
 `hello` with its dialog open, after typing "Ada" into the name field:
 
 ```text
-window "Hallo Velt" 620x480 @2x [modal: nur der offene Dialog ist bedienbar]
+window "Hello Velt" 620x480 @2x [modal: only the open dialog can be used]
   group node=149910311654 @0,0 620x480
-    dialog "Live-Patch Testdialog" [modal] @80,91 460x298
-      label "Live-Patch Testdialog" @102,113 376x21
-      label "Ändere Abstände oder Button-Texte im Code – Dialog, Fokus & Eingaben bleiben erhalten." @102,137 376x36
-      button "Schließen" node=539326721237 @490,113 28x28
+    dialog "Live patch test dialog" [modal] @80,91 460x298
+      label "Live patch test dialog" @102,113 376x21
+      label "Change spacing or button labels in the code – dialog, focus and input stay as they are." @102,137 376x36
+      button "Close" node=539326721237 @490,113 28x28
       label "Name" @102,189 416x18
-      textbox "z. B. Ada Lovelace" node=182521852594 value="Ada" [focused] @102,215 416x34
-      label "E-Mail" @102,257 416x18
+      textbox "e.g. Ada Lovelace" node=182521852594 value="Ada" [focused] @102,215 416x34
+      label "Email" @102,257 416x18
       textbox "ada@velt.rs" node=747539550916 value="" @102,283 416x34
-      button "Abbrechen" node=911784872490 @335,333 90x34
-      button "Speichern" node=792337502828 @433,333 85x34
+      button "Cancel" node=911784872490 @335,333 90x34
+      button "Save" node=792337502828 @433,333 85x34
 ```
 
 One line per element: role, name, `#test_id` (or `node=` for interactive elements without one),
 value, range (`range=v/lo–hi`), state flags (`focused`, `disabled`, `checked`/`unchecked`,
 `selected`, `expanded`/`collapsed`, `modal`) and bounds `@x,y wxh` in pt. A filled password field
-shows `value=<verborgen>`. Only what is visible is listed – scroll to reveal more. Errors shown in
-the window's error banner appear as `! Fehler: …` lines under the header. `format: "json"` returns
+shows `value=<hidden>`. Only what is visible is listed – scroll to reveal more. Errors shown in
+the window's error banner appear as `! Error: …` lines under the header. `format: "json"` returns
 the same data as nested objects.
 
 ### Expose your own state
@@ -228,9 +228,9 @@ it, keeps the last good state, shows an error banner and reports it with the **e
 a **hint**:
 
 ```text
-velt panic: Klick-Handler: index out of bounds: the len is 0 but the index is 3 (src/main.rs:42)
-  Element: group › dialog "Einstellungen" › button "Kaputt" #boom
-  Hinweis: Ein Event-Handler ist abgestürzt; die App läuft mit dem letzten guten Zustand weiter. Ursache: src/main.rs:42. Index außerhalb der Liste – mit .get(i) prüfen statt [i]. Mit RUST_BACKTRACE=1 gibt es den ganzen Backtrace.
+velt panic: Click handler: index out of bounds: the len is 0 but the index is 3 (src/main.rs:42)
+  Element: group › dialog "Settings" › button "Broken" #boom
+  Hint: An event handler panicked; the app keeps running with the last good state. Location: src/main.rs:42. Index outside the list – check with .get(i) instead of [i]. Set RUST_BACKTRACE=1 for the full backtrace.
 ```
 
 In text mode Rust's own `thread '…' panicked at …` line comes first. The log entry carries the same
@@ -238,7 +238,7 @@ data as fields (`handler`, `panic`, `location`, `element`, `hint`); it appears i
 of the action that triggered it and – with `VELT_LOG=json` – as the only stderr output, one JSON
 line. Hints exist for the common causes (index out of bounds, `unwrap` on
 `None`/`Err`, `RefCell` borrowed twice, overflow, division by zero). A custom hook installed with
-`velt::ui::set_error_hook` receives the text including the `Element:` and `Hinweis:` lines;
+`velt::ui::set_error_hook` receives the text including the `Element:` and `Hint:` lines;
 `velt::ui::report_error(msg)` puts your own errors into the same banner, log and hook.
 
 ## Headless scripts
@@ -247,7 +247,7 @@ line. Hints exist for the common causes (index out of bounds, `unwrap` on
 
 ```sh
 my-app --screenshot out.png --size 900x600 \
-  --script "click-text +1; wait 10; assert-text 1; click-text Dialog testen; wait-text Speichern"
+  --script "click-text +1; wait 10; assert-text 1; click-text Open dialog; wait-text Save"
 my-app --dump-tree tree.json --script @ui-test.txt   # steps from a file, one per line, # = comment
 ```
 
@@ -282,16 +282,16 @@ resize <w> <h> | theme light|dark|system | locale <tag> | reload | quit
 script <steps | @file>              raw '<json>'
 ```
 
-Targets: `#save` (test_id), `Speichern` (text), `120,300` (point in pt), `node:42`,
+Targets: `#save` (test_id), `Save` (text), `120,300` (point in pt), `node:42`,
 `role:button`, `role:button:OK`, `text:#1` (literal text that would otherwise look like a target).
 Without `--pid`/`--app` an app started from the current directory is preferred, else the newest
 one. `--window settings` sends the command to another window of the app (see
 [Windows](#windows)); `list` prints each app's windows below it:
 
 ```text
-  41207  Velt Desktop             Fenster              /Users/ada/desktop
-         #0 „Velt Desktop“ 720×640 pt · Hauptfenster
-         #1 „Einstellungen“ 440×330 pt · Kennung settings · fokussiert · Ziel ohne --window
+  41207  Velt Desktop             window               /Users/ada/desktop
+         #0 "Velt Desktop" 720×640 pt · main window
+         #1 "Settings" 440×330 pt · id settings · focused · target without --window
 ```
 
 Exit codes: `0` done, `1` the command failed (not found, timeout, assertion), `2` usage or

@@ -90,8 +90,12 @@ Targets are strings, written as for `velt devtools`:
 | `"120,48"` | the topmost element at a point in pt |
 | `"node:42"` | an element id from `tree()` |
 
-Only painted elements count: scroll an element into view before you use it. `find` and the
-assertions also see elements behind an open dialog.
+Only painted elements count. An element outside the test window (below its bottom edge,
+scrolled away, clipped by a parent) does not exist for `click`, `find` or the assertions: make
+the window taller with `TestApp::new(..).size(w, h)` or scroll the element into view first
+(`app.scroll(..)`). A text target then matches the next best painted element, so prefer
+`#test_id` targets for anything that may be off screen — their failure says "not painted".
+`find` and the assertions also see elements behind an open dialog.
 
 ### Actions
 
@@ -119,6 +123,12 @@ A virtual clock drives the app: it moves only with the frames the test renders, 
 per frame, so springs, transitions, timers, tooltips, toasts and the double-click window behave
 the same on a fast laptop and on a busy CI runner. The wall clock is frozen too: `velt::core::clock::system_now()`
 (and with it "today" in date pickers) is 2026-01-15, 12:00 UTC.
+
+Your own code sees the same clocks: read `velt::core::clock::now()` (a monotonic `Instant`)
+instead of `Instant::now()` for anything time-based — a break scheduler, "saved 5 s ago", a
+countdown. In the app it is the real clock; in a test it moves only with `wait_ms` and the
+frames, so a 20-minute schedule is tested in milliseconds. `set_timeout` and `set_interval`
+use it too (recipe "Timer and virtual time" in [Recipes](https://docs.rs/velt/latest/velt/guide/recipes/index.html)).
 
 | Method | Does |
 |---|---|
@@ -175,16 +185,16 @@ picks another (`main`, `Window::id`, title or `#1`), `app.main_window()` goes ba
 [Multiple windows](https://docs.rs/velt/latest/velt/guide/multiple_windows/index.html).
 
 A failure names the line of your test and says what was looked for, what is similar and what
-is visible (messages are German for now, like Velt's other diagnostics):
+is visible:
 
 ```text
-click("+2") fehlgeschlagen: kein sichtbares Element mit Text '+2'
-  Ähnlich: "+1"
-  Tipp: app.tree_text() zeigt alles Sichtbare mit Rolle, Name und #test_id. …
-  Sichtbar (app.tree_text()):
+click("+2") failed: no visible element with text '+2'
+  Similar: "+1"
+  Tip: app.tree_text() lists everything visible with role, name and #test_id. …
+  Visible (app.tree_text()):
     window "demo" 860x580
       heading "demo"
-      label "Klicks: 0"
+      label "Clicks: 0"
       button "Reset" #reset-btn
       button "+1" #inc-btn
 ```
@@ -203,8 +213,8 @@ window "demo" 860x580
   button "Auto"
   button "Light"
   button "Dark"
-  label "Gebaut mit Velt – GPU-native Desktop-UI in Rust."
-  label "Klicks: 2"
+  label "Built with Velt – GPU-native desktop UI in Rust."
+  label "Clicks: 2"
   button "Reset" #reset-btn
   button "+1" #inc-btn
 ```
@@ -295,7 +305,12 @@ cargo run -- --dump-tree - | jq '.root'
 An app with several windows renders all of them offscreen; `--screenshot` and `--dump-tree`
 show the window the script ended in (see the `window` step below).
 
-Apps that need these flag names themselves can opt out with `App::new(..).cli_flags(false)`.
+Velt reads only these flags (and `--headless`, `--autostart`) and leaves every other argument
+to your app, so `my-app --open settings --screenshot shot.png` works when your `main()` reads
+`--open` from `std::env::args()`. An argument that looks like a misspelt Velt flag
+(`--screenshots`, `--dump_tree`, `-size`) gets a warning on stderr that names the right one;
+so does `--size=900x600` — Velt flags take their value after a space. Apps that
+need these flag names themselves can opt out with `App::new(..).cli_flags(false)`.
 
 `--headless` (or the environment variable `VELT_HEADLESS=1`, which also works with
 `cli_flags(false)`) is the long-running variant: the app stays offscreen and serves its devtools

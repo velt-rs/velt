@@ -587,7 +587,7 @@ let tile = col()
 and cached, then applied like the equivalent builder calls — in order, so later classes and
 later builder calls win. Theme colors are resolved at build time and follow light/dark mode.
 Unknown classes are ignored; debug builds log a warning once per class with the call site and
-the closest known class (`velt tw: Klasse `space-y4` … Meinten Sie `space-y-4`?`) — check this
+the closest known class (``class `space-y4` in .tw(..) is unknown … Did you mean `space-y-4`?``) — check this
 table when a class has no effect.
 
 ```rust
@@ -1190,7 +1190,7 @@ let controls = col()
 | `toggle_group_icons(&[Icon], Signal<usize>)` *kit* | selected index | icon-only |
 | `toggle_group_multi(&[&str], Signal<Vec<usize>>)` *kit* | selected indices | multi-select |
 | `combobox(&[&str], Signal<Option<usize>>, placeholder)` *kit* | selected index | searchable select; `Signal<usize>` works too |
-| `number_input(Signal<f64>, min, max, step)` / `stepper(..)` *kit* | number | −/+ buttons, arrow keys |
+| `number_input(Signal<f64>, min, max, step)` / `stepper(..)` *kit* | number | type a value, −/+ buttons, ↑/↓ |
 | `rating(Signal<u8>, max)` *kit* | stars | `rating_display(4.5, 5)` is read-only |
 | `tag_input(Signal<Vec<String>>, placeholder)` *kit* | tags | Enter adds, × removes |
 | `slider_with(Signal<f32>, min, max, step)` *kit* | value in `min..=max` | snaps to `step` (`0.0` = continuous) |
@@ -1251,10 +1251,11 @@ updated, only when the value really changed (also by keyboard), and gets the new
 | Widget | `value` |
 |---|---|
 | `switch`, `toggle`, `checkbox` | `"true"` / `"false"` |
-| `slider`, `slider_with` *kit* | the number, e.g. `"0.25"` |
+| `slider`, `slider_with` *kit*, `number_input` *kit* | the number, e.g. `"0.25"` |
 | `select`, `segmented`, `tabs`, `radio_group` *kit*, `toggle_group` *kit*, `combobox` *kit* | label of the chosen option (`combobox`: `""` when cleared) |
 | `radio_cards` *kit* | title of the chosen card |
 | `toggle_group_icons` *kit* | index of the chosen icon (`"0"`, `"1"` …) |
+| `theme_switcher` | `"system"`, `"light"` or `"dark"` |
 
 ```rust
 use velt::prelude::*;
@@ -1272,9 +1273,39 @@ let settings = col()
 ```
 
 On a wrapper (a `row` with a label and a `switch`, a form row) `.on_change` goes to the first
-control inside. The other widgets in the table above (`slider_range`, `number_input`, the date
-and color pickers …) have no `on_change` yet: read their signal. Building your own control:
+control inside. The other widgets in the table above (`slider_range`, the date and color
+pickers …) have no `on_change` yet: read their signal. Building your own control:
 `velt::ui::ChangeSlot` connects `.on_change` to your handlers.
+
+`.on_change` is the place for side effects such as saving a setting (recipe "Settings that
+save" in [Recipes](https://docs.rs/velt/latest/velt/guide/recipes/index.html)). The view itself only reads signals; don't compare old
+and new values there to trigger work.
+
+### Number field *kit*
+
+`number_input(value, min, max, step)` is a text field between − and + buttons. Typing a valid
+number inside `min..=max` sets the signal right away; anything else shows a red border and
+leaves the signal alone. Enter or leaving the field (`.on_blur`) commits: the text is parsed
+(`1.5` and `1,5` both work), clamped to the range and rounded to the decimals of `step`; text
+that is not a number goes back to the current value. ↑/↓ step once, PageUp/PageDown ten steps.
+
+For screen readers and tests the field has the role `spinbutton` with value, minimum and
+maximum, and the buttons are named "Decrease" and "Increase" (i18n keys `kit.decrease`,
+`kit.increase`). Only the field is in the Tab order.
+
+```rust
+use velt::prelude::*;
+use velt::testing::TestApp;
+
+let minutes = Signal::new(10.0);
+let mut app = TestApp::new(move |_| number_input(minutes, 5.0, 120.0, 5.0).test_id("minutes"));
+app.fill("#minutes", "45"); // the test id sits on the control; `fill` finds the field inside
+assert_eq!(minutes.get(), 45.0);
+app.click("Increase");
+assert_eq!(minutes.get(), 50.0);
+let field = app.find("role:spinbutton");
+assert_eq!(field.range, Some((50.0, 5.0, 120.0)));
+```
 
 ## Chips *kit*
 
@@ -1950,8 +1981,9 @@ use velt::prelude::*;
 let header = row().gap(8.0).child(theme_switcher()).child(theme_toggle()).child(theme_switcher_width(62.0));
 ```
 
-`theme_switcher()` is a three-way System / Light / Dark control; `theme_toggle()` a compact
-light/dark button. See [Theming and motion](https://docs.rs/velt/latest/velt/guide/theming_and_motion/index.html).
+`theme_switcher()` is a three-way System / Light / Dark control; `.on_change(|mode| ..)` gets
+`"system"`, `"light"` or `"dark"` to save the choice. `theme_toggle()` is a compact light/dark
+button. See [Theming and motion](https://docs.rs/velt/latest/velt/guide/theming_and_motion/index.html).
 
 ## Icons and glyphs
 
@@ -2216,45 +2248,53 @@ result in its own signal.
 
 ## Side effects
 
-The view function must not have side effects. Put them where the change happens:
+The view function must not have side effects: no saving, no I/O, no "if the value changed, do
+X" comparisons. Put them where the change happens:
 
 | You want | Do it in |
 |---|---|
-| react to a user action | the event handler (`on_click`, `on_change`, `on_submit`, `on_select`) |
-| run something later or repeatedly | `use_timer()` for a component, `set_timeout(duration, ..)` for the whole app |
+| react to a user action | the event handler (`on_click`, `on_change`, `on_submit`, `on_blur`, `on_select`) |
+| save a setting when the user changes it | `.on_change(\|value\| ..)` on the control — text fields and every selection widget have it ([Widgets catalog](https://docs.rs/velt/latest/velt/guide/widgets_catalog/index.html)) |
+| run something later or repeatedly | `use_timer()` for a component, `set_timeout` / `set_interval` for the whole app |
 | load data for the view (network, disk, CPU) | `use_resource(key, ..)`: loading, error and result as state |
 | other blocking work, progress, streams | a background thread (`spawn_bg`) + channel |
 | run once when a component first appears | the `use_state` initializer: `use_state(\|\| start_loading())` |
 | keep two signals in sync | one function that sets both, used by every handler |
+| react to a value that changes in several places | one function that changes it and does the work (save, notify); every handler calls it |
 
 ## Timers
 
-`set_timeout(after, f)` runs `f` once on the UI thread. If `f` changes a signal, the view is
-rebuilt right away — the app wakes up at the deadline even when it is idle, in windowed apps
-as in headless runs.
+`set_timeout(after, f)` runs `f` once on the UI thread; `set_interval(every, f)` runs `f` every
+`every` until you cancel it. If `f` changes a signal, the view is rebuilt right away — the app
+wakes up at the deadline even when it is idle, in windowed apps as in headless runs.
+
+Both return a `TimerHandle`: `cancel()` stops the timer (an interval also from inside its own
+callback), `is_pending()` tells whether it will still run. The handle is `Copy`, so it fits in a
+`Signal<Option<TimerHandle>>`. **Dropping the handle does not cancel the timer** — ignore it for
+fire-and-forget timers.
 
 ```rust
-use std::rc::Rc;
 use std::time::Duration;
 use velt::prelude::*;
 
 let message = Signal::new(String::from("Saved"));
 set_timeout(Duration::from_secs(3), move || message.set(String::new())); // hide after 3 s
 
-/// Call `f` every `interval`, forever (re-arms itself).
-fn every(interval: Duration, f: Rc<dyn Fn()>) {
-    set_timeout(interval, move || {
-        f();
-        every(interval, f);
-    });
-}
-
 let seconds = Signal::new(0_u64);
-every(Duration::from_secs(1), Rc::new(move || seconds.update(|s| *s += 1)));
+let clock = set_interval(Duration::from_secs(1), move || seconds.update(|s| *s += 1));
+let stop = button("Stop").on_click(move |_| clock.cancel());
 ```
 
-Start app-wide timers in `main()` or in a handler. To stop a repeating `set_timeout`, check a
-`Signal<bool>` inside `f` and return before re-arming.
+An interval runs at most once per frame and does not catch up after the app was blocked (for
+example while the computer slept): it goes on from the current time. Start app-wide timers in
+`main()` or in a handler. Timers follow the virtual clock in tests, so `TestApp::wait_ms(60_000)`
+fires a one-minute interval without waiting (recipe "Timer and virtual time" in
+[Recipes](https://docs.rs/velt/latest/velt/guide/recipes/index.html)).
+
+For your own time-based logic (a scheduler, "last saved 5 s ago"), read the time from
+`velt::core::clock::now()` instead of `Instant::now()`: it is monotonic, real time in the app and
+the virtual test clock under `velt::testing`. `velt::core::clock::system_now()` is the same for
+the calendar time (`SystemTime`).
 
 Use `use_timer()` for a callback tied to a component. Each `start` replaces its previous
 pending callback, so it also works for debouncing. `cancel()` clears a pending callback,
@@ -2278,8 +2318,9 @@ fn saved_hint() -> Element {
 }
 ```
 
-App-wide `set_timeout` callbacks still run after their originating component is removed.
-For these callbacks, use `try_get()` to read a signal whose component might be gone.
+App-wide `set_timeout` and `set_interval` callbacks still run after their originating
+component is removed. For these callbacks, use `try_get()` to read a signal whose component
+might be gone, or keep the `TimerHandle` and cancel it when you remove the component.
 
 For smooth continuous animation don't use timers: springs animate on their own
 ([Theming and motion](https://docs.rs/velt/latest/velt/guide/theming_and_motion/index.html)), and `canvas` can call
@@ -3272,8 +3313,12 @@ Targets are strings, written as for `velt devtools`:
 | `"120,48"` | the topmost element at a point in pt |
 | `"node:42"` | an element id from `tree()` |
 
-Only painted elements count: scroll an element into view before you use it. `find` and the
-assertions also see elements behind an open dialog.
+Only painted elements count. An element outside the test window (below its bottom edge,
+scrolled away, clipped by a parent) does not exist for `click`, `find` or the assertions: make
+the window taller with `TestApp::new(..).size(w, h)` or scroll the element into view first
+(`app.scroll(..)`). A text target then matches the next best painted element, so prefer
+`#test_id` targets for anything that may be off screen — their failure says "not painted".
+`find` and the assertions also see elements behind an open dialog.
 
 ### Actions
 
@@ -3301,6 +3346,12 @@ A virtual clock drives the app: it moves only with the frames the test renders, 
 per frame, so springs, transitions, timers, tooltips, toasts and the double-click window behave
 the same on a fast laptop and on a busy CI runner. The wall clock is frozen too: `velt::core::clock::system_now()`
 (and with it "today" in date pickers) is 2026-01-15, 12:00 UTC.
+
+Your own code sees the same clocks: read `velt::core::clock::now()` (a monotonic `Instant`)
+instead of `Instant::now()` for anything time-based — a break scheduler, "saved 5 s ago", a
+countdown. In the app it is the real clock; in a test it moves only with `wait_ms` and the
+frames, so a 20-minute schedule is tested in milliseconds. `set_timeout` and `set_interval`
+use it too (recipe "Timer and virtual time" in [Recipes](https://docs.rs/velt/latest/velt/guide/recipes/index.html)).
 
 | Method | Does |
 |---|---|
@@ -3357,16 +3408,16 @@ picks another (`main`, `Window::id`, title or `#1`), `app.main_window()` goes ba
 [Multiple windows](https://docs.rs/velt/latest/velt/guide/multiple_windows/index.html).
 
 A failure names the line of your test and says what was looked for, what is similar and what
-is visible (messages are German for now, like Velt's other diagnostics):
+is visible:
 
 ```text
-click("+2") fehlgeschlagen: kein sichtbares Element mit Text '+2'
-  Ähnlich: "+1"
-  Tipp: app.tree_text() zeigt alles Sichtbare mit Rolle, Name und #test_id. …
-  Sichtbar (app.tree_text()):
+click("+2") failed: no visible element with text '+2'
+  Similar: "+1"
+  Tip: app.tree_text() lists everything visible with role, name and #test_id. …
+  Visible (app.tree_text()):
     window "demo" 860x580
       heading "demo"
-      label "Klicks: 0"
+      label "Clicks: 0"
       button "Reset" #reset-btn
       button "+1" #inc-btn
 ```
@@ -3385,8 +3436,8 @@ window "demo" 860x580
   button "Auto"
   button "Light"
   button "Dark"
-  label "Gebaut mit Velt – GPU-native Desktop-UI in Rust."
-  label "Klicks: 2"
+  label "Built with Velt – GPU-native desktop UI in Rust."
+  label "Clicks: 2"
   button "Reset" #reset-btn
   button "+1" #inc-btn
 ```
@@ -3477,7 +3528,12 @@ cargo run -- --dump-tree - | jq '.root'
 An app with several windows renders all of them offscreen; `--screenshot` and `--dump-tree`
 show the window the script ended in (see the `window` step below).
 
-Apps that need these flag names themselves can opt out with `App::new(..).cli_flags(false)`.
+Velt reads only these flags (and `--headless`, `--autostart`) and leaves every other argument
+to your app, so `my-app --open settings --screenshot shot.png` works when your `main()` reads
+`--open` from `std::env::args()`. An argument that looks like a misspelt Velt flag
+(`--screenshots`, `--dump_tree`, `-size`) gets a warning on stderr that names the right one;
+so does `--size=900x600` — Velt flags take their value after a space. Apps that
+need these flag names themselves can opt out with `App::new(..).cli_flags(false)`.
 
 `--headless` (or the environment variable `VELT_HEADLESS=1`, which also works with
 `cli_flags(false)`) is the long-running variant: the app stays offscreen and serves its devtools
@@ -3674,8 +3730,7 @@ As soon as layout, focus or clicks matter, put the component into a `TestApp` (s
 Install it with the one-line installer from the GitHub release or `cargo install velt-cli` (the
 binary is called `velt`). `velt --help` lists every command with its options,
 `velt <command> --help` (or `velt help <command>`) explains one in detail, and `velt --version`
-(or `-V`) prints the version. Messages are currently in German; commands and flags are the same
-everywhere.
+(or `-V`) prints the version. Commands and flags are the same on every system.
 
 | Command | Purpose |
 |---|---|
@@ -4792,9 +4847,10 @@ let s = Settings {
 };
 ```
 
-Selection widgets write their signal and have no change callback. To apply a setting (for
-example the language), compare in the view and act only on a change:
-`let tag = ["en", "de"][s.language.get()]; if i18n::language() != tag { set_locale(tag); }`.
+Every control writes its signal. To apply or save a setting when the user changes it, add
+`.on_change(|value| ..)` to the control — for the language:
+`select(&["English", "Deutsch"], s.language).on_change(|label| set_locale(if label == "Deutsch" { "de" } else { "en" }))`.
+Recipe 20 saves the settings across restarts.
 
 ## 7. Searchable list with an empty state
 
@@ -5369,50 +5425,84 @@ fn api_key_field(key: &str) -> Element {
 }
 ```
 
-## 20. Remember settings across restarts (feature `cloud`)
+## 20. Settings that save
+
+Save a setting in the `.on_change` handler of its control — the moment the user changes it.
+The view only reads signals. Passing the `save` function in keeps the page testable: the app
+writes the prefs file, the test records the calls.
+
+```rust
+use std::rc::Rc;
+use velt::prelude::*;
+use velt::testing::TestApp;
+
+#[derive(Clone, Copy)]
+struct Settings {
+    text_size: Signal<usize>,
+    spell_check: Signal<bool>,
+}
+
+const SIZES: [&str; 3] = ["Small", "Medium", "Large"];
+
+/// Where a changed setting goes: `(key, value)`.
+type Save = Rc<dyn Fn(&str, &str)>;
+
+fn settings_page(s: Settings, save: Save) -> Element {
+    let (save_theme, save_size, save_spell) = (save.clone(), save.clone(), save);
+    col()
+        .p(24.0)
+        .gap(12.0)
+        .child(theme_switcher().on_change(move |mode| save_theme("theme", mode))) // "system" / "light" / "dark"
+        .child(select(&SIZES, s.text_size).w(160.0).on_change(move |size| save_size("text_size", size)))
+        .child(
+            row()
+                .gap(8.0)
+                .items_center()
+                .child(switch(s.spell_check).test_id("spell-check").on_change(move |on| save_spell("spell_check", on)))
+                .child(label("Check spelling")),
+        )
+}
+
+// The test: nothing is saved at start, every change is saved once.
+let s = Settings { text_size: Signal::new(1), spell_check: Signal::new(true) };
+let saved = Signal::new(Vec::<String>::new());
+let record: Save = Rc::new(move |key: &str, value: &str| saved.update(|l| l.push(format!("{key}={value}"))));
+let mut app = TestApp::new(move |_| settings_page(s, record.clone()));
+assert!(saved.get().is_empty());
+app.click("#spell-check").click("Dark");
+assert_eq!(saved.get(), ["spell_check=false", "theme=dark"]);
+```
+
+In the app, `save` writes the prefs file (feature `cloud`), and `main()` restores the values
+before the window opens:
 
 ```rust
 use velt::prelude::*;
 
 const APP_ID: &str = "com.example.notes";
 
-fn mode_name(m: ThemeMode) -> &'static str {
-    match m {
-        ThemeMode::Light => "light",
-        ThemeMode::Dark => "dark",
-        ThemeMode::System => "system",
-    }
-}
-
-// Before the window opens: restore.
 match cloud::pref_get_str(APP_ID, "theme").as_deref() {
     Some("light") => set_theme_mode(ThemeMode::Light),
     Some("dark") => set_theme_mode(ThemeMode::Dark),
     _ => {}
 }
-let font_size = Signal::new(cloud::pref_get_str(APP_ID, "font_size").and_then(|v| v.parse().ok()).unwrap_or(14.0_f32));
-
-let mut saved = (theme_mode(), font_size.get());
-App::new(move |_cx| {
-    // After every change: save (the view only compares, it writes only when something changed).
-    let now = (theme_mode(), font_size.get());
-    if now != saved {
-        let _ = cloud::pref_set_str(APP_ID, "theme", mode_name(now.0));
-        let _ = cloud::pref_set_str(APP_ID, "font_size", &now.1.to_string());
-        saved = now;
+let pref = |key: &str| cloud::pref_get_str(APP_ID, key);
+let s = Settings {
+    text_size: Signal::new(pref("text_size").and_then(|v| SIZES.iter().position(|s| *s == v)).unwrap_or(1)),
+    spell_check: Signal::new(pref("spell_check").as_deref() != Some("false")),
+};
+let save: Save = Rc::new(|key: &str, value: &str| {
+    if let Err(e) = cloud::pref_set_str(APP_ID, key, value) {
+        report_error(&format!("Could not save {key}: {e}"));
     }
-    col()
-        .p(24.0)
-        .gap(12.0)
-        .child(theme_switcher())
-        .child(text("The quick brown fox").font_size(font_size.get()))
-        .child(button("Larger text").on_click(move |_| font_size.update(|s| *s += 1.0)))
-})
-.run();
+});
+App::new(move |_cx| settings_page(s, save.clone())).run();
 ```
 
 Values are stored as JSON in the app's config folder (`cloud::prefs_path(APP_ID)`). Secrets
-such as API keys belong in the keychain instead (`velt::secrets`, feature `secrets`).
+such as API keys belong in the keychain instead (`velt::secrets`, feature `secrets`). A value
+that changes in several places (a menu entry, a shortcut and a settings page) gets one function
+that sets the signal and saves; every handler calls it.
 
 ## 21. Responsive layout
 
@@ -5491,6 +5581,71 @@ fn title_bar(title_text: &str) -> Element {
 On Windows and Linux the system draws the title bar, and both spacers have no width or
 height there. Headless screenshots use the title bar of the system they run on, so a Linux CI
 run shows the Windows/Linux layout.
+
+## 24. Timer and virtual time
+
+A countdown with Start and Stop: `set_interval` returns a `TimerHandle`, Stop cancels it, and
+the interval cancels itself at zero. In a `velt::testing` test the clock is virtual, so a minute
+of countdown takes no real time.
+
+```rust
+use std::time::Duration;
+use velt::prelude::*;
+use velt::testing::TestApp;
+
+#[derive(Clone, Copy)]
+struct Countdown {
+    left: Signal<u32>,
+    timer: Signal<Option<TimerHandle>>,
+}
+
+impl Countdown {
+    fn new(seconds: u32) -> Self {
+        Countdown { left: Signal::new(seconds), timer: Signal::new(None) }
+    }
+
+    fn start(self) {
+        self.stop();
+        let tick = set_interval(Duration::from_secs(1), move || {
+            self.left.update(|s| *s = s.saturating_sub(1));
+            if self.left.get() == 0 {
+                self.stop();
+            }
+        });
+        self.timer.set(Some(tick));
+    }
+
+    fn stop(self) {
+        if let Some(tick) = self.timer.get() {
+            tick.cancel();
+        }
+        self.timer.set(None);
+    }
+}
+
+fn countdown_view(c: Countdown) -> Element {
+    row()
+        .gap(8.0)
+        .items_center()
+        .child(text(format!("{} s", c.left.get())).tabular().test_id("left"))
+        .child(button("Start").on_click(move |_| c.start()))
+        .child(button("Stop").on_click(move |_| c.stop()))
+}
+
+// The test: `wait_ms` moves the virtual clock, timers fire on time.
+let c = Countdown::new(20);
+let mut app = TestApp::new(move |_| countdown_view(c));
+app.click("Start").wait_ms(5_000);
+app.assert_text("#left", "15 s");
+app.click("Stop").wait_ms(5_000);
+app.assert_text("#left", "15 s");
+app.click("Start").wait_ms(60_000);
+app.assert_text("#left", "0 s");
+assert!(c.timer.get().is_none());
+```
+
+Your own time logic (a break scheduler, "saved 5 s ago") reads `velt::core::clock::now()`
+instead of `Instant::now()`: the real monotonic clock in the app, the virtual one in tests.
 
 ---
 
@@ -5605,7 +5760,7 @@ Feature-gated as well: `svg`, `icons` and `vector`, or all media features at onc
 | Symptom | Cause | Fix |
 |---|---|---|
 | State resets on every click, memory grows | `Signal::new` inside the view or a component (debug builds log a warning with the call site) | create signals in `main()`, use `use_state` in components |
-| Panic "Signal#… wurde nach `dispose` gelesen" (read after dispose) | a timer or callback outlived its component and reads its `use_state` signal, or a disposed signal is still in use | read with `try_get()` / `try_with(..)` there, start the timer with `use_timer()` (it dies with the component), or keep the state in a parent or in `main()` |
+| Panic "Signal#… was read after `dispose`" | a timer or callback outlived its component and reads its `use_state` signal, or a disposed signal is still in use | read with `try_get()` / `try_with(..)` there, start the timer with `use_timer()` (it dies with the component), or keep the state in a parent or in `main()` |
 | A handler panics with "already borrowed" | reading a signal inside its own `update` closure | read first, then `update`; use the `&mut` value you get |
 | CPU busy, view rebuilds every frame | setting a signal unconditionally in the view | set signals in handlers; in the view only with a change check (`set_if_changed`) |
 | Focus, animations or input text jump between list rows | elements identified by position | `.key(item.id)` on rows; wrap rows that call `use_state` in `with_key(id, \|\| ..)` |
@@ -5614,10 +5769,10 @@ Feature-gated as well: `svg`, `icons` and `vector`, or all media features at onc
 | `set_timeout` callback seems to do nothing | it changes nothing the view reads, or its component is gone (writes to disposed signals are ignored) | set a signal the view reads (or call `request_rebuild()`); keep state that timers need in a parent or in `main()`, or use `use_timer()` so the callback goes with its component |
 | `.w_pct(50.0)` is huge | percent helpers take fractions | `.w_pct(0.5)` |
 | `.rounded()` didn't round the corners | `rounded()` selects the rounded font family | `.radius(8.0)`, `.squircle(12.0)`, `.rounded_full()` |
-| A Tailwind class has no effect | unsupported classes are ignored | debug builds log `velt tw: Klasse … ist unbekannt` once per class with the call site and a suggestion; the class table is in [Layout and styling](https://docs.rs/velt/latest/velt/guide/layout_and_styling/index.html) |
+| A Tailwind class has no effect | unsupported classes are ignored | debug builds log ``class `…` in .tw(..) is unknown and is ignored`` once per class with the call site and a suggestion; the class table is in [Layout and styling](https://docs.rs/velt/latest/velt/guide/layout_and_styling/index.html) |
 | Custom theme lost after switching light/dark | `App::theme(t)` and `set_theme(t)` are one fixed theme for one mode | `App::theme_recipe(\|dark\| ..)` or `set_theme_recipe` |
 | Translated text stays in the old language inside `memo` | memo key doesn't change with the locale | add `i18n::locale_rev()` to the key |
-| `on_submit` / `on_change` never fire | attached to an element without a text field (debug builds log `.on_submit(..) wirkt hier nicht`) | attach it to the field or to a wrapper that contains one (`search_input`, `form.field`) |
+| `on_submit` / `on_change` never fire | attached to an element without a text field (debug builds log `.on_submit(..) has no effect here`) | attach it to the field or to a wrapper that contains one (`search_input`, `form.field`) |
 | Other shortcuts stop working | an `on_key` handler returns `true` for keys it ignores | return `false` for unhandled keys |
 | Handler panicked, red banner appears | panic caught by Velt | read stderr or `set_error_hook`; keep `panic = "unwind"` in release |
 | Window stays blank on Linux | no Vulkan driver | install the GPU's Vulkan driver (`mesa-vulkan-drivers`) |
@@ -5684,7 +5839,10 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `spawn_bg(f)` | run `f` on a background thread, then `wake_ui()`; no feature needed |
 | `request_rebuild()` | rebuild the view on the next frame |
 | `request_frame()` | repaint the next frame without rebuilding |
-| `set_timeout(after, f)` | run `f` once on the UI thread after a delay; a signal changed in `f` rebuilds on time, also when idle |
+| `set_timeout(after, f)` | run `f` once on the UI thread after a delay; a signal changed in `f` rebuilds on time, also when idle; returns a `TimerHandle` |
+| `set_interval(every, f)` | run `f` on the UI thread every `every` until cancelled (at most once per frame, no catch-up after sleep); returns a `TimerHandle` |
+| `TimerHandle` | `Copy` handle of a `set_timeout`/`set_interval` timer: `cancel()` (also from inside the callback), `is_pending()`; dropping it does **not** cancel |
+| `velt::core::clock::now()` | monotonic `Instant`: real time in the app, the virtual clock in `velt::testing` tests — use it for your own time logic; `clock::system_now()` is the calendar time (`SystemTime`) |
 | `window_metrics()` | current `WindowMetrics` (of the window being built) |
 | `WindowMetrics` | safe area, title bar height, traffic-light rect, fullscreen, maximized, focus, system dark/accent, refresh rate, reduce motion |
 | `window_action(a)` | ask the window (the one whose handler runs) to drag, maximize, enter fullscreen, minimize or close |
@@ -5784,7 +5942,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `BaseColor` | shadcn base scheme: `Neutral`, `Zinc`, `Slate`, `Stone`, `Gray` |
 | `base_color()` / `set_base_color(b)` | read / switch the base scheme |
 | `watch_theme_file(path)` | reload a shadcn CSS theme file on change |
-| `theme_switcher()` | System / Light / Dark segmented control |
+| `theme_switcher()` | System / Light / Dark segmented control; `.on_change` gets `"system"`/`"light"`/`"dark"` |
 | `theme_switcher_width(cell_w)` | the same with a custom cell width |
 | `theme_toggle()` | compact light/dark icon button |
 
@@ -5862,7 +6020,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `tabs(options, selected)` | tab bar (`Signal<usize>`) |
 | `combobox(options, selected, placeholder)` | *kit* searchable select (`Signal<Option<usize>>`, or `Signal<usize>` that never clears) |
 | `SelectedIndex` | what `select` and `combobox` accept: `Signal<usize>` or `Signal<Option<usize>>` |
-| `number_input(value, min, max, step)` | *kit* number field with − / + (`Signal<f64>`) |
+| `number_input(value, min, max, step)` | *kit* number field (`Signal<f64>`): type a value (clamped to `min..=max` on Enter or blur), − / + buttons named "Decrease"/"Increase", ↑/↓; role `spinbutton` |
 | `stepper(value, min, max, step)` | *kit* same as `number_input` |
 | `radio_group(options, selected)` | *kit* radio buttons (`Signal<usize>`) |
 | `radio_cards(options, selected)` | *kit* radio choices as cards with title and description |
@@ -5888,7 +6046,9 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `color_input(value)` | *kit* text field for a CSS color with preview |
 | `color_swatches(value, colors)` | *kit* clickable color swatches |
 | `color_swatch(color, size)` | *kit* static color square |
-| `.on_change(\|value\| ..)` | after the user changed a text field or a selection widget (`switch`, `checkbox`, `slider`, `select`, `tabs`, `segmented`, `radio_group`, `toggle_group`, `combobox` …); `value` is the text, the chosen label, `"true"`/`"false"` or the number |
+| `.on_change(\|value\| ..)` | after the user changed a text field or a selection widget (`switch`, `checkbox`, `slider`, `select`, `tabs`, `segmented`, `radio_group`, `toggle_group`, `combobox`, `number_input`, `theme_switcher` …); `value` is the text, the chosen label, `"true"`/`"false"`, the number or `"system"`/`"light"`/`"dark"` — the place to save a setting |
+| `.on_blur(\|text\| ..)` | a text field lost the keyboard focus (click elsewhere, Tab); validate or commit there |
+| `.pass_arrow_keys()` | single-line text field: ↑/↓ and PageUp/PageDown go to `.on_key(..)` handlers instead of moving the cursor (spin buttons, suggestion lists) |
 
 ## Display and feedback
 

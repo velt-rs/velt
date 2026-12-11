@@ -72,7 +72,9 @@ pub use carousel::{Carousel, carousel};
 pub use color::{color_input, color_panel, color_panel_with, color_picker, color_swatch, color_swatches};
 pub use command::{CommandItem, command, command_dialog};
 pub use data_table::{Column, DataTable, SelectionMode, SortDir, Table, TableState, table, use_table_state};
-pub use date::{Date, month_label, month_name, weekday_label, weekday_short};
+pub use date::{Date, month_label, weekday_label};
+#[allow(deprecated)]
+pub use date::{month_name, weekday_short};
 pub use date_range::{DateRange, calendar_range, date_range_picker};
 pub use display::{chip, chip_list, chip_removable, empty_state, tag_input};
 pub use extras::{

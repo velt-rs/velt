@@ -130,9 +130,7 @@ fn api_error(method: &str, path: &str, status: u16, out: &[u8]) -> String {
         .unwrap_or_else(|| String::from_utf8_lossy(out).chars().take(200).collect());
     let hint = match status {
         401 => " – invalid token (GITHUB_TOKEN / GH_TOKEN)",
-        403 | 404 => {
-            " – no access: the token needs write access to contents (Actions: `permissions: contents: write`)"
-        }
+        403 | 404 => " – no access: the token needs write access to contents (Actions: `permissions: contents: write`)",
         _ => "",
     };
     format!("GitHub {method} {path}: HTTP {status} {msg}{hint}")

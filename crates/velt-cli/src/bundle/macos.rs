@@ -116,8 +116,7 @@ pub fn staple_args(file: &Path) -> Vec<OsString> {
 
 /// Führt ein Werkzeug aus; Fehler mit dessen Ausgabe als Klartext.
 fn run_tool(tool: &str, args: &[OsString], what: &str) -> Result<(), String> {
-    let status =
-        Command::new(tool).args(args).status().map_err(|e| format!("{what}: cannot start `{tool}` ({e})"))?;
+    let status = Command::new(tool).args(args).status().map_err(|e| format!("{what}: cannot start `{tool}` ({e})"))?;
     if status.success() { Ok(()) } else { Err(format!("{what} failed (`{tool}` exited with {status})")) }
 }
 

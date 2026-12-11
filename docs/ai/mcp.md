@@ -126,10 +126,9 @@ from the server itself; `initialize`/`server/discover` also return short workflo
   followed by a caption such as `1320×900 px, px_per_pt 1 – point = pixel / 1`. Clicks use points:
   `x_pt = origin_x + x_px / px_per_pt` (`origin` is set for cropped screenshots).
 - **Failures** are tool results with `isError: true` and an explanation the agent can act on:
-  what was not found, similar names (`Ähnlich: "Speichern"`), that a modal dialog is open, the
+  what was not found, similar names (`Similar: "Save"`), that a modal dialog is open, the
   compiler errors of a failed build, or the exit status and last output of a crashed app. Runtime
-  messages from the app are German (Velt's diagnostic language); tool descriptions and the
-  server's own messages are English.
+  messages from the app, tool descriptions and the server's own messages are English.
 
 ## Recipes
 
@@ -138,7 +137,7 @@ from the server itself; `initialize`/`server/discover` also return short workflo
 ```text
 velt_build                          → compiler errors with file:line:col, or "Build OK"
 velt_run                            → app info + UI tree
-velt_click {"text": "Speichern"}    → result, or "errors": [{"element": "… › button \"Speichern\"", "hint": …}]
+velt_click {"text": "Save"}    → result, or "errors": [{"element": "… › button \"Save\"", "hint": …}]
 velt_logs {"level": "error"}        → the panic with element path and hint
 (edit the code)
 velt_build → velt_run {"restart": true} → velt_click … → velt_screenshot
@@ -194,7 +193,7 @@ so the model sees and fixes them.
 | `cargo not found` | the client started `velt mcp` with a minimal `PATH` – set `CARGO` in the server's `env` |
 | `several apps in … – choose one with "bin"` | workspace with several binaries – `velt_run {"bin": "…"}` |
 | `the app exited during startup` | the message contains the exit status and the last output lines; headless rendering needs a working GPU adapter (wgpu) |
-| `kein sichtbares Element …` (`not_found`) | the element is not visible: check `velt_tree`, follow the suggestions, scroll it into view, or `velt_wait` for it |
+| `no visible element …` (`not_found`) | the element is not visible: check `velt_tree`, follow the suggestions, scroll it into view, or `velt_wait` for it |
 | clicks on visible elements fail | a modal dialog is open (the tree header says so) – close it (`velt_press {"key": "escape"}`) or act inside it; or something covers the element (`occluded` names it) |
 | `"settled": false` | something animates continuously (spinner); the result is valid, the screen may still move |
 | the app does not show the code change | an app started by the server keeps its build: `velt_run {"restart": true}` |

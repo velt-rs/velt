@@ -214,14 +214,15 @@ pub fn cmd_publish(args: &[String]) -> Result<(), String> {
         "No update configuration: [package.metadata.velt.updates] is missing from Cargo.toml – \
          run `velt updates init --github owner/repo` (or --url https://…/manifest.json) once",
     )?;
-    let public_key = updates.public_key.clone().ok_or(
-        "[package.metadata.velt.updates] without public-key – `velt updates init` adds it (or `velt keygen`)",
-    )?;
+    let public_key = updates
+        .public_key
+        .clone()
+        .ok_or("[package.metadata.velt.updates] without public-key – `velt updates init` adds it (or `velt keygen`)")?;
     let version = flag("--version").unwrap_or_else(|| project.version.clone());
     check_ci_tag(&version, std::env::var("GITHUB_REF_TYPE").ok(), std::env::var("GITHUB_REF_NAME").ok())?;
-    let app_id = flag("--id").or(app_meta.id.clone()).ok_or(
-        "No app identifier: add id = \"com.company.app\" under [package.metadata.velt] (velt updates init)",
-    )?;
+    let app_id = flag("--id")
+        .or(app_meta.id.clone())
+        .ok_or("No app identifier: add id = \"com.company.app\" under [package.metadata.velt] (velt updates init)")?;
     let key = signing_key(a.key.as_deref(), &[project.workspace_root.clone(), project.dir.clone(), PathBuf::new()])?;
     if key.public_key().to_base64() != public_key.trim() {
         return Err(format!(
