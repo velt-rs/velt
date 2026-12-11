@@ -80,6 +80,19 @@ thread_local! {
     /// `App::start_hidden`: Das Fenster wurde noch nie gezeigt (Maximieren wartet bis dahin).
     static START_HIDDEN: Cell<bool> = const { Cell::new(false) };
     static STARTED: Cell<bool> = const { Cell::new(false) };
+    /// Die GPU schläft (alle Fenster versteckt, siehe `gpu_sleep`): `show` wartet aufs Wecken.
+    static GPU_ASLEEP: Cell<bool> = const { Cell::new(false) };
+    /// `show` kam während des GPU-Schlafs – `Runner::show_after_wake` holt es nach.
+    static SHOW_DEFERRED: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(crate) fn set_gpu_asleep(asleep: bool) {
+    GPU_ASLEEP.with(|a| a.set(asleep));
+}
+
+/// Wartet ein `show` auf die geweckte GPU? Setzt die Marke zurück.
+pub(crate) fn take_deferred_show() -> bool {
+    SHOW_DEFERRED.with(|d| d.replace(false))
 }
 
 /// Ereignis einreihen und die UI wecken – von jedem Thread aus.
@@ -869,6 +882,13 @@ pub fn hide_window() {
 }
 
 fn show(w: &Window) {
+    // GPU schläft: erst wecken und zeichnen (im nächsten `before_wait`), sonst erschiene das
+    // Fenster leer.
+    if GPU_ASLEEP.with(|a| a.get()) {
+        SHOW_DEFERRED.with(|d| d.set(true));
+        crate::wake_ui();
+        return;
+    }
     w.set_visible(true);
     w.set_minimized(false);
     w.focus_window();

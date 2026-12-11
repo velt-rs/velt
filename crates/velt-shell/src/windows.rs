@@ -335,12 +335,17 @@ impl Runner {
 
     /// Wünsche aus `open_window`, `WindowHandle::{close, focus, set_title}` ausführen.
     pub(crate) fn handle_window_requests(&mut self, el: &ActiveEventLoop) {
-        if self.gpu.is_none() || self.windows.is_empty() || !velt_ui::has_window_requests() {
+        // Vor dem Start bleiben die Wünsche liegen; schläft die GPU, wecken Öffnen und Fokus sie.
+        let asleep = self.gpu_sleep.asleep;
+        if (self.gpu.is_none() && !asleep) || self.windows.is_empty() || !velt_ui::has_window_requests() {
             return;
         }
         for req in velt_ui::take_window_requests() {
             match req {
-                WindowRequest::Open { handle, window, view } => self.open_window(el, handle, &window, view),
+                WindowRequest::Open { handle, window, view } => {
+                    self.wake_gpu();
+                    self.open_window(el, handle, &window, view)
+                }
                 WindowRequest::Close(h) => {
                     if let Some(i) = self.index_of(h) {
                         self.request_close(el, i);
@@ -351,6 +356,10 @@ impl Runner {
                     if h.is_main() {
                         crate::os::show_window();
                     } else {
+                        // Erst zeichnen, dann zeigen (wie beim Öffnen) – auch nach dem GPU-Schlaf.
+                        if self.wake_gpu() {
+                            self.render(i);
+                        }
                         let w = &self.windows[i].window;
                         w.set_visible(true);
                         w.set_minimized(false);
