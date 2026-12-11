@@ -24,6 +24,7 @@ mod dev;
 mod devtools_cli;
 mod docs;
 mod doctor;
+mod doctor_vulkan;
 mod extras;
 #[cfg(test)]
 mod extras_walk;

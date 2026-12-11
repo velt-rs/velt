@@ -105,6 +105,13 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
   painted box that is wider or taller than zero covers at least one device pixel.
 - `velt devtools` no longer reports "the UI is still animating" when the target window is hidden
   or minimized (for example after a click closed the window it was sent to).
+- **`velt doctor` on Windows reports the graphics API apps really use.** It said "DirectX 12" while
+  apps draw with Vulkan (Velt tries Vulkan first on Windows and DirectX 12 only without a usable
+  Vulkan driver). Doctor now asks the Vulkan driver in a child process (a crashing or hanging driver
+  becomes a warning with the `WGPU_BACKEND=dx12` way out) and mirrors the app's choice: adapter,
+  Vulkan version and why – e.g. `AMD Radeon(TM) Graphics – Vulkan 1.3 (Velt nimmt unter Windows
+  Vulkan zuerst)`, `… – DirectX 12 (kein Vulkan-Treiber)` or `… (WGPU_BACKEND=dx12)`; it honours
+  `WGPU_BACKEND` and `VELT_GPU=high` and names an idle discrete GPU.
 - **Quitting on Windows.** `velt devtools quit`, `os::quit()` (e.g. from a tray menu), closing the last
   window from a handler and the end of a `VELT_BENCH` run no longer leave the process waiting for the
   next window message: winit 0.30 checks `exit()` from `about_to_wait` only after its next wait, so
