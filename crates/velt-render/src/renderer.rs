@@ -1080,7 +1080,9 @@ mod tests {
     fn short_ui_runs_between_effects_join_the_fx_run() {
         let mut runs = Vec::new();
         let long = ABSORB_UI as usize + 1;
-        let cases: [(&[(u32, usize)], &[(u32, u32, u8)]); 5] = [
+        // (Art, Anzahl) je Strecke → erwartete Läufe (Anfang, Ende, Pipeline).
+        type Case<'a> = (&'a [(u32, usize)], &'a [(u32, u32, u8)]);
+        let cases: [Case; 5] = [
             (&[(KIND_QUAD, 3)], &[(0, 3, 0)]),
             // Hintergrund, dann Karten: Schatten, Fläche, Glyphen, Schatten, Fläche.
             (
