@@ -492,8 +492,8 @@ Rebuild-Frame nicht einfach und sicher genug.
 
 ## Verschobene Kinder, Text-Stile, Effekte (Messung)
 
-Stand vorher: `fd73819` (mit den neuen Szenarien `stress-insert` und `stress-filter`), nachher
-dieser Stand. `scripts/bench.sh --ab -n 7 --no-rss`, verschränkt, Release-Profil, M1 Air, Load
+Stand vorher: der Commit mit den neuen Szenarien `stress-insert` und `stress-filter` (`9ff47d8`),
+nachher dieser Stand – beide gemessen vor dem Rebase auf den `main` vom 2026-12-11. `scripts/bench.sh --ab -n 7 --no-rss`, verschränkt, Release-Profil, M1 Air, Load
 beim Start 30, am Ende 7. Neue Szenarien: je Zeichen im Suchfeld eine neue Zeile oben in der
 2.000-Zeilen-Liste, ohne Schlüssel (`stress-insert`), bzw. jede dritte Zeile aus- und wieder
 eingeblendet, mit Schlüssel (`stress-filter`).
