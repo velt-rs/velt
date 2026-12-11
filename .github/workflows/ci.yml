@@ -18,7 +18,7 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest, ubuntu-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
@@ -56,7 +56,7 @@ jobs:
     name: MSRV (rust-version aus Cargo.toml)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: rust-version lesen
         id: msrv
         run: echo "rust=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^rust-version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)" >> "$GITHUB_OUTPUT"
@@ -87,7 +87,7 @@ jobs:
           - os: ubuntu-latest
             name: Linux, Software-Rendering
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Mesa, Schriften & Linux-Pakete (scripts/cloud-setup.sh)
@@ -138,7 +138,7 @@ jobs:
               print(f"{'ok ' if ok else 'LEER'} {path}: {w}x{h}, {rows} verschiedene Zeilen")
           sys.exit(1 if bad else 0)
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: screenshots-${{ runner.os }}
