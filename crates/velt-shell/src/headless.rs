@@ -72,7 +72,7 @@ pub(crate) const VELT_FLAGS: [&str; 11] = [
     "--inspector",
     "--fullscreen",
     "--locale",
-    crate::autostart::AUTOSTART_ARG,
+    "--autostart", // autostart::AUTOSTART_ARG (Feature `autostart`)
 ];
 
 /// Optionen, die wie ein Tippfehler einer Velt-Option aussehen (`--screenshoot`, `-size`,
