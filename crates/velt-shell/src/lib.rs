@@ -43,6 +43,7 @@ mod deep_link;
 mod desktop;
 mod devtools;
 mod devtools_exec;
+mod gpu_sleep;
 #[cfg(feature = "dialogs")]
 mod dialogs;
 mod headless;
@@ -411,6 +412,7 @@ impl App {
             pre_gpu: Some(pre_gpu),
             full_fonts: None,
             gpu: None,
+            gpu_sleep: Default::default(),
             windows: Vec::new(),
             modifiers: Modifiers::default(),
             system_dark,
@@ -564,7 +566,7 @@ struct Gpu {
 
 /// Zeichenfläche (Swapchain) eines Fensters.
 struct Surface {
-    surface: wgpu::Surface<'static>,
+    surface: Option<wgpu::Surface<'static>>,
     config: wgpu::SurfaceConfiguration,
 }
 
@@ -647,7 +649,7 @@ impl Gpu {
                 r
             }
         };
-        (Gpu { instance, adapter, device, queue, renderer }, Surface { surface, config })
+        (Gpu { instance, adapter, device, queue, renderer }, Surface { surface: Some(surface), config })
     }
 
     /// Oberfläche für ein weiteres Fenster – im Format des gemeinsamen Renderers (dessen
@@ -662,7 +664,7 @@ impl Gpu {
         }
         let config = surface_config(&surface, &self.adapter, &caps, format, size.width, size.height);
         surface.configure(&self.device, &config);
-        Ok(Surface { surface, config })
+        Ok(Surface { surface: Some(surface), config })
     }
 }
 
@@ -735,7 +737,9 @@ impl Surface {
         }
         self.config.width = w;
         self.config.height = h;
-        self.surface.configure(device, &self.config);
+        if let Some(s) = &self.surface {
+            s.configure(device, &self.config);
+        }
     }
 }
 
@@ -928,6 +932,8 @@ struct Runner {
     pre_gpu: Option<JoinHandle<Option<PreGpu>>>,
     full_fonts: Option<Receiver<fontdb::Database>>,
     gpu: Option<Gpu>,
+    /// GPU abgeben, solange alle Fenster versteckt sind (`gpu_sleep`).
+    gpu_sleep: gpu_sleep::GpuSleep,
     /// Alle offenen Fenster; das Hauptfenster (sobald es existiert) an Stelle 0.
     windows: Vec<Slot>,
     modifiers: Modifiers,
@@ -1059,6 +1065,9 @@ impl Runner {
 
     /// Einen Frame des Fensters an Stelle `i` bauen, zeichnen und anzeigen.
     fn render(&mut self, i: usize) {
+        if self.skip_frame_while_asleep(i) {
+            return;
+        }
         let Some(gpu) = &mut self.gpu else { return };
         let Some(s) = self.windows.get_mut(i) else { return };
         // Gemessen wird das Hauptfenster (`VELT_BENCH`).
@@ -1083,7 +1092,8 @@ impl Runner {
         // Erster Frame des Hauptfensters: Teile als Startphasen eintragen (Swapchain, GPU, Anzeige).
         let start_clock = (!self.startup_done && i == 0).then_some(self.clock);
         let t_acquire = Instant::now();
-        let acquired = s.surface.surface.get_current_texture();
+        let Some(surf) = &s.surface.surface else { return };
+        let acquired = surf.get_current_texture();
         if let Some(c) = start_clock {
             c.phase("acquire swapchain image", false, t_acquire);
         }
@@ -1457,6 +1467,7 @@ impl ApplicationHandler<UserEvent> for Runner {
 impl Runner {
     fn before_wait(&mut self, el: &ActiveEventLoop) {
         desktop::pump(el);
+        self.show_after_wake();
         if let Some(db) = take_loaded(&mut self.full_fonts) {
             let t = Instant::now();
             // In jedes Fenster dieselbe Datenbank in derselben Reihenfolge: gleiche Font-IDs, der
@@ -1545,10 +1556,16 @@ impl Runner {
         }
         // Zeichnen, wo es ansteht; Timer- und Devtools-Fristen bleiben trotzdem gestellt.
         let mut redraw = false;
+        // Versteckt bei schlafender GPU: weder zeichnen noch dafür aufwachen (Wecken zeichnet neu).
+        let asleep = self.gpu_sleep.asleep;
+        let gpu_sleep = self.plan_gpu_sleep(now);
         let wake = plan_wait(
-            velt_ui::next_timer(),
+            [velt_ui::next_timer(), gpu_sleep].into_iter().flatten().min(),
             devtools_wake,
             self.windows.iter().map(|s| {
+                if asleep && s.window.is_visible() == Some(false) {
+                    return (false, None);
+                }
                 let due = s.ui.frame_due(now);
                 if due {
                     s.window.request_redraw();

@@ -480,8 +480,13 @@ impl Host for WindowHost<'_> {
     fn capture(&mut self) -> Result<(u32, u32, Vec<u8>), String> {
         let i = self.r.devtools_index();
         let r = &mut *self.r;
+        let woke = r.wake_gpu();
         let gpu = r.gpu.as_mut().ok_or("no GPU surface")?;
         let s = &mut r.windows[i];
+        // Nach dem GPU-Schlaf ist der Glyphen-Atlas neu: erst neu zeichnen.
+        if woke {
+            crate::windows::paint_frame(&mut s.ui, &mut s.view, &mut s.scene, &mut gpu.renderer.atlas);
+        }
         let (w, h) = (s.surface.config.width, s.surface.config.height);
         let px = match &mut s.target {
             Some(t) => gpu.renderer.capture_to(t, &s.scene, w, h),
