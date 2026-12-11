@@ -40,6 +40,25 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
   system notification ("Update ready", with *Restart now*; needs the `notifications` feature).
   Skipped when the app shows the update state itself (reads `update_status()`). Without it,
   nothing changes.
+- **`number_input` you can type into** (kit): a text field between − and +. A valid number in
+  range counts while typing; otherwise the border turns red and the value stays. Enter or leaving
+  the field commits: parsed (`1.5` and `1,5`), clamped to `min..=max`, rounded to the decimals of
+  `step`; anything else goes back to the current value. ↑/↓ step once, PageUp/PageDown ten steps.
+  The field has the role `spinbutton` with value, minimum and maximum, the buttons are named
+  "Decrease"/"Increase" (i18n `kit.decrease`/`kit.increase`), and `.on_change(|v| ..)` reports
+  every change. Works in `velt::testing`: `app.fill("#minutes", "45")`, `app.click("Increase")`.
+- **Cancellable timers.** `set_timeout` returns a `TimerHandle` (`cancel()`, `is_pending()`, `Copy`),
+  and the new `set_interval(every, f)` repeats until cancelled – also from inside its own callback.
+  Both follow the virtual clock in tests (`TestApp::wait_ms`). Dropping the handle does not cancel.
+- Text fields: `.on_blur(|text| ..)` when the field loses the focus, and `.pass_arrow_keys()` to
+  hand ↑/↓ and PageUp/PageDown to `.on_key(..)` (spin buttons, suggestion lists).
+- `theme_switcher().on_change(|mode| ..)` reports `"system"`, `"light"` or `"dark"`.
+- An app warns on stderr when a command-line option looks like a misspelt Velt option
+  (`--screenshoot`, `-size`, `--size=900x600`) and names the right one. Options of the app itself
+  stay silent.
+- Guide: recipes "Settings that save" and "Timer and virtual time", `velt::core::clock::now()` for
+  your own time logic, one consistent rule for side effects (in handlers and `.on_change`, never in
+  the view), and that queries only see painted elements.
 
 ### Changed
 
@@ -48,6 +67,30 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
   `App::updater(..)`.
 - The updater rejects manifest URLs with schemes it cannot load (anything but `https://`,
   `http://`, `file://` or a relative path) when it reads the manifest instead of when it downloads.
+- **Everything a user reads is English**: `velt` CLI output (including `velt doctor` and
+  `velt devtools`), the `velt new` starter (UI text, generated tests, README, AGENTS.md), runtime
+  warnings and errors of `velt-shell`, `velt-ui`, `velt-update`, `velt-core` and `velt-build`,
+  panic messages, `velt::testing` failures and devtools/MCP responses. Tests that compare
+  against these messages need the new texts, e.g. `click("+2") failed: no visible element with
+  text '+2'` and `Similar: "+1"`. A password field in a tree now shows `value=<hidden>`.
+  Built-in UI strings keep their English and German i18n entries; `ThemeMode::label()` is English.
+- `set_timeout` returns a `TimerHandle` instead of `()`; a closure that ends in
+  `set_timeout(..)` without a semicolon must add one.
+- `number_input` is a text field with the role `spinbutton` instead of a label between two
+  buttons; the buttons are "Decrease"/"Increase" instead of "Less"/"More", and Home/End and
+  ←/→ no longer change the value (the cursor moves in the field instead).
+
+### Deprecated
+
+- `month_name()` and `weekday_short()` (kit) return German only – use `month_label()` and
+  `weekday_label()`, which follow the UI language.
+
+### Fixed
+
+- `separator()` and other lines thinner than a pixel no longer vanish at 100 % scaling: every
+  painted box that is wider or taller than zero covers at least one device pixel.
+- `velt devtools` no longer reports "the UI is still animating" when the target window is hidden
+  or minimized (for example after a click closed the window it was sent to).
 
 ## [0.2.1] - 2026-12-10
 
