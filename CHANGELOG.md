@@ -86,6 +86,13 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 - **Fewer draw calls for effects.** Short runs of surfaces, glyphs and lines between two shadows (or
   other effects) are drawn by the effects pipeline in the same draw call, in the same order (Velt
   Check `effects`: 91 → 11 draw calls, renderer CPU time −17 %).
+- **Dependencies updated.** `velt-shell` uses `objc2` 0.6 with `objc2-foundation`, `objc2-app-kit`
+  and `objc2-user-notifications` 0.3 and `block2` 0.6 – the same generation as wgpu, arboard and
+  tray-icon. `velt-update` uses `ed25519-dalek` 3, `sha2` 0.11 and `getrandom` 0.4; keys,
+  signatures and checksums stay byte-identical to 0.2 (checked against a fixed test vector).
+  `velt-ui` decodes JPEG with `zune-jpeg` 0.5, which fixes the chroma upsampling at the right
+  edge (the second-to-last column was off by up to 11 levels). The workflows that `velt new` and
+  `velt updates init` write use `actions/checkout@v7` and `actions/upload-artifact@v7`.
 
 ### Deprecated
 
