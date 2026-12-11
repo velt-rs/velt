@@ -84,7 +84,7 @@ impl Runner {
         self.gpu_sleep.hidden_since = None;
         desktop::set_gpu_asleep(true);
         if self.clock.trace {
-            eprintln!("velt trace: GPU abgegeben (alle Fenster versteckt) in {:.1} ms", ms(t));
+            eprintln!("velt trace: GPU released (all windows hidden) in {:.1} ms", ms(t));
         }
     }
 
@@ -116,7 +116,7 @@ impl Runner {
         self.gpu_sleep.asleep = false;
         desktop::set_gpu_asleep(false);
         if self.clock.trace {
-            eprintln!("velt trace: GPU wieder angelegt in {:.1} ms", ms(t));
+            eprintln!("velt trace: GPU recreated in {:.1} ms", ms(t));
         }
         true
     }
