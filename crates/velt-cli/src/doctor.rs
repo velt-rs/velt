@@ -76,6 +76,11 @@ pub trait Probe {
     /// Dateinamen in einem Ordner (leer, wenn es ihn nicht gibt).
     fn list(&self, dir: &str) -> Vec<String>;
     fn env(&self, key: &str) -> Option<String>;
+    /// Windows: Ausgabe von `velt doctor --vulkan-probe` (Vulkan-Grafikkarten) aus einem eigenen
+    /// Prozess; `None` = nicht abgefragt.
+    fn vulkan_probe(&self) -> Option<CmdOut> {
+        None
+    }
 }
 
 pub struct SystemProbe;
@@ -102,6 +107,48 @@ impl Probe for SystemProbe {
     }
     fn env(&self, key: &str) -> Option<String> {
         env::var(key).ok().filter(|v| !v.is_empty())
+    }
+    fn vulkan_probe(&self) -> Option<CmdOut> {
+        if !cfg!(windows) {
+            return None;
+        }
+        // Eigener Prozess mit Frist: ein hängender oder abstürzender Treiber nimmt den Bericht nicht mit.
+        let mut child = Command::new(env::current_exe().ok()?)
+            .args(["doctor", "--vulkan-probe"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let mut stdout = child.stdout.take()?;
+        let reader = std::thread::spawn(move || {
+            let mut s = String::new();
+            let _ = std::io::Read::read_to_string(&mut stdout, &mut s);
+            s
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(20))
+                }
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
+                }
+            }
+        };
+        let stdout = reader.join().unwrap_or_default();
+        Some(match status {
+            Some(st) => CmdOut {
+                success: st.success(),
+                stdout,
+                stderr: if st.success() { String::new() } else { format!("Abfrage abgestürzt ({st})") },
+            },
+            None => CmdOut { success: false, stdout, stderr: "keine Antwort nach 15 s".into() },
+        })
     }
 }
 
@@ -337,39 +384,127 @@ pub fn check_windows(p: &dyn Probe) -> Vec<Check> {
     out
 }
 
+/// Welche Schnittstelle nimmt eine Velt-App auf diesem Rechner – und warum? Spiegelt die Wahl in
+/// velt-shell (`backend_order`): Vulkan allein zuerst, DirectX 12 nur ohne nutzbaren Vulkan-Treiber
+/// (fehlt, zu alt oder nur Software), `WGPU_BACKEND` legt fest, `VELT_GPU=high` nimmt die dedizierte Karte.
 fn gpu_windows(p: &dyn Probe) -> Check {
+    use crate::doctor_vulkan::{self as vk, Kind, Vulkan};
     let system_root = p.env("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-    if !p.exists(&format!(r"{system_root}\System32\d3d12.dll")) {
-        return Check::error("gpu", "GPU", "DirectX 12 missing (d3d12.dll)", "Windows 10 1909 or newer needed");
+    let has_dx12 = p.exists(&format!(r"{system_root}\System32\d3d12.dll"));
+    let forced = p.env("WGPU_BACKEND");
+    let (want_vk, want_dx12, want_gl) = forced.as_deref().map_or((true, true, true), wanted_backends);
+    let high = p.env("VELT_GPU").as_deref() == Some("high");
+    let why_forced = forced.as_ref().map(|v| format!("WGPU_BACKEND={v}"));
+
+    // 1. Vulkan – nur abfragen, wenn die App es auch versucht.
+    let vulkan = if want_vk { vk::parse(p.vulkan_probe().as_ref()) } else { Vulkan::Gpus(Vec::new()) };
+    if want_vk {
+        match &vulkan {
+            Vulkan::Gpus(gpus) => {
+                if let Some(best) = vk::pick(gpus, high).filter(|g| g.kind != Kind::Cpu) {
+                    let why = why_forced.clone().unwrap_or_else(|| "Velt nimmt unter Windows Vulkan zuerst".into());
+                    let mut detail = format!("{} – Vulkan {}.{} ({why})", best.name, best.api.0, best.api.1);
+                    if !high
+                        && best.kind == Kind::Integrated
+                        && let Some(d) = gpus.iter().find(|g| g.usable() && g.kind == Kind::Discrete)
+                    {
+                        detail.push_str(&format!("; {} bleibt frei (VELT_GPU=high nimmt sie)", d.name));
+                    }
+                    return Check::ok("gpu", "GPU", detail);
+                }
+            }
+            Vulkan::Failed(e) => {
+                return Check::warn(
+                    "gpu",
+                    "GPU",
+                    format!(
+                        "Vulkan-Treiber antwortet nicht ({e}) – Velt-Apps starten mit Vulkan und können dabei \
+                         hängen oder abstürzen"
+                    ),
+                    "Grafiktreiber aktualisieren – oder WGPU_BACKEND=dx12 setzen (DirectX 12 statt Vulkan)",
+                );
+            }
+            Vulkan::NoLoader | Vulkan::NoInstance(_) | Vulkan::Unknown => {}
+        }
     }
-    let names: Vec<String> = p
-        .run(
-            "powershell",
-            &[
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }",
-            ],
-        )
-        .filter(|o| o.success)
-        .map(|o| o.stdout.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect())
-        .unwrap_or_default();
-    let real: Vec<&String> = names.iter().filter(|n| !n.starts_with("Microsoft Basic")).collect();
-    match (names.is_empty(), real.is_empty()) {
-        (true, _) => Check::ok("gpu", "GPU", "DirectX 12 present (graphics card could not be queried)"),
-        (false, true) => Check::warn(
+    // Warum nicht Vulkan?
+    let no_vulkan = match (&vulkan, &why_forced) {
+        (_, Some(f)) if !want_vk => f.clone(),
+        (Vulkan::NoLoader, _) => "kein Vulkan installiert".into(),
+        (Vulkan::NoInstance(_), _) => "kein Vulkan-Treiber".into(),
+        (Vulkan::Gpus(g), _) => match vk::pick(g, high) {
+            Some(soft) => format!("Vulkan nur als Software: {}", soft.name),
+            None if g.is_empty() => "kein Vulkan-Gerät".into(),
+            None => "Vulkan-Treiber zu alt (1.0)".into(),
+        },
+        (Vulkan::Unknown, _) => "Vulkan nicht abfragbar".into(),
+        (Vulkan::Failed(_), _) => String::new(),
+    };
+
+    // 2. DirectX 12
+    if want_dx12 && has_dx12 {
+        let names: Vec<String> = p
+            .run(
+                "powershell",
+                &[
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    "Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }",
+                ],
+            )
+            .filter(|o| o.success)
+            .map(|o| o.stdout.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect())
+            .unwrap_or_default();
+        let real: Vec<&String> = names.iter().filter(|n| !n.starts_with("Microsoft Basic")).collect();
+        return match (names.is_empty(), real.is_empty()) {
+            (true, _) => Check::ok("gpu", "GPU", format!("DirectX 12 ({no_vulkan}; Grafikkarte nicht abfragbar)")),
+            (false, true) => Check::warn(
+                "gpu",
+                "GPU",
+                format!("nur {} – kein Grafiktreiber installiert", names.join(", ")),
+                "Grafiktreiber des Herstellers installieren (Windows Update → Optionale Updates)",
+            ),
+            (false, false) => Check::ok(
+                "gpu",
+                "GPU",
+                format!(
+                    "{} – DirectX 12 ({no_vulkan})",
+                    real.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+                ),
+            ),
+        };
+    }
+    // 3. OpenGL bzw. gar nichts
+    match &why_forced {
+        Some(f) if want_gl => Check::ok("gpu", "GPU", format!("OpenGL ({f})")),
+        Some(f) => Check::error(
             "gpu",
             "GPU",
-            format!("only {} – no graphics driver installed", names.join(", ")),
-            "install the vendor's graphics driver (Windows Update → Optional updates)",
+            format!("{f} lässt keine nutzbare Grafikschnittstelle übrig ({no_vulkan})"),
+            "WGPU_BACKEND entfernen (oder vulkan, dx12, gl)",
         ),
-        (false, false) => Check::ok(
+        None => Check::error(
             "gpu",
             "GPU",
-            format!("{} (DirectX 12)", real.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")),
+            format!("DirectX 12 fehlt (d3d12.dll) und {no_vulkan}"),
+            "Windows 10 1909 oder neuer nötig – und den Grafiktreiber des Herstellers installieren",
         ),
     }
+}
+
+/// `WGPU_BACKEND` wie wgpu (`Backends::from_comma_list`): (Vulkan, DirectX 12, OpenGL) erlaubt?
+fn wanted_backends(list: &str) -> (bool, bool, bool) {
+    let mut w = (false, false, false);
+    for b in list.to_lowercase().split(',') {
+        match b.trim() {
+            "vulkan" | "vk" => w.0 = true,
+            "dx12" | "d3d12" => w.1 = true,
+            "opengl" | "gles" | "gl" => w.2 = true,
+            _ => {}
+        }
+    }
+    w
 }
 
 // ---------------------------------------------------------------- Linux
@@ -779,6 +914,11 @@ pub fn cmd_doctor(args: &[String]) -> Result<(), String> {
     let json = match args {
         [] => false,
         [a] if a == "--json" => true,
+        // Child process of `velt doctor` on Windows (see `Probe::vulkan_probe`).
+        [a] if a == "--vulkan-probe" => {
+            crate::doctor_vulkan::print_probe();
+            return Ok(());
+        }
         _ => return Err(format!("unknown option '{}' – allowed: --json", args.join(" "))),
     };
     let probe = SystemProbe;
@@ -827,6 +967,7 @@ mod tests {
         texts: HashMap<String, String>,
         dirs: HashMap<String, Vec<String>>,
         env: HashMap<String, String>,
+        vulkan: Option<CmdOut>,
     }
 
     impl Fake {
@@ -854,6 +995,11 @@ mod tests {
             self.env.insert(k.into(), v.into());
             self
         }
+        /// Ausgabe von `velt doctor --vulkan-probe`.
+        fn vulkan(mut self, stdout: &str) -> Fake {
+            self.vulkan = Some(CmdOut { success: true, stdout: stdout.into(), stderr: String::new() });
+            self
+        }
     }
 
     impl Probe for Fake {
@@ -872,6 +1018,9 @@ mod tests {
         }
         fn env(&self, key: &str) -> Option<String> {
             self.env.get(key).cloned()
+        }
+        fn vulkan_probe(&self) -> Option<CmdOut> {
+            self.vulkan.clone()
         }
     }
 
@@ -981,6 +1130,7 @@ mod tests {
             Fake::default()
                 .cmd("rustc -vV", "rustc 1.95.0\nhost: x86_64-pc-windows-msvc\n")
                 .file(r"C:\Windows\System32\d3d12.dll")
+                .vulkan("loader\tmissing\n")
         };
         let c = check_windows(&base());
         let msvc = find(&c, "msvc");
@@ -990,10 +1140,48 @@ mod tests {
         let with_tools = base().cmd(vswhere, "C:\\BuildTools\n").cmd("powershell", "NVIDIA GeForce RTX 4070\n");
         let c = check_windows(&with_tools);
         assert_eq!(find(&c, "msvc").level, Level::Ok);
-        assert_eq!(find(&c, "gpu").detail, "NVIDIA GeForce RTX 4070 (DirectX 12)");
+        assert_eq!(find(&c, "gpu").detail, "NVIDIA GeForce RTX 4070 – DirectX 12 (kein Vulkan installiert)");
 
         let basic = base().cmd(vswhere, "C:\\BuildTools\n").cmd("powershell", "Microsoft Basic Display Adapter\n");
         assert_eq!(find(&check_windows(&basic), "gpu").level, Level::Warn);
+    }
+
+    /// `doctor` meldet die Schnittstelle, die velt-shell wirklich nimmt: Vulkan zuerst.
+    #[test]
+    fn windows_gpu_matches_the_apps_backend_choice() {
+        let gpu = |f: Fake| find(&check_windows(&f), "gpu").clone();
+        let base = || {
+            Fake::default()
+                .cmd("rustc -vV", "rustc 1.95.0\nhost: x86_64-pc-windows-msvc\n")
+                .file(r"C:\Windows\System32\d3d12.dll")
+                .cmd("powershell", "AMD Radeon(TM) Graphics\nNVIDIA GeForce RTX 4070\n")
+        };
+        let both = "gpu\tdiscrete\t1.3.277\tNVIDIA GeForce RTX 4070\ngpu\tintegrated\t1.3.260\tAMD Radeon(TM) Graphics\ndone\n";
+        let c = gpu(base().vulkan(both));
+        assert_eq!(c.level, Level::Ok);
+        assert_eq!(
+            c.detail,
+            "AMD Radeon(TM) Graphics – Vulkan 1.3 (Velt nimmt unter Windows Vulkan zuerst); \
+             NVIDIA GeForce RTX 4070 bleibt frei (VELT_GPU=high nimmt sie)"
+        );
+        assert!(gpu(base().vulkan(both).var("VELT_GPU", "high")).detail.starts_with("NVIDIA GeForce RTX 4070 – Vulkan 1.3"));
+        // WGPU_BACKEND legt fest.
+        assert_eq!(
+            gpu(base().vulkan(both).var("WGPU_BACKEND", "dx12")).detail,
+            "AMD Radeon(TM) Graphics, NVIDIA GeForce RTX 4070 – DirectX 12 (WGPU_BACKEND=dx12)"
+        );
+        assert!(gpu(base().vulkan(both).var("WGPU_BACKEND", "vulkan")).detail.contains("Vulkan 1.3 (WGPU_BACKEND=vulkan)"));
+        assert_eq!(gpu(base().vulkan(both).var("WGPU_BACKEND", "metal")).level, Level::Error);
+        // Ohne brauchbaren Vulkan-Treiber: DirectX 12 mit Grund.
+        let soft = gpu(base().vulkan("gpu\tcpu\t1.3.0\tllvmpipe\ndone\n"));
+        assert_eq!(soft.detail, "AMD Radeon(TM) Graphics, NVIDIA GeForce RTX 4070 – DirectX 12 (Vulkan nur als Software: llvmpipe)");
+        assert!(gpu(base().vulkan("instance\t-9\n")).detail.ends_with("DirectX 12 (kein Vulkan-Treiber)"));
+        assert!(gpu(base().vulkan("gpu\tintegrated\t1.0.5\tIntel HD 4000\ndone\n")).detail.ends_with("(Vulkan-Treiber zu alt (1.0))"));
+        // Abfrage abgestürzt: Warnung mit Ausweg.
+        let crashed = Fake { vulkan: Some(CmdOut { success: false, stdout: String::new(), stderr: "keine Antwort nach 15 s".into() }), ..base() };
+        let c = gpu(crashed);
+        assert_eq!(c.level, Level::Warn);
+        assert!(c.fix.unwrap().contains("WGPU_BACKEND=dx12"));
     }
 
     const UBUNTU: &str = "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nID=ubuntu\nID_LIKE=debian\n";
