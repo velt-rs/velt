@@ -37,7 +37,7 @@ impl StartClock {
     pub fn record(&self, phase: StartupPhase) {
         if self.trace {
             eprintln!(
-                "velt trace: {}{:<28} {:>7.1} ms   (gesamt {:>6.1} ms)",
+                "velt trace: {}{:<28} {:>7.1} ms   (total {:>6.1} ms)",
                 if phase.background { "[bg] " } else { "" },
                 phase.name,
                 phase.ms,

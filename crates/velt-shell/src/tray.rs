@@ -259,7 +259,7 @@ pub(crate) fn start() {
     if let Some(tray) = PENDING.with(|p| p.borrow_mut().take())
         && let Err(e) = apply_tray(tray)
     {
-        eprintln!("velt: Tray-Symbol nicht angelegt: {e}");
+        eprintln!("velt: tray icon not created: {e}");
     }
 }
 
@@ -298,7 +298,7 @@ pub(crate) fn sync() {
     if let Some(spec) = changed
         && let Err(e) = imp::apply(&spec)
     {
-        eprintln!("velt: Tray-Symbol nicht aktualisiert: {e}");
+        eprintln!("velt: tray icon not updated: {e}");
     }
 }
 
@@ -312,7 +312,7 @@ pub(crate) fn display_changed() {
 pub(crate) fn dispatch(event: TrayEvent) {
     match event {
         TrayEvent::Click => match ON_CLICK.with(|c| c.borrow().clone()) {
-            Some(f) => crate::desktop::call("Tray-Klick", || f()),
+            Some(f) => crate::desktop::call("tray click", || f()),
             // macOS öffnet bei Linksklick das Menü; anderswo holt der Klick das Fenster.
             None if !cfg!(target_os = "macos") => crate::desktop::show_window(),
             None => {}
@@ -329,10 +329,10 @@ pub(crate) fn dispatch(event: TrayEvent) {
                 })
             });
             match cb {
-                Some(Callback::Action(f)) => crate::desktop::call("Tray-Menü", || f()),
+                Some(Callback::Action(f)) => crate::desktop::call("tray menu", || f()),
                 Some(Callback::Check(f)) => {
                     let checked = toggle_check(id);
-                    crate::desktop::call("Tray-Menü", || f(checked));
+                    crate::desktop::call("tray menu", || f(checked));
                 }
                 None => {}
             }
@@ -406,7 +406,7 @@ fn apply_tray(tray: Tray) -> Result<(), String> {
 /// dann statt des Trays aus `App::tray`.
 pub fn set_tray(tray: Tray) -> Result<(), String> {
     if !crate::desktop::on_ui_thread() {
-        return Err("das Tray-Symbol nur auf dem UI-Thread setzen".into());
+        return Err("set the tray icon only on the UI thread".into());
     }
     if !STARTED.with(|s| s.get()) {
         // Bilder gleich prüfen: Fehler kommen hier zurück, nicht erst als Log beim Start.
@@ -600,10 +600,10 @@ mod imp {
                 match icon(spec) {
                     Ok(icon) => {
                         if let Err(e) = tray.set_icon(Some(icon)) {
-                            eprintln!("velt: Tray-Symbol nicht neu gezeichnet: {e}");
+                            eprintln!("velt: tray icon not redrawn: {e}");
                         }
                     }
-                    Err(e) => eprintln!("velt: Tray-Symbol nicht neu gezeichnet: {e}"),
+                    Err(e) => eprintln!("velt: tray icon not redrawn: {e}"),
                 }
             }
         });
@@ -624,7 +624,7 @@ mod imp {
         if existing {
             ICON.with(|i| -> Result<(), String> {
                 let i = i.borrow();
-                let tray = i.as_ref().expect("geprüft");
+                let tray = i.as_ref().expect("checked above");
                 // `set_icon_with_as_template` gibt es nur unter macOS (anderswo verwirft es das Bild).
                 #[cfg(target_os = "macos")]
                 tray.set_icon_with_as_template(Some(icon(spec)?), spec.template).map_err(|e| e.to_string())?;
@@ -654,7 +654,7 @@ mod imp {
             win::watch(tray.window_handle() as isize);
             if std::env::var_os("VELT_TRACE").is_some() {
                 let rect = tray.rect().map(|r| (r.position.x, r.position.y, r.size.width, r.size.height));
-                eprintln!("velt trace: Tray-Symbol angelegt (Fläche {rect:?})");
+                eprintln!("velt trace: tray icon created (area {rect:?})");
             }
             ICON.with(|i| *i.borrow_mut() = Some(tray));
         }
@@ -742,8 +742,8 @@ mod imp {
                     _ => String::new(),
                 };
                 eprintln!(
-                    "velt: Tray-Symbol wartet auf einen StatusNotifier-Host{why} – KDE, XFCE oder GNOME \
-                     mit AppIndicator-Erweiterung; es erscheint, sobald einer läuft"
+                    "velt: tray icon is waiting for a StatusNotifier host{why} – KDE, XFCE or GNOME \
+                     with the AppIndicator extension; it appears as soon as one is running"
                 );
             }
             true
@@ -800,7 +800,7 @@ mod imp {
     static SHARED: Mutex<Shared> = Mutex::new(Shared { handle: None, spec: None, spawning: false, failed: false });
 
     pub(super) fn apply(spec: &Spec) -> Result<(), String> {
-        let mut s = SHARED.lock().map_err(|_| "Tray-Zustand vergiftet")?;
+        let mut s = SHARED.lock().map_err(|_| "tray state poisoned")?;
         s.spec = Some(spec.clone());
         if let Some(h) = &s.handle {
             let spec = spec.clone();
@@ -833,7 +833,7 @@ mod imp {
                     },
                     Err(e) => {
                         s.failed = true;
-                        eprintln!("velt: Tray-Symbol nicht verfügbar ({e}) – die App läuft ohne weiter");
+                        eprintln!("velt: tray icon unavailable ({e}) – the app keeps running without it");
                     }
                 }
             })

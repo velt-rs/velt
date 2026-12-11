@@ -80,10 +80,10 @@ fn rank(kind: wgpu::DeviceType, pref: Preference) -> Option<u8> {
 
 fn describe(info: &wgpu::AdapterInfo) -> String {
     let kind = match info.device_type {
-        wgpu::DeviceType::IntegratedGpu => "integrierte GPU",
-        wgpu::DeviceType::DiscreteGpu => "dedizierte GPU",
-        wgpu::DeviceType::VirtualGpu => "virtuelle GPU",
-        wgpu::DeviceType::Cpu => "Software-Rendering (CPU)",
+        wgpu::DeviceType::IntegratedGpu => "integrated GPU",
+        wgpu::DeviceType::DiscreteGpu => "discrete GPU",
+        wgpu::DeviceType::VirtualGpu => "virtual GPU",
+        wgpu::DeviceType::Cpu => "software rendering (CPU)",
         wgpu::DeviceType::Other => "GPU",
     };
     format!("{} · {} · {kind}", info.name, info.backend)
@@ -101,14 +101,14 @@ fn unsupported(adapter: &wgpu::Adapter) -> Option<&'static str> {
     // Die Instanzdaten liegen in einem Storage-Buffer, den Vertex- und Fragment-Shader lesen.
     let need = wgpu::DownlevelFlags::VERTEX_STORAGE | wgpu::DownlevelFlags::FRAGMENT_STORAGE;
     if !adapter.get_downlevel_capabilities().flags.contains(need) {
-        return Some("keine Storage-Buffer in Vertex-/Fragment-Shadern");
+        return Some("no storage buffers in vertex/fragment shaders");
     }
     if target_format(adapter).is_none() {
-        return Some("kein 8-Bit-Renderziel mit Rücklesen");
+        return Some("no 8-bit render target with readback");
     }
     let blur = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
     if !adapter.get_texture_format_features(BLUR_FORMAT).allowed_usages.contains(blur) {
-        return Some("kein Rgba16Float-Renderziel (Glas-Blur)");
+        return Some("no Rgba16Float render target (glass blur)");
     }
     None
 }
@@ -138,11 +138,11 @@ pub async fn offscreen_gpu() -> Result<OffscreenGpu, String> {
             let info = adapter.get_info();
             let rank = rank(info.device_type, pref);
             let reason = if info.backend == wgpu::Backend::Noop {
-                Some("Noop-Backend zeichnet nichts")
+                Some("noop backend draws nothing")
             } else if wanted_name.as_ref().is_some_and(|n| !info.name.to_lowercase().contains(n)) {
-                Some("Name passt nicht zu WGPU_ADAPTER_NAME")
+                Some("name does not match WGPU_ADAPTER_NAME")
             } else if rank.is_none() {
-                Some("keine Software-GPU (VELT_GPU=software)")
+                Some("not a software GPU (VELT_GPU=software)")
             } else {
                 unsupported(&adapter)
             };
@@ -164,7 +164,7 @@ pub async fn offscreen_gpu() -> Result<OffscreenGpu, String> {
             };
             match adapter.request_device(&desc).await {
                 Ok((device, queue)) => return Ok(OffscreenGpu { instance, adapter, device, queue, format }),
-                Err(e) => rejected.push(format!("{} – Device nicht erstellbar: {e}", describe(&adapter.get_info()))),
+                Err(e) => rejected.push(format!("{} – cannot create device: {e}", describe(&adapter.get_info()))),
             }
         }
     }
@@ -172,20 +172,20 @@ pub async fn offscreen_gpu() -> Result<OffscreenGpu, String> {
 }
 
 fn no_gpu_message(allowed: wgpu::Backends, rejected: &[String]) -> String {
-    let mut msg = String::from("Keine nutzbare GPU für Offscreen-Rendering gefunden");
+    let mut msg = String::from("No usable GPU found for offscreen rendering");
     if rejected.is_empty() {
-        msg.push_str(&format!(" (kein Adapter für {allowed:?})."));
+        msg.push_str(&format!(" (no adapter for {allowed:?})."));
     } else {
-        msg.push_str(". Gefunden, aber nicht genutzt:");
+        msg.push_str(". Found, but not used:");
         for r in rejected {
             msg.push_str("\n  · ");
             msg.push_str(r);
         }
     }
     msg.push_str(
-        "\nOhne GPU (Container, CI, Cloud-Agents) rendert Velt per Mesa auf der CPU – unter Ubuntu/Debian: \
-         `apt-get install mesa-vulkan-drivers libegl-mesa0 libgl1-mesa-dri`, `scripts/cloud-setup.sh` oder das \
-         Velt-Dev-Image (docs/ai/cloud-agents.md). Filter prüfen: VELT_GPU, WGPU_BACKEND, WGPU_ADAPTER_NAME.",
+        "\nWithout a GPU (containers, CI, cloud agents) Velt renders on the CPU via Mesa – on Ubuntu/Debian: \
+         `apt-get install mesa-vulkan-drivers libegl-mesa0 libgl1-mesa-dri`, `scripts/cloud-setup.sh` or the \
+         Velt dev image (docs/ai/cloud-agents.md). Check the filters: VELT_GPU, WGPU_BACKEND, WGPU_ADAPTER_NAME.",
     );
     msg
 }

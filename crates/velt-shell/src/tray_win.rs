@@ -230,13 +230,13 @@ pub(crate) fn menu_theme(dark: bool) {
     }
     if std::env::var_os("VELT_TRACE").is_some() {
         eprintln!(
-            "velt trace: Tray-Menü {}",
+            "velt trace: tray menu {}",
             if mode == APP_MODE_DEFAULT {
-                "System (Kontrast)"
+                "system (contrast)"
             } else if dark {
-                "dunkel"
+                "dark"
             } else {
-                "hell"
+                "light"
             }
         );
     }
