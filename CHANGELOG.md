@@ -105,6 +105,14 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
   painted box that is wider or taller than zero covers at least one device pixel.
 - `velt devtools` no longer reports "the UI is still animating" when the target window is hidden
   or minimized (for example after a click closed the window it was sent to).
+- **Quitting on Windows.** `velt devtools quit`, `os::quit()` (e.g. from a tray menu), closing the last
+  window from a handler and the end of a `VELT_BENCH` run no longer leave the process waiting for the
+  next window message: winit 0.30 checks `exit()` from `about_to_wait` only after its next wait, so
+  the app hung for minutes (measured: never within 30 s with a hidden or idle window; 78 s once).
+  The process is now gone ~0.1 s after `velt devtools quit`.
+- `velt devtools` on Windows no longer spends ~2 s per orphaned discovery file (an app that crashed
+  or was killed): it asks whether the process still exists instead of connecting to its closed
+  port, which Windows retries for about 2 s.
 
 ## [0.2.1] - 2026-12-10
 
