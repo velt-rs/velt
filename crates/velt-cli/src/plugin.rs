@@ -56,7 +56,7 @@ velt = {{ version = {version}{location} }}
 //! use velt::prelude::*;
 //! use {module}::*;
 //!
-//! stat_tile("Umsatz", "12.480 €", 8.2)
+//! stat_tile("Revenue", "$12,480", 8.2)
 //! ```
 
 use velt::prelude::*;
@@ -67,14 +67,24 @@ use velt::prelude::*;
 /// accent color automatically.
 pub fn stat_tile(label: &str, value: impl Into<String>, delta_percent: f32) -> Element {{
     let t = theme();
-    let (color, arrow) = if delta_percent >= 0.0 {{ (t.success, "▲") }} else {{ (t.destructive, "▼") }};
+    let (color, arrow) = if delta_percent >= 0.0 {{
+        (t.success, "▲")
+    }} else {{
+        (t.destructive, "▼")
+    }};
     // `format_number` follows the app language: 8,2 (de) / 8.2 (en).
     let delta = format!("{{arrow}} {{}} %", format_number(delta_percent.abs() as f64, 1));
     card()
         .gap(6.0)
         .min_w(180.0)
         .child(caption(label.to_string()))
-        .child(text(value.into()).font_size(28.0).bold().tabular().tracking(-0.02))
+        .child(
+            text(value.into())
+                .font_size(28.0)
+                .bold()
+                .tabular()
+                .tracking(-0.02),
+        )
         .child(text(delta.clone()).font_size(12.0).medium().color(color))
         // Screen readers announce the tile as one unit.
         .aria_label(format!("{{label}}: {{delta}}"))
@@ -86,8 +96,8 @@ mod tests {{
 
     #[test]
     fn builds_for_positive_and_negative_values() {{
-        let _ = stat_tile("Umsatz", "12.480 €", 8.2);
-        let _ = stat_tile("Retouren", "3,1 %", -1.4);
+        let _ = stat_tile("Revenue", "$12,480", 8.2);
+        let _ = stat_tile("Returns", "3.1%", -1.4);
     }}
 }}
 "#
@@ -106,9 +116,9 @@ fn main() {{
             .center()
             .gap(16.0)
             .bg(theme().background)
-            .child(stat_tile("Umsatz", "12.480 €", 8.2))
-            .child(stat_tile("Bestellungen", "342", 3.9))
-            .child(stat_tile("Retouren", "3,1 %", -1.4))
+            .child(stat_tile("Revenue", "$12,480", 8.2))
+            .child(stat_tile("Orders", "342", 3.9))
+            .child(stat_tile("Returns", "3.1%", -1.4))
     }})
     .title("{krate} – Demo")
     .size(720.0, 320.0)
@@ -134,7 +144,7 @@ velt add {short}        # or: cargo add {krate}
 use velt::prelude::*;
 use {module}::*;
 
-stat_tile("Umsatz", "12.480 €", 8.2)
+stat_tile("Revenue", "$12,480", 8.2)
 ```
 
 ## Develop

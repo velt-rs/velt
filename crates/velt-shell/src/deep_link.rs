@@ -67,11 +67,11 @@ fn checked_scheme(scheme: &str) -> Result<String, String> {
     let s = scheme.trim().trim_end_matches("://").trim_end_matches(':').to_ascii_lowercase();
     if !valid_scheme(&s) {
         return Err(format!(
-            "„{scheme}“ ist kein gültiges URL-Schema (Buchstabe, dann a-z 0-9 + - ., mind. 2 Zeichen)"
+            "\"{scheme}\" is not a valid URL scheme (a letter, then a-z 0-9 + - ., at least 2 characters)"
         ));
     }
     if matches!(s.as_str(), "http" | "https" | "file") {
-        return Err(format!("„{s}“ gehört dem Browser bzw. dem Dateimanager und ist kein Deep-Link-Schema"));
+        return Err(format!("\"{s}\" belongs to the browser or file manager and is not a deep link scheme"));
     }
     Ok(s)
 }
@@ -80,7 +80,7 @@ fn checked_scheme(scheme: &str) -> Result<String, String> {
 pub(crate) fn dispatch(url: String) {
     let Some(f) = HANDLER.with(|h| h.borrow().clone()) else { return };
     crate::desktop::show_window();
-    crate::desktop::call("Deep-Link-Handler", || f(url));
+    crate::desktop::call("deep link handler", || f(url));
 }
 
 /// Meldet die App beim System als Ziel für `schema://…` an.
@@ -221,8 +221,8 @@ mod imp {
         }
         if crate::desktop::macos_bundle_id().is_none() || declared_schemes().is_empty() {
             eprintln!(
-                "velt: Deep Links brauchen auf macOS ein .app-Bundle mit CFBundleURLTypes im Info.plist \
-                 (siehe Guide-Kapitel 16) – ohne kommen nur URLs aus den Startargumenten an"
+                "velt: deep links on macOS need an .app bundle with CFBundleURLTypes in Info.plist \
+                 (see guide chapter 16) – without one, only URLs from the launch arguments arrive"
             );
         }
     }
@@ -287,15 +287,13 @@ mod imp {
 
     pub(super) fn register(scheme: &str) -> Result<(), String> {
         let Some(id) = crate::desktop::macos_bundle_id() else {
-            return Err(
-                "macOS: Deep Links brauchen ein .app-Bundle mit dem Schema in CFBundleURLTypes (Info.plist) – \
-                 ohne Bundle (cargo run, velt dev) geht es nicht"
-                    .into(),
-            );
+            return Err("macOS: deep links need an .app bundle with the scheme in CFBundleURLTypes (Info.plist) – \
+                 without a bundle (cargo run, velt dev) they don't work"
+                .into());
         };
         if !declared_schemes().iter().any(|s| s == scheme) {
             return Err(format!(
-                "macOS: „{scheme}“ fehlt im Info.plist von {id} (CFBundleURLTypes → CFBundleURLSchemes)"
+                "macOS: \"{scheme}\" is missing from the Info.plist of {id} (CFBundleURLTypes → CFBundleURLSchemes)"
             ));
         }
         let Some(cls) = AnyClass::get("NSBundle") else { return Ok(()) };
@@ -307,7 +305,7 @@ mod imp {
                 let url = NSURL::fileURLWithPath(&*path);
                 let status = LSRegisterURL(&*url, 1);
                 if status != 0 {
-                    return Err(format!("Launch Services: LSRegisterURL fehlgeschlagen ({status})"));
+                    return Err(format!("Launch Services: LSRegisterURL failed ({status})"));
                 }
             }
         }
@@ -315,7 +313,7 @@ mod imp {
     }
 
     pub(super) fn unregister(scheme: &str) -> Result<(), String> {
-        Err(format!("macOS: „{scheme}“ steht im Info.plist des Bundles und lässt sich zur Laufzeit nicht abmelden"))
+        Err(format!("macOS: \"{scheme}\" is in the bundle's Info.plist and cannot be unregistered at runtime"))
     }
 }
 
@@ -346,7 +344,7 @@ mod imp {
         };
         let exe = launch_path()?.to_string_lossy().to_lowercase();
         if !command.to_lowercase().contains(&exe) {
-            return Err(format!("„{scheme}“ gehört einer anderen App ({command}) – bleibt stehen"));
+            return Err(format!("\"{scheme}\" belongs to another app ({command}) – left in place"));
         }
         reg::delete_tree(&base)
     }
@@ -392,18 +390,18 @@ mod imp {
     pub(super) fn register(scheme: &str) -> Result<(), String> {
         if let Some(kind) = sandboxed() {
             return Err(format!(
-                "{kind}: URL-Schemata gehören ins Manifest (.desktop mit MimeType=x-scheme-handler/{scheme})"
+                "{kind}: URL schemes belong in the manifest (.desktop with MimeType=x-scheme-handler/{scheme})"
             ));
         }
         let exe = launch_path()?;
-        let exe = exe.to_str().ok_or("Pfad der App ist kein UTF-8")?;
-        let apps = data_home().ok_or("kein Home-Verzeichnis")?.join("applications");
+        let exe = exe.to_str().ok_or("app path is not UTF-8")?;
+        let apps = data_home().ok_or("no home directory")?.join("applications");
         std::fs::create_dir_all(&apps).map_err(|e| format!("{}: {e}", apps.display()))?;
         let id = desktop_id(scheme);
         let file = apps.join(&id);
         let entry = super::desktop_entry(&app_name(), exe, scheme)?;
         let mime = format!("x-scheme-handler/{scheme}");
-        let list = config_home().ok_or("kein Home-Verzeichnis")?.join("mimeapps.list");
+        let list = config_home().ok_or("no home directory")?.join("mimeapps.list");
         // Der übliche Fall bei jedem Start: alles steht schon so da – dann ohne Hilfsprogramme
         // (xdg-mime ist ein Shell-Skript und kostet spürbar Startzeit).
         let same_entry = std::fs::read_to_string(&file).is_ok_and(|t| t == entry);
@@ -426,15 +424,15 @@ mod imp {
 
     pub(super) fn unregister(scheme: &str) -> Result<(), String> {
         if let Some(kind) = sandboxed() {
-            return Err(format!("{kind}: URL-Schemata gehören ins Manifest"));
+            return Err(format!("{kind}: URL schemes belong in the manifest"));
         }
         let id = desktop_id(scheme);
-        let apps = data_home().ok_or("kein Home-Verzeichnis")?.join("applications");
+        let apps = data_home().ok_or("no home directory")?.join("applications");
         let file = apps.join(&id);
         if file.exists() {
             std::fs::remove_file(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         }
-        let list = config_home().ok_or("kein Home-Verzeichnis")?.join("mimeapps.list");
+        let list = config_home().ok_or("no home directory")?.join("mimeapps.list");
         if let Ok(text) = std::fs::read_to_string(&list) {
             let mime = format!("x-scheme-handler/{scheme}");
             let new = super::mimeapps_remove(&text, &mime, &id);
@@ -462,7 +460,7 @@ mod imp {
 #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
 fn desktop_entry(name: &str, exe: &str, scheme: &str) -> Result<String, String> {
     if exe.contains(['\n', '\r']) {
-        return Err("Pfad der App enthält einen Zeilenumbruch".into());
+        return Err("app path contains a line break".into());
     }
     let name: String = name.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     Ok(format!(

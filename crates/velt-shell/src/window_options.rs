@@ -104,7 +104,7 @@ pub(crate) fn launch(main: &velt_ui::Window) {
     APP_ICON.with(|i| *i.borrow_mut() = Some(Arc::from(png)));
     #[cfg(target_os = "macos")]
     if let Err(e) = crate::macos::set_dock_icon(png) {
-        eprintln!("velt: App-Symbol nicht gesetzt ({e})");
+        eprintln!("velt: app icon not set ({e})");
     }
 }
 
@@ -213,7 +213,7 @@ fn png_icon(own: Option<&[u8]>) -> Option<Icon> {
     match decoded {
         Ok(icon) => Some(icon),
         Err(e) => {
-            eprintln!("velt: Fenstersymbol nicht lesbar ({e})");
+            eprintln!("velt: cannot read window icon ({e})");
             None
         }
     }

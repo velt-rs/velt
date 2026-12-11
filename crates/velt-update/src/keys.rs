@@ -15,13 +15,10 @@ pub struct PublicKey(pub [u8; 32]);
 impl PublicKey {
     /// Aus Base64 (44 Zeichen, so wie `velt keygen` ihn ausgibt).
     pub fn from_base64(s: &str) -> Result<PublicKey> {
-        let bytes =
-            B64.decode(s.trim()).map_err(|e| Error::Config(format!("öffentlicher Schlüssel ist kein Base64: {e}")))?;
-        let arr: [u8; 32] = bytes
-            .try_into()
-            .map_err(|_| Error::Config("öffentlicher Schlüssel muss genau 32 Byte lang sein".into()))?;
-        VerifyingKey::from_bytes(&arr)
-            .map_err(|_| Error::Config("öffentlicher Schlüssel ist kein gültiger Ed25519-Punkt".into()))?;
+        let bytes = B64.decode(s.trim()).map_err(|e| Error::Config(format!("public key is not valid Base64: {e}")))?;
+        let arr: [u8; 32] =
+            bytes.try_into().map_err(|_| Error::Config("public key must be exactly 32 bytes long".into()))?;
+        VerifyingKey::from_bytes(&arr).map_err(|_| Error::Config("public key is not a valid Ed25519 point".into()))?;
         Ok(PublicKey(arr))
     }
 
@@ -32,14 +29,13 @@ impl PublicKey {
     /// Prüft eine Signatur (Inhalt von `manifest.json.sig`: Base64 der 64 Signatur-Bytes)
     /// über die *exakten* Bytes. Strikt: keine formbaren (malleable) Signaturen.
     pub fn verify(&self, data: &[u8], sig_file: &[u8]) -> Result<()> {
-        let text = std::str::from_utf8(sig_file).map_err(|_| Error::Signature("Signaturdatei ist kein Text".into()))?;
-        let raw = B64.decode(text.trim()).map_err(|_| Error::Signature("Signaturdatei ist kein Base64".into()))?;
-        let raw: [u8; 64] = raw.try_into().map_err(|_| Error::Signature("Signatur muss 64 Byte lang sein".into()))?;
-        let key = VerifyingKey::from_bytes(&self.0)
-            .map_err(|_| Error::Signature("öffentlicher Schlüssel ungültig".into()))?;
+        let text = std::str::from_utf8(sig_file).map_err(|_| Error::Signature("signature file is not text".into()))?;
+        let raw = B64.decode(text.trim()).map_err(|_| Error::Signature("signature file is not Base64".into()))?;
+        let raw: [u8; 64] = raw.try_into().map_err(|_| Error::Signature("signature must be 64 bytes long".into()))?;
+        let key = VerifyingKey::from_bytes(&self.0).map_err(|_| Error::Signature("invalid public key".into()))?;
         key.verify_strict(data, &Signature::from_bytes(&raw)).map_err(|_| {
             Error::Signature(
-                "passt nicht zum öffentlichen Schlüssel der App – Manifest manipuliert oder falsch signiert".into(),
+                "does not match the app's public key – manifest tampered with or signed with the wrong key".into(),
             )
         })
     }
@@ -58,7 +54,7 @@ impl SigningKey {
     /// Neuer Zufallsschlüssel aus dem Betriebssystem-Zufall.
     pub fn generate() -> Result<SigningKey> {
         let mut seed = [0u8; 32];
-        getrandom::fill(&mut seed).map_err(|e| Error::Config(format!("kein Zufall vom System: {e}")))?;
+        getrandom::fill(&mut seed).map_err(|e| Error::Config(format!("no randomness from the system: {e}")))?;
         Ok(SigningKey::from_seed(seed))
     }
 
@@ -81,18 +77,17 @@ impl SigningKey {
     }
 
     pub fn from_base64(s: &str) -> Result<SigningKey> {
-        let raw = B64.decode(s.trim()).map_err(|_| Error::Config("geheimer Schlüssel ist kein Base64".into()))?;
-        let seed: [u8; 32] =
-            raw.try_into().map_err(|_| Error::Config("geheimer Schlüssel muss 32 Byte lang sein".into()))?;
+        let raw = B64.decode(s.trim()).map_err(|_| Error::Config("secret key is not valid Base64".into()))?;
+        let seed: [u8; 32] = raw.try_into().map_err(|_| Error::Config("secret key must be 32 bytes long".into()))?;
         Ok(SigningKey::from_seed(seed))
     }
 
     /// Inhalt der Schlüsseldatei (`~/.velt/keys/<app-id>.key`): Kommentare + Base64-Seed.
     pub fn to_key_file(&self, app_id: &str) -> String {
         format!(
-            "# Velt Update-Signierschlüssel (Ed25519) für {app_id}\n\
-             # GEHEIM halten! Wer diese Datei hat, kann Updates für die App ausliefern.\n\
-             # Öffentlicher Schlüssel (für Velt.toml): {}\n\
+            "# Velt update signing key (Ed25519) for {app_id}\n\
+             # Keep this SECRET! Anyone with this file can ship updates for the app.\n\
+             # Public key (for Velt.toml): {}\n\
              {}\n",
             self.public_key().to_base64(),
             self.to_base64()
@@ -105,7 +100,7 @@ impl SigningKey {
             .lines()
             .map(str::trim)
             .find(|l| !l.is_empty() && !l.starts_with('#'))
-            .ok_or_else(|| Error::Config("Schlüsseldatei ist leer".into()))?;
+            .ok_or_else(|| Error::Config("key file is empty".into()))?;
         SigningKey::from_base64(line)
     }
 }

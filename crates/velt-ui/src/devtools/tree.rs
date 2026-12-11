@@ -153,7 +153,7 @@ impl DevNode {
             let _ = write!(out, " node={}", short_id(self.node));
         }
         if self.secure {
-            out.push_str(if self.filled == Some(true) { " value=<verborgen>" } else { " value=\"\"" });
+            out.push_str(if self.filled == Some(true) { " value=<hidden>" } else { " value=\"\"" });
         } else if let Some(v) = &self.value {
             out.push_str(" value=");
             json::escape_into(&truncate(v, 120), out);
@@ -207,11 +207,11 @@ impl DevTree {
         json::escape_into(&self.title, &mut out);
         let _ = write!(out, " {}x{} @{}x", self.viewport.w.round(), self.viewport.h.round(), self.scale);
         if self.modal {
-            out.push_str(" [modal: nur der offene Dialog ist bedienbar]");
+            out.push_str(" [modal: only the open dialog can be used]");
         }
         out.push('\n');
         for e in &self.errors {
-            out.push_str("! Fehler: ");
+            out.push_str("! Error: ");
             out.push_str(&truncate(e, 300));
             out.push_str(" (Details: `logs`)\n");
         }
@@ -221,7 +221,7 @@ impl DevTree {
         }
         let total = self.count();
         if total > max_nodes {
-            let _ = writeln!(out, "  … {} weitere Knoten (format=json oder max_nodes erhöhen)", total - max_nodes);
+            let _ = writeln!(out, "  … {} more nodes (format=json or raise max_nodes)", total - max_nodes);
         }
         out
     }
@@ -288,10 +288,10 @@ impl Selector {
             match v.get(k) {
                 None | Some(Json::Null) => Ok(None),
                 Some(Json::Num(_)) if k == "id" => Ok(None),
-                Some(Json::Str(s)) if s.trim().is_empty() => Err(format!("`{k}` ist leer")),
+                Some(Json::Str(s)) if s.trim().is_empty() => Err(format!("`{k}` is empty")),
                 Some(Json::Str(s)) => Ok(Some(s.clone())),
                 Some(Json::Num(n)) if k == "text" => Ok(Some(json::Json::Num(*n).to_string())),
-                Some(other) => Err(format!("`{k}` muss ein Text sein, nicht {other}")),
+                Some(other) => Err(format!("`{k}` must be a string, not {other}")),
             }
         };
         let num = |k: &str| -> Result<Option<f32>, String> {
@@ -304,18 +304,18 @@ impl Selector {
                     .ok()
                     .filter(|f| f.is_finite())
                     .map(Some)
-                    .ok_or_else(|| format!("`{k}` ist keine Zahl")),
-                Some(_) => Err(format!("`{k}` ist keine Zahl")),
+                    .ok_or_else(|| format!("`{k}` is not a number")),
+                Some(_) => Err(format!("`{k}` is not a number")),
             }
         };
         let node = match v.get("node") {
             None | Some(Json::Null) => None,
-            Some(n) => Some(n.as_u64().ok_or("`node` muss eine Element-ID (ganze Zahl) sein")?),
+            Some(n) => Some(n.as_u64().ok_or("`node` must be an element ID (integer)")?),
         };
         let point = match (num("x")?, num("y")?) {
             (Some(x), Some(y)) => Some(Point::new(x, y)),
             (None, None) => None,
-            _ => return Err("Koordinaten brauchen `x` und `y`".into()),
+            _ => return Err("coordinates need both `x` and `y`".into()),
         };
         let sel = Selector {
             id: s("id")?,
@@ -356,19 +356,19 @@ impl Selector {
     pub fn describe(&self) -> String {
         let mut parts = Vec::new();
         if let Some(v) = &self.role {
-            parts.push(format!("Rolle '{v}'"));
+            parts.push(format!("role '{v}'"));
         }
         if let Some(v) = &self.id {
             parts.push(format!("test_id '{v}'"));
         }
         if let Some(v) = &self.text {
-            parts.push(format!("Text '{v}'"));
+            parts.push(format!("text '{v}'"));
         }
         if let Some(v) = self.node {
             parts.push(format!("node {v}"));
         }
         if let Some(p) = self.point {
-            parts.push(format!("Punkt ({}, {})", p.x, p.y));
+            parts.push(format!("point ({}, {})", p.x, p.y));
         }
         parts.join(" + ")
     }
@@ -485,17 +485,17 @@ pub struct NotFound {
 
 impl NotFound {
     pub fn new(sel: &Selector, suggestions: Vec<String>, modal: bool) -> NotFound {
-        let message = format!("kein sichtbares Element mit {}", sel.describe());
+        let message = format!("no visible element with {}", sel.describe());
         let mut hint = String::new();
         if !suggestions.is_empty() {
-            hint.push_str(&format!("Ähnlich: {}. ", suggestions.join(", ")));
+            hint.push_str(&format!("Similar: {}. ", suggestions.join(", ")));
         }
         if modal {
-            hint.push_str("Ein modaler Dialog ist offen – nur sein Inhalt ist erreichbar (Escape schließt ihn). ");
+            hint.push_str("A modal dialog is open – only its content is reachable (Escape closes it). ");
         }
         hint.push_str(
-            "`tree` zeigt alle sichtbaren Elemente mit Rolle, Name und #test_id; weggescrollte Elemente erst \
-             hineinscrollen, auf Erscheinendes mit `wait` warten.",
+            "`tree` lists all visible elements with role, name and #test_id; scroll elements that are \
+             scrolled away into view first, wait for appearing ones with `wait`.",
         );
         NotFound { message, hint, suggestions }
     }
@@ -627,7 +627,7 @@ mod tests {
         assert!(!j.contains("value"));
         let tree = DevTree { title: "T".into(), nodes: vec![pw], ..Default::default() };
         let text = tree.to_text(100);
-        assert!(text.contains("value=<verborgen>"), "{text}");
+        assert!(text.contains("value=<hidden>"), "{text}");
     }
 
     #[test]
@@ -646,7 +646,7 @@ mod tests {
         assert!(t.contains("    button \"+1\" #inc @10,20 100x30\n"), "{t}");
         assert_eq!(tree.count(), 3);
         let short = tree.to_text(1);
-        assert!(short.contains("… 2 weitere Knoten"), "{short}");
+        assert!(short.contains("… 2 more nodes"), "{short}");
     }
 
     #[test]

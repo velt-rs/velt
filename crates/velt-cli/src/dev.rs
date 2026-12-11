@@ -107,7 +107,7 @@ fn patch_path() -> PathBuf {
 
 pub fn cmd_dev(args: &[String]) -> Result<(), String> {
     if let Some(unknown) = args.iter().find(|a| a.starts_with('-') && *a != "--bin") {
-        return Err(format!("Unbekannte Option '{unknown}' für `velt dev` – Hilfe mit `velt dev --help`"));
+        return Err(format!("Unknown option '{unknown}' for `velt dev` – help: `velt dev --help`"));
     }
     let watch_root = env::current_dir().map_err(|e| e.to_string())?;
     let target = Target::detect(&watch_root, crate::flag_val(args, "--bin"));
@@ -115,20 +115,20 @@ pub fn cmd_dev(args: &[String]) -> Result<(), String> {
     let mut session = Session::new(patch_path());
 
     println!(
-        "velt dev: beobachte {} (Live Hot-Patch ohne Neustart für Abstände/Texte/Styles · Strg+C zum Beenden)",
+        "velt dev: watching {} (live hot patch without restart for spacing/texts/styles · Ctrl+C to quit)",
         watch_root.display()
     );
     if let Target::Example(e) = &target {
-        println!("velt dev: kein Binary – starte das Beispiel examples/{e}.rs");
+        println!("velt dev: no binary – running the example examples/{e}.rs");
     }
 
     let t0 = Instant::now();
     match build(&target)? {
         Build::Ok => {}
-        Build::Failed => return Err("Erstbuild fehlgeschlagen".into()),
+        Build::Failed => return Err("First build failed".into()),
         Build::Stopped => return Ok(()),
     }
-    println!("velt dev: Erstbuild bereit in {:.2} s", t0.elapsed().as_secs_f32());
+    println!("velt dev: first build ready in {:.2} s", t0.elapsed().as_secs_f32());
 
     let mut baseline = collect_rs_sources(&watch_root);
     let mut last_seen = collect_watch_stamps(&watch_root);
@@ -149,10 +149,10 @@ pub fn cmd_dev(args: &[String]) -> Result<(), String> {
         {
             session.app = None;
             if status.success() {
-                println!("velt dev: App beendet – velt dev auch.");
+                println!("velt dev: app closed – stopping velt dev too.");
                 return Ok(());
             }
-            eprintln!("velt dev: App beendet ({status}) – nach der nächsten Änderung wird neu gebaut und gestartet.");
+            eprintln!("velt dev: app exited ({status}) – the next change rebuilds and restarts it.");
         }
 
         let now_stamps = collect_watch_stamps(&watch_root);
@@ -208,7 +208,7 @@ pub fn cmd_dev(args: &[String]) -> Result<(), String> {
             if !needs_rebuild {
                 write_atomic(&session.patch, &encode_patches(&combined))?;
                 println!(
-                    "⚡ Hot-Patch in {:.1} ms ({} Anpassungen – Dialog, Eingaben & Fokus bleiben erhalten)",
+                    "⚡ Hot patch in {:.1} ms ({} changes – dialogs, input & focus are kept)",
                     patch_t0.elapsed().as_secs_f32() * 1000.0,
                     combined.len()
                 );
@@ -216,7 +216,7 @@ pub fn cmd_dev(args: &[String]) -> Result<(), String> {
             }
         }
 
-        println!("velt dev: Strukturänderung erkannt – baue im Hintergrund neu (Fenster bleibt offen) …");
+        println!("velt dev: structural change – rebuilding in the background (the window stays open) …");
         let build_t0 = Instant::now();
         match build(&target)? {
             Build::Ok => {
@@ -224,35 +224,33 @@ pub fn cmd_dev(args: &[String]) -> Result<(), String> {
                 let _ = write_atomic(&session.patch, "");
                 session.stop_app();
                 session.app = Some(spawn_app(&watch_root, &target, &session.patch)?);
-                println!("✓ Neu gebaut & gestartet in {:.2} s", build_t0.elapsed().as_secs_f32());
+                println!("✓ Rebuilt & restarted in {:.2} s", build_t0.elapsed().as_secs_f32());
             }
             Build::Failed => {
-                eprintln!(
-                    "velt dev: Build fehlgeschlagen – bestehendes Fenster läuft weiter bis zum nächsten Speichern."
-                )
+                eprintln!("velt dev: build failed – the current window keeps running until the next save.")
             }
             Build::Stopped => break,
         }
     }
-    println!("velt dev: beendet.");
+    println!("velt dev: stopped.");
     Ok(())
 }
 
 pub fn print_help() {
     println!(
-        r#"velt dev – App bauen, starten und bei jeder Änderung live nachziehen
+        r#"velt dev – build and run the app, and apply every change live
 
-AUFRUF:
-  velt dev [--bin <paket>]
+USAGE:
+  velt dev [--bin <package>]
 
-  --bin <paket>   Paket/Binary im Workspace (Vorgabe: das Paket im aktuellen Ordner;
-                  UI-Pakete ohne Binary starten examples/demo.rs)
+  --bin <package>   package/binary in the workspace (default: the package in the current folder;
+                    UI packages without a binary run examples/demo.rs)
 
-Zahlen, Texte und Styles ändern sich ohne Neustart (Hot-Patch, Dialoge und Eingaben bleiben);
-andere Änderungen bauen im Hintergrund neu und starten die App dann neu. Die App läuft mit
-Devtools: `velt devtools tree|click|screenshot …` bzw. `velt mcp` docken an.
+Numbers, texts and styles change without a restart (hot patch; dialogs and input are kept);
+other changes rebuild in the background and then restart the app. The app runs with
+devtools: `velt devtools tree|click|screenshot …` and `velt mcp` connect to it.
 
-Strg+C beendet velt dev samt App; das Schließen des Fensters beendet velt dev ebenfalls."#
+Ctrl+C stops velt dev and the app; closing the window stops velt dev as well."#
     );
 }
 

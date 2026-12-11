@@ -283,7 +283,7 @@ impl FirstFrame {
 /// Fenster ließ sich nicht öffnen: melden (Fehlerhinweis, Log) und als geschlossen eintragen.
 fn open_failed(handle: WindowHandle, title: &str, why: &str) {
     velt_ui::window_closed(handle);
-    velt_ui::report_error(&format!("Fenster „{title}“ nicht geöffnet: {why}"));
+    velt_ui::report_error(&format!("window \"{title}\" not opened: {why}"));
 }
 
 impl Runner {
@@ -433,7 +433,7 @@ impl Runner {
                 Ok(surface) => (surface, gpu.renderer.new_target(), main.ui.text.fork()),
                 Err(e) => return open_failed(handle, p.title, &e),
             },
-            _ => return open_failed(handle, p.title, "noch keine GPU"),
+            _ => return open_failed(handle, p.title, "no GPU yet"),
         };
         let mut slot = Slot::new(
             handle,
@@ -473,7 +473,7 @@ impl Runner {
         crate::window_options::shown(handle, &window, &p);
         if self.clock.trace {
             eprintln!(
-                "velt trace: Fenster #{} „{}“ offen nach {:.1} ms",
+                "velt trace: window #{} \"{}\" open after {:.1} ms",
                 handle.index(),
                 p.title,
                 t0.elapsed().as_secs_f32() * 1000.0

@@ -88,10 +88,12 @@ impl Notification {
     pub fn show(self) -> Result<(), String> {
         let has_handlers = self.on_click.is_some() || self.action.is_some();
         if has_handlers && !crate::desktop::on_ui_thread() {
-            return Err("Mitteilungen mit Handlern nur auf dem UI-Thread zeigen (ohne: `os::notify`)".into());
+            return Err(
+                "show notifications with handlers only on the UI thread (without handlers: `os::notify`)".into()
+            );
         }
         if crate::desktop::is_headless() {
-            eprintln!("velt (headless): Mitteilung „{}“ nicht gezeigt", self.title);
+            eprintln!("velt (headless): notification \"{}\" not shown", self.title);
             return Ok(());
         }
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
@@ -132,7 +134,7 @@ pub(crate) fn dispatch(a: Activation) {
             .and_then(|x| if a.action { x.action.clone() } else { x.on_click.clone() })
     });
     if let Some(f) = f {
-        crate::desktop::call("Mitteilungs-Handler", || f());
+        crate::desktop::call("notification handler", || f());
     }
 }
 
@@ -326,15 +328,13 @@ mod imp {
             let handler = RcBlock::new(move |granted: Bool, _error: *mut NSError| {
                 if !granted.as_bool() {
                     if !WARNED.swap(true, Ordering::Relaxed) {
-                        eprintln!(
-                            "velt: Mitteilungen sind für diese App abgeschaltet (Systemeinstellungen → Mitteilungen)"
-                        );
+                        eprintln!("velt: notifications are turned off for this app (System Settings → Notifications)");
                     }
                     return;
                 }
                 let done = RcBlock::new(|error: *mut NSError| {
                     if let Some(e) = error.as_ref() {
-                        eprintln!("velt: Mitteilung nicht zugestellt: {}", e.localizedDescription());
+                        eprintln!("velt: notification not delivered: {}", e.localizedDescription());
                     }
                 });
                 add_to.addNotificationRequest_withCompletionHandler(&request, Some(&done));
@@ -386,8 +386,8 @@ mod imp {
     fn show_with_osascript(spec: &Spec) -> Result<(), String> {
         if !WARNED.swap(true, Ordering::Relaxed) {
             eprintln!(
-                "velt: Mitteilungen brauchen auf macOS ein .app-Bundle (velt bundle) – ohne Bundle \
-                 (cargo run, velt dev) zeige ich sie über osascript, Klicks und Aktionen kommen nicht an"
+                "velt: notifications on macOS need an .app bundle (velt bundle) – without a bundle \
+                 (cargo run, velt dev) they are shown via osascript, clicks and actions don't arrive"
             );
         }
         let script = format!(
@@ -430,7 +430,7 @@ mod imp {
         ONCE.call_once(|| {
             let key = format!("Software\\Classes\\AppUserModelId\\{aumid}");
             if let Err(e) = reg::set_string(&key, Some("DisplayName"), &app_name()) {
-                eprintln!("velt: Absendername für Mitteilungen nicht eingetragen: {e}");
+                eprintln!("velt: sender name for notifications not registered: {e}");
             }
         });
     }
@@ -492,7 +492,7 @@ mod imp {
     fn proxy() -> Result<&'static Proxy<'static>, String> {
         PROXY
             .get_or_init(|| {
-                let conn = Connection::session().map_err(|e| format!("D-Bus-Sitzung: {e}"))?;
+                let conn = Connection::session().map_err(|e| format!("D-Bus session: {e}"))?;
                 let proxy = Proxy::new(&conn, DEST, PATH, DEST).map_err(|e| format!("D-Bus: {e}"))?;
                 listen(&proxy);
                 Ok(proxy)
@@ -525,7 +525,7 @@ mod imp {
                 .spawn(move || {
                     for spec in rx {
                         if let Err(e) = send(proxy, &spec) {
-                            eprintln!("velt: Mitteilung „{}“ nicht gezeigt: {e}", spec.title);
+                            eprintln!("velt: notification \"{}\" not shown: {e}", spec.title);
                         }
                     }
                 })
@@ -533,7 +533,7 @@ mod imp {
             Ok(tx)
         });
         let outbox = outbox.as_ref().map_err(Clone::clone)?;
-        outbox.send(spec.clone()).map_err(|_| "Mitteilungs-Thread beendet".to_string())
+        outbox.send(spec.clone()).map_err(|_| "notification thread has ended".to_string())
     }
 
     fn send(proxy: &Proxy<'static>, spec: &Spec) -> Result<(), String> {
@@ -548,7 +548,7 @@ mod imp {
         let title = app_name();
         let server_id: u32 = proxy
             .call("Notify", &(title.as_str(), 0u32, "", spec.title.as_str(), spec.body.as_str(), actions, hints, -1i32))
-            .map_err(|e| format!("Mitteilung: {e}"))?;
+            .map_err(|e| format!("notification: {e}"))?;
         if let Ok(mut ids) = IDS.lock() {
             if ids.len() >= super::KEEP {
                 ids.remove(0);

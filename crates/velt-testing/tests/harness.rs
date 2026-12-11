@@ -113,7 +113,7 @@ fn tippen_ohne_fokus_scheitert_verstaendlich() {
     let msg = failure(|| {
         app.type_text("hallo");
     });
-    assert!(msg.contains("kein Textfeld fokussiert"), "{msg}");
+    assert!(msg.contains("no text field focused"), "{msg}");
     assert!(msg.contains("type_into"), "{msg}");
 }
 
@@ -237,12 +237,12 @@ fn fehler_der_app_werden_gemeldet() {
     let msg = failure(|| {
         app.assert_no_errors();
     });
-    assert!(msg.contains("assert_no_errors: die App hat 1 Fehler gemeldet"), "{msg}");
+    assert!(msg.contains("assert_no_errors: the app reported 1 error(s)"), "{msg}");
     // Auch andere Fehlschläge zeigen die Fehler der App.
     let msg = failure(|| {
         app.click("#fehlt");
     });
-    assert!(msg.contains("Fehler in der App:") && msg.contains("index out of bounds"), "{msg}");
+    assert!(msg.contains("Errors in the app:") && msg.contains("index out of bounds"), "{msg}");
 }
 
 #[test]
@@ -251,30 +251,30 @@ fn meldungen_nennen_aehnliches_und_was_sichtbar_ist() {
     let msg = failure(|| {
         app.click("#incc");
     });
-    assert!(msg.contains("click(\"#incc\") fehlgeschlagen: kein sichtbares Element mit test_id 'incc'"), "{msg}");
-    assert!(msg.contains("Ähnlich: #inc"), "{msg}");
-    assert!(msg.contains("Sichtbar (app.tree_text()):"), "{msg}");
+    assert!(msg.contains("click(\"#incc\") failed: no visible element with test_id 'incc'"), "{msg}");
+    assert!(msg.contains("Similar: #inc"), "{msg}");
+    assert!(msg.contains("Visible (app.tree_text()):"), "{msg}");
     assert!(msg.contains("button \"+1\" #inc"), "{msg}");
 
     let msg = failure(|| {
         app.assert_text("#count", "Klicks: 5");
     });
-    assert!(msg.contains("zeigt:    \"Klicks: 0\"\n  erwartet: \"Klicks: 5\""), "{msg}");
+    assert!(msg.contains("shows:    \"Klicks: 0\"\n  expected: \"Klicks: 5\""), "{msg}");
 
     let msg = failure(|| {
         app.assert_focused("#inc");
     });
-    assert!(msg.contains("Fokus liegt auf: nichts"), "{msg}");
+    assert!(msg.contains("focus is on: nothing"), "{msg}");
 
     let msg = failure(|| {
         app.wait_for("Gleich da");
     });
-    assert!(msg.contains("nach 5 s nicht erschienen"), "{msg}");
+    assert!(msg.contains("did not appear within 5 s"), "{msg}");
 
     let msg = failure(|| {
         app.click("role:");
     });
-    assert!(msg.contains("Rolle fehlt"), "{msg}");
+    assert!(msg.contains("role missing"), "{msg}");
 }
 
 #[test]
@@ -335,7 +335,7 @@ fn bild_snapshot() {
     if default_update_mode() {
         color.set(Color::rgb(0.16, 0.16, 0.86));
         let msg = failure(|| app.__assert_snapshot("kaesten", &opts, at));
-        assert!(msg.contains("Bild weicht vom Golden ab"), "{msg}");
+        assert!(msg.contains("image differs from the golden"), "{msg}");
         assert!(dir.join("snapshots/kaesten.actual.png").exists());
         assert!(dir.join("snapshots/kaesten.diff.png").exists());
         // Großzügige Toleranz lässt die Änderung durch.
@@ -422,7 +422,7 @@ fn from_main_sammelt_die_app_ein() {
     let msg = failure(|| {
         TestApp::from_main(|| {});
     });
-    assert!(msg.contains("keine App gestartet"), "{msg}");
+    assert!(msg.contains("did not start an app"), "{msg}");
 }
 
 /// Zusammenspiel mit `use_resource`: Das Ergebnis kommt aus einem Hintergrund-Thread über
@@ -498,7 +498,7 @@ fn zweites_fenster_oeffnen_bedienen_schliessen() {
     let msg = failure(|| {
         app.window("settings");
     });
-    assert!(msg.contains("kein offenes Fenster 'settings'") && msg.contains("Haupt"), "{msg}");
+    assert!(msg.contains("no open window 'settings'") && msg.contains("Haupt"), "{msg}");
 }
 
 /// „Ein Pausenfenster je Bildschirm, immer oben“ (wie eine Pausen-App): Tests sehen gedachte

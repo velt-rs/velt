@@ -107,7 +107,7 @@ pub(crate) fn note_target(id: u64) {
 pub(crate) fn take_target(what: &str) -> Option<u64> {
     let t = TARGET.with(|t| t.take());
     const ELEMENT_HANDLERS: [&str; 5] =
-        ["Klick-Handler", "Press-Handler", "Drag-Handler", "Pointer-Handler", "Kontextmenü-Handler"];
+        ["Click handler", "Press handler", "Drag handler", "Pointer handler", "Context menu handler"];
     t.filter(|_| ELEMENT_HANDLERS.contains(&what))
 }
 
@@ -149,33 +149,33 @@ pub(crate) fn has_pending() -> bool {
 
 /// Hinweis zu einem abgefangenen Panic: was passiert ist und was meist hilft.
 pub fn hint_for(what: &str, msg: &str, at: Option<&str>) -> String {
-    let wo = at.map(|a| format!(" Ursache: {a}.")).unwrap_or_default();
-    let cause = if msg.contains("Hinweis:") {
+    let wo = at.map(|a| format!(" Location: {a}.")).unwrap_or_default();
+    let cause = if msg.contains("Hint:") {
         // Velt hat die Ursache schon erklärt (z. B. Signal freigegeben).
         String::new()
     } else if msg.contains("already borrowed") || msg.contains("already mutably borrowed") {
-        " Ein RefCell/Signal wurde gelesen, während es geändert wird – Wert erst lesen, dann ändern.".into()
+        " A RefCell/signal was read while it is being changed – read the value first, then change it.".into()
     } else if msg.contains("index out of bounds") {
-        " Index außerhalb der Liste – mit .get(i) prüfen statt [i].".into()
+        " Index outside the list – check with .get(i) instead of [i].".into()
     } else if msg.contains("on a `None` value") {
-        " unwrap() auf None – mit if let / unwrap_or / ? behandeln.".into()
+        " unwrap() on None – handle it with if let / unwrap_or / ?.".into()
     } else if msg.contains("on an `Err` value") {
-        " unwrap()/expect() auf Err – Fehler behandeln oder mit report_error(..) melden.".into()
+        " unwrap()/expect() on Err – handle the error or report it with report_error(..).".into()
     } else if msg.contains("attempt to") && msg.contains("overflow") {
-        " Zahlenüberlauf – saturating_*/checked_* verwenden.".into()
+        " Integer overflow – use saturating_*/checked_*.".into()
     } else if msg.contains("divide by zero") {
-        " Division durch null – Nenner vorher prüfen.".into()
+        " Division by zero – check the divisor first.".into()
     } else {
         String::new()
     };
     let base = match what {
-        "View" => "Die View-Funktion ist abgestürzt; angezeigt wird weiter der letzte gute Baum.",
-        "Timer" => "Ein set_timeout-Callback ist abgestürzt; die App läuft weiter.",
-        "Tasten-Handler" => "Ein Tasten-Handler ist abgestürzt; die App läuft weiter.",
-        "on_change" | "on_submit" => "Ein Eingabe-Callback ist abgestürzt; der Feldinhalt blieb unverändert.",
-        _ => "Ein Event-Handler ist abgestürzt; die App läuft mit dem letzten guten Zustand weiter.",
+        "View" => "The view function panicked; the last good tree stays on screen.",
+        "Timer" => "A set_timeout callback panicked; the app keeps running.",
+        "Key handler" => "A key handler panicked; the app keeps running.",
+        "on_change" | "on_submit" => "An input callback panicked; the field content stayed unchanged.",
+        _ => "An event handler panicked; the app keeps running with the last good state.",
     };
-    format!("{base}{wo}{cause} Mit RUST_BACKTRACE=1 gibt es den ganzen Backtrace.")
+    format!("{base}{wo}{cause} Set RUST_BACKTRACE=1 for the full backtrace.")
 }
 
 #[cfg(test)]
@@ -185,19 +185,19 @@ mod tests {
     #[test]
     fn target_only_for_element_handlers() {
         note_target(7);
-        assert_eq!(take_target("Klick-Handler"), Some(7));
-        assert_eq!(take_target("Klick-Handler"), None, "nach dem Lesen geleert");
+        assert_eq!(take_target("Click handler"), Some(7));
+        assert_eq!(take_target("Click handler"), None, "nach dem Lesen geleert");
         note_target(8);
         assert_eq!(take_target("Timer"), None, "Timer gehören zu keinem Element");
-        assert_eq!(take_target("Klick-Handler"), None, "auch bei Nicht-Element-Handlern geleert");
+        assert_eq!(take_target("Click handler"), None, "auch bei Nicht-Element-Handlern geleert");
     }
 
     #[test]
     fn hints_are_actionable() {
-        let h = hint_for("Klick-Handler", "called `Option::unwrap()` on a `None` value", Some("src/main.rs:3"));
-        assert!(h.contains("Ursache: src/main.rs:3") && h.contains("unwrap() auf None"), "{h}");
-        assert!(hint_for("View", "boom", None).starts_with("Die View-Funktion"));
-        assert!(hint_for("Timer", "already mutably borrowed: BorrowError", None).contains("erst lesen"));
+        let h = hint_for("Click handler", "called `Option::unwrap()` on a `None` value", Some("src/main.rs:3"));
+        assert!(h.contains("Location: src/main.rs:3") && h.contains("unwrap() on None"), "{h}");
+        assert!(hint_for("View", "boom", None).starts_with("The view function"));
+        assert!(hint_for("Timer", "already mutably borrowed: BorrowError", None).contains("read the value first"));
     }
 
     #[test]

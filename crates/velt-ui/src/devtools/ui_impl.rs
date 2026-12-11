@@ -17,7 +17,7 @@ use crate::element::{Element, Kind};
 use crate::input::HitRegion;
 use crate::style::{Background, LayoutStyle, Length, Visual};
 
-const MASK: &str = "<verborgen>";
+const MASK: &str = "<hidden>";
 
 // ====================================================================== Fehlerberichte
 
@@ -37,7 +37,7 @@ pub(super) fn on_panic(info: &std::panic::PanicHookInfo<'_>) -> bool {
         .downcast_ref::<&str>()
         .map(|s| s.to_string())
         .or_else(|| payload.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "unbekannter Fehler".into());
+        .unwrap_or_else(|| "unknown error".into());
     let mut fields = Vec::new();
     if let Some(loc) = info.location() {
         fields.push(("location".to_string(), Json::from(format!("{}:{}", loc.file(), loc.line()))));
@@ -46,8 +46,8 @@ pub(super) fn on_panic(info: &std::panic::PanicHookInfo<'_>) -> bool {
     fields.push((
         "hint".to_string(),
         Json::from(
-            "Panic außerhalb eines Velt-Handlers beendet den Thread (im UI-Thread die App). \
-             Mit RUST_BACKTRACE=1 gibt es den Backtrace.",
+            "A panic outside a Velt handler ends the thread (on the UI thread: the app). \
+             Set RUST_BACKTRACE=1 for the backtrace.",
         ),
     ));
     log::log_with(Level::Error, "panic", &msg, fields);
@@ -100,7 +100,7 @@ fn report(what: &str, msg: &str, at: Option<&str>, text: &str, path: Option<&(St
     if let Some((full, _)) = path {
         let _ = write!(hook_text, "\n  Element: {full}");
     }
-    let _ = write!(hook_text, "\n  Hinweis: {hint}");
+    let _ = write!(hook_text, "\n  Hint: {hint}");
     ERRORS.with(|e| {
         let mut e = e.borrow_mut();
         e.push((banner, velt_core::clock::now()));
@@ -879,7 +879,7 @@ impl Ui {
             let mut roles: Vec<&str> = flat.iter().map(|n| n.role).collect();
             roles.sort_unstable();
             roles.dedup();
-            suggestions.push(format!("Rollen im Baum: {}", roles.join(", ")));
+            suggestions.push(format!("Roles in the tree: {}", roles.join(", ")));
         }
         Err(NotFound::new(sel, suggestions, tree.modal))
     }
@@ -922,7 +922,7 @@ impl Ui {
         let Some(id) = found.node else {
             return Ok(Json::obj()
                 .with("found", found.to_json())
-                .with("note", "nur über die Rückfallsuche gefunden (nicht im semantischen Baum) – keine Details"));
+                .with("note", "found only by the fallback search (not in the semantic tree) – no details"));
         };
         let mut out = None;
         if let Some(root) = &self.root {
@@ -990,7 +990,7 @@ impl Ui {
                     .with("site", site)
                     .with("signal", idx)
                     .with("type", ty)
-                    .with("value", val.unwrap_or_else(|| "<nicht darstellbar>".into()))
+                    .with("value", val.unwrap_or_else(|| "<not displayable>".into()))
             })
             .collect();
         let mut o = Json::obj()
@@ -1004,8 +1004,8 @@ impl Ui {
         }
         o.set(
             "hint",
-            "Eigene Werte mit velt::ui::devtools::expose(\"name\", signal) benennen; Hooks erscheinen ab dem \
-             Start der Devtools. Typen ohne Darstellung zählen unter `opaque`.",
+            "Name your own values with velt::ui::devtools::expose(\"name\", signal); hooks show up once the \
+             devtools are running. Types without a representation are counted under `opaque`.",
         );
         o
     }
@@ -1062,18 +1062,18 @@ impl Ui {
         let mut hints = Vec::new();
         if cfg!(debug_assertions) {
             hints.push(Json::from(
-                "Debug-Build: Zeiten liegen oft 5–20× über dem Release-Build – Leistung mit --release messen.",
+                "Debug build: times are often 5–20× higher than in release – measure performance with --release.",
             ));
         }
         if secs >= 1.0 && c.frames as f64 / secs > 20.0 && c.rebuilds * 2 > c.frames {
             hints.push(Json::from(
-                "Fast jeder Frame baut die View neu: ein Signal ändert sich ständig (Timer/Animation über Zustand?). \
-                 Animationen besser über Federn/transition laufen lassen.",
+                "Almost every frame rebuilds the view: a signal changes constantly (timer/animation driven by state?). \
+                 Run animations through springs/transition instead.",
             ));
         }
         if q(0.95) > 16.0 {
             hints.push(Json::from(
-                "p95 über 16 ms: teure Teilbäume mit memo(..) abschirmen, lange Listen mit virtual_list.",
+                "p95 above 16 ms: shield expensive subtrees with memo(..), use virtual_list for long lists.",
             ));
         }
         if !hints.is_empty() {
@@ -1136,7 +1136,7 @@ mod tests {
 
         let miss = ui.devtools_find(&Selector::id("incc"), true).unwrap_err();
         assert!(miss.suggestions.iter().any(|s| s == "#inc"), "{miss:?}");
-        assert!(miss.hint.contains("Ähnlich"));
+        assert!(miss.hint.contains("Similar"));
 
         let st = ui.devtools_state(50).to_string();
         assert!(!st.contains("streng-geheim"), "{st}");
@@ -1173,7 +1173,7 @@ mod tests {
         let flat = tree.flatten();
         assert!(flat.iter().all(|d| d.test_id.as_deref() != Some("back")), "Hintergrund verborgen");
         let err = ui.devtools_find(&Selector::id("back"), true).unwrap_err();
-        assert!(err.hint.contains("modaler Dialog"), "{err:?}");
+        assert!(err.hint.contains("modal dialog"), "{err:?}");
         assert!(ui.devtools_find_visible(&Selector::id("back")).is_ok(), "sichtbar, nur nicht bedienbar");
 
         let hit = ui.devtools_find(&Selector::id("boom"), true).unwrap();
@@ -1184,7 +1184,7 @@ mod tests {
         let msgs = seen.borrow();
         let m = msgs.iter().find(|m| m.contains("index out of bounds")).expect("Hook gerufen");
         assert!(m.contains("Element:") && m.contains("#boom"), "{m}");
-        assert!(m.contains("Hinweis:") && m.contains(".get(i)"), "{m}");
+        assert!(m.contains("Hint:") && m.contains(".get(i)"), "{m}");
         let tree = ui.devtools_tree("T");
         assert!(tree.errors.iter().any(|e| e.contains("#boom")), "{:?}", tree.errors);
         ERRORS.with(|e| e.borrow_mut().clear());

@@ -60,7 +60,7 @@ pub(crate) fn claim(app_id: &str, handler: Option<ArgsHandler>) {
     match imp::claim(app_id, &args) {
         Claim::Primary => {}
         Claim::Forwarded => std::process::exit(0),
-        Claim::Failed(e) => eprintln!("velt: Single-Instance nicht verfügbar ({e}) – diese Instanz läuft eigenständig"),
+        Claim::Failed(e) => eprintln!("velt: single instance unavailable ({e}) – this instance runs on its own"),
     }
 }
 
@@ -77,7 +77,7 @@ pub(crate) fn dispatch(args: Vec<String>) {
         crate::deep_link::dispatch(url);
     }
     if let Some(f) = HANDLER.with(|h| h.borrow().clone()) {
-        crate::desktop::call("Single-Instance-Handler", || f(args));
+        crate::desktop::call("single instance handler", || f(args));
     }
 }
 
@@ -142,7 +142,7 @@ mod imp {
     pub(super) fn claim_at(lock_path: &Path, sock_path: &Path, args: &[String]) -> Claim {
         let lock = match OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(lock_path) {
             Ok(f) => f,
-            Err(e) => return Claim::Failed(format!("Sperrdatei {}: {e}", lock_path.display())),
+            Err(e) => return Claim::Failed(format!("lock file {}: {e}", lock_path.display())),
         };
         let payload = encode(args);
         let deadline = Instant::now() + Duration::from_secs(3);
@@ -154,7 +154,7 @@ mod imp {
             match send(sock_path, &payload) {
                 Ok(()) => return Claim::Forwarded,
                 Err(e) if Instant::now() >= deadline => {
-                    return Claim::Failed(format!("laufende Instanz antwortet nicht: {e}"));
+                    return Claim::Failed(format!("running instance does not respond: {e}"));
                 }
                 Err(_) => std::thread::sleep(Duration::from_millis(50)),
             }
@@ -187,7 +187,7 @@ mod imp {
         s.shutdown(std::net::Shutdown::Write)?;
         let mut ack = [0u8; 2];
         s.read_exact(&mut ack)?;
-        if &ack == b"ok" { Ok(()) } else { Err(std::io::Error::other("keine Bestätigung")) }
+        if &ack == b"ok" { Ok(()) } else { Err(std::io::Error::other("no acknowledgement")) }
     }
 
     fn serve(listener: UnixListener) {
@@ -252,7 +252,7 @@ mod imp {
         }
         let meta = std::fs::symlink_metadata(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         if !meta.is_dir() || meta.uid() != uid || meta.mode() & 0o077 != 0 {
-            return Err(format!("{} gehört nicht diesem Nutzer oder ist für andere offen", dir.display()));
+            return Err(format!("{} is not owned by this user or is open to others", dir.display()));
         }
         Ok(dir)
     }
@@ -330,7 +330,7 @@ mod imp {
             // SAFETY: nullterminiertes UTF-16.
             let mutex = unsafe { CreateMutexW(std::ptr::null(), 0, mutex_name.as_ptr()) };
             if mutex == 0 {
-                return Claim::Failed("CreateMutexW fehlgeschlagen".into());
+                return Claim::Failed("CreateMutexW failed".into());
             }
             // SAFETY: liest nur den Fehlercode dieses Threads, direkt nach CreateMutexW.
             if unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
@@ -342,7 +342,7 @@ mod imp {
             }
             // SAFETY: Klassenname nullterminiert; HWND_MESSAGE sucht nur Nachrichtenfenster.
             let sent = match unsafe { FindWindowExW(HWND_MESSAGE, 0, class.as_ptr(), std::ptr::null()) } {
-                0 => Err("Fenster der laufenden Instanz nicht gefunden".to_string()),
+                0 => Err("window of the running instance not found".to_string()),
                 hwnd => forward(hwnd, &payload),
             };
             // SAFETY: eigenes Handle, danach nicht mehr benutzt. Offen bliebe der Mutex sonst
@@ -371,7 +371,7 @@ mod imp {
         let ok = unsafe {
             SendMessageTimeoutW(hwnd, WM_COPYDATA, 0, &cds as *const _ as LPARAM, SMTO_ABORTIFHUNG, 3000, &mut result)
         };
-        if ok != 0 && result == 1 { Ok(()) } else { Err("laufende Instanz antwortet nicht".into()) }
+        if ok != 0 && result == 1 { Ok(()) } else { Err("running instance does not respond".into()) }
     }
 
     pub(super) fn listen() {
@@ -379,7 +379,7 @@ mod imp {
         let Some(p) = guard.as_mut().filter(|p| p.hwnd == 0) else { return };
         match create_listener(&p.class) {
             Ok(hwnd) => p.hwnd = hwnd,
-            Err(e) => eprintln!("velt: Single-Instance: {e} – ein zweiter Start läuft eigenständig"),
+            Err(e) => eprintln!("velt: single instance: {e} – a second launch runs on its own"),
         }
     }
 
@@ -393,7 +393,7 @@ mod imp {
             wc.hInstance = hinstance;
             wc.lpszClassName = class.as_ptr();
             if RegisterClassW(&wc) == 0 {
-                return Err("RegisterClassW fehlgeschlagen".into());
+                return Err("RegisterClassW failed".into());
             }
             let hwnd = CreateWindowExW(
                 0,
@@ -410,7 +410,7 @@ mod imp {
                 std::ptr::null(),
             );
             if hwnd == 0 {
-                return Err("CreateWindowExW fehlgeschlagen".into());
+                return Err("CreateWindowExW failed".into());
             }
             Ok(hwnd)
         }

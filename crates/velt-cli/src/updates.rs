@@ -16,39 +16,39 @@ use crate::{flag_val, has_flag};
 
 pub fn print_help() {
     println!(
-        r#"velt updates – Updates für die App einrichten (wie electron-builder publish + electron-updater)
+        r#"velt updates – set up updates for the app (like electron-builder publish + electron-updater)
 
-AUFRUF:
-  velt updates init [--github owner/repo | --url <https://…/manifest.json>] [optionen]
+USAGE:
+  velt updates init [--github owner/repo | --url <https://…/manifest.json>] [options]
 
-Ein Befehl im Projektordner:
-  - Signierschlüssel keys/velt-signing.key anlegen, falls es ihn nicht gibt (keys/ bleibt aus Git)
-  - in die Cargo.toml: [package.metadata.velt] id/name und [package.metadata.velt.updates] mit
-    Feed (github = "owner/repo" oder url = "…"), public-key und auto = true
-  - velt-Features `updater` und `notifications` einschalten
-  - mit GitHub: .github/workflows/release.yml – bei jedem Tag v* bauen macOS, Windows und Linux,
-    `velt publish` signiert mit dem Secret VELT_SIGNING_KEY und veröffentlicht im Release
-Die App braucht danach keinen Code: sie prüft im Hintergrund, lädt das Update, installiert es
-beim Beenden und sagt mit einer Systemmitteilung Bescheid (außer sie liest update_status() selbst).
+One command in the project folder:
+  - creates the signing key keys/velt-signing.key if there is none (keys/ stays out of Git)
+  - into Cargo.toml: [package.metadata.velt] id/name and [package.metadata.velt.updates] with
+    the feed (github = "owner/repo" or url = "…"), public-key and auto = true
+  - turns on the velt features `updater` and `notifications`
+  - with GitHub: .github/workflows/release.yml – on every tag v* it builds macOS, Windows and
+    Linux; `velt publish` signs with the secret VELT_SIGNING_KEY and publishes to the release
+After that the app needs no code: it checks in the background, downloads the update, installs it
+on quit and tells the user with a system notification (unless it reads update_status() itself).
 
-OPTIONEN:
-  --github <owner/repo>    GitHub Releases als Feed (Vorgabe: aus `git remote get-url origin`)
-  --url <url>              eigener Host: URL der manifest.json (dann ohne Workflow)
-  --id <com.firma.app>     App-Kennung (Vorgabe: vorhandene, sonst io.github.<owner>.<repo>)
-  --name <Titel>           Anzeigename (Vorgabe: aus dem Programmnamen)
-  --bin <paket>            Paket im Workspace (Vorgabe: das im aktuellen Ordner)
-  --key <datei>            Schlüsseldatei (Vorgabe: keys/velt-signing.key im Workspace)
-  --no-auto                keine Automatik (auto = false): die App prüft nur und zeigt eigene UI
-  --ui                     zusätzlich `velt add updater-ui` (fertiger Update-Dialog)
-  --platforms <liste>      Systeme im Workflow (Vorgabe: macos,windows,linux)
-  --no-workflow            keinen Workflow schreiben
-  --set-secret             Secret VELT_SIGNING_KEY gleich mit `gh secret set` hinterlegen
-  --force                  vorhandenen Workflow überschreiben
+OPTIONS:
+  --github <owner/repo>    GitHub Releases as the feed (default: from `git remote get-url origin`)
+  --url <url>              Own host: URL of manifest.json (then without a workflow)
+  --id <com.company.app>   App identifier (default: the existing one, else io.github.<owner>.<repo>)
+  --name <Title>           Display name (default: from the binary name)
+  --bin <package>          Package in the workspace (default: the one in the current folder)
+  --key <file>             Key file (default: keys/velt-signing.key in the workspace)
+  --no-auto                No automation (auto = false): the app only checks and shows its own UI
+  --ui                     Also run `velt add updater-ui` (ready-made update dialog)
+  --platforms <list>       Systems in the workflow (default: macos,windows,linux)
+  --no-workflow            Do not write a workflow
+  --set-secret             Store the secret VELT_SIGNING_KEY right away with `gh secret set`
+  --force                  Overwrite an existing workflow
 
-Erneut aufrufen ist harmlos: vorhandene Werte und der Schlüssel bleiben (ein anderer Schlüssel
-als der in der Cargo.toml wird abgelehnt – ausgelieferte Apps vertrauen nur dem alten).
+Running it again is harmless: existing values and the key stay (a key other than the one in
+Cargo.toml is rejected – shipped apps only trust the old one).
 
-BEISPIEL:
+EXAMPLE:
   velt updates init --github acme/notes
   gh secret set VELT_SIGNING_KEY < keys/velt-signing.key
   git tag v0.1.0 && git push origin v0.1.0"#
@@ -58,8 +58,8 @@ BEISPIEL:
 pub fn cmd_updates(args: &[String]) -> Result<(), String> {
     match args.first().map(String::as_str) {
         Some("init") => cmd_init(&args[1..]),
-        None => Err("`velt updates init` – Hilfe mit `velt updates --help`".into()),
-        Some(other) => Err(format!("Unbekannt: velt updates {other} (nur `init`) – Hilfe mit `velt updates --help`")),
+        None => Err("`velt updates init` – see `velt updates --help`".into()),
+        Some(other) => Err(format!("Unknown: velt updates {other} (only `init`) – see `velt updates --help`")),
     }
 }
 
@@ -81,14 +81,14 @@ fn parse_platforms(s: &str) -> Result<Vec<Platform>, String> {
             "macos" | "mac" => Platform::Macos,
             "windows" | "win" => Platform::Windows,
             "linux" => Platform::Linux,
-            other => return Err(format!("--platforms: unbekanntes System „{other}“ (macos, windows, linux)")),
+            other => return Err(format!("--platforms: unknown system \"{other}\" (macos, windows, linux)")),
         };
         if !out.contains(&p) {
             out.push(p);
         }
     }
     out.sort_by_key(|p| *p as u8);
-    if out.is_empty() { Err("--platforms: mindestens ein System".into()) } else { Ok(out) }
+    if out.is_empty() { Err("--platforms: at least one system".into()) } else { Ok(out) }
 }
 
 fn cmd_init(args: &[String]) -> Result<(), String> {
@@ -97,13 +97,13 @@ fn cmd_init(args: &[String]) -> Result<(), String> {
         let a = args[i].as_str();
         if WITH_VALUE.contains(&a) {
             if args.get(i + 1).is_none_or(|v| v.starts_with("--")) {
-                return Err(format!("`{a}` braucht einen Wert – Hilfe mit `velt updates --help`"));
+                return Err(format!("`{a}` needs a value – see `velt updates --help`"));
             }
             i += 2;
         } else if SWITCHES.contains(&a) {
             i += 1;
         } else {
-            return Err(format!("Unbekannte Option '{a}' – Hilfe mit `velt updates --help`"));
+            return Err(format!("Unknown option '{a}' – see `velt updates --help`"));
         }
     }
     let platforms = parse_platforms(&flag_val(args, "--platforms").unwrap_or_else(|| "macos,windows,linux".into()))?;
@@ -113,9 +113,9 @@ fn cmd_init(args: &[String]) -> Result<(), String> {
 
     // Feed: Flag, sonst vorhanden, sonst aus dem Git-Remote.
     let feed = match (flag_val(args, "--github"), flag_val(args, "--url")) {
-        (Some(_), Some(_)) => return Err("--github oder --url, nicht beides".into()),
+        (Some(_), Some(_)) => return Err("--github or --url, not both".into()),
         (Some(g), None) => {
-            let (owner, repo) = appmeta::github_slug(&g).ok_or(format!("--github {g}: erwartet owner/repo"))?;
+            let (owner, repo) = appmeta::github_slug(&g).ok_or(format!("--github {g}: expected owner/repo"))?;
             Feed::GitHub { owner, repo }
         }
         (None, Some(u)) => {
@@ -125,8 +125,8 @@ fn cmd_init(args: &[String]) -> Result<(), String> {
         (None, None) => match current.updates.as_ref().map(|u| u.feed.clone()).or_else(|| git_remote(&project.dir)) {
             Some(f) => f,
             None => {
-                return Err("Woher kommen die Updates? `--github owner/repo` (GitHub Releases) oder \
-                            `--url https://…/manifest.json` (eigener Host) – kein GitHub-Remote `origin` gefunden"
+                return Err("Where do the updates come from? `--github owner/repo` (GitHub Releases) or \
+                            `--url https://…/manifest.json` (own host) – no GitHub remote `origin` found"
                     .into());
             }
         },
@@ -136,8 +136,8 @@ fn cmd_init(args: &[String]) -> Result<(), String> {
         if github(&old.feed) != github(&feed) {
             let key = if github(&old.feed) { "github" } else { "url" };
             return Err(format!(
-                "Die Cargo.toml hat schon {key} = … unter [package.metadata.velt.updates] – die Zeile \
-                 erst entfernen, dann erneut `velt updates init`"
+                "Cargo.toml already has {key} = … under [package.metadata.velt.updates] – remove that \
+                 line first, then run `velt updates init` again"
             ));
         }
     }
@@ -156,8 +156,8 @@ fn cmd_init(args: &[String]) -> Result<(), String> {
         && !key_path.exists()
     {
         return Err(format!(
-            "{} fehlt, die Cargo.toml nennt aber schon public-key = \"{old}\". Ausgelieferte Apps vertrauen nur \
-             diesem Schlüssel – die passende Datei mit --key angeben (oder nach keys/velt-signing.key legen)",
+            "{} is missing, but Cargo.toml already names public-key = \"{old}\". Shipped apps only trust \
+             this key – pass the matching file with --key (or put it at keys/velt-signing.key)",
             key_path.display()
         ));
     }
@@ -167,8 +167,8 @@ fn cmd_init(args: &[String]) -> Result<(), String> {
         && old != public_key
     {
         return Err(format!(
-            "{} passt nicht zum public-key in der Cargo.toml ({old}). Ausgelieferte Apps vertrauen nur dem \
-             eingetragenen Schlüssel – den richtigen mit --key angeben",
+            "{} does not match the public-key in Cargo.toml ({old}). Shipped apps only trust the \
+             registered key – pass the right one with --key",
             key_path.display()
         ));
     }
@@ -202,7 +202,7 @@ fn cmd_init(args: &[String]) -> Result<(), String> {
         if here.as_deref() == fs::canonicalize(&project.dir).ok().as_deref() {
             crate::registry::cmd_add(&["updater-ui".to_string()])?;
         } else {
-            eprintln!("Hinweis: --ui nur im Paketordner – dort `velt add updater-ui` ausführen");
+            eprintln!("Note: --ui only works in the package folder – run `velt add updater-ui` there");
         }
     }
 
@@ -228,7 +228,7 @@ fn cmd_init(args: &[String]) -> Result<(), String> {
         });
         match write_workflow(&git_root, &text, has_flag(args, "--force")) {
             Ok(p) => workflow_path = Some(p),
-            Err(e) => eprintln!("Hinweis: {e}"),
+            Err(e) => eprintln!("Note: {e}"),
         }
     }
 
@@ -248,52 +248,52 @@ fn cmd_init(args: &[String]) -> Result<(), String> {
             .status()
             .is_ok_and(|s| s.success());
         if !ok {
-            eprintln!("⚠ `gh secret set` hat nicht geklappt (GitHub CLI installiert und angemeldet?) – siehe unten");
+            eprintln!("⚠ `gh secret set` did not work (GitHub CLI installed and logged in?) – see below");
         }
         secret_set = ok;
     }
 
     // Zusammenfassung und nächste Schritte.
     let rel = |p: &Path| p.strip_prefix(&git_root).unwrap_or(p).display().to_string();
-    println!("✓ Updates eingerichtet für {id}");
+    println!("✓ Updates set up for {id}");
     println!("  Feed:        {}", feed.manifest_url());
     println!(
         "  Cargo.toml:  [package.metadata.velt] + [package.metadata.velt.updates]{}",
         if auto { " (auto = true)" } else { " (auto = false)" }
     );
-    println!("  velt:        Features {features}");
+    println!("  velt:        features {features}");
     println!(
-        "  Schlüssel:   {}{}",
+        "  Key:         {}{}",
         rel(&key_path),
-        if created { " – NEU: sichern (Passwortmanager), nie einchecken" } else { " (vorhanden)" }
+        if created { " – NEW: back it up (password manager), never commit it" } else { " (existing)" }
     );
     if gitignore {
-        println!("  .gitignore:  /keys ergänzt");
+        println!("  .gitignore:  added /keys");
     }
     if let Some(p) = &workflow_path {
         println!("  Workflow:    {}", rel(p));
     }
     println!();
-    println!("Nächste Schritte:");
+    println!("Next steps:");
     let mut n = 1;
     if let Feed::GitHub { owner, repo } = &feed {
         if !secret_set {
-            println!("  {n}. Geheimen Schlüssel als Actions-Secret hinterlegen:");
+            println!("  {n}. Store the secret key as an Actions secret:");
             println!("       gh secret set VELT_SIGNING_KEY --repo {owner}/{repo} < {}", rel(&key_path));
-            println!("     (oder github.com/{owner}/{repo}/settings/secrets/actions → New repository secret,");
-            println!("      Name VELT_SIGNING_KEY, Inhalt der Schlüsseldatei)");
+            println!("     (or github.com/{owner}/{repo}/settings/secrets/actions → New repository secret,");
+            println!("      name VELT_SIGNING_KEY, content of the key file)");
             n += 1;
         }
         let wf = workflow_path.as_deref().map(|p| format!(" {}", rel(p))).unwrap_or_default();
-        println!("  {n}. Einchecken: git add Cargo.toml{wf} && git commit -m \"Updates über GitHub Releases\"");
+        println!("  {n}. Commit: git add Cargo.toml{wf} && git commit -m \"Updates via GitHub Releases\"");
         n += 1;
-        println!("  {n}. Veröffentlichen – der Tag nennt die version aus der Cargo.toml (jetzt {}):", project.version);
+        println!("  {n}. Publish – the tag names the version from Cargo.toml (currently {}):", project.version);
         println!("       git tag v{v} && git push origin HEAD v{v}", v = project.version);
-        println!("     Der Workflow baut und veröffentlicht; ab der nächsten Version aktualisieren sich");
-        println!("     installierte Apps selbst. Lokal ansehen ohne Hochladen: velt publish --dry-run");
+        println!("     The workflow builds and publishes; from the next version on, installed apps");
+        println!("     update themselves. Look at it locally without uploading: velt publish --dry-run");
     } else {
-        println!("  {n}. Bei jeder Version: velt publish – baut dist/publish-<version>/; hochladen nach");
-        println!("     {} (oder upload = \"…{{dir}}…\" unter [package.metadata.velt.updates])", feed.manifest_url());
+        println!("  {n}. For every version: velt publish – builds dist/publish-<version>/; upload it to");
+        println!("     {} (or upload = \"…{{dir}}…\" under [package.metadata.velt.updates])", feed.manifest_url());
     }
     Ok(())
 }
@@ -362,7 +362,7 @@ fn ensure_gitignored(root: &Path, key: &Path) -> Result<bool, String> {
     if !out.is_empty() && !out.ends_with('\n') {
         out.push('\n');
     }
-    out.push_str("# Signierschlüssel für Updates (velt updates init) – geheim, nie einchecken\n/keys\n");
+    out.push_str("# Signing key for updates (velt updates init) – secret, never commit it\n/keys\n");
     fs::write(&path, out).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(true)
 }
@@ -397,8 +397,8 @@ fn write_workflow(git_root: &Path, text: &str, force: bool) -> Result<PathBuf, S
             Ok(old) if old == text => return Ok(p),
             Ok(old) if old.contains(MARK) && !force => {
                 return Err(format!(
-                    "{} ist von einem früheren `velt updates init` und weicht vom neuen ab – bleibt, wie es ist \
-                     (mit --force neu schreiben)",
+                    "{} is from an earlier `velt updates init` and differs from the new one – left as it is \
+                     (rewrite it with --force)",
                     p.display()
                 ));
             }
@@ -409,7 +409,7 @@ fn write_workflow(git_root: &Path, text: &str, force: bool) -> Result<PathBuf, S
         return Ok(p);
     }
     Err(format!(
-        "{} hat schon eigene release.yml und velt-release.yml – Workflow mit --no-workflow weglassen",
+        "{} already has its own release.yml and velt-release.yml – skip the workflow with --no-workflow",
         dir.display()
     ))
 }
@@ -642,7 +642,7 @@ mod tests {
         fs::write(d.join(".gitignore"), "/target").unwrap();
         assert!(ensure_gitignored(&d, &key).unwrap());
         assert!(fs::read_to_string(d.join(".gitignore")).unwrap().ends_with(
-            "/target\n# Signierschlüssel für Updates (velt updates init) – geheim, nie einchecken\n/keys\n"
+            "/target\n# Signing key for updates (velt updates init) – secret, never commit it\n/keys\n"
         ));
         assert!(!ensure_gitignored(&d, &key).unwrap(), "nur einmal");
         assert!(!ensure_gitignored(&d, Path::new("/elsewhere/x.key")).unwrap());

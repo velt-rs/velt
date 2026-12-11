@@ -147,8 +147,8 @@ fn move_running_exe_aside(_exe: &Path) -> Option<PathBuf> {
 }
 
 fn run(cmd: &mut Command, what: &str) -> Result<(), String> {
-    let status = cmd.status().map_err(|e| format!("{what}: nicht startbar ({e})"))?;
-    if status.success() { Ok(()) } else { Err(format!("{what} fehlgeschlagen ({status})")) }
+    let status = cmd.status().map_err(|e| format!("{what}: could not start ({e})"))?;
+    if status.success() { Ok(()) } else { Err(format!("{what} failed ({status})")) }
 }
 
 struct Opts {
@@ -166,8 +166,8 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--check" => o.check = true,
             "--dry-run" => o.dry_run = true,
             "--force" | "-f" => o.force = true,
-            "--version" => o.version = Some(it.next().ok_or("`--version` braucht einen Wert, z. B. 0.2.0")?.clone()),
-            other => return Err(format!("Unbekannte Option '{other}' – Hilfe mit `velt self-update --help`")),
+            "--version" => o.version = Some(it.next().ok_or("`--version` needs a value, e.g. 0.2.0")?.clone()),
+            other => return Err(format!("Unknown option '{other}' – help: `velt self-update --help`")),
         }
     }
     Ok(o)
@@ -176,7 +176,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
 pub fn cmd_self_update(args: &[String]) -> Result<(), String> {
     let opts = parse(args)?;
     let current = env!("CARGO_PKG_VERSION");
-    let exe = env::current_exe().map_err(|e| format!("Pfad dieser velt unbekannt: {e}"))?;
+    let exe = env::current_exe().map_err(|e| format!("Path of this velt is unknown: {e}"))?;
     let exe = fs::canonicalize(&exe).unwrap_or(exe);
     let home = cargo_home();
     let crates2 = fs::read_to_string(home.join(".crates2.json")).ok();
@@ -189,14 +189,14 @@ pub fn cmd_self_update(args: &[String]) -> Result<(), String> {
         if opts.version.is_some() { opts.version.clone() } else { latest_version(&base, install_base.is_none()) };
     match &latest {
         Some(v) if !opts.force && opts.version.is_none() && !is_newer(v, current) => {
-            println!("velt {current} ist aktuell (neueste: {v}).");
+            println!("velt {current} is up to date (latest: {v}).");
             return Ok(());
         }
         Some(v) => println!("velt {current} → {v}"),
         None if opts.check => {
-            println!("velt {current} – neueste Version nicht abrufbar (offline oder noch kein Release unter {base})");
+            println!("velt {current} – could not fetch the latest version (offline, or no release yet at {base})");
         }
-        None => println!("velt {current} – neueste Version nicht abrufbar (offline?); versuche es trotzdem."),
+        None => println!("velt {current} – could not fetch the latest version (offline?); trying anyway."),
     }
     if opts.check {
         return Ok(());
@@ -206,7 +206,7 @@ pub fn cmd_self_update(args: &[String]) -> Result<(), String> {
     let mut cmd = match &method {
         Method::Checkout(root) => {
             let script = if cfg!(windows) { r".\install.ps1 -FromSource" } else { "./install.sh --from-source" };
-            println!("Diese velt ist aus dem Checkout {} gebaut. Aktualisieren mit:", root.display());
+            println!("This velt was built from the checkout {}. Update it with:", root.display());
             println!("  cd {} && git pull && {script}", root.display());
             return Ok(());
         }
@@ -259,35 +259,35 @@ pub fn cmd_self_update(args: &[String]) -> Result<(), String> {
     );
     let shown = shown.trim_start();
     if opts.dry_run {
-        println!("Würde ausführen: {shown}");
+        println!("Would run: {shown}");
         return Ok(());
     }
     println!("→ {shown}");
     let aside = move_running_exe_aside(&exe);
-    let result = run(&mut cmd, "Aktualisieren");
+    let result = run(&mut cmd, "Update");
     if let (Err(_), Some(old)) = (&result, &aside)
         && !exe.exists()
     {
         let _ = fs::rename(old, &exe);
     }
     result?;
-    println!("✓ Aktualisiert. Prüfen: velt --version");
+    println!("✓ Updated. Check: velt --version");
     Ok(())
 }
 
 pub fn print_help() {
     println!(
-        r#"velt self-update – velt auf die neueste Version bringen (auf demselben Weg wie installiert)
+        r#"velt self-update – update velt to the latest version (the same way it was installed)
 
-OPTIONEN:
-  --check            nur prüfen, ob es eine neuere Version gibt
-  --version <v>      genau diese Version installieren (z. B. 0.2.0)
-  --force            auch installieren, wenn schon aktuell
-  --dry-run          nur zeigen, was ausgeführt würde
+OPTIONS:
+  --check            only check whether a newer version exists
+  --version <v>      install exactly this version (e.g. 0.2.0)
+  --force            install even if already up to date
+  --dry-run          only show what would run
 
-Installiert über den Installer → install.sh/install.ps1 erneut (Ziel: Ordner dieser velt),
-über `cargo install` → `cargo install velt-cli --locked`, aus einem Checkout → zeigt den Befehl.
-Umgebung: VELT_REPO (Vorgabe {repo}), VELT_INSTALL_BASE (Spiegel statt GitHub Releases)."#,
+Installed with the installer → runs install.sh/install.ps1 again (target: this velt's folder),
+with `cargo install` → `cargo install velt-cli --locked`, from a checkout → shows the command.
+Environment: VELT_REPO (default {repo}), VELT_INSTALL_BASE (mirror instead of GitHub Releases)."#,
         repo = default_repo()
     );
 }

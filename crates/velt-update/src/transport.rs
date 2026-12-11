@@ -60,9 +60,9 @@ impl Transport {
                 return copy_limited(&mut reader, sink, limit, url, progress);
             }
             #[cfg(not(feature = "http"))]
-            return Err(Error::Config("HTTP ist nicht einkompiliert (Feature `http` von velt-update)".into()));
+            return Err(Error::Config("HTTP is not compiled in (feature `http` of velt-update)".into()));
         }
-        Err(Error::Config(format!("URL-Schema nicht unterstützt (https://, http://, file://): {url}")))
+        Err(Error::Config(format!("unsupported URL scheme (use https://, http:// or file://): {url}")))
     }
 }
 
@@ -84,9 +84,9 @@ fn copy_limited(
         };
         total += n as u64;
         if total > limit {
-            return Err(Error::Integrity(format!("{url}: mehr Daten als angekündigt ({limit} Bytes)")));
+            return Err(Error::Integrity(format!("{url}: more data than announced ({limit} bytes)")));
         }
-        w.write_all(&buf[..n]).map_err(|e| Error::Io { context: "Schreiben".into(), source: e })?;
+        w.write_all(&buf[..n]).map_err(|e| Error::Io { context: "writing".into(), source: e })?;
         progress(n as u64);
     }
     Ok(total)
@@ -105,7 +105,7 @@ pub(crate) fn file_url_to_path(url: &str) -> Result<PathBuf> {
     let rest = url.strip_prefix("file://").unwrap_or(url);
     let rest = rest.strip_prefix("localhost").unwrap_or(rest);
     if !rest.starts_with('/') {
-        return Err(Error::Config(format!("file-URL braucht einen absoluten Pfad: {url}")));
+        return Err(Error::Config(format!("file URL needs an absolute path: {url}")));
     }
     // Windows: `/C:/pfad` → `C:/pfad` (Laufwerksbuchstabe nach dem führenden `/`).
     #[cfg(windows)]
@@ -142,7 +142,7 @@ fn bytes_to_path(bytes: Vec<u8>, _url: &str) -> Result<PathBuf> {
 fn bytes_to_path(bytes: Vec<u8>, url: &str) -> Result<PathBuf> {
     String::from_utf8(bytes)
         .map(PathBuf::from)
-        .map_err(|_| Error::Config(format!("file-URL ist nach dem Dekodieren kein UTF-8: {url}")))
+        .map_err(|_| Error::Config(format!("file URL is not UTF-8 after decoding: {url}")))
 }
 
 /// Löst einen Manifest-relativen Pfad auf: `https://x/app/manifest.json` + `files/ab` →

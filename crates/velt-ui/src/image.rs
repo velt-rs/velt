@@ -256,7 +256,7 @@ fn fit_max(w: u32, h: u32) -> (f32, f32) {
 }
 
 fn broken(msg: &str) -> Element {
-    report_once(&format!("Bild: {msg}"));
+    report_once(&format!("Image: {msg}"));
     element(Src::Broken, (0.0, 0.0))
 }
 
@@ -317,7 +317,7 @@ pub fn image_rgba(width: u32, height: u32, rgba: impl Into<Arc<[u8]>>) -> Elemen
     let px: Arc<[u8]> = rgba.into();
     let need = width as usize * height as usize * 4;
     if width == 0 || height == 0 || px.len() < need {
-        return broken(&format!("image_rgba: {width}×{height} braucht {need} Bytes, bekommen {}", px.len()));
+        return broken(&format!("image_rgba: {width}×{height} needs {need} bytes, got {}", px.len()));
     }
     let key = hash_of(&(TAG_RGBA, content_key(TAG_RGBA, &px), width, height));
     let img = crate::image_cache::ready(key).unwrap_or_else(|| {
@@ -353,7 +353,7 @@ fn svg_or_broken(key: u64, bytes: &[u8]) -> Element {
 
 #[cfg(not(feature = "svg"))]
 fn svg_or_broken(_: u64, _: &[u8]) -> Element {
-    broken("SVG-Unterstützung ist abgeschaltet (Feature `svg`)")
+    broken("SVG support is disabled (feature `svg`)")
 }
 
 #[cfg(feature = "svg")]

@@ -81,7 +81,7 @@ mod imp {
                 None
             }
             Err(_) => {
-                warn_once("Panik beim Öffnen");
+                warn_once("panic while opening");
                 None
             }
         }
@@ -91,7 +91,7 @@ mod imp {
     fn warn_once(why: &str) {
         static WARNED: AtomicBool = AtomicBool::new(false);
         if !WARNED.swap(true, Ordering::Relaxed) {
-            eprintln!("velt: Zwischenablage nicht verfügbar ({why}) – Kopieren/Einfügen bleibt wirkungslos");
+            eprintln!("velt: clipboard not available ({why}) – copy/paste will have no effect");
         }
     }
 

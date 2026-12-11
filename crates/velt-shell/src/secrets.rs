@@ -21,9 +21,9 @@ use keyring::{Entry, Error};
 
 fn entry(app_id: &str, key: &str) -> Result<Entry, String> {
     if app_id.trim().is_empty() || key.trim().is_empty() {
-        return Err("Schlüsselbund: App-ID und Schlüsselname dürfen nicht leer sein".into());
+        return Err("keychain: app ID and key name must not be empty".into());
     }
-    Entry::new(app_id, key).map_err(|e| format!("Schlüsselbund: {e}"))
+    Entry::new(app_id, key).map_err(|e| format!("keychain: {e}"))
 }
 
 /// Speichert (oder ersetzt) ein Geheimnis. Leerer Wert = löschen.
@@ -31,7 +31,7 @@ pub fn set(app_id: &str, key: &str, value: &str) -> Result<(), String> {
     if value.is_empty() {
         return delete(app_id, key);
     }
-    entry(app_id, key)?.set_password(value).map_err(|e| format!("Schlüsselbund: Speichern fehlgeschlagen ({e})"))
+    entry(app_id, key)?.set_password(value).map_err(|e| format!("keychain: saving failed ({e})"))
 }
 
 /// Liest ein Geheimnis; `Ok(None)`, wenn es keines gibt.
@@ -39,7 +39,7 @@ pub fn get(app_id: &str, key: &str) -> Result<Option<String>, String> {
     match entry(app_id, key)?.get_password() {
         Ok(v) => Ok(Some(v)),
         Err(Error::NoEntry) => Ok(None),
-        Err(e) => Err(format!("Schlüsselbund: Lesen fehlgeschlagen ({e})")),
+        Err(e) => Err(format!("keychain: reading failed ({e})")),
     }
 }
 
@@ -47,7 +47,7 @@ pub fn get(app_id: &str, key: &str) -> Result<Option<String>, String> {
 pub fn delete(app_id: &str, key: &str) -> Result<(), String> {
     match entry(app_id, key)?.delete_credential() {
         Ok(()) | Err(Error::NoEntry) => Ok(()),
-        Err(e) => Err(format!("Schlüsselbund: Löschen fehlgeschlagen ({e})")),
+        Err(e) => Err(format!("keychain: deleting failed ({e})")),
     }
 }
 

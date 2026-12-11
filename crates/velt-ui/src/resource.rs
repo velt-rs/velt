@@ -276,7 +276,7 @@ where
                 s.error = Some(e);
                 s.done = generation;
             }),
-            Err(panic) => crate::report_error(&format!("use_resource: Hintergrund-Arbeit abgestürzt: {panic}")),
+            Err(panic) => crate::report_error(&format!("use_resource: background work panicked: {panic}")),
         }
     });
     let spawned = std::thread::Builder::new().name("velt-resource".into()).spawn(move || {
@@ -287,11 +287,11 @@ where
             p.downcast_ref::<&str>()
                 .map(|s| s.to_string())
                 .or_else(|| p.downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "unbekannter Fehler".into())
+                .unwrap_or_else(|| "unknown error".into())
         });
         ticket.send(outcome);
     });
     if let Err(e) = spawned {
-        crate::report_error(&format!("use_resource: Thread nicht gestartet: {e}"));
+        crate::report_error(&format!("use_resource: thread not started: {e}"));
     }
 }

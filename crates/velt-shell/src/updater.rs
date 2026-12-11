@@ -225,7 +225,7 @@ pub(crate) fn configure(mut cfg: UpdaterConfig) {
         if cfg!(debug_assertions) {
             cfg.public_key = pk;
         } else {
-            eprintln!("velt-update: VELT_UPDATE_PUBKEY wird in Release-Builds ignoriert (eingebauter Schlüssel gilt)");
+            eprintln!("velt-update: VELT_UPDATE_PUBKEY is ignored in release builds (the built-in key applies)");
         }
     }
     state().auto_download.store(cfg.auto_download, Ordering::Relaxed);
@@ -248,10 +248,10 @@ pub(crate) fn configure(mut cfg: UpdaterConfig) {
         match outcome.error {
             Some(err) => {
                 state().installer_failed.store(true, Ordering::Relaxed);
-                eprintln!("velt-update: Update auf {} gescheitert: {err}", outcome.version);
-                set_status(UpdateStatus::Error(format!("Update auf {} gescheitert: {err}", outcome.version)));
+                eprintln!("velt-update: update to {} failed: {err}", outcome.version);
+                set_status(UpdateStatus::Error(format!("update to {} failed: {err}", outcome.version)));
             }
-            None => eprintln!("velt-update: Installer für {} lief durch", outcome.version),
+            None => eprintln!("velt-update: installer for {} completed", outcome.version),
         }
     }
 }
@@ -298,10 +298,7 @@ fn queue_notice(n: Notice) {
         }
         seen.push(key);
     }
-    eprintln!(
-        "velt-update: Version {version} – {}",
-        if matches!(n, Notice::Ready(_)) { "bereit" } else { "verfügbar" }
-    );
+    eprintln!("velt-update: Version {version} – {}", if matches!(n, Notice::Ready(_)) { "ready" } else { "available" });
     if let Ok(mut g) = state().notice.lock() {
         *g = Some(n);
     }
@@ -365,14 +362,14 @@ fn show_notice(title: &str, body: &str, ready: bool) {
         n = n.action(velt_ui::i18n::tr("update.ready.restart"), relaunch_app);
     }
     if let Err(e) = n.show() {
-        eprintln!("velt-update: Mitteilung nicht gezeigt: {e}");
+        eprintln!("velt-update: notification not shown: {e}");
     }
 }
 
 #[cfg(not(feature = "notifications"))]
 fn show_notice(title: &str, body: &str, _ready: bool) {
     eprintln!(
-        "velt-update: {title} – {body} (Systemmitteilung braucht das Feature `notifications`: \
+        "velt-update: {title} – {body} (system notification needs the `notifications` feature: \
          velt = {{ …, features = [\"updater\", \"notifications\"] }})"
     );
 }
@@ -502,7 +499,7 @@ fn run_download_and_install(vcfg: velt_update::Config, info: velt_update::Update
 pub fn check_for_updates() {
     let cfg = state().cfg.lock().ok().and_then(|g| g.clone());
     let Some(cfg) = cfg else {
-        set_status(UpdateStatus::Error("Updater nicht konfiguriert (App::updater fehlt)".into()));
+        set_status(UpdateStatus::Error("updater not configured (App::updater is missing)".into()));
         return;
     };
     set_status(UpdateStatus::Checking);
@@ -583,7 +580,7 @@ pub(crate) fn app_exiting() {
     if cfg!(windows)
         && let Err(e) = launch_staged_installer(None)
     {
-        eprintln!("velt-update: Installer nicht gestartet: {e}");
+        eprintln!("velt-update: installer not started: {e}");
     }
 }
 

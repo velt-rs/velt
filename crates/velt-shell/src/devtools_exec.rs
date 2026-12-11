@@ -111,7 +111,7 @@ impl WindowInfo {
     pub fn describe(&self) -> String {
         let id = self.id.as_deref().map(|i| format!(" {i}")).unwrap_or_default();
         let main = if self.handle == 0 { " (main)" } else { "" };
-        format!("#{}{id} „{}“{main}", self.handle, self.title)
+        format!("#{}{id} \"{}\"{main}", self.handle, self.title)
     }
 }
 
@@ -142,13 +142,13 @@ pub fn pick_window(infos: &[WindowInfo], sel: &str) -> Result<u32, CmdError> {
             many => {
                 let names: Vec<String> =
                     infos.iter().filter(|w| many.contains(&w.handle)).map(WindowInfo::describe).collect();
-                return Err(bad(format!("Fenster '{sel}' ist mehrdeutig: {}", names.join(", ")))
-                    .hint("Mit Nummer (#1) oder Kennung (Window::id) wählen"));
+                return Err(bad(format!("window '{sel}' is ambiguous: {}", names.join(", ")))
+                    .hint("Pick it by number (#1) or id (Window::id)"));
             }
         }
     }
-    let mut e = CmdError::new("not_found", format!("kein offenes Fenster '{sel}'"))
-        .hint("main, Nummer (#1), Kennung (Window::id) oder Titel – `info` listet die offenen Fenster");
+    let mut e = CmdError::new("not_found", format!("no open window '{sel}'"))
+        .hint("main, number (#1), id (Window::id) or title – `info` lists the open windows");
     e.suggestions = infos.iter().map(WindowInfo::describe).collect();
     Err(e)
 }
@@ -200,31 +200,31 @@ fn bad(msg: impl Into<String>) -> CmdError {
 
 /// Alle Befehle des Endpunkts mit Kurzbeschreibung (für `info`, Fehlermeldungen, Vorschläge).
 pub(crate) const COMMANDS: &[(&str, &str)] = &[
-    ("info", "App, Fenster, Version, Befehle"),
-    ("ping", "lebt die App?"),
-    ("tree", "semantischer UI-Baum: Rollen, Namen, #test_id, node, Rechtecke (format text|json)"),
-    ("screenshot", "PNG: path oder base64, max_width/max_height, Ausschnitt per Selektor"),
-    ("click", "klicken: id | text | role | node | x+y; button, count"),
-    ("double_click", "Doppelklick (wie click)"),
-    ("right_click", "Rechtsklick/Kontextmenü (wie click)"),
-    ("hover", "Maus über ein Element bewegen"),
-    ("type", "Text tippen: text, optional target/id, clear, submit"),
-    ("press", "Taste/Kürzel: key (enter, escape, cmd+s …), mods, repeat"),
-    ("scroll", "scrollen: dy (positiv = nach unten), dx, an id/text/x+y"),
-    ("drag", "ziehen: from/to (Selektoren) oder x1,y1,x2,y2"),
-    ("focus", "Fokus auf ein Element"),
-    ("wait", "warten: ms | frames | auf Element (id/text…, gone, timeout_ms)"),
-    ("assert", "prüfen, dass ein Element sichtbar ist (gone: verschwunden)"),
-    ("resize", "Fenstergröße in pt: w, h"),
+    ("info", "app, windows, version, commands"),
+    ("ping", "is the app alive?"),
+    ("tree", "semantic UI tree: roles, names, #test_id, node, rects (format text|json)"),
+    ("screenshot", "PNG: path or base64, max_width/max_height, crop by selector"),
+    ("click", "click: id | text | role | node | x+y; button, count"),
+    ("double_click", "double-click (like click)"),
+    ("right_click", "right-click/context menu (like click)"),
+    ("hover", "move the mouse over an element"),
+    ("type", "type text: text, optional target/id, clear, submit"),
+    ("press", "key/shortcut: key (enter, escape, cmd+s …), mods, repeat"),
+    ("scroll", "scroll: dy (positive = down), dx, at id/text/x+y"),
+    ("drag", "drag: from/to (selectors) or x1,y1,x2,y2"),
+    ("focus", "focus an element"),
+    ("wait", "wait: ms | frames | for an element (id/text…, gone, timeout_ms)"),
+    ("assert", "check that an element is visible (gone: has disappeared)"),
+    ("resize", "window size in pt: w, h"),
     ("theme", "light | dark | system"),
-    ("locale", "Sprache, z. B. de-DE"),
-    ("logs", "Log-Einträge: since, limit, level"),
-    ("perf", "Frame-Zeiten und Zähler; reset, ms (messen)"),
-    ("inspect", "Details zu einem Element: Layout, Stil, Handler, Pfad"),
-    ("state", "Zustand: benannte Signals, Hooks mit Aufrufstelle"),
-    ("reload", "Hot-Patch neu laden und neu bauen"),
-    ("quit", "App beenden"),
-    ("script", "Headless-Script im laufenden Fenster ausführen"),
+    ("locale", "language, e.g. de-DE"),
+    ("logs", "log entries: since, limit, level"),
+    ("perf", "frame times and counters; reset, ms (measure)"),
+    ("inspect", "details of an element: layout, style, handlers, path"),
+    ("state", "state: named signals, hooks with call site"),
+    ("reload", "reload the hot patch and rebuild"),
+    ("quit", "quit the app"),
+    ("script", "run a headless script in the live window"),
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -354,7 +354,7 @@ impl Command {
     /// Aus einer JSON-Anfrage (`{"cmd":"click","id":"save"}`).
     pub fn from_json(v: &Json) -> Result<Command, CmdError> {
         let Some(raw) = v.get("cmd").and_then(Json::as_str) else {
-            return Err(bad("`cmd` fehlt").hint("z. B. {\"cmd\":\"tree\"} – `info` listet alle Befehle"));
+            return Err(bad("`cmd` is missing").hint("e.g. {\"cmd\":\"tree\"} – `info` lists all commands"));
         };
         let cmd = raw.trim().to_ascii_lowercase().replace('-', "_");
         let string = |k: &str| v.get(k).and_then(Json::as_str).map(str::to_string);
@@ -368,22 +368,22 @@ impl Command {
                     .ok()
                     .filter(|f| f.is_finite())
                     .map(Some)
-                    .ok_or_else(|| bad(format!("`{k}` ist keine Zahl"))),
-                Some(_) => Err(bad(format!("`{k}` ist keine Zahl"))),
+                    .ok_or_else(|| bad(format!("`{k}` is not a number"))),
+                Some(_) => Err(bad(format!("`{k}` is not a number"))),
             }
         };
         let uint = |k: &str| -> Result<Option<u64>, CmdError> {
             match v.get(k) {
                 None | Some(Json::Null) => Ok(None),
-                Some(x) => x.as_u64().map(Some).ok_or_else(|| bad(format!("`{k}` muss eine ganze Zahl ≥ 0 sein"))),
+                Some(x) => x.as_u64().map(Some).ok_or_else(|| bad(format!("`{k}` must be a whole number ≥ 0"))),
             }
         };
         let flag = |k: &str| v.get(k).and_then(Json::as_bool).unwrap_or(false);
         let sel = || Selector::from_json(v).map_err(bad);
         let target = |what: &str| -> Result<Selector, CmdError> {
             sel()?.ok_or_else(|| {
-                bad(format!("`{what}` braucht ein Ziel"))
-                    .hint("id (test_id), text, role, node oder x+y – `tree` zeigt, was es gibt")
+                bad(format!("`{what}` needs a target"))
+                    .hint("id (test_id), text, role, node or x+y – `tree` shows what is there")
             })
         };
         let nested = |k: &str| -> Result<Option<Selector>, CmdError> {
@@ -413,7 +413,7 @@ impl Command {
                     "left" => MouseButton::Left,
                     "right" => MouseButton::Right,
                     "middle" => MouseButton::Middle,
-                    other => return Err(bad(format!("`button` '{other}' unbekannt – left, right oder middle"))),
+                    other => return Err(bad(format!("unknown `button` '{other}' – left, right or middle"))),
                 };
                 let count = if cmd == "double_click" { 2 } else { uint("count")?.unwrap_or(1).clamp(1, 3) as u32 };
                 Command::Click { target: target(&cmd)?, button, count }
@@ -422,7 +422,7 @@ impl Command {
             "type" => {
                 let Some(text) = string("text") else {
                     return Err(
-                        bad("`type` braucht `text`").hint("{\"cmd\":\"type\",\"text\":\"Hallo\",\"id\":\"name\"}")
+                        bad("`type` needs `text`").hint("{\"cmd\":\"type\",\"text\":\"Hello\",\"id\":\"name\"}")
                     );
                 };
                 let target = match nested("target")? {
@@ -436,9 +436,7 @@ impl Command {
             }
             "press" | "key" => {
                 let Some(key) = string("key") else {
-                    return Err(
-                        bad("`press` braucht `key`").hint("z. B. enter, escape, tab, down, cmd+s, ctrl+shift+z")
-                    );
+                    return Err(bad("`press` needs `key`").hint("e.g. enter, escape, tab, down, cmd+s, ctrl+shift+z"));
                 };
                 let mods = string("mods").or_else(|| string("modifiers")).unwrap_or_default();
                 let (key, mods) = parse_key_spec(&key, &mods).map_err(bad)?;
@@ -448,8 +446,9 @@ impl Command {
                 let dx = num("dx")?.unwrap_or(0.0);
                 let dy = num("dy")?.unwrap_or(0.0);
                 if dx == 0.0 && dy == 0.0 {
-                    return Err(bad("`scroll` braucht dy (positiv = nach unten) oder dx")
-                        .hint("{\"cmd\":\"scroll\",\"dy\":400}"));
+                    return Err(
+                        bad("`scroll` needs dy (positive = down) or dx").hint("{\"cmd\":\"scroll\",\"dy\":400}")
+                    );
                 }
                 Command::Scroll { target: sel()?, dx, dy, precise: cmd == "scroll" && !flag("wheel") }
             }
@@ -463,8 +462,8 @@ impl Command {
                 let from = nested("from")?.or(point("x1", "y1")?);
                 let to = nested("to")?.or(point("x2", "y2")?);
                 let (Some(from), Some(to)) = (from, to) else {
-                    return Err(bad("`drag` braucht `from` und `to`").hint(
-                        "{\"cmd\":\"drag\",\"from\":{\"id\":\"karte\"},\"to\":{\"x\":400,\"y\":300}} oder x1,y1,x2,y2",
+                    return Err(bad("`drag` needs `from` and `to`").hint(
+                        "{\"cmd\":\"drag\",\"from\":{\"id\":\"card\"},\"to\":{\"x\":400,\"y\":300}} or x1,y1,x2,y2",
                     ));
                 };
                 Command::Drag { from, to, steps: uint("steps")?.unwrap_or(10).clamp(1, 200) as u32 }
@@ -482,17 +481,17 @@ impl Command {
                         timeout_ms: uint("timeout_ms")?.unwrap_or(5000).clamp(1, 120_000) as u32,
                     }
                 } else {
-                    return Err(bad("`wait` braucht ms, frames oder ein Ziel")
-                        .hint("{\"cmd\":\"wait\",\"text\":\"Gespeichert\"} oder {\"cmd\":\"wait\",\"ms\":500}"));
+                    return Err(bad("`wait` needs ms, frames or a target")
+                        .hint("{\"cmd\":\"wait\",\"text\":\"Saved\"} or {\"cmd\":\"wait\",\"ms\":500}"));
                 }
             }
             "assert" => Command::Assert { target: target("assert")?, gone: flag("gone") },
             "resize" => {
                 let (Some(w), Some(h)) = (num("w")?.or(num("width")?), num("h")?.or(num("height")?)) else {
-                    return Err(bad("`resize` braucht w und h (pt)"));
+                    return Err(bad("`resize` needs w and h (pt)"));
                 };
                 if !(1.0..=8192.0).contains(&w) || !(1.0..=8192.0).contains(&h) {
-                    return Err(bad("Größe muss zwischen 1 und 8192 pt liegen"));
+                    return Err(bad("size must be between 1 and 8192 pt"));
                 }
                 Command::Resize { w, h }
             }
@@ -501,12 +500,12 @@ impl Command {
                     Some("light" | "hell") => Command::Theme(ThemeMode::Light),
                     Some("dark" | "dunkel") => Command::Theme(ThemeMode::Dark),
                     Some("system" | "auto") => Command::Theme(ThemeMode::System),
-                    _ => return Err(bad("`theme` braucht mode: light, dark oder system")),
+                    _ => return Err(bad("`theme` needs mode: light, dark or system")),
                 }
             }
             "locale" => match string("locale").or_else(|| string("tag")) {
                 Some(t) if !t.trim().is_empty() => Command::Locale(t.trim().to_string()),
-                _ => return Err(bad("`locale` braucht locale, z. B. \"de-DE\" oder \"en\"")),
+                _ => return Err(bad("`locale` needs locale, e.g. \"de-DE\" or \"en\"")),
             },
             "logs" => Command::Logs {
                 since: uint("since")?.unwrap_or(0),
@@ -514,7 +513,7 @@ impl Command {
                 level: match string("level") {
                     None => Level::Debug,
                     Some(l) => Level::parse(&l)
-                        .ok_or_else(|| bad(format!("`level` '{l}' unbekannt – debug, info, warn, error")))?,
+                        .ok_or_else(|| bad(format!("unknown `level` '{l}' – debug, info, warn, error")))?,
                 },
             },
             "perf" => Command::Perf { reset: flag("reset"), ms: uint("ms")?.map(|m| m.min(60_000) as u32) },
@@ -525,18 +524,16 @@ impl Command {
             "script" => match string("script").or_else(|| string("src")) {
                 Some(s) => Command::Script { src: s },
                 None => {
-                    return Err(bad("`script` braucht den Script-Text in `script`")
-                        .hint("{\"cmd\":\"script\",\"script\":\"click-id save; wait-text Gespeichert\"}"));
+                    return Err(bad("`script` needs the script text in `script`")
+                        .hint("{\"cmd\":\"script\",\"script\":\"click-id save; wait-text Saved\"}"));
                 }
             },
             other => {
                 let hint = devtools::closest(other, COMMANDS.iter().map(|(n, _)| *n))
-                    .map(|c| format!("meintest du `{c}`? "))
+                    .map(|c| format!("did you mean `{c}`? "))
                     .unwrap_or_default();
                 let all: Vec<&str> = COMMANDS.iter().map(|(n, _)| *n).collect();
-                return Err(
-                    bad(format!("unbekannter Befehl '{raw}'")).hint(format!("{hint}Bekannt: {}", all.join(", ")))
-                );
+                return Err(bad(format!("unknown command '{raw}'")).hint(format!("{hint}Known: {}", all.join(", "))));
             }
         })
     }
@@ -607,12 +604,9 @@ fn parse_key_spec(key: &str, mods: &str) -> Result<(String, String), String> {
         _ if name.chars().count() == 1 => name,
         _ => {
             let hint = devtools::closest(&lower, KEY_NAMES.iter().copied())
-                .map(|k| format!(" – meintest du `{k}`?"))
+                .map(|k| format!(" – did you mean `{k}`?"))
                 .unwrap_or_default();
-            return Err(format!(
-                "unbekannte Taste '{name}'{hint} (benannt: {} oder ein einzelnes Zeichen)",
-                KEY_NAMES.join(", ")
-            ));
+            return Err(format!("unknown key '{name}'{hint} (named: {} or a single character)", KEY_NAMES.join(", ")));
         }
     };
     let mut out: Vec<&str> = Vec::new();
@@ -624,7 +618,7 @@ fn parse_key_spec(key: &str, mods: &str) -> Result<(String, String), String> {
             "cmd" | "command" | "meta" | "super" | "win" => "cmd",
             // `CmdOrCtrl` wie in Electron/Tauri-Menüs.
             "primary" | "mod" | "cmdorctrl" | "commandorcontrol" | "cmdorcontrol" | "commandorctrl" => "primary",
-            other => return Err(format!("unbekannter Modifier '{other}' (erlaubt: {})", MODIFIER_NAMES.join(", "))),
+            other => return Err(format!("unknown modifier '{other}' (allowed: {})", MODIFIER_NAMES.join(", "))),
         };
         if !out.contains(&m) {
             out.push(m);
@@ -817,7 +811,7 @@ impl Exec {
                 if reached || clock::now() >= deadline {
                     let mut r = Json::obj().with("viewport", size_json(vp));
                     if !reached {
-                        r.set("note", "Das Fenster hat eine andere Größe angenommen (Mindestgröße oder Bildschirm).");
+                        r.set("note", "The window settled at a different size (minimum size or screen).");
                     }
                     self.finish(host, r)
                 } else {
@@ -834,7 +828,7 @@ impl Exec {
                 }
                 None => Poll::Ready(Ok(run.to_json())),
             },
-            Phase::Done => Poll::Ready(Err(CmdError::new("failed", "Befehl ist bereits abgeschlossen"))),
+            Phase::Done => Poll::Ready(Err(CmdError::new("failed", "command has already finished"))),
         }
     }
 
@@ -859,8 +853,7 @@ impl Exec {
     fn decorate(&self, host: &mut dyn Host, mut result: Json, settled: bool) -> Json {
         if !settled {
             result.set("settled", false);
-            result
-                .set("note", "Die UI animiert noch (Spinner/Endlos-Animation?) – der Zustand kann sich weiter ändern.");
+            result.set("note", "The UI is still animating (spinner/endless animation?) – the state may keep changing.");
         }
         let errors = new_errors(self.log_mark);
         if !errors.is_empty() {
@@ -879,7 +872,7 @@ impl Exec {
     /// `window <selektor>`: wählen – ein gerade erst geöffnetes Fenster bis 5 s abwarten.
     fn pick(&mut self, host: &mut dyn Host, deadline: Instant) -> Poll {
         let Command::Window(sel) = self.cmd.clone() else {
-            return Poll::Ready(Err(CmdError::new("failed", "interner Fehler: kein window")));
+            return Poll::Ready(Err(CmdError::new("failed", "internal error: not a window command")));
         };
         match select(host, Some(&sel)) {
             Ok(()) => {
@@ -910,8 +903,8 @@ impl Exec {
             && let Some(node) = found.node
             && let Some(by) = ui.devtools_occluded(node, found.point)
         {
-            return Err(CmdError::new("occluded", format!("{} ist verdeckt von {by}", sel.describe())).hint(
-                "Erst das Overlay schließen (press escape), wegscrollen oder warten; `screenshot` zeigt die Lage.",
+            return Err(CmdError::new("occluded", format!("{} is covered by {by}", sel.describe())).hint(
+                "Close the overlay first (press escape), scroll it away or wait; `screenshot` shows the situation.",
             ));
         }
         Ok(found)
@@ -985,8 +978,8 @@ impl Exec {
                 if !field {
                     r.set(
                         "warning",
-                        "Kein Textfeld fokussiert – die Tasten gingen an Tastenkürzel. Erst `click`/`focus` auf ein \
-                         Eingabefeld oder `target` angeben.",
+                        "No text field focused – the keys went to keyboard shortcuts. `click`/`focus` an input \
+                         field first or pass `target`.",
                     );
                 }
                 if self.live {
@@ -1058,8 +1051,8 @@ impl Exec {
             Command::Focus { target } => {
                 let found = self.find_for_action(host, &target)?;
                 if !found.node.is_some_and(|n| host.ui().devtools_focus(n)) {
-                    return Err(CmdError::new("failed", format!("{} ist nicht fokussierbar", target.describe()))
-                        .hint("Fokussierbar sind Eingabefelder und Bedienelemente – sonst `click`."));
+                    return Err(CmdError::new("failed", format!("{} is not focusable", target.describe()))
+                        .hint("Input fields and controls are focusable – otherwise use `click`."));
                 }
                 self.finish(host, Json::obj().with("target", found.to_json()))
             }
@@ -1079,8 +1072,8 @@ impl Exec {
                 Poll::Ready(match (r, gone) {
                     (Ok(f), false) => Ok(Json::obj().with("found", f.to_json())),
                     (Err(_), true) => Ok(Json::obj().with("gone", true)),
-                    (Ok(f), true) => Err(CmdError::new("failed", format!("{} ist noch sichtbar", target.describe()))
-                        .hint(format!("gefunden: {}", f.to_json()))),
+                    (Ok(f), true) => Err(CmdError::new("failed", format!("{} is still visible", target.describe()))
+                        .hint(format!("found: {}", f.to_json()))),
                     (Err(nf), false) => Err(CmdError::not_found(nf)),
                 })
             }
@@ -1135,8 +1128,8 @@ impl Exec {
                     host,
                     Json::obj().with("hot_patch", patched).with(
                         "note",
-                        "View neu gebaut; Live-Werte neu geladen. Geänderter Rust-Code braucht einen Neustart \
-                         (velt dev macht das von selbst, MCP: velt_run mit restart).",
+                        "View rebuilt; live values reloaded. Changed Rust code needs a restart \
+                         (velt dev does that by itself, MCP: velt_run with restart).",
                     ),
                 )
             }
@@ -1147,7 +1140,7 @@ impl Exec {
             Command::Window(_) => self.pick(host, now + Duration::from_millis(5000)),
             Command::Script { src } => {
                 let steps = parse_script(&src).map_err(|errs| {
-                    bad(format!("Script ungültig ({} Fehler), nichts ausgeführt", errs.len()))
+                    bad(format!("invalid script ({} errors), nothing was run", errs.len()))
                         .hint(errs.iter().map(ToString::to_string).collect::<Vec<_>>().join(" | "))
                 })?;
                 self.phase = Phase::Script(Box::new(ScriptRun::new(steps)));
@@ -1158,7 +1151,7 @@ impl Exec {
 
     fn check_wait(&mut self, host: &mut dyn Host, deadline: Instant, started: Instant) -> Poll {
         let Command::WaitFor { target, gone, timeout_ms } = self.cmd.clone() else {
-            return Poll::Ready(Err(CmdError::new("failed", "interner Fehler: kein wait")));
+            return Poll::Ready(Err(CmdError::new("failed", "internal error: not a wait command")));
         };
         // Beim ersten Aufruf gilt `deadline == started`: Frist erst jetzt setzen.
         let deadline = if deadline == started { started + Duration::from_millis(timeout_ms as u64) } else { deadline };
@@ -1170,9 +1163,9 @@ impl Exec {
             (Err(_), true) => return Poll::Ready(Ok(Json::obj().with("gone", true).with("waited_ms", waited))),
             (res, _) if clock::now() >= deadline => {
                 let mut e = if gone {
-                    CmdError::new("timeout", format!("{} ist nach {timeout_ms} ms noch sichtbar", target.describe()))
+                    CmdError::new("timeout", format!("{} is still visible after {timeout_ms} ms", target.describe()))
                 } else {
-                    CmdError::new("timeout", format!("{} ist nach {timeout_ms} ms nicht erschienen", target.describe()))
+                    CmdError::new("timeout", format!("{} did not appear within {timeout_ms} ms", target.describe()))
                 };
                 if let Err(nf) = res {
                     e.hint = Some(nf.hint);
@@ -1236,7 +1229,7 @@ fn screenshot(
         None => None,
     };
     let (mut w, mut h, mut px) =
-        host.capture().map_err(|e| CmdError::new("failed", format!("Screenshot fehlgeschlagen: {e}")))?;
+        host.capture().map_err(|e| CmdError::new("failed", format!("screenshot failed: {e}")))?;
     let mut origin = Point::ZERO;
     if let Some(r) = crop_pt {
         let r = Rect::new(r.x - pad, r.y - pad, r.w + 2.0 * pad, r.h + 2.0 * pad);
@@ -1255,7 +1248,7 @@ fn screenshot(
         px = downscale(&px, w, h, nw, nh);
     }
     let px_per_pt = scale * nw as f32 / w as f32;
-    let png = encode_png(&px, nw, nh).map_err(|e| CmdError::new("failed", format!("PNG-Kodierung: {e}")))?;
+    let png = encode_png(&px, nw, nh).map_err(|e| CmdError::new("failed", format!("PNG encoding: {e}")))?;
     let mut r = Json::obj()
         .with("width", nw)
         .with("height", nh)
@@ -1266,8 +1259,7 @@ fn screenshot(
     }
     match path {
         Some(p) => {
-            std::fs::write(p, &png)
-                .map_err(|e| CmdError::new("failed", format!("{p} schreiben fehlgeschlagen: {e}")))?;
+            std::fs::write(p, &png).map_err(|e| CmdError::new("failed", format!("writing {p} failed: {e}")))?;
             r.set("path", p);
         }
         None => r.set("png_base64", base64(&png)),
@@ -1373,21 +1365,21 @@ pub(crate) const STEPS: &[(&str, &str)] = &[
     ("focus-id", "focus-id <test-id>"),
     ("assert-id", "assert-id <test-id>"),
     ("assert-text", "assert-text <text>"),
-    ("wait-id", "wait-id <test-id>   (höchstens 5 s)"),
-    ("wait-text", "wait-text <text>   (höchstens 5 s)"),
+    ("wait-id", "wait-id <test-id>   (at most 5 s)"),
+    ("wait-text", "wait-text <text>   (at most 5 s)"),
     ("wait-gone-id", "wait-gone-id <test-id>"),
     ("wait-gone-text", "wait-gone-text <text>"),
-    ("resize", "resize <breite> <höhe>"),
+    ("resize", "resize <width> <height>"),
     ("theme", "theme light|dark|system"),
-    ("locale", "locale <tag>, z. B. locale en-US"),
+    ("locale", "locale <tag>, e.g. locale en-US"),
     ("drag", "drag <x1> <y1> <x2> <y2>"),
     ("scroll", "scroll <x> <y> <dy>"),
     ("wheel", "wheel <x> <y> <dy>"),
-    ("key", "key <taste> [shift+ctrl+alt+cmd|primary]"),
+    ("key", "key <key> [shift+ctrl+alt+cmd|primary]"),
     ("type", "type <text>"),
     ("wait", "wait <frames> | wait <n>ms | wait <n>s"),
-    ("screenshot", "screenshot <datei.png>"),
-    ("window", "window main|<nummer>|<kennung>|<titel>   (wartet bis 5 s, bis es offen ist)"),
+    ("screenshot", "screenshot <file.png>"),
+    ("window", "window main|<number>|<id>|<title>   (waits up to 5 s for it to open)"),
 ];
 
 /// Ein geprüfter Schritt mit Herkunft (für Meldungen).
@@ -1415,7 +1407,7 @@ pub struct ScriptError {
 
 impl std::fmt::Display for ScriptError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Zeile {}, Schritt {} (`{}`): {}", self.line, self.index, self.src, self.msg)
+        write!(f, "line {}, step {} (`{}`): {}", self.line, self.index, self.src, self.msg)
     }
 }
 
@@ -1458,8 +1450,8 @@ fn parse_step(raw: &str) -> Result<Parsed, String> {
     let nums = |n: usize| -> Result<Vec<f32>, String> {
         if args.len() != n {
             return Err(format!(
-                "erwartet {n} Zahl{}, bekommen {} – Aufbau: {}",
-                if n == 1 { "" } else { "en" },
+                "expected {n} number{}, got {} – usage: {}",
+                if n == 1 { "" } else { "s" },
                 args.len(),
                 usage(cmd)
             ));
@@ -1469,13 +1461,13 @@ fn parse_step(raw: &str) -> Result<Parsed, String> {
                 a.parse::<f32>()
                     .ok()
                     .filter(|v| v.is_finite())
-                    .ok_or_else(|| format!("'{a}' ist keine Zahl – Aufbau: {}", usage(cmd)))
+                    .ok_or_else(|| format!("'{a}' is not a number – usage: {}", usage(cmd)))
             })
             .collect()
     };
     let text = || -> Result<String, String> {
         if rest.trim().is_empty() {
-            Err(format!("Argument fehlt – Aufbau: {}", usage(cmd)))
+            Err(format!("missing argument – usage: {}", usage(cmd)))
         } else {
             Ok(rest.trim().to_string())
         }
@@ -1503,28 +1495,28 @@ fn parse_step(raw: &str) -> Result<Parsed, String> {
             plain(Command::Move(Point::new(v[0], v[1])))
         }
         "click" => plain(click(MouseButton::Left, 1)(at()?)),
-        "click-id" => by_id(&click(MouseButton::Left, 1), "nicht gefunden"),
-        "click-text" => by_text(&click(MouseButton::Left, 1), "nicht gefunden"),
+        "click-id" => by_id(&click(MouseButton::Left, 1), "not found"),
+        "click-text" => by_text(&click(MouseButton::Left, 1), "not found"),
         "double-click" => plain(click(MouseButton::Left, 2)(at()?)),
-        "double-click-id" => by_id(&click(MouseButton::Left, 2), "nicht gefunden"),
-        "double-click-text" => by_text(&click(MouseButton::Left, 2), "nicht gefunden"),
+        "double-click-id" => by_id(&click(MouseButton::Left, 2), "not found"),
+        "double-click-text" => by_text(&click(MouseButton::Left, 2), "not found"),
         "right-click" => plain(click(MouseButton::Right, 1)(at()?)),
-        "right-click-id" => by_id(&click(MouseButton::Right, 1), "nicht gefunden"),
-        "right-click-text" => by_text(&click(MouseButton::Right, 1), "nicht gefunden"),
+        "right-click-id" => by_id(&click(MouseButton::Right, 1), "not found"),
+        "right-click-text" => by_text(&click(MouseButton::Right, 1), "not found"),
         "hover" => plain(hover(at()?)),
-        "hover-id" => by_id(&hover, "nicht gefunden"),
-        "hover-text" => by_text(&hover, "nicht gefunden"),
-        "focus-id" => by_id(&|target| Command::Focus { target }, "nicht gefunden"),
-        "assert-id" => by_id(&|target| Command::Assert { target, gone: false }, "fehlt im UI-Baum"),
-        "assert-text" => by_text(&|target| Command::Assert { target, gone: false }, "nicht sichtbar"),
-        "wait-id" => by_id(&wait(false), "nicht erschienen"),
-        "wait-text" => by_text(&wait(false), "nicht erschienen"),
-        "wait-gone-id" => by_id(&wait(true), "nicht verschwunden"),
-        "wait-gone-text" => by_text(&wait(true), "nicht verschwunden"),
+        "hover-id" => by_id(&hover, "not found"),
+        "hover-text" => by_text(&hover, "not found"),
+        "focus-id" => by_id(&|target| Command::Focus { target }, "not found"),
+        "assert-id" => by_id(&|target| Command::Assert { target, gone: false }, "missing from the UI tree"),
+        "assert-text" => by_text(&|target| Command::Assert { target, gone: false }, "not visible"),
+        "wait-id" => by_id(&wait(false), "did not appear"),
+        "wait-text" => by_text(&wait(false), "did not appear"),
+        "wait-gone-id" => by_id(&wait(true), "did not disappear"),
+        "wait-gone-text" => by_text(&wait(true), "did not disappear"),
         "resize" => {
             let v = nums(2)?;
             if v[0] <= 0.0 || v[1] <= 0.0 {
-                return Err(format!("Größe muss positiv sein – Aufbau: {}", usage(cmd)));
+                return Err(format!("size must be positive – usage: {}", usage(cmd)));
             }
             plain(Command::Resize { w: v[0], h: v[1] })
         }
@@ -1532,11 +1524,11 @@ fn parse_step(raw: &str) -> Result<Parsed, String> {
             ["light" | "hell"] => plain(Command::Theme(ThemeMode::Light)),
             ["dark" | "dunkel"] => plain(Command::Theme(ThemeMode::Dark)),
             ["system" | "auto"] => plain(Command::Theme(ThemeMode::System)),
-            _ => Err(format!("erwartet light, dark oder system – Aufbau: {}", usage(cmd))),
+            _ => Err(format!("expected light, dark or system – usage: {}", usage(cmd))),
         },
         "locale" => match args.as_slice() {
             [tag] => plain(Command::Locale(tag.to_string())),
-            _ => Err(format!("erwartet genau ein Sprach-Tag – Aufbau: {}", usage(cmd))),
+            _ => Err(format!("expected exactly one language tag – usage: {}", usage(cmd))),
         },
         "drag" => {
             let v = nums(4)?;
@@ -1555,21 +1547,21 @@ fn parse_step(raw: &str) -> Result<Parsed, String> {
             let (name, mods) = match args.as_slice() {
                 [name] => (*name, ""),
                 [name, mods] => (*name, *mods),
-                _ => return Err(format!("erwartet Taste und optional Modifier – Aufbau: {}", usage(cmd))),
+                _ => return Err(format!("expected a key and optional modifiers – usage: {}", usage(cmd))),
             };
             if !KEY_NAMES.contains(&name) && name.chars().count() != 1 {
                 let hint = devtools::closest(name, KEY_NAMES.iter().copied())
-                    .map(|k| format!(" – meintest du `{k}`?"))
+                    .map(|k| format!(" – did you mean `{k}`?"))
                     .unwrap_or_default();
                 return Err(format!(
-                    "unbekannte Taste '{name}'{hint} (benannt: {} oder ein einzelnes Zeichen)",
+                    "unknown key '{name}'{hint} (named: {} or a single character)",
                     KEY_NAMES.join(", ")
                 ));
             }
             for m in mods.split(['+', ',', '-']).filter(|m| !m.is_empty()) {
                 if !MODIFIER_NAMES.contains(&m) {
                     return Err(format!(
-                        "unbekannter Modifier '{m}' (erlaubt: {}, verbunden mit +)",
+                        "unknown modifier '{m}' (allowed: {}, joined with +)",
                         MODIFIER_NAMES.join(", ")
                     ));
                 }
@@ -1578,7 +1570,7 @@ fn parse_step(raw: &str) -> Result<Parsed, String> {
         }
         "type" => {
             if rest.is_empty() {
-                return Err(format!("Text fehlt – Aufbau: {}", usage(cmd)));
+                return Err(format!("missing text – usage: {}", usage(cmd)));
             }
             plain(Command::Type { text: rest.to_string(), target: None, clear: false, submit: false })
         }
@@ -1593,21 +1585,18 @@ fn parse_step(raw: &str) -> Result<Parsed, String> {
                     .ok()
                     .filter(|v: &f64| v.is_finite() && *v >= 0.0 && v * scale <= 600_000.0)
                     .ok_or_else(|| {
-                        format!(
-                            "'{n}' ist keine Dauer (z. B. 400ms oder 1.5s, höchstens 10 min) – Aufbau: {}",
-                            usage(cmd)
-                        )
+                        format!("'{n}' is not a duration (e.g. 400ms or 1.5s, at most 10 min) – usage: {}", usage(cmd))
                     })?;
                 plain(Command::WaitMs((v * scale).round() as u32))
             }
             [n] => plain(Command::WaitFrames(
-                n.parse::<u32>().map_err(|_| format!("'{n}' ist keine ganze Zahl ≥ 0 – Aufbau: {}", usage(cmd)))?,
+                n.parse::<u32>().map_err(|_| format!("'{n}' is not a whole number ≥ 0 – usage: {}", usage(cmd)))?,
             )),
-            _ => Err(format!("erwartet genau eine Frame-Anzahl – Aufbau: {}", usage(cmd))),
+            _ => Err(format!("expected exactly one frame count – usage: {}", usage(cmd))),
         },
         "window" => {
             let t = text()?;
-            Ok((Command::Window(t.clone()), Some(format!("{cmd} '{t}' nicht offen")), true))
+            Ok((Command::Window(t.clone()), Some(format!("{cmd} '{t}' not open")), true))
         }
         "screenshot" => plain(Command::Screenshot {
             path: Some(text()?),
@@ -1618,10 +1607,10 @@ fn parse_step(raw: &str) -> Result<Parsed, String> {
         }),
         other => {
             let hint = devtools::closest(other, STEPS.iter().map(|(n, _)| *n))
-                .map(|n| format!(" – meintest du `{n}`?"))
+                .map(|n| format!(" – did you mean `{n}`?"))
                 .unwrap_or_default();
             let all: Vec<&str> = STEPS.iter().map(|(n, _)| *n).collect();
-            Err(format!("unbekannter Schritt '{other}'{hint} (bekannt: {})", all.join(", ")))
+            Err(format!("unknown step '{other}'{hint} (known: {})", all.join(", ")))
         }
     }
 }
@@ -1639,20 +1628,20 @@ impl Outcome {
     pub fn summary(&self) -> String {
         match &self.failure {
             None => format!(
-                "velt headless: OK – {} von {} Schritten ausgeführt, {} Prüfung{} bestanden",
+                "velt headless: OK – {} of {} steps run, {} check{} passed",
                 self.done,
                 self.total,
                 self.checks,
-                if self.checks == 1 { "" } else { "en" }
+                if self.checks == 1 { "" } else { "s" }
             ),
             Some((step, msg)) => format!(
-                "velt headless: FEHLGESCHLAGEN – Schritt {}/{} (Zeile {}, `{}`): {msg} · {} Prüfung{} davor bestanden",
+                "velt headless: FAILED – step {}/{} (line {}, `{}`): {msg} · {} check{} passed before",
                 step.index,
                 self.total,
                 step.line,
                 step.src,
                 self.checks,
-                if self.checks == 1 { "" } else { "en" }
+                if self.checks == 1 { "" } else { "s" }
             ),
         }
     }
@@ -1804,10 +1793,10 @@ mod tests {
     fn script_messages_keep_their_wording() {
         let s =
             parse_script("click-id save; assert-text Gespeichert; right-click-id m; assert-id x; move 1 2").unwrap();
-        assert_eq!(s[0].not_found.as_deref(), Some("click-id 'save' nicht gefunden"));
-        assert_eq!(s[1].not_found.as_deref(), Some("assert-text 'Gespeichert' nicht sichtbar"));
-        assert_eq!(s[2].not_found.as_deref(), Some("right-click-id 'm' nicht gefunden"));
-        assert_eq!(s[3].not_found.as_deref(), Some("assert-id 'x' fehlt im UI-Baum"));
+        assert_eq!(s[0].not_found.as_deref(), Some("click-id 'save' not found"));
+        assert_eq!(s[1].not_found.as_deref(), Some("assert-text 'Gespeichert' not visible"));
+        assert_eq!(s[2].not_found.as_deref(), Some("right-click-id 'm' not found"));
+        assert_eq!(s[3].not_found.as_deref(), Some("assert-id 'x' missing from the UI tree"));
         assert!(s[0].check && s[3].check && !s[4].check);
     }
 
@@ -1832,7 +1821,7 @@ mod tests {
             steps("window settings; window #1"),
             vec![Command::Window("settings".into()), Command::Window("#1".into())]
         );
-        assert!(errors("window")[0].msg.contains("Argument fehlt"));
+        assert!(errors("window")[0].msg.contains("missing argument"));
 
         let w = |handle, id: Option<&str>, title: &str| WindowInfo {
             handle,
@@ -1873,10 +1862,10 @@ mod tests {
         let e = errors("assert-id ok; assret-id foo; wait 3");
         assert_eq!(e.len(), 1);
         assert_eq!((e[0].line, e[0].index), (1, 2));
-        assert!(e[0].msg.contains("unbekannter Schritt 'assret-id'"), "{}", e[0].msg);
-        assert!(e[0].msg.contains("meintest du `assert-id`"), "{}", e[0].msg);
+        assert!(e[0].msg.contains("unknown step 'assret-id'"), "{}", e[0].msg);
+        assert!(e[0].msg.contains("did you mean `assert-id`"), "{}", e[0].msg);
         assert!(errors("clik 1 2")[0].msg.contains("`click`"));
-        assert!(errors("frobnicate")[0].msg.contains("bekannt:"));
+        assert!(errors("frobnicate")[0].msg.contains("known:"));
     }
 
     #[test]
@@ -1913,7 +1902,7 @@ mod tests {
         assert_eq!(e.len(), 2);
         assert_eq!((e[0].line, e[0].index), (2, 2));
         assert_eq!((e[1].line, e[1].index), (4, 4));
-        assert!(e[1].to_string().starts_with("Zeile 4, Schritt 4 (`theme lila`)"));
+        assert!(e[1].to_string().starts_with("line 4, step 4 (`theme lila`)"));
     }
 
     #[test]
@@ -1933,10 +1922,14 @@ mod tests {
             check: true,
         };
         let ok = Outcome { total: 3, done: 3, checks: 1, failure: None };
-        assert_eq!(ok.summary(), "velt headless: OK – 3 von 3 Schritten ausgeführt, 1 Prüfung bestanden");
-        let bad =
-            Outcome { total: 3, done: 1, checks: 0, failure: Some((step, "assert-id 'x' fehlt im UI-Baum".into())) };
-        assert!(bad.summary().starts_with("velt headless: FEHLGESCHLAGEN – Schritt 2/3 (Zeile 1, `assert-id x`)"));
+        assert_eq!(ok.summary(), "velt headless: OK – 3 of 3 steps run, 1 check passed");
+        let bad = Outcome {
+            total: 3,
+            done: 1,
+            checks: 0,
+            failure: Some((step, "assert-id 'x' missing from the UI tree".into())),
+        };
+        assert!(bad.summary().starts_with("velt headless: FAILED – step 2/3 (line 1, `assert-id x`)"));
     }
 
     #[test]
@@ -1992,8 +1985,8 @@ mod tests {
         let e = cmd(r#"{"cmd":"clik","id":"x"}"#).unwrap_err();
         assert_eq!(e.code, "bad_request");
         assert!(e.hint.as_deref().unwrap_or("").contains("`click`"), "{e:?}");
-        assert!(cmd(r#"{"cmd":"click"}"#).unwrap_err().message.contains("braucht ein Ziel"));
-        assert!(cmd(r#"{"cmd":"press","key":"enterr"}"#).unwrap_err().message.contains("meintest du `enter`"));
+        assert!(cmd(r#"{"cmd":"click"}"#).unwrap_err().message.contains("needs a target"));
+        assert!(cmd(r#"{"cmd":"press","key":"enterr"}"#).unwrap_err().message.contains("did you mean `enter`"));
         assert!(cmd(r#"{"cmd":"scroll"}"#).is_err());
         assert!(cmd(r#"{"id":1}"#).is_err());
     }

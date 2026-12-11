@@ -1,17 +1,17 @@
-//! UI-Tests für {{name}} mit `velt::testing`: echte Klicks und Tasten gegen die App – ohne
-//! Fenster, mit `cargo test` (auch in der CI). Anleitung: `velt docs testing`.
+//! UI tests for {{name}} with `velt::testing`: real clicks and key presses against the app – no
+//! window, just `cargo test` (in CI too). Guide: `velt docs testing`.
 //!
-//! - Ziele wie bei `velt devtools`: `"#inc-btn"` (`.test_id(..)`), `"+1"` (sichtbarer Text),
-//!   `"role:button:Speichern"`.
-//! - Snapshots landen in `tests/snapshots/` – mit einchecken. Absichtlich geändert?
-//!   `VELT_UPDATE_SNAPSHOTS=1 cargo test` übernimmt den neuen Stand.
+//! - Targets work as in `velt devtools`: `"#inc-btn"` (`.test_id(..)`), `"+1"` (visible text),
+//!   `"role:button:Save"`.
+//! - Snapshots go to `tests/snapshots/` – commit them. Changed on purpose?
+//!   `VELT_UPDATE_SNAPSHOTS=1 cargo test` accepts the new state.
 
-// `velt new` legt diese Datei in jedes Projekt; das Makro wählt die Tests zum Template.
-// Eigene Tests einfach unten anfügen: `#[test] fn …() { let mut app = test_app(); … }`.
+// `velt new` puts this file into every project; the macro picks the tests for the template.
+// Add your own tests at the bottom: `#[test] fn …() { let mut app = test_app(); … }`.
 macro_rules! ui_tests {
-    // Jede App: `main()` aus src/main.rs startet hier ohne Fenster (`TestApp::from_main`).
-    // Beginnt main.rs einmal mit `//!` oder `#![…]`, geht `include!` nicht mehr – dann dort
-    // `pub fn main()` schreiben und hier `#[path = "../src/main.rs"] mod app;` + `app::main`.
+    // Every app: `main()` from src/main.rs starts here without a window (`TestApp::from_main`).
+    // If main.rs ever starts with `//!` or `#![…]`, `include!` stops working – then write
+    // `pub fn main()` there and use `#[path = "../src/main.rs"] mod app;` + `app::main` here.
     (@app) => {
         include!("../src/main.rs");
 
@@ -22,27 +22,27 @@ macro_rules! ui_tests {
         }
 
         #[test]
-        fn startet_ohne_fehler() {
+        fn starts_without_errors() {
             let mut app = test_app();
             app.assert_no_errors();
             assert_tree_snapshot!(app, "start");
         }
     };
-    // Plugins haben kein `src/main.rs`; ihre Komponenten testet `TestApp::new(|_cx| …)`
-    // (dafür `velt` unter [dev-dependencies] mit `features = ["testing"]`).
+    // Plugins have no `src/main.rs`; test their components with `TestApp::new(|_cx| …)`
+    // (needs `velt` under [dev-dependencies] with `features = ["testing"]`).
     ("plugin") => {};
     ("minimal") => {
         ui_tests!(@app);
 
         #[test]
-        fn zaehler_zaehlt() {
+        fn counter_counts() {
             let mut app = test_app();
-            app.assert_text("Klicks:", "Klicks: 0");
+            app.assert_text("Clicks:", "Clicks: 0");
             app.click("#inc-btn").click("+1");
-            app.assert_text("Klicks:", "Klicks: 2");
-            assert_tree_snapshot!(app, "zwei-klicks");
+            app.assert_text("Clicks:", "Clicks: 2");
+            assert_tree_snapshot!(app, "two-clicks");
             app.click("Reset");
-            app.assert_text("Klicks:", "Klicks: 0");
+            app.assert_text("Clicks:", "Clicks: 0");
         }
     };
     ($template:literal) => {

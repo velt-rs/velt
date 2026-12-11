@@ -125,8 +125,8 @@ impl WindowsResources {
             println!("cargo:rerun-if-env-changed={k}");
         }
         if var("CARGO_CFG_TARGET_ENV").as_deref() != Some("msvc") {
-            return Err("Icon und Versionsinfo gibt es nur für *-windows-msvc (die Vorgabe unter Windows) – \
-                        dieses Ziel bleibt ohne"
+            return Err("icon and version info are only supported for *-windows-msvc (the Windows default) – \
+                        this target goes without"
                 .into());
         }
         let manifest_dir = PathBuf::from(var("CARGO_MANIFEST_DIR").unwrap_or_default());
@@ -134,7 +134,7 @@ impl WindowsResources {
         if let Some(p) = &res.icon_path {
             println!("cargo:rerun-if-changed={}", p.display());
         }
-        let out_dir = PathBuf::from(var("OUT_DIR").ok_or("OUT_DIR fehlt – velt-build nur aus build.rs aufrufen")?);
+        let out_dir = PathBuf::from(var("OUT_DIR").ok_or("OUT_DIR is missing – call velt-build only from build.rs")?);
         let path = out_dir.join("velt-resources.res");
         fs::write(&path, res.to_res()?).map_err(|e| format!("{}: {e}", path.display()))?;
         println!("cargo:rustc-link-arg-bins={}", path.display());
@@ -159,7 +159,7 @@ impl WindowsResources {
                 .or_else(|| PROJECT_ICONS.iter().map(|p| manifest_dir.join(p)).find(|p| p.is_file())),
         };
         let icon = match &icon_path {
-            Some(p) => Some(fs::read(p).map_err(|e| format!("Icon {}: {e}", p.display()))?),
+            Some(p) => Some(fs::read(p).map_err(|e| format!("icon {}: {e}", p.display()))?),
             None => None,
         };
         Ok(Resources {
@@ -246,13 +246,13 @@ fn le32(b: &[u8], at: usize) -> Option<u32> {
 
 /// ICONDIR + ICONDIRENTRY lesen; die Bilddaten (BMP oder PNG) bleiben, wie sie sind.
 fn parse_ico(b: &[u8]) -> Result<Vec<IcoImage<'_>>, String> {
-    let bad = || "Icon ist keine gültige .ico-Datei".to_string();
+    let bad = || "icon is not a valid .ico file".to_string();
     if le16(b, 0) != Some(0) || le16(b, 2) != Some(1) {
         return Err(bad());
     }
     let count = le16(b, 4).ok_or_else(bad)? as usize;
     if count == 0 {
-        return Err("Icon enthält keine Bilder".into());
+        return Err("icon contains no images".into());
     }
     (0..count)
         .map(|i| {
@@ -366,7 +366,7 @@ impl Resources {
             group.extend_from_slice(&[0, 0, 1, 0]);
             group.extend_from_slice(&(images.len() as u16).to_le_bytes());
             for (i, img) in images.iter().enumerate() {
-                let id = u16::try_from(i + 1).map_err(|_| "Icon hat zu viele Bilder".to_string())?;
+                let id = u16::try_from(i + 1).map_err(|_| "icon has too many images".to_string())?;
                 // MOVEABLE | DISCARDABLE wie bei rc.exe
                 push_resource(&mut out, RT_ICON, id, 0x1010, LANG_EN_US, img.data);
                 group.extend_from_slice(&[img.width, img.height, img.colors, 0]);

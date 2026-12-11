@@ -103,18 +103,18 @@ impl Updater {
         let manifest = self.checked_signed(info)?;
         let entry = manifest.installer(platform).ok_or_else(|| {
             Error::Config(format!(
-                "Release {} enthält keinen Installer für {platform} – neue Version bitte von Hand installieren",
+                "release {} has no installer for {platform} – please install the new version by hand",
                 manifest.version
             ))
         })?;
         if entry.kind != INSTALLER_INNO_SETUP {
             return Err(Error::Config(format!(
-                "Installer-Art „{}“ für {platform} kennt dieser Updater nicht (nur {INSTALLER_INNO_SETUP})",
+                "this updater does not know installer kind \"{}\" for {platform} (only {INSTALLER_INNO_SETUP})",
                 entry.kind
             )));
         }
         let dir = update_dir(&self.cfg)?;
-        fs::create_dir_all(&dir).ctx("Update-Ordner anlegen", &dir)?;
+        fs::create_dir_all(&dir).ctx("creating update folder", &dir)?;
         clean_update_dir(&dir);
         let path = dir.join(format!("setup-{}.exe", &entry.sha256[..16]));
         let part = dir.join(format!("setup-{}.exe.part", &entry.sha256[..16]));
@@ -128,23 +128,23 @@ impl Updater {
             progress(crate::Progress { done, total });
         };
         let fetched = (|| {
-            let file = crate::bundle::create_new_file(&part).ctx("Installer anlegen", &part)?;
+            let file = crate::bundle::create_new_file(&part).ctx("creating installer", &part)?;
             let mut w =
                 HashingWriter { inner: std::io::BufWriter::new(file), hasher: <sha2::Sha256 as sha2::Digest>::new() };
             let n = self.transport.fetch(&url, entry.size, &mut w, &mut tick)?;
-            w.inner.flush().ctx("Installer schreiben", &part)?;
+            w.inner.flush().ctx("writing installer", &part)?;
             let file = w.inner.into_inner().map_err(|e| Error::Io {
-                context: format!("Installer schreiben: {}", part.display()),
+                context: format!("writing installer: {}", part.display()),
                 source: e.into_error(),
             })?;
-            file.sync_all().ctx("Installer schreiben", &part)?;
+            file.sync_all().ctx("writing installer", &part)?;
             let sha = util::hex(&sha2::Digest::finalize(w.hasher));
             if n != entry.size || sha != entry.sha256 {
                 return Err(Error::Integrity(format!(
-                    "Installer {} ist beschädigt angekommen ({n} Bytes, erwartet {}; SHA-256 {})",
+                    "installer {} arrived damaged ({n} bytes, expected {}; SHA-256 {})",
                     entry.url,
                     entry.size,
-                    if sha == entry.sha256 { "passt" } else { "falsch" }
+                    if sha == entry.sha256 { "matches" } else { "wrong" }
                 )));
             }
             Ok(())
@@ -154,7 +154,7 @@ impl Updater {
             return Err(e);
         }
         let _ = fs::remove_file(&path);
-        fs::rename(&part, &path).ctx("Installer bereitlegen", &path)?;
+        fs::rename(&part, &path).ctx("staging installer", &path)?;
         Ok(StagedInstaller {
             cfg: self.cfg.clone(),
             path,
@@ -216,14 +216,13 @@ impl StagedInstaller {
     /// Danach sollte die App sich zügig beenden. Nur Windows; prüft vorher die Installationsart
     /// und die Prüfsumme noch einmal.
     pub fn run_after_exit(&self, relaunch: Option<&Path>) -> Result<()> {
-        let exe =
-            std::env::current_exe().map_err(|e| Error::Config(format!("eigenes Programm nicht gefunden: {e}")))?;
+        let exe = std::env::current_exe().map_err(|e| Error::Config(format!("own executable not found: {e}")))?;
         let InstallMode::InnoSetup { per_user } = install_mode(&exe) else {
             return Err(Error::Install(portable_hint()));
         };
-        let (sha, size) = sha256_file(&self.path).ctx("Installer prüfen", &self.path)?;
+        let (sha, size) = sha256_file(&self.path).ctx("checking installer", &self.path)?;
         if sha != self.sha256 || size != self.size {
-            return Err(Error::Integrity("Installer wurde nach dem Laden verändert".into()));
+            return Err(Error::Integrity("installer was modified after the download".into()));
         }
         let dir = update_dir(&self.cfg)?;
         let result = dir.join(RESULT_FILE);
@@ -243,22 +242,21 @@ impl StagedInstaller {
     /// Wie [`run_after_exit`](Self::run_after_exit) mit Neustart der App, dann `exit(0)`.
     /// Kehrt nur im Fehlerfall zurück.
     pub fn install_and_restart(self) -> Result<()> {
-        let exe =
-            std::env::current_exe().map_err(|e| Error::Config(format!("eigenes Programm nicht gefunden: {e}")))?;
+        let exe = std::env::current_exe().map_err(|e| Error::Config(format!("own executable not found: {e}")))?;
         self.run_after_exit(Some(&exe))?;
         std::process::exit(0);
     }
 
     /// Verwerfen: den geladenen Installer löschen.
     pub fn discard(self) -> Result<()> {
-        fs::remove_file(&self.path).ctx("Installer löschen", &self.path)
+        fs::remove_file(&self.path).ctx("deleting installer", &self.path)
     }
 }
 
 /// Warum eine portable Kopie nicht aktualisiert wird.
 pub(crate) fn portable_hint() -> String {
-    "diese Kopie ist portabel (ohne Installer installiert) – der Updater aktualisiert nur Installationen \
-     aus dem Setup (-setup.exe). Die neue Version bitte herunterladen und entpacken bzw. installieren"
+    "this copy is portable (installed without the installer) – the updater only updates installations \
+     made with the setup (-setup.exe). Please download the new version and unpack or install it"
         .to_string()
 }
 
@@ -290,12 +288,12 @@ fn spawn_helper(env: &[(&str, String)]) -> Result<()> {
     spawn(base | CREATE_BREAKAWAY_FROM_JOB)
         .or_else(|_| spawn(base))
         .map(drop)
-        .map_err(|e| Error::Install(format!("Update-Helfer (PowerShell) startet nicht: {e}")))
+        .map_err(|e| Error::Install(format!("update helper (PowerShell) does not start: {e}")))
 }
 
 #[cfg(not(windows))]
 fn spawn_helper(_env: &[(&str, String)]) -> Result<()> {
-    Err(Error::Config("Installer ausführen kann der Updater nur unter Windows".into()))
+    Err(Error::Config("the updater can run installers only on Windows".into()))
 }
 
 /// Ergebnis des letzten Installer-Laufs (siehe [`take_installer_outcome`]).
@@ -319,10 +317,10 @@ pub fn take_installer_outcome(cfg: &Config) -> Option<InstallerOutcome> {
     let (version, code) = text.rsplit_once(' ').unwrap_or((text, ""));
     let error = match code.trim() {
         "0" => None,
-        "hash" => Some("Installer war vor dem Start verändert (Prüfsumme falsch) – nicht ausgeführt".to_string()),
-        "start" => Some("Installer ließ sich nicht starten".to_string()),
+        "hash" => Some("installer was modified before it started (checksum mismatch) – not run".to_string()),
+        "start" => Some("installer could not be started".to_string()),
         // Inno Setup: 1 Start gescheitert, 2 abgebrochen, 5 Vorbereitung, 6 beendet, 7/8 Vorbereitung.
-        c => Some(format!("Installer endete mit Code {c} (Protokoll: {})", dir.join("installer.log").display())),
+        c => Some(format!("installer exited with code {c} (log: {})", dir.join("installer.log").display())),
     };
     if error.is_none() {
         clean_update_dir(&dir);
@@ -462,7 +460,7 @@ mod tests {
         let info = Updater::new(cfg).check().unwrap().expect("Downgrade ausdrücklich erlaubt");
         let strict = Updater::new(fx.cfg("1.0.0"));
         let err = strict.download_installer_for(&info, "windows-x86_64", |_| {}).unwrap_err();
-        assert!(err.to_string().contains("Downgrade"), "{err}");
+        assert!(err.to_string().contains("downgrade"), "{err}");
         assert!(fx.update_files().is_empty());
     }
 
@@ -474,7 +472,7 @@ mod tests {
         let info = up.check().unwrap().unwrap();
         assert!(up.download_installer_for(&info, "windows-x86_64", |_| {}).unwrap_err().to_string().contains("msi"));
         let err = up.download_installer_for(&info, "windows-aarch64", |_| {}).unwrap_err();
-        assert!(err.to_string().contains("keinen Installer für windows-aarch64"), "{err}");
+        assert!(err.to_string().contains("no installer for windows-aarch64"), "{err}");
     }
 
     #[test]
@@ -501,9 +499,9 @@ mod tests {
         assert_eq!(take_installer_outcome(&cfg), None);
         assert!(!dir.join("setup-0123456789abcdef.exe").exists(), "nach Erfolg aufgeräumt");
         fs::write(dir.join(RESULT_FILE), "1.2.0 hash\n").unwrap();
-        assert!(take_installer_outcome(&cfg).unwrap().error.unwrap().contains("Prüfsumme"));
+        assert!(take_installer_outcome(&cfg).unwrap().error.unwrap().contains("checksum"));
         fs::write(dir.join(RESULT_FILE), "1.2.0 5\n").unwrap();
-        assert!(take_installer_outcome(&cfg).unwrap().error.unwrap().contains("Code 5"));
+        assert!(take_installer_outcome(&cfg).unwrap().error.unwrap().contains("code 5"));
     }
 
     #[test]

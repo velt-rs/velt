@@ -165,17 +165,17 @@ LIB=$PREFIX/lib/$ID
 
 fn install_sh(meta: &Meta) -> String {
     let mut s = format!(
-        "#!/bin/sh\n# {} {} installieren – für diesen Benutzer, ohne root:\n\
-         #   Programm   ~/.local/lib/<id>/ (Verknüpfung in ~/.local/bin)\n\
-         #   Startmenü  ~/.local/share/applications/<id>.desktop, Icons in ~/.local/share/icons\n\
-         # Systemweit: sudo PREFIX=/usr/local ./install.sh – entfernen mit uninstall.sh\n",
+        "#!/bin/sh\n# Install {} {} – for this user, without root:\n\
+         #   Program     ~/.local/lib/<id>/ (symlink in ~/.local/bin)\n\
+         #   Start menu  ~/.local/share/applications/<id>.desktop, icons in ~/.local/share/icons\n\
+         # System-wide: sudo PREFIX=/usr/local ./install.sh – remove with uninstall.sh\n",
         meta.name.replace('\n', " "),
         meta.version
     );
     s += &script_head(meta);
     s += SCRIPT_DIRS;
     s += r#"
-# Programmpfad fürs Exec-Feld quoten (Desktop-Entry-Spezifikation).
+# Quote the program path for the Exec field (Desktop Entry Specification).
 exec_quote() {
     case $1 in
         *[!A-Za-z0-9/._+,-]*) printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\\\\\/g' -e 's/["`$]/\\\\&/g' -e 's/%/%%/g')" ;;
@@ -184,7 +184,7 @@ exec_quote() {
 }
 
 mkdir -p "$LIB" "$PREFIX/bin" "$DATA/applications" "$DATA/icons"
-# Über eine neue Datei + mv: ersetzt auch ein gerade laufendes Programm.
+# Via a new file + mv: also replaces a program that is currently running.
 cp "$HERE/$BIN" "$LIB/$BIN.new" && chmod 0755 "$LIB/$BIN.new" && mv -f "$LIB/$BIN.new" "$LIB/$BIN"
 cp "$HERE/uninstall.sh" "$LIB/uninstall.sh" && chmod 0755 "$LIB/uninstall.sh"
 "#;
@@ -201,23 +201,23 @@ mv -f "$DATA/applications/$ID.desktop.new" "$DATA/applications/$ID.desktop"
 touch "$DATA/icons/hicolor" 2>/dev/null || true
 if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q "$DATA/applications" || true; fi
 if [ -n "$SCHEME" ] && command -v xdg-mime >/dev/null 2>&1; then xdg-mime default "$ID.desktop" "x-scheme-handler/$SCHEME" || true; fi
-echo "✓ $NAME installiert: $LIB/$BIN"
+echo "✓ $NAME installed: $LIB/$BIN"
 case ":$PATH:" in
     *":$PREFIX/bin:"*) ;;
-    *) echo "  $PREFIX/bin ist nicht im PATH – Start über das Startmenü oder mit vollem Pfad" ;;
+    *) echo "  $PREFIX/bin is not in PATH – start it from the start menu or with the full path" ;;
 esac
-echo "  Entfernen: $LIB/uninstall.sh"
+echo "  Uninstall: $LIB/uninstall.sh"
 "#;
     s
 }
 
 fn uninstall_sh(meta: &Meta) -> String {
     let mut s = format!(
-        "#!/bin/sh\n# {} entfernen – Gegenstück zu install.sh (mit demselben PREFIX, falls dort gesetzt).\n",
+        "#!/bin/sh\n# Uninstall {} – counterpart of install.sh (with the same PREFIX, if one was set there).\n",
         meta.name.replace('\n', " ")
     );
     s += &script_head(meta);
-    s += r#"# Aus <prefix>/lib/<id>/ gestartet (die installierte Kopie): dieses Präfix nehmen.
+    s += r#"# Started from <prefix>/lib/<id>/ (the installed copy): use that prefix.
 if [ -z "${PREFIX:-}" ] && [ "$(basename "$HERE")" = "$ID" ] && [ "$(basename "$(dirname "$HERE")")" = lib ]; then
     PREFIX=$(dirname "$(dirname "$HERE")")
 fi
@@ -226,12 +226,12 @@ fi
     s += r#"if [ -L "$PREFIX/bin/$BIN" ] && [ "$(readlink "$PREFIX/bin/$BIN")" = "$LIB/$BIN" ]; then rm -f "$PREFIX/bin/$BIN"; fi
 rm -f "$DATA/applications/$ID.desktop"
 for f in "$DATA"/icons/hicolor/*/apps/"$ID".png; do rm -f "$f"; done
-# URL-Schemata, die die App selbst angemeldet hat (os::register_url_scheme)
+# URL schemes the app registered itself (os::register_url_scheme)
 for f in "${XDG_DATA_HOME:-$HOME/.local/share}/applications/$ID"-url-*.desktop; do rm -f "$f"; done
 rm -rf "$LIB"
 touch "$DATA/icons/hicolor" 2>/dev/null || true
 if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q "$DATA/applications" || true; fi
-echo "✓ $NAME entfernt"
+echo "✓ $NAME removed"
 "#;
     s
 }
@@ -536,7 +536,7 @@ fn write_tree(base: &Path, entries: &[Entry]) -> Result<(), String> {
                 #[cfg(unix)]
                 std::os::unix::fs::symlink(target, &p).map_err(|err| format!("{}: {err}", p.display()))?;
                 #[cfg(not(unix))]
-                return Err(format!("Symlink {} → {target} geht nur unter Unix", p.display()));
+                return Err(format!("Symlink {} → {target} only works on Unix", p.display()));
             }
         }
     }
@@ -558,7 +558,7 @@ pub fn bundle(ctx: &Ctx) -> Result<Vec<PathBuf>, String> {
     let pngs = hicolor_pngs(&ctx.icon.image)?;
     let linux_dir = ctx.dist.join("linux");
 
-    println!("2/3 tar.gz und .deb …");
+    println!("2/3 tar.gz and .deb …");
     let tar_entries = tarball_entries(meta, &exe, &pngs);
     let tgz = ctx.dist.join(tarball_name(meta));
     write(&tgz, archive::tar_gz(&tar_entries, ctx.mtime)?)?;
@@ -567,14 +567,12 @@ pub fn bundle(ctx: &Ctx) -> Result<Vec<PathBuf>, String> {
     let (depends, unknown) = deb_depends(elf.as_ref());
     if !unknown.is_empty() {
         eprintln!(
-            "  Hinweis: kein Debian-Paket bekannt für {} – fehlt in Depends, bei Bedarf selbst nachtragen",
+            "  Note: no known Debian package for {} – missing from Depends, add it yourself if needed",
             unknown.join(", ")
         );
     }
     if !meta.authors.iter().any(|a| a.contains('<')) {
-        eprintln!(
-            "  Hinweis: kein `authors = [\"Name <mail>\"]` in Cargo.toml – Maintainer im .deb ist ein Platzhalter"
-        );
+        eprintln!("  Note: no `authors = [\"Name <mail>\"]` in Cargo.toml – the .deb maintainer is a placeholder");
     }
     let data = deb_data_entries(meta, &exe, &pngs);
     let control = deb_control(meta, installed_kib(&data), &depends);
@@ -602,13 +600,13 @@ pub fn bundle(ctx: &Ctx) -> Result<Vec<PathBuf>, String> {
             if ok && out.is_file() {
                 outputs.push(out);
             } else {
-                eprintln!("  ⚠ appimagetool ist gescheitert – AppDir zum Nachsehen: {}", appdir.display());
+                eprintln!("  ⚠ appimagetool failed – AppDir for inspection: {}", appdir.display());
             }
         }
         None => {
-            eprintln!("  Hinweis: kein AppImage – appimagetool fehlt im PATH");
+            eprintln!("  Note: no AppImage – appimagetool is not in PATH");
             eprintln!(
-                "    (https://github.com/AppImage/appimagetool/releases, ausführbar machen, erneut `velt bundle`)"
+                "    (https://github.com/AppImage/appimagetool/releases, make it executable, run `velt bundle` again)"
             );
         }
     }
@@ -618,10 +616,10 @@ pub fn bundle(ctx: &Ctx) -> Result<Vec<PathBuf>, String> {
         let unpacked = linux_dir.join(tarball_root(meta));
         fresh_dir(&unpacked)?;
         write_tree(&linux_dir, &tar_entries)?;
-        println!("+ Installiere {} für diesen Benutzer (install.sh) …", meta.name);
+        println!("+ Installing {} for this user (install.sh) …", meta.name);
         let ok = Command::new("sh").arg(unpacked.join("install.sh")).status().map(|s| s.success()).unwrap_or(false);
         if !ok {
-            return Err(format!("install.sh fehlgeschlagen ({})", unpacked.display()));
+            return Err(format!("install.sh failed ({})", unpacked.display()));
         }
     }
     Ok(outputs)

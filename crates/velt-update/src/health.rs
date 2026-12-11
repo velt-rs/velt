@@ -85,7 +85,7 @@ pub fn load_state(cfg: &Config) -> State {
     let Ok(path) = state_file(cfg) else { return State::default() };
     match fs::read(&path) {
         Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
-            eprintln!("velt-update: Zustand {} unlesbar ({e}) – fange neu an", path.display());
+            eprintln!("velt-update: state {} unreadable ({e}) – starting fresh", path.display());
             State::default()
         }),
         Err(_) => State::default(),
@@ -95,18 +95,18 @@ pub fn load_state(cfg: &Config) -> State {
 /// Zustand atomar schreiben (temporäre Datei + rename + fsync).
 pub(crate) fn save_state(cfg: &Config, st: &State) -> Result<()> {
     let path = state_file(cfg)?;
-    let dir = path.parent().expect("Zustandsdatei hat einen Ordner");
-    fs::create_dir_all(dir).ctx("Zustandsordner anlegen", dir)?;
+    let dir = path.parent().expect("state file has a parent folder");
+    fs::create_dir_all(dir).ctx("creating state folder", dir)?;
     let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-    let mut json = serde_json::to_vec_pretty(st).expect("Zustand serialisierbar");
+    let mut json = serde_json::to_vec_pretty(st).expect("state is serializable");
     json.push(b'\n');
     {
         use std::io::Write;
-        let mut f = fs::File::create(&tmp).ctx("Zustand schreiben", &tmp)?;
-        f.write_all(&json).ctx("Zustand schreiben", &tmp)?;
-        f.sync_all().ctx("Zustand schreiben", &tmp)?;
+        let mut f = fs::File::create(&tmp).ctx("writing state", &tmp)?;
+        f.write_all(&json).ctx("writing state", &tmp)?;
+        f.sync_all().ctx("writing state", &tmp)?;
     }
-    fs::rename(&tmp, &path).ctx("Zustand schreiben", &path)
+    fs::rename(&tmp, &path).ctx("writing state", &path)
 }
 
 /// **Als Erstes in `main` aufrufen.** Zählt Starts einer frisch installierten Version und
@@ -118,7 +118,7 @@ pub fn startup_guard(cfg: &Config) -> Startup {
     match guard(cfg) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("velt-update: Start-Prüfung übersprungen: {e}");
+            eprintln!("velt-update: startup check skipped: {e}");
             Startup::Normal
         }
     }
@@ -148,10 +148,10 @@ fn guard(cfg: &Config) -> Result<Startup> {
 
     // Die neue Version ist `max` mal gestartet, ohne gesund zu werden → zurück.
     eprintln!(
-        "velt-update: Version {} wurde {} mal gestartet, ohne gesund gemeldet zu werden – rolle zurück auf {}",
+        "velt-update: version {} was started {} times without being reported healthy – rolling back to {}",
         p.version, p.boots, p.previous_version
     );
-    let reason = format!("{} Starts ohne mark_healthy()", p.boots);
+    let reason = format!("{} starts without mark_healthy()", p.boots);
     if let Err(e) = restore_backup(&p) {
         // Kein Backup mehr da o. Ä.: nicht in einer Schleife hängen bleiben.
         st.pending = None;
@@ -175,12 +175,12 @@ fn guard(cfg: &Config) -> Result<Startup> {
 /// Backup zurück an den Platz des Bundles tauschen und die kaputte Version löschen.
 fn restore_backup(p: &Pending) -> Result<()> {
     if !p.backup.join("Contents").is_dir() {
-        return Err(Error::Install(format!("kein Backup unter {} – Rollback unmöglich", p.backup.display())));
+        return Err(Error::Install(format!("no backup at {} – cannot roll back", p.backup.display())));
     }
     swap(&p.backup, &p.bundle)?;
     // Unter `backup` liegt jetzt die kaputte Version.
     if let Err(e) = remove_tree(&p.backup) {
-        eprintln!("velt-update: kaputte Version nicht gelöscht: {e}");
+        eprintln!("velt-update: broken version not deleted: {e}");
     }
     Ok(())
 }
@@ -189,14 +189,14 @@ fn restore_backup(p: &Pending) -> Result<()> {
 /// (Unix: `exec`). Kehrt nur zurück, wenn das scheitert.
 fn relaunch_in_place(bundle: &Path) {
     let Some(exe) = bundle_executable(bundle) else {
-        eprintln!("velt-update: Programm in {} nicht gefunden – bitte neu starten", bundle.display());
+        eprintln!("velt-update: executable in {} not found – please restart the app", bundle.display());
         return;
     };
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
         let err = std::process::Command::new(&exe).args(std::env::args_os().skip(1)).exec();
-        eprintln!("velt-update: Neustart von {} fehlgeschlagen: {err}", exe.display());
+        eprintln!("velt-update: restarting {} failed: {err}", exe.display());
     }
     #[cfg(not(unix))]
     {
@@ -204,7 +204,7 @@ fn relaunch_in_place(bundle: &Path) {
         // diesen Prozess beenden.
         match std::process::Command::new(&exe).args(std::env::args_os().skip(1)).spawn() {
             Ok(_) => std::process::exit(0),
-            Err(err) => eprintln!("velt-update: Neustart von {} fehlgeschlagen: {err}", exe.display()),
+            Err(err) => eprintln!("velt-update: restarting {} failed: {err}", exe.display()),
         }
     }
 }

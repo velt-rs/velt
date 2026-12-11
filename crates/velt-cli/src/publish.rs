@@ -34,48 +34,48 @@ use crate::release::{self, Layout, Prev};
 
 pub fn print_help() {
     println!(
-        r#"velt publish – verpacken, signiertes Update bauen und veröffentlichen (einmal je System)
+        r#"velt publish – package, build a signed update and publish it (once per system)
 
-AUFRUF:
-  velt publish [optionen] [optionen von velt bundle]
+USAGE:
+  velt publish [options] [options of velt bundle]
 
-Liest [package.metadata.velt] aus der Cargo.toml (`velt updates init` legt es an):
-  github = "owner/repo"   GitHub Releases: lädt alles ins Release v<version> (legt es an), das
-                          Manifest zeigt auf genau dieses Release; die App liest
+Reads [package.metadata.velt] from Cargo.toml (`velt updates init` creates it):
+  github = "owner/repo"   GitHub Releases: uploads everything into the release v<version> (creates
+                          it); the manifest points at exactly this release; the app reads
                           https://github.com/<owner>/<repo>/releases/latest/download/manifest.json
-  url = "https://…"       eigener Host: baut dist/publish-<version>/ (files/, patches/, installers/)
-                          und lädt mit `upload = "<befehl mit {{dir}}>"` hoch – sonst Hinweis
+  url = "https://…"       own host: builds dist/publish-<version>/ (files/, patches/, installers/)
+                          and uploads with `upload = "<command with {{dir}}>"` – otherwise a note
 
-Je System: macOS die .app als Delta-Update (Patches gegen das letzte veröffentlichte Release,
-das dafür geladen wird) und das .dmg bzw. ein .zip; Windows der Installer (Inno Setup) im selben
-Manifest – vorhandenes Manifest laden, Signatur prüfen, ergänzen, neu signieren – und das .zip;
-Linux .tar.gz, .deb und AppImage zum Herunterladen (Linux-Apps melden neue Versionen nur).
+Per system: macOS the .app as a delta update (patches against the last published release,
+which is downloaded for that) and the .dmg or a .zip; Windows the installer (Inno Setup) in the
+same manifest – load the existing manifest, verify its signature, extend it, sign it again – and
+the .zip; Linux .tar.gz, .deb and AppImage for download (Linux apps only announce new versions).
 
-OPTIONEN:
-  --notes <text>           Release-Notes (Vorgabe: der Text eines schon angelegten Releases)
-  --draft                  Release als Entwurf lassen (für Apps unsichtbar) – in CI für alle
-                           Systeme außer dem letzten; danach `gh release edit v<version> --draft=false`
-  --dry-run                nichts hochladen: alles nach dist/publish-<version>/ schreiben und zeigen,
-                           was passieren würde (liest öffentliche Releases, wenn möglich)
-  --key <datei>            geheimer Schlüssel (Vorgabe: Umgebung VELT_SIGNING_KEY mit dem Inhalt
-                           der Datei, sonst keys/velt-signing.key)
-  --app <App.app>          fertiges .app veröffentlichen statt zu bauen (z. B. selbst signiert)
+OPTIONS:
+  --notes <text>           Release notes (default: the text of an already created release)
+  --draft                  Keep the release as a draft (invisible to apps) – in CI for every
+                           system but the last; then `gh release edit v<version> --draft=false`
+  --dry-run                Upload nothing: write everything to dist/publish-<version>/ and show
+                           what would happen (reads public releases if possible)
+  --key <file>             Secret key (default: environment VELT_SIGNING_KEY with the content
+                           of the file, otherwise keys/velt-signing.key)
+  --app <App.app>          Publish a finished .app instead of building (e.g. signed yourself)
   --windows-installer <setup.exe>
-                           fertigen Installer veröffentlichen statt zu bauen
-  --out <ordner>           Arbeitsordner (Vorgabe: dist/publish-<version>)
-  --mirror <ordner>        statt GitHub in einen lokalen Ordner mit GitHubs Aufbau veröffentlichen
-                           (releases/download/<tag>/, releases/latest/download/) – zum Testen
+                           Publish a finished installer instead of building
+  --out <folder>           Working folder (default: dist/publish-<version>)
+  --mirror <folder>        Publish into a local folder with GitHub's layout instead of GitHub
+                           (releases/download/<tag>/, releases/latest/download/) – for testing
 
-Alle anderen Optionen gehen an `velt bundle` (--bin, --version, --dmg, --sign, --notarize, …).
-Die Version kommt aus der Cargo.toml; in GitHub Actions muss der Tag v<version> heißen.
+All other options go to `velt bundle` (--bin, --version, --dmg, --sign, --notarize, …).
+The version comes from Cargo.toml; in GitHub Actions the tag must be v<version>.
 
-ANMELDUNG (GitHub): GITHUB_TOKEN oder GH_TOKEN (in Actions: `permissions: contents: write`),
-sonst `gh auth token`. Upload über die REST-API mit curl.
+AUTHENTICATION (GitHub): GITHUB_TOKEN or GH_TOKEN (in Actions: `permissions: contents: write`),
+otherwise `gh auth token`. Uploads go through the REST API with curl.
 
-BEISPIELE:
-  velt publish --dmg                          # macOS: bauen, Release anlegen, veröffentlichen
-  velt publish --dry-run                      # nur ansehen
-  velt publish --draft                        # in CI: erst nach dem letzten System veröffentlichen"#
+EXAMPLES:
+  velt publish --dmg                          # macOS: build, create the release, publish
+  velt publish --dry-run                      # just look
+  velt publish --draft                        # in CI: publish only after the last system"#
     );
 }
 
@@ -116,7 +116,7 @@ impl Args {
                     let v = args
                         .get(i + 1)
                         .filter(|v| !v.starts_with("--"))
-                        .ok_or_else(|| format!("`{arg}` braucht einen Wert – Hilfe mit `velt publish --help`"))?
+                        .ok_or_else(|| format!("`{arg}` needs a value – see `velt publish --help`"))?
                         .clone();
                     match arg {
                         "--notes" => a.notes = Some(v),
@@ -142,7 +142,7 @@ impl Args {
         for f in ["--update-url", "--update-key"] {
             if a.bundle.iter().any(|x| x == f) {
                 return Err(format!(
-                    "{f} passt nicht zu velt publish – Feed und Schlüssel stehen in [package.metadata.velt.updates]"
+                    "{f} does not apply to velt publish – feed and key live in [package.metadata.velt.updates]"
                 ));
             }
         }
@@ -211,23 +211,23 @@ pub fn cmd_publish(args: &[String]) -> Result<(), String> {
     let project = bundle::load_project(flag("--bin").as_deref())?;
     let app_meta = appmeta::parse(&project.velt_meta)?;
     let updates = app_meta.updates.clone().ok_or(
-        "Keine Update-Konfiguration: [package.metadata.velt.updates] fehlt in der Cargo.toml – \
-         einmal `velt updates init --github owner/repo` (oder --url https://…/manifest.json) ausführen",
+        "No update configuration: [package.metadata.velt.updates] is missing from Cargo.toml – \
+         run `velt updates init --github owner/repo` (or --url https://…/manifest.json) once",
     )?;
     let public_key = updates.public_key.clone().ok_or(
-        "[package.metadata.velt.updates] ohne public-key – `velt updates init` trägt ihn ein (oder `velt keygen`)",
+        "[package.metadata.velt.updates] without public-key – `velt updates init` adds it (or `velt keygen`)",
     )?;
     let version = flag("--version").unwrap_or_else(|| project.version.clone());
     check_ci_tag(&version, std::env::var("GITHUB_REF_TYPE").ok(), std::env::var("GITHUB_REF_NAME").ok())?;
     let app_id = flag("--id").or(app_meta.id.clone()).ok_or(
-        "Keine App-Kennung: id = \"com.firma.app\" unter [package.metadata.velt] eintragen (velt updates init)",
+        "No app identifier: add id = \"com.company.app\" under [package.metadata.velt] (velt updates init)",
     )?;
     let key = signing_key(a.key.as_deref(), &[project.workspace_root.clone(), project.dir.clone(), PathBuf::new()])?;
     if key.public_key().to_base64() != public_key.trim() {
         return Err(format!(
-            "Der Signierschlüssel passt nicht zum public-key in der Cargo.toml – mit ihm signierte Updates \
-             würden die Apps ablehnen. Richtigen Schlüssel nehmen (--key, VELT_SIGNING_KEY) oder public-key \
-             prüfen (Schlüssel hat Public Key {})",
+            "The signing key does not match the public-key in Cargo.toml – apps would reject updates \
+             signed with it. Use the right key (--key, VELT_SIGNING_KEY) or check public-key \
+             (this key has public key {})",
             key.public_key().to_base64()
         ));
     }
@@ -236,8 +236,8 @@ pub fn cmd_publish(args: &[String]) -> Result<(), String> {
         (Feed::GitHub { owner, repo }, None) => {
             let token = github::token();
             if token.is_none() && !a.dry_run {
-                return Err("Kein GitHub-Token: GITHUB_TOKEN oder GH_TOKEN setzen (oder `gh auth login`); \
-                            ausprobieren ohne Hochladen: `velt publish --dry-run`"
+                return Err("No GitHub token: set GITHUB_TOKEN or GH_TOKEN (or `gh auth login`); \
+                            to try it without uploading: `velt publish --dry-run`"
                     .into());
             }
             Target::Host { host: Box::new(GitHub::new(owner, repo, token)), upload: !a.dry_run }
@@ -245,7 +245,7 @@ pub fn cmd_publish(args: &[String]) -> Result<(), String> {
         (Feed::Url(u), None) => {
             Target::Static { feed_url: u.clone(), upload: updates.upload.clone(), run_upload: !a.dry_run }
         }
-        (Feed::Url(_), Some(_)) => return Err("--mirror gilt nur für github = … (GitHub Releases)".into()),
+        (Feed::Url(_), Some(_)) => return Err("--mirror only applies to github = … (GitHub Releases)".into()),
     };
     let plan = Plan {
         app_id,
@@ -277,8 +277,8 @@ fn check_ci_tag(version: &str, ref_type: Option<String>, ref_name: Option<String
         && name != format!("v{version}")
     {
         return Err(format!(
-            "Tag {name} passt nicht zur Version {version} aus der Cargo.toml – version = \"{}\" setzen \
-             (oder den Tag v{version} pushen)",
+            "Tag {name} does not match version {version} from Cargo.toml – set version = \"{}\" \
+             (or push the tag v{version})",
             name.trim_start_matches('v')
         ));
     }
@@ -303,8 +303,8 @@ fn signing_key(flag: Option<&Path>, dirs: &[PathBuf]) -> Result<SigningKey, Stri
             return SigningKey::from_key_file(&text).map_err(|e| format!("{}: {e}", p.display()));
         }
     }
-    Err("Kein Signierschlüssel: keys/velt-signing.key fehlt, VELT_SIGNING_KEY ist leer (in Actions: \
-         Secret VELT_SIGNING_KEY anlegen) – oder --key <datei>"
+    Err("No signing key: keys/velt-signing.key is missing, VELT_SIGNING_KEY is empty (in Actions: \
+         create the secret VELT_SIGNING_KEY) – or pass --key <file>"
         .into())
 }
 
@@ -337,9 +337,7 @@ fn artifacts_from_bundle(args: &[String]) -> Result<Artifacts, String> {
         if ok {
             arts.downloads.push(zip);
         } else {
-            eprintln!(
-                "  Hinweis: ditto fehlgeschlagen – kein .zip der App zum Herunterladen (mit --dmg gibt es ein .dmg)"
-            );
+            eprintln!("  Note: ditto failed – no .zip of the app for download (with --dmg you get a .dmg)");
         }
     }
     Ok(arts)
@@ -357,7 +355,7 @@ struct Remote {
 fn verified(json: &[u8], sig: &[u8], key: &SigningKey, what: &str) -> Result<Manifest, String> {
     key.public_key()
         .verify(json, sig)
-        .map_err(|e| format!("{what}: Signatur passt nicht zu diesem Schlüssel ({e}) – nichts überschrieben"))?;
+        .map_err(|e| format!("{what}: signature does not match this key ({e}) – nothing overwritten"))?;
     Manifest::parse(json).map_err(|e| format!("{what}: {e}"))
 }
 
@@ -366,7 +364,7 @@ fn remote_github(plan: &Plan, host: &dyn Host, dry_run: bool) -> Result<Remote, 
     let releases = match host.releases() {
         Ok(r) => r,
         Err(e) if dry_run => {
-            eprintln!("Hinweis: Releases von {} nicht lesbar ({e}) – Probelauf ohne Vorversion", host.label());
+            eprintln!("Note: cannot read releases from {} ({e}) – dry run without a previous version", host.label());
             Vec::new()
         }
         Err(e) => return Err(e),
@@ -376,11 +374,11 @@ fn remote_github(plan: &Plan, host: &dyn Host, dry_run: bool) -> Result<Remote, 
     if let Some(r) = &release
         && let (Some(m), Some(s)) = (r.asset("manifest.json"), r.asset("manifest.json.sig"))
     {
-        let what = format!("manifest.json im Release {tag}");
+        let what = format!("manifest.json in release {tag}");
         let m = verified(&host.download(r, m)?, &host.download(r, s)?, &plan.key, &what)?;
         if m.version != plan.version || m.app_id != plan.app_id {
             return Err(format!(
-                "{what} gehört zu {} {}, nicht zu {} {}",
+                "{what} belongs to {} {}, not to {} {}",
                 m.app_id, m.version, plan.app_id, plan.version
             ));
         }
@@ -401,16 +399,16 @@ fn remote_github(plan: &Plan, host: &dyn Host, dry_run: bool) -> Result<Remote, 
     let prev = match prev_rel {
         None => None,
         Some(r) => {
-            let what = format!("manifest.json im Release {}", r.tag);
+            let what = format!("manifest.json in release {}", r.tag);
             let load = || -> Result<Manifest, String> {
-                let json = host.download(r, r.asset("manifest.json").expect("geprüft"))?;
-                let sig = host.download(r, r.asset("manifest.json.sig").expect("geprüft"))?;
+                let json = host.download(r, r.asset("manifest.json").expect("checked"))?;
+                let sig = host.download(r, r.asset("manifest.json.sig").expect("checked"))?;
                 verified(&json, &sig, &plan.key, &what)
             };
             match load() {
                 Ok(m) => Some(Prev::from_manifest(&m, &format!("{}/manifest.json", host.download_base(&r.tag)))),
                 Err(e) => {
-                    eprintln!("Hinweis: Vorversion {} nicht nutzbar ({e}) – ohne Patches", r.tag);
+                    eprintln!("Note: previous version {} not usable ({e}) – no patches", r.tag);
                     None
                 }
             }
@@ -423,21 +421,21 @@ fn remote_static(plan: &Plan, feed_url: &str) -> Result<Remote, String> {
     let Some(json) = github::http_get(feed_url)? else {
         return Ok(Remote { release: None, base: None, prev: None });
     };
-    let sig = github::http_get(&format!("{feed_url}.sig"))?.ok_or(format!("{feed_url}.sig fehlt"))?;
+    let sig = github::http_get(&format!("{feed_url}.sig"))?.ok_or(format!("{feed_url}.sig is missing"))?;
     let m = verified(&json, &sig, &plan.key, feed_url)?;
     if m.app_id != plan.app_id {
-        return Err(format!("{feed_url} gehört zu {}, nicht zu {}", m.app_id, plan.app_id));
+        return Err(format!("{feed_url} belongs to {}, not to {}", m.app_id, plan.app_id));
     }
     match compare_versions(&m.version, &plan.version) {
         std::cmp::Ordering::Equal => {
-            eprintln!("Hinweis: der Feed hat schon {} – dieser Lauf ergänzt es", m.version);
+            eprintln!("Note: the feed already has {} – this run extends it", m.version);
             Ok(Remote { release: None, base: Some(m), prev: None })
         }
         std::cmp::Ordering::Less => {
             Ok(Remote { release: None, base: None, prev: Some(Prev::from_manifest(&m, feed_url)) })
         }
         std::cmp::Ordering::Greater => Err(format!(
-            "Der Feed hat schon Version {} – version in der Cargo.toml erhöhen (jetzt {})",
+            "The feed already has version {} – bump version in Cargo.toml (currently {})",
             m.version, plan.version
         )),
     }
@@ -467,7 +465,7 @@ pub fn execute(plan: &Plan, build: impl FnOnce() -> Result<Artifacts, String>) -
     let (layout, fetch): (Layout, Box<Fetch<'_>>) = match &plan.target {
         Target::Host { host, .. } => (Layout::Flat(host.download_base(&tag)), Box::new(|u: &str| host.fetch(u))),
         Target::Static { .. } => {
-            (Layout::Dirs, Box::new(|u: &str| github::http_get(u)?.ok_or_else(|| format!("{u}: nicht gefunden"))))
+            (Layout::Dirs, Box::new(|u: &str| github::http_get(u)?.ok_or_else(|| format!("{u}: not found"))))
         }
     };
 
@@ -555,7 +553,7 @@ fn upload_release(
     let rel = match existing {
         Some(r) => r,
         None => {
-            println!("Release {tag} anlegen (Entwurf) auf {} …", host.label());
+            println!("Creating release {tag} (draft) on {} …", host.label());
             host.create_release(&tag, &format!("{} {}", plan.name, plan.version), &m.notes, plan.prerelease())?
         }
     };
@@ -606,7 +604,7 @@ fn upload_release(
 fn run_upload_hook(cmd: &str, dir: &Path) -> Result<(), String> {
     let d = dir.display().to_string();
     let line = cmd.replace("{dir}", &d);
-    println!("Hochladen: {line}");
+    println!("Uploading: {line}");
     let mut c = if cfg!(windows) {
         let mut c = Command::new("cmd");
         c.args(["/C", &line]);
@@ -617,7 +615,7 @@ fn run_upload_hook(cmd: &str, dir: &Path) -> Result<(), String> {
         c
     };
     let ok = c.env("VELT_RELEASE_DIR", &d).status().is_ok_and(|s| s.success());
-    if ok { Ok(()) } else { Err(format!("Upload-Befehl fehlgeschlagen: {line}")) }
+    if ok { Ok(()) } else { Err(format!("Upload command failed: {line}")) }
 }
 
 fn print_report(plan: &Plan, r: &Report, dry_run: bool) {
@@ -627,33 +625,33 @@ fn print_report(plan: &Plan, r: &Report, dry_run: bool) {
         Target::Host { host, upload } => {
             if *upload {
                 let state = if r.published {
-                    "veröffentlicht"
+                    "published"
                 } else if plan.draft {
-                    "Entwurf (für Apps noch unsichtbar)"
+                    "draft (still invisible to apps)"
                 } else {
-                    "aktualisiert"
+                    "updated"
                 };
-                println!("✓ {} {} auf {}: Release {tag} {state}", plan.name, plan.version, host.label());
+                println!("✓ {} {} on {}: release {tag} {state}", plan.name, plan.version, host.label());
                 println!(
-                    "  {} hochgeladen, {} schon da, {} aufgeräumt",
+                    "  {} uploaded, {} already there, {} cleaned up",
                     r.uploaded.len(),
                     r.skipped.len(),
                     r.deleted.len()
                 );
                 if plan.draft {
-                    println!("  Veröffentlichen, wenn alle Systeme fertig sind: gh release edit {tag} --draft=false");
+                    println!("  Publish once all systems are done: gh release edit {tag} --draft=false");
                 }
             } else {
-                println!("✓ Probelauf ({}) – nichts hochgeladen. Für das Release {tag}:", host.label());
+                println!("✓ Dry run ({}) – nothing uploaded. For release {tag}:", host.label());
                 println!("  {}", plan.out.display());
             }
         }
         Target::Static { feed_url, upload, .. } => {
-            println!("✓ {} {}: Release-Ordner {}", plan.name, plan.version, plan.out.display());
+            println!("✓ {} {}: release folder {}", plan.name, plan.version, plan.out.display());
             if upload.is_none() || dry_run {
                 let base = feed_url.rsplit_once('/').map_or(feed_url.as_str(), |(b, _)| b);
-                println!("  Hochladen: den Inhalt dieses Ordners nach {base}/ – Dateien ergänzen, nichts löschen;");
-                println!("  manifest.json und manifest.json.sig zuletzt (oder upload = \"…\" in der Cargo.toml).");
+                println!("  Upload: the contents of this folder to {base}/ – add files, delete nothing;");
+                println!("  manifest.json and manifest.json.sig last (or upload = \"…\" in Cargo.toml).");
             }
         }
     }
@@ -662,19 +660,19 @@ fn print_report(plan: &Plan, r: &Report, dry_run: bool) {
             Some(v) => {
                 let saved = if full > 0 { 100.0 * (1.0 - delta as f64 / full as f64) } else { 0.0 };
                 println!(
-                    "  macOS: {} – Delta von {v}: {} ({saved:.1} % gespart)",
+                    "  macOS: {} – delta from {v}: {} ({saved:.1}% saved)",
                     format_bytes(full),
                     format_bytes(delta)
                 );
             }
-            None => println!("  macOS: {} (keine Vorversion – ganze Dateien)", format_bytes(full)),
+            None => println!("  macOS: {} (no previous version – whole files)", format_bytes(full)),
         }
     }
     if let Some(m) = &r.manifest {
         for (p, i) in &m.installers {
             println!("  {p}: {} ({})", i.url.rsplit('/').next().unwrap_or(&i.url), format_bytes(i.size));
         }
-        println!("  Manifest signiert (Ed25519), Feed: {}", feed_hint(plan));
+        println!("  Manifest signed (Ed25519), feed: {}", feed_hint(plan));
     }
 }
 
@@ -869,7 +867,7 @@ mod tests {
         let mut p = plan("1.0.0", mirror_target(&gh), &d, true);
         p.key = SigningKey::from_seed([12; 32]);
         let e = execute(&p, arts(Some(v1.clone()), None, vec![])).unwrap_err();
-        assert!(e.contains("Signatur"), "{e}");
+        assert!(e.contains("signature"), "{e}");
         // Installer mit falscher Version im Namen.
         let setup = d.join("Notes-0.9.0-windows-x64-setup.exe");
         fs::write(&setup, b"MZ").unwrap();

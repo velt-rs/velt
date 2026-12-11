@@ -91,13 +91,13 @@ pub fn ensure_private_dir(dir: &Path) -> io::Result<()> {
         }
         let meta = std::fs::symlink_metadata(dir)?;
         if !meta.is_dir() {
-            return Err(io::Error::other(format!("{} ist kein Verzeichnis (Symlink?)", dir.display())));
+            return Err(io::Error::other(format!("{} is not a directory (symlink?)", dir.display())));
         }
         if let Some(uid) = own_uid()
             && meta.uid() != uid
         {
             return Err(io::Error::other(format!(
-                "{} gehört einem anderen Benutzer (uid {}) – Devtools bleiben aus",
+                "{} belongs to another user (uid {}) – devtools stay off",
                 dir.display(),
                 meta.uid()
             )));

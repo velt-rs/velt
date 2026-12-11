@@ -82,15 +82,15 @@ pub fn cmd_docs(args: &[String]) -> Result<(), String> {
         "--search" | "-s" => {
             let query = args[1..].join(" ");
             if query.trim().is_empty() {
-                return Err("Bitte Suchbegriffe angeben, z. B. `velt docs --search \"modal form\"`".into());
+                return Err("Please give search terms, e.g. `velt docs --search \"modal form\"`".into());
             }
             emit(&search_text(&query, Via::Cli));
         }
-        // Die alten, kurzen Spickzettel (deutsch) bleiben erreichbar.
+        // Die alten, kurzen Spickzettel bleiben erreichbar.
         "--quick" => return crate::registry::cmd_docs_quick(&args[1..]),
         flag if flag.starts_with('-') => {
             return Err(format!(
-                "Unbekannte Option '{flag}' für `velt docs` (erlaubt: --search <begriffe>, --llms, --quick [thema], --list)"
+                "Unknown option '{flag}' for `velt docs` (allowed: --search <terms>, --llms, --quick [topic], --list)"
             ));
         }
         _ => {
@@ -111,17 +111,17 @@ pub fn cmd_docs(args: &[String]) -> Result<(), String> {
 /// Hilfe für `velt docs --help`.
 pub fn print_help() {
     println!(
-        r#"velt docs – der Velt-Guide offline, passend zu dieser CLI-Version (Inhalt auf Englisch)
+        r#"velt docs – the Velt guide offline, matching this CLI version
 
-AUFRUF:
-  velt docs                       Kapitel auflisten
-  velt docs <nummer|name>         ein Kapitel ausgeben, z. B. `velt docs 13` oder `velt docs recipes`
-  velt docs --search <begriffe>   die passendsten Abschnitte, z. B. `velt docs --search "modal form"`
-  velt docs --llms                der ganze Guide als eine Markdown-Datei (= llms-full.txt)
-  velt docs --quick [thema]       kurze Spickzettel (deutsch): layout, theme, chart, modal, updater, cloud, ai
+USAGE:
+  velt docs                       list the chapters
+  velt docs <number|name>         print a chapter, e.g. `velt docs 13` or `velt docs recipes`
+  velt docs --search <terms>      the best-matching sections, e.g. `velt docs --search "modal form"`
+  velt docs --llms                the whole guide as one Markdown file (= llms-full.txt)
+  velt docs --quick [topic]       short cheat sheets: layout, theme, chart, modal, updater, cloud, ai
 
-Wörter, die kein Kapitelname sind, werden gesucht. KI-Agents mit `velt mcp` nutzen dieselbe
-Suche über das Werkzeug velt_docs. Online: {ONLINE}"#
+Words that are not a chapter name are searched for. AI agents using `velt mcp` get the same
+search through the velt_docs tool. Online: {ONLINE}"#
     );
 }
 

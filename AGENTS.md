@@ -124,10 +124,13 @@ starts an example of this workspace.
 
 ## Conventions
 
-- **Language:** code comments, doc comments in the engine crates, commit messages and CLI
-  output are **German**. Public documentation for app developers is **English**: the guide
-  (`crates/velt/src/guide/`), the `velt` crate front page, `llms.txt`. Built-in UI strings
-  exist in German and English via `i18n` keys.
+- **Language:** code comments, doc comments in the engine crates and commit messages are
+  **German**. Everything a user reads is **English**: CLI output (help, progress, errors,
+  hints), runtime warnings and errors of the libraries, panic messages, `velt::testing`
+  failures, devtools/MCP responses, files `velt new`/`velt add` generate, and the documentation
+  for app developers (the guide in `crates/velt/src/guide/`, the `velt` crate front page,
+  `llms.txt`). Built-in UI strings exist in English and German via `i18n` keys. Keep messages
+  short and put the fix in them.
 - **Formatting:** `rustfmt.toml` (max width 120, `use_small_heuristics = "Max"`); run
   `cargo fmt --all`.
 - **Lints:** no warnings; clippy must pass in all three feature configurations above.

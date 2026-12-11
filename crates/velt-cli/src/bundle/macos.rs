@@ -41,7 +41,7 @@ impl SignPlan {
         let pick = |flag: &str, var: &str| -> Result<Option<String>, String> {
             if has_flag(args, flag) {
                 let v = flag_val(args, flag).filter(|v| !v.starts_with("--") && !v.trim().is_empty());
-                return v.map(Some).ok_or_else(|| format!("`{flag}` braucht einen Wert"));
+                return v.map(Some).ok_or_else(|| format!("`{flag}` needs a value"));
             }
             Ok(env(var).filter(|v| !v.trim().is_empty()))
         };
@@ -49,19 +49,19 @@ impl SignPlan {
         let notary_profile = pick("--notarize", NOTARY_ENV)?;
         let entitlements = pick("--entitlements", ENT_ENV)?.map(PathBuf::from);
         if identity.as_deref() == Some("-") {
-            return Err("`--sign -` ist ad-hoc – dafür einfach --sign weglassen".into());
+            return Err("`--sign -` is ad-hoc – just leave out --sign for that".into());
         }
         if notary_profile.is_some() && identity.is_none() {
             return Err(format!(
-                "Notarisieren braucht eine echte Signatur: `--sign \"Developer ID Application: …\"` (oder {SIGN_ENV}) angeben"
+                "Notarizing needs a real signature: pass `--sign \"Developer ID Application: …\"` (or {SIGN_ENV})"
             ));
         }
         if let Some(ent) = &entitlements {
             if identity.is_none() {
-                return Err("`--entitlements` wirkt nur zusammen mit --sign".into());
+                return Err("`--entitlements` only works together with --sign".into());
             }
             if !ent.is_file() {
-                return Err(format!("Entitlements-Datei nicht gefunden: {}", ent.display()));
+                return Err(format!("Entitlements file not found: {}", ent.display()));
             }
         }
         Ok(SignPlan { identity, entitlements, notary_profile })
@@ -117,8 +117,8 @@ pub fn staple_args(file: &Path) -> Vec<OsString> {
 /// Führt ein Werkzeug aus; Fehler mit dessen Ausgabe als Klartext.
 fn run_tool(tool: &str, args: &[OsString], what: &str) -> Result<(), String> {
     let status =
-        Command::new(tool).args(args).status().map_err(|e| format!("{what}: `{tool}` nicht startbar ({e})"))?;
-    if status.success() { Ok(()) } else { Err(format!("{what} fehlgeschlagen (`{tool}` beendet mit {status})")) }
+        Command::new(tool).args(args).status().map_err(|e| format!("{what}: cannot start `{tool}` ({e})"))?;
+    if status.success() { Ok(()) } else { Err(format!("{what} failed (`{tool}` exited with {status})")) }
 }
 
 /// Notarisieren (`notarytool submit --wait`) und das Ticket anheften (`stapler staple`).
@@ -131,19 +131,19 @@ fn notarize_and_staple(plan: &SignPlan, target: &Path) -> Result<(), String> {
     let upload = if is_app {
         let zip = target.with_extension("notarize.zip");
         let _ = fs::remove_file(&zip);
-        run_tool("ditto", &ditto_zip_args(target, &zip), "ZIP für die Notarisierung")?;
+        run_tool("ditto", &ditto_zip_args(target, &zip), "ZIP for notarization")?;
         zip
     } else {
         target.to_path_buf()
     };
-    println!("  Notarisierung bei Apple läuft (kann einige Minuten dauern) – {} …", target.display());
-    let res = run_tool("xcrun", &plan.notarize_args(&upload).expect("Profil gesetzt"), "Notarisierung");
+    println!("  Notarizing with Apple (can take a few minutes) – {} …", target.display());
+    let res = run_tool("xcrun", &plan.notarize_args(&upload).expect("profile set"), "Notarization");
     if is_app {
         let _ = fs::remove_file(&upload);
     }
-    res.map_err(|e| format!("{e} – Details: `xcrun notarytool log <submission-id> --keychain-profile <profil>`"))?;
-    run_tool("xcrun", &staple_args(target), "Ticket anheften (stapler)")?;
-    println!("  ✓ Notarisiert & Ticket angeheftet: {}", target.display());
+    res.map_err(|e| format!("{e} – details: `xcrun notarytool log <submission-id> --keychain-profile <profile>`"))?;
+    run_tool("xcrun", &staple_args(target), "Stapling the ticket (stapler)")?;
+    println!("  ✓ Notarized & ticket stapled: {}", target.display());
     Ok(())
 }
 
@@ -203,7 +203,7 @@ pub fn bundle(ctx: &Ctx, sign: &SignPlan, make_dmg: bool) -> Result<Vec<PathBuf>
     fs::create_dir_all(&macos_dir).map_err(|e| e.to_string())?;
     fs::create_dir_all(&res_dir).map_err(|e| e.to_string())?;
 
-    println!("2/3 macOS-Bundle erzeugen ({}) …", app_dir.display());
+    println!("2/3 Creating macOS bundle ({}) …", app_dir.display());
     fs::copy(ctx.exe, macos_dir.join(&meta.bin)).map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
@@ -214,7 +214,7 @@ pub fn bundle(ctx: &Ctx, sign: &SignPlan, make_dmg: bool) -> Result<Vec<PathBuf>
     let has_icon = match write_icns(ctx.icon, &icns) {
         Ok(()) => true,
         Err(e) => {
-            eprintln!("  Hinweis: kein App-Icon ({e})");
+            eprintln!("  Note: no app icon ({e})");
             false
         }
     };
@@ -222,27 +222,25 @@ pub fn bundle(ctx: &Ctx, sign: &SignPlan, make_dmg: bool) -> Result<Vec<PathBuf>
 
     match &sign.identity {
         None => {
-            println!("3/3 Ad-hoc Signatur (codesign) …");
+            println!("3/3 Ad-hoc signing (codesign) …");
             let sign_ok = Command::new("codesign")
                 .args(sign.codesign_app_args(&app_dir))
                 .status()
                 .map(|s| s.success())
                 .unwrap_or(false);
             if !sign_ok {
-                eprintln!("  Hinweis: codesign nicht verfügbar oder übersprungen");
+                eprintln!("  Note: codesign not available or skipped");
             }
-            eprintln!(
-                "  ⚠ Nur ad-hoc signiert: Auf diesem Mac läuft die App, auf anderen Macs blockiert Gatekeeper sie"
-            );
-            eprintln!("    („… kann nicht geöffnet werden, da der Entwickler nicht verifiziert werden kann“).");
-            eprintln!("    Zum Weitergeben mit Developer-ID signieren und notarisieren:");
-            eprintln!("      velt bundle --sign \"Developer ID Application: Name (TEAMID)\" --notarize <profil>");
-            eprintln!("    (oder {SIGN_ENV} / {NOTARY_ENV} setzen; Profil einmalig mit");
-            eprintln!("     `xcrun notarytool store-credentials <profil> --apple-id … --team-id …` anlegen)");
+            eprintln!("  ⚠ Only ad-hoc signed: the app runs on this Mac, but Gatekeeper blocks it on other Macs");
+            eprintln!("    (\"… cannot be opened because the developer cannot be verified\").");
+            eprintln!("    To distribute it, sign with a Developer ID and notarize:");
+            eprintln!("      velt bundle --sign \"Developer ID Application: Name (TEAMID)\" --notarize <profile>");
+            eprintln!("    (or set {SIGN_ENV} / {NOTARY_ENV}; create the profile once with");
+            eprintln!("     `xcrun notarytool store-credentials <profile> --apple-id … --team-id …`)");
         }
         Some(id) => {
-            println!("3/3 Signieren mit „{id}“ (Hardened Runtime, Zeitstempel) …");
-            run_tool("codesign", &sign.codesign_app_args(&app_dir), "Signieren")?;
+            println!("3/3 Signing with \"{id}\" (hardened runtime, timestamp) …");
+            run_tool("codesign", &sign.codesign_app_args(&app_dir), "Signing")?;
             let verify: Vec<OsString> = vec![
                 "--verify".into(),
                 "--deep".into(),
@@ -250,16 +248,16 @@ pub fn bundle(ctx: &Ctx, sign: &SignPlan, make_dmg: bool) -> Result<Vec<PathBuf>
                 "--verbose=2".into(),
                 app_dir.clone().into(),
             ];
-            run_tool("codesign", &verify, "Signatur prüfen")?;
+            run_tool("codesign", &verify, "Verifying the signature")?;
             if sign.notary_profile.is_some() {
                 notarize_and_staple(sign, &app_dir)?;
             } else {
-                eprintln!("  ⚠ Signiert, aber nicht notarisiert – Gatekeeper lässt die App auf anderen Macs erst");
-                eprintln!("    nach `--notarize <profil>` (oder {NOTARY_ENV}) ohne Warnung starten.");
+                eprintln!("  ⚠ Signed but not notarized – Gatekeeper only lets the app start on other Macs");
+                eprintln!("    without a warning after `--notarize <profile>` (or {NOTARY_ENV}).");
             }
         }
     }
-    println!("✓ Bundle fertig: {} ({})", app_dir.display(), format_bytes(dir_size(&app_dir)));
+    println!("✓ Bundle done: {} ({})", app_dir.display(), format_bytes(dir_size(&app_dir)));
     let mut outputs = vec![app_dir.clone()];
 
     if make_dmg {
@@ -290,7 +288,7 @@ fn write_icns(icon: &icon::AppIcon, dst: &Path) -> Result<(), String> {
             .status()
             .map(|s| s.success())
             .unwrap_or(false);
-        if ok { Ok(()) } else { Err("iconutil fehlgeschlagen".to_string()) }
+        if ok { Ok(()) } else { Err("iconutil failed".to_string()) }
     })();
     let _ = fs::remove_dir_all(&tmp);
     res
@@ -308,7 +306,7 @@ pub fn mount_point(attach_stdout: &str) -> Option<&str> {
 
 fn build_dmg(ctx: &Ctx, app_dir: &Path, sign: &SignPlan) -> Result<PathBuf, String> {
     let (dist, app_name, version) = (ctx.dist, &ctx.meta.name, &ctx.meta.version);
-    println!("+ Gestylten macOS DMG-Installer bauen …");
+    println!("+ Building styled macOS DMG installer …");
     let dmg_stage = dist.join("_dmg_stage");
     let _ = fs::remove_dir_all(&dmg_stage);
     fs::create_dir_all(dmg_stage.join(".background")).map_err(|e| e.to_string())?;
@@ -317,7 +315,7 @@ fn build_dmg(ctx: &Ctx, app_dir: &Path, sign: &SignPlan) -> Result<PathBuf, Stri
 
     let cp = Command::new("cp").args(["-R"]).arg(app_dir).arg(&dmg_stage).status().map_err(|e| e.to_string())?;
     if !cp.success() {
-        return Err("Kopieren ins DMG-Staging fehlgeschlagen".into());
+        return Err("Copying into the DMG staging folder failed".into());
     }
     #[cfg(unix)]
     let _ = std::os::unix::fs::symlink("/Applications", dmg_stage.join("Applications"));
@@ -337,7 +335,7 @@ fn build_dmg(ctx: &Ctx, app_dir: &Path, sign: &SignPlan) -> Result<PathBuf, Stri
         .map_err(|e| format!("hdiutil UDRW: {e}"))?;
     let _ = fs::remove_dir_all(&dmg_stage);
     if !hdi_rw.success() {
-        return Err("hdiutil UDRW-Erzeugung fehlgeschlagen".into());
+        return Err("hdiutil: creating the UDRW image failed".into());
     }
 
     // Mounten & Finder-Fenster (640×400, dunkler Hintergrund, exakte Icon-Positionen) setzen.
@@ -395,19 +393,19 @@ end tell"#
         .map_err(|e| format!("hdiutil convert: {e}"))?;
     let _ = fs::remove_file(&rw_dmg);
     if !hdi_conv.success() {
-        return Err("hdiutil UDZO-Komprimierung fehlgeschlagen".into());
+        return Err("hdiutil: UDZO compression failed".into());
     }
     if let Some(dmg_args) = sign.codesign_dmg_args(&dmg_path) {
-        run_tool("codesign", &dmg_args, "DMG signieren")?;
+        run_tool("codesign", &dmg_args, "Signing the DMG")?;
         notarize_and_staple(sign, &dmg_path)?;
     }
     let dmg_size = fs::metadata(&dmg_path).map(|m| m.len()).unwrap_or(0);
-    println!("✓ Gestyltes DMG fertig: {} ({})", dmg_path.display(), format_bytes(dmg_size));
+    println!("✓ Styled DMG done: {} ({})", dmg_path.display(), format_bytes(dmg_size));
     Ok(dmg_path)
 }
 
 fn install(app_dir: &Path, app_name: &str) -> Result<(), String> {
-    println!("+ Installiere {app_name}.app …");
+    println!("+ Installing {app_name}.app …");
     let dst_dir = if Path::new("/Applications").exists() && can_write_dir(Path::new("/Applications")) {
         PathBuf::from("/Applications")
     } else {
@@ -421,9 +419,9 @@ fn install(app_dir: &Path, app_name: &str) -> Result<(), String> {
     }
     let cp = Command::new("cp").args(["-R"]).arg(app_dir).arg(&target).status().map_err(|e| e.to_string())?;
     if !cp.success() {
-        return Err(format!("Installation nach {} fehlgeschlagen", target.display()));
+        return Err(format!("Installing to {} failed", target.display()));
     }
-    println!("✓ Installiert: {} (direkt per Spotlight oder `open {:?}` startbar)", target.display(), target);
+    println!("✓ Installed: {} (start it via Spotlight or `open {:?}`)", target.display(), target);
     Ok(())
 }
 

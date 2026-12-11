@@ -139,8 +139,8 @@ fn set_app_id(id: &str) {
         static SAID: AtomicBool = AtomicBool::new(false);
         if !SAID.swap(true, Ordering::Relaxed) {
             eprintln!(
-                "velt: os-Aufrufe vor App::app_id(\"{id}\") liefen unter der Ersatz-ID „{early}“ – \
-                 App::app_id direkt nach App::new setzen, vor Autostart, URL-Schema und Tray"
+                "velt: os calls before App::app_id(\"{id}\") ran under the fallback id \"{early}\" – \
+                 set App::app_id right after App::new, before autostart, URL scheme and tray"
             );
         }
     }
@@ -462,7 +462,7 @@ pub(crate) fn call(what: &str, f: impl FnOnce()) {
             .downcast_ref::<&str>()
             .map(|s| s.to_string())
             .or_else(|| payload.downcast_ref::<String>().cloned())
-            .unwrap_or_else(|| "unbekannter Fehler".into());
+            .unwrap_or_else(|| "unknown error".into());
         velt_ui::report_error(&format!("{what}: {msg}"));
     }
 }
@@ -575,7 +575,7 @@ pub(crate) fn launch_path() -> Result<PathBuf, String> {
     if let Some(p) = std::env::var_os("APPIMAGE").filter(|p| !p.is_empty()) {
         return Ok(PathBuf::from(p));
     }
-    std::env::current_exe().map_err(|e| format!("Pfad der App unbekannt: {e}"))
+    std::env::current_exe().map_err(|e| format!("app path unknown: {e}"))
 }
 
 /// Läuft die App als macOS-`.app`-Bundle? Dann die Bundle-ID (sonst `None`: `cargo run`, `velt dev`).
@@ -678,7 +678,7 @@ mod hidden {
             if let Some(cls) = AnyClass::get("NSProcessInfo") {
                 let info: *mut AnyObject = msg_send![cls, processInfo];
                 if !info.is_null() {
-                    let reason = NSString::from_str("Fenster versteckt, die App läuft weiter");
+                    let reason = NSString::from_str("Window hidden, the app keeps running");
                     let _: () = msg_send![info, disableAutomaticTermination: &*reason];
                 }
             }
@@ -740,12 +740,12 @@ pub(crate) mod reg {
                 std::ptr::null_mut(),
             );
             if rc != ERROR_SUCCESS {
-                return Err(format!("Registry HKCU\\{subkey}: Fehler {rc}"));
+                return Err(format!("Registry HKCU\\{subkey}: error {rc}"));
             }
             let rc = RegSetValueExW(hkey, name_ptr(&name), 0, kind, data.as_ptr(), data.len() as u32);
             RegCloseKey(hkey);
             if rc != ERROR_SUCCESS {
-                return Err(format!("Registry HKCU\\{subkey}: Fehler {rc}"));
+                return Err(format!("Registry HKCU\\{subkey}: error {rc}"));
             }
         }
         Ok(())
@@ -820,7 +820,7 @@ pub(crate) mod reg {
         let rc = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()) };
         match rc {
             ERROR_SUCCESS | ERROR_FILE_NOT_FOUND => Ok(()),
-            rc => Err(format!("Registry HKCU\\{subkey}: Fehler {rc}")),
+            rc => Err(format!("Registry HKCU\\{subkey}: error {rc}")),
         }
     }
 
@@ -831,7 +831,7 @@ pub(crate) mod reg {
         let rc = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, key.as_ptr()) };
         match rc {
             ERROR_SUCCESS | ERROR_FILE_NOT_FOUND => Ok(()),
-            rc => Err(format!("Registry HKCU\\{subkey}: Fehler {rc}")),
+            rc => Err(format!("Registry HKCU\\{subkey}: error {rc}")),
         }
     }
 }
@@ -893,7 +893,7 @@ fn hide(w: &Window) {
     if wayland(w) {
         static SAID: AtomicBool = AtomicBool::new(false);
         if !SAID.swap(true, Ordering::Relaxed) {
-            eprintln!("velt: Wayland erlaubt Apps kein Verstecken von Fenstern – das Fenster wird minimiert");
+            eprintln!("velt: Wayland does not let apps hide windows – the window is minimized instead");
         }
         w.set_minimized(true);
         return;

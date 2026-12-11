@@ -295,7 +295,7 @@ pub(crate) fn runnables(dir: &Path) -> Result<Vec<Runnable>, String> {
         .map_err(|e| spawn_error("cargo metadata", e))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("cargo metadata in {} fehlgeschlagen: {}", dir.display(), err.trim()));
+        return Err(format!("cargo metadata in {} failed: {}", dir.display(), err.trim()));
     }
     let v: Value = serde_json::from_slice(&out.stdout).map_err(|e| format!("cargo metadata: {e}"))?;
     Ok(runnables_in(&v))

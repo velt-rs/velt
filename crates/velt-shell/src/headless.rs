@@ -56,7 +56,7 @@ pub(crate) struct Options {
 /// Aufruffehler im Headless-Modus: melden und mit Exit-Code 2 beenden.
 fn usage_error(msg: &str) -> ! {
     eprintln!("velt headless: {msg}");
-    eprintln!("velt headless: FEHLER – ungültiger Aufruf, nichts ausgeführt (Exit-Code {EXIT_SCRIPT_ERROR})");
+    eprintln!("velt headless: ERROR – invalid invocation, nothing was run (exit code {EXIT_SCRIPT_ERROR})");
     std::process::exit(EXIT_SCRIPT_ERROR);
 }
 
@@ -90,12 +90,12 @@ impl Options {
         }
         let script = match get("--script") {
             None if has_script => {
-                return Err("`--script` braucht ein Script, z. B. --script \"assert-id btn; click-id btn\"".into());
+                return Err("`--script` needs a script, e.g. --script \"assert-id btn; click-id btn\"".into());
             }
             None => String::new(),
             Some(s) => match s.strip_prefix('@') {
                 Some(file) => {
-                    std::fs::read_to_string(file).map_err(|e| format!("Script-Datei '{file}' nicht lesbar: {e}"))?
+                    std::fs::read_to_string(file).map_err(|e| format!("cannot read script file '{file}': {e}"))?
                 }
                 None => s,
             },
@@ -106,7 +106,7 @@ impl Options {
                 .split_once('x')
                 .and_then(|(w, h)| Some((w.trim().parse::<f32>().ok()?, h.trim().parse::<f32>().ok()?)))
                 .filter(|(w, h)| w.is_finite() && h.is_finite() && *w >= 1.0 && *h >= 1.0)
-                .ok_or_else(|| format!("`--size {s}` ungültig – erwartet <breite>x<höhe>, z. B. 1280x820"))?,
+                .ok_or_else(|| format!("invalid `--size {s}` – expected <width>x<height>, e.g. 1280x820"))?,
         };
         let scale = match get("--scale") {
             None => 2.0,
@@ -114,23 +114,21 @@ impl Options {
                 .parse::<f32>()
                 .ok()
                 .filter(|v| v.is_finite() && *v > 0.0 && *v <= 8.0)
-                .ok_or_else(|| format!("`--scale {s}` ungültig – erwartet eine Zahl wie 1 oder 2"))?,
+                .ok_or_else(|| format!("invalid `--scale {s}` – expected a number like 1 or 2"))?,
         };
         // GPU-Texturen sind auf 8192 px je Kante begrenzt – lieber klar melden als in wgpu abstürzen.
         let (pw, ph) = (size.0 * scale, size.1 * scale);
         if pw > 8192.0 || ph > 8192.0 {
             return Err(format!(
-                "`--size {}x{}` mit `--scale {scale}` ergibt {pw:.0}×{ph:.0} Pixel – höchstens 8192 je Kante \
-                 (kleinere Größe oder `--scale 1`)",
+                "`--size {}x{}` with `--scale {scale}` gives {pw:.0}×{ph:.0} pixels – at most 8192 per edge \
+                 (use a smaller size or `--scale 1`)",
                 size.0, size.1
             ));
         }
         let default_frames = if path.is_some() { 90 } else { 4 };
         let frames = match get("--frames") {
             None => default_frames,
-            Some(s) => {
-                s.parse::<u32>().map_err(|_| format!("`--frames {s}` ungültig – erwartet eine ganze Zahl ≥ 0"))?
-            }
+            Some(s) => s.parse::<u32>().map_err(|_| format!("invalid `--frames {s}` – expected a whole number ≥ 0"))?,
         };
         Ok(Some(Options {
             path,
@@ -452,10 +450,10 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32), on_
         Ok(steps) => steps,
         Err(errors) => {
             for e in &errors {
-                eprintln!("velt headless: Script-Fehler in {e}");
+                eprintln!("velt headless: script error in {e}");
             }
             eprintln!(
-                "velt headless: FEHLER – Script ungültig ({} Fehler), nichts ausgeführt (Exit-Code {EXIT_SCRIPT_ERROR})",
+                "velt headless: ERROR – invalid script ({} errors), nothing was run (exit code {EXIT_SCRIPT_ERROR})",
                 errors.len()
             );
             std::process::exit(EXIT_SCRIPT_ERROR);
@@ -557,7 +555,7 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32), on_
     }
     let outcome = script.outcome().clone();
     if let Some((step, msg)) = &outcome.failure {
-        eprintln!("velt headless FAIL: {msg} (Zeile {}, Schritt {}/{})", step.line, step.index, outcome.total);
+        eprintln!("velt headless FAIL: {msg} (line {}, step {}/{})", step.line, step.index, outcome.total);
     }
 
     // Auch bei einem Fehlschlag noch Baum und Screenshot schreiben – genau dann braucht man sie.
@@ -579,10 +577,10 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32), on_
         if tree_out == "-" {
             println!("{json}");
         } else if let Err(e) = std::fs::write(tree_out, &json) {
-            eprintln!("velt headless: UI-Baum nach {tree_out} schreiben fehlgeschlagen: {e}");
+            eprintln!("velt headless: writing UI tree to {tree_out} failed: {e}");
             io_error = true;
         } else {
-            eprintln!("velt headless: UI-Baum -> {tree_out} ({} Bytes)", json.len());
+            eprintln!("velt headless: UI tree -> {tree_out} ({} bytes)", json.len());
         }
     }
 
@@ -602,7 +600,7 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32), on_
                 let win = &host.windows[cur];
                 let s = win.ui.stats();
                 eprintln!(
-                    "velt headless: {} ({}x{}) in {:.0} ms · {} Elemente · {} Instanzen · Layout {} µs · Paint {} µs",
+                    "velt headless: {} ({}x{}) in {:.0} ms · {} elements · {} instances · layout {} µs · paint {} µs",
                     path,
                     w,
                     h,
@@ -614,7 +612,7 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32), on_
                 );
             }
             Err(e) => {
-                eprintln!("velt headless: Screenshot {path} schreiben fehlgeschlagen: {e}");
+                eprintln!("velt headless: writing screenshot {path} failed: {e}");
                 io_error = true;
             }
         }
@@ -632,12 +630,10 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32), on_
 /// `VELT_DEVTOOLS=1`; `VELT_DEVTOOLS=0` verbietet ihn.
 fn check_serve_allowed() {
     match velt_core::devtools::forced_by_env() {
-        Some(false) => {
-            usage_error("Headless-Server (--headless / VELT_HEADLESS=1) ist mit VELT_DEVTOOLS=0 abgeschaltet")
-        }
+        Some(false) => usage_error("headless server (--headless / VELT_HEADLESS=1) is disabled by VELT_DEVTOOLS=0"),
         None if !cfg!(debug_assertions) => usage_error(
-            "Headless-Server (--headless / VELT_HEADLESS=1) braucht im Release-Build VELT_DEVTOOLS=1 – \
-             für einen einzelnen Screenshot reicht --screenshot out.png",
+            "headless server (--headless / VELT_HEADLESS=1) needs VELT_DEVTOOLS=1 in a release build – \
+             for a single screenshot --screenshot out.png is enough",
         ),
         _ => {}
     }
@@ -686,7 +682,7 @@ fn serve(host: &mut Offscreen) {
     let mut live = match crate::devtools::start_headless(&title) {
         Ok(live) => live,
         Err(e) => {
-            eprintln!("velt headless: Devtools-Endpunkt nicht gestartet: {e}");
+            eprintln!("velt headless: devtools endpoint not started: {e}");
             std::process::exit(1);
         }
     };
@@ -702,7 +698,7 @@ fn serve(host: &mut Offscreen) {
             break;
         }
         if parent.is_some() && parent_pid() != parent {
-            velt_ui::devtools::log::info("Elternprozess beendet – headless App endet ebenfalls");
+            velt_ui::devtools::log::info("parent process exited – headless app exits too");
             break;
         }
         match serve_step(Instant::now(), next, velt_ui::next_timer(), || {

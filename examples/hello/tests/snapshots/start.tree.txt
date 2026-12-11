@@ -1,9 +1,9 @@
-window "Hallo Velt" 620x480
+window "Hello Velt" 620x480
   label "Velt Counter"
-  label "Reines Rust, shadcn/ui + Zero-Compile Live-Patch."
+  label "Pure Rust, shadcn/ui + zero-compile live patching."
   label "0" #count
-  label "0 % CPU im Leerlauf"
-  button "Zurücksetzen"
-  button "Dialog testen"
+  label "0 % CPU when idle"
+  button "Reset"
+  button "Open dialog"
   button "−1"
   button "+1"

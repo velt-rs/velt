@@ -81,8 +81,8 @@ fn update_mode() -> Result<Update, String> {
         "1" | "true" | "yes" | "all" | "always" => Ok(Update::All),
         "0" | "false" | "no" | "none" | "never" => Ok(Update::Never),
         other => Err(format!(
-            "VELT_UPDATE_SNAPSHOTS='{other}' nicht verstanden – 1 (alles übernehmen), new (nur fehlende anlegen, \
-             Vorgabe) oder no (nichts schreiben, für CI)"
+            "VELT_UPDATE_SNAPSHOTS='{other}' not understood – use 1 (accept everything), new (only create missing \
+             ones, default) or no (write nothing, for CI)"
         )),
     }
 }
@@ -110,7 +110,7 @@ fn check_name(name: &str) -> Result<(), String> {
     if ok {
         Ok(())
     } else {
-        Err(format!("Name {name:?} – erlaubt sind Buchstaben, Ziffern, '-', '_' und '.' (wird zum Dateinamen)"))
+        Err(format!("name {name:?} – only letters, digits, '-', '_' and '.' are allowed (it becomes the file name)"))
     }
 }
 
@@ -164,7 +164,7 @@ fn ensure_gitignore(dir: &Path) {
     if !path.exists() {
         let _ = std::fs::write(
             &path,
-            "# velt::testing: Ergebnisse fehlgeschlagener Vergleiche – nicht einchecken\n*.actual.*\n*.diff.png\n",
+            "# velt::testing: results of failed comparisons – do not commit\n*.actual.*\n*.diff.png\n",
         );
     }
 }
@@ -177,7 +177,7 @@ fn remove_stale(paths: &[&Path]) {
     }
 }
 
-const UPDATE_TIP: &str = "Absichtlich geändert? `VELT_UPDATE_SNAPSHOTS=1 cargo test` übernimmt";
+const UPDATE_TIP: &str = "Changed on purpose? `VELT_UPDATE_SNAPSHOTS=1 cargo test` accepts";
 
 // ====================================================================== Bild
 
@@ -192,12 +192,12 @@ pub(crate) fn assert_image(app: &mut TestApp, name: &str, opts: &SnapshotOptions
     let img = match app.try_screenshot() {
         Ok(img) => img,
         Err(e) if opts.skip_without_gpu => {
-            eprintln!("{call}: übersprungen – keine GPU ({})", e.lines().next().unwrap_or(&e));
+            eprintln!("{call}: skipped – no GPU ({})", e.lines().next().unwrap_or(&e));
             return;
         }
         Err(e) => panic!(
-            "{call}: kein Bild – {e}\n  Tipp: unter Linux ohne GPU Mesa installieren (lavapipe, z. B. \
-             mesa-vulkan-drivers) und VELT_GPU=software setzen; ohne GPU überspringen: skip_without_gpu = true"
+            "{call}: no image – {e}\n  Tip: on Linux without a GPU, install Mesa (lavapipe, e.g. \
+             mesa-vulkan-drivers) and set VELT_GPU=software; to skip without a GPU: skip_without_gpu = true"
         ),
     };
     let renderer = gpu::renderer_info().unwrap_or_default();
@@ -221,25 +221,25 @@ pub(crate) fn assert_image(app: &mut TestApp, name: &str, opts: &SnapshotOptions
             write(&actual, &img);
             ensure_gitignore(&dir);
             panic!(
-                "{call}: Golden fehlt: {}\n  Aktuelles Bild: {}\n  Anlegen mit `VELT_UPDATE_SNAPSHOTS=1 cargo test` (oder \
-                 ohne VELT_UPDATE_SNAPSHOTS=no) und einchecken.",
+                "{call}: golden missing: {}\n  Current image: {}\n  Create it with \
+                 `VELT_UPDATE_SNAPSHOTS=1 cargo test` (or without VELT_UPDATE_SNAPSHOTS=no) and commit it.",
                 shown(&golden),
                 shown(&actual)
             );
         }
         write(&golden, &img);
         remove_stale(&[&actual, &diff_path]);
-        eprintln!("{call}: neues Golden {} angelegt ({renderer}) – bitte einchecken", shown(&golden));
+        eprintln!("{call}: created new golden {} ({renderer}) – please commit it", shown(&golden));
         return;
     }
 
-    let (old, text) = image::read_png(&golden).unwrap_or_else(|e| panic!("{call}: Golden unlesbar – {e}"));
+    let (old, text) = image::read_png(&golden).unwrap_or_else(|e| panic!("{call}: golden unreadable – {e}"));
     let field = |k: &str| text.iter().find(|(key, _)| key == k).map(|(_, v)| v.clone()).unwrap_or_default();
     let (old_renderer, old_platform) = (field("velt-renderer"), field("velt-platform"));
     let same_machine_kind = old_renderer == renderer && old_platform == platform;
     if opts.same_renderer_only && !same_machine_kind {
         eprintln!(
-            "{call}: übersprungen (same_renderer_only) – Golden von {old_renderer} · {old_platform}, hier {renderer} · \
+            "{call}: skipped (same_renderer_only) – golden from {old_renderer} · {old_platform}, here {renderer} · \
              {platform}"
         );
         return;
@@ -248,7 +248,7 @@ pub(crate) fn assert_image(app: &mut TestApp, name: &str, opts: &SnapshotOptions
     let total = img.width as usize * img.height as usize;
     let verdict: Result<(), String> = if (old.width, old.height) != (img.width, img.height) {
         Err(format!(
-            "Größe weicht ab: Golden {}×{} px, jetzt {}×{} px (Fenstergröße oder scale geändert?)",
+            "size differs: golden {}×{} px, now {}×{} px (window size or scale changed?)",
             old.width, old.height, img.width, img.height
         ))
     } else {
@@ -262,17 +262,17 @@ pub(crate) fn assert_image(app: &mut TestApp, name: &str, opts: &SnapshotOptions
                 image::write_png(&diff_path, &d.image, &[]).unwrap_or_else(|e| panic!("{call}: {e}"));
             }
             let mut m = format!(
-                "{counted} von {total} Pixeln anders ({:.3} %), erlaubt {allowed} (max_diff_ratio = {})",
+                "{counted} of {total} pixels differ ({:.3} %), allowed {allowed} (max_diff_ratio = {})",
                 counted as f64 * 100.0 / total as f64,
                 opts.max_diff_ratio
             );
             let _ = write!(
                 m,
-                "\n  Stärkste Abweichung {:.2} (threshold = {}); nur Kantenglättung: {} Pixel{}",
+                "\n  Largest difference {:.2} (threshold = {}); anti-aliasing only: {} pixels{}",
                 d.max_delta,
                 opts.threshold,
                 d.antialiased,
-                if opts.count_antialiasing { " (mitgezählt)" } else { " (ignoriert)" }
+                if opts.count_antialiasing { " (counted)" } else { " (ignored)" }
             );
             Err(m)
         }
@@ -283,30 +283,30 @@ pub(crate) fn assert_image(app: &mut TestApp, name: &str, opts: &SnapshotOptions
         Err(why) if mode == Update::All => {
             write(&golden, &img);
             remove_stale(&[&actual, &diff_path]);
-            eprintln!("{call}: Golden {} aktualisiert – {}", shown(&golden), why.lines().next().unwrap_or(""));
+            eprintln!("{call}: golden {} updated – {}", shown(&golden), why.lines().next().unwrap_or(""));
         }
         Err(why) => {
             write(&actual, &img);
             ensure_gitignore(&dir);
-            let mut m = format!("{call}: Bild weicht vom Golden ab – {why}");
+            let mut m = format!("{call}: image differs from the golden – {why}");
             let _ = write!(m, "\n  Golden: {}   ({old_renderer} · {old_platform})", shown(&golden));
-            let _ = write!(m, "\n  Jetzt:  {}   ({renderer} · {platform})", shown(&actual));
+            let _ = write!(m, "\n  Now:    {}   ({renderer} · {platform})", shown(&actual));
             if diff_path.exists() {
-                let _ = write!(m, "\n  Diff:   {}   (rot = anders, gelb = nur Kantenglättung)", shown(&diff_path));
+                let _ = write!(m, "\n  Diff:   {}   (red = different, yellow = anti-aliasing only)", shown(&diff_path));
             }
             if !same_machine_kind {
                 let _ = write!(
                     m,
-                    "\n  Hinweis: Das Golden stammt von einem anderen Renderer oder System – Schriften und \
-                     Kantenglättung weichen dann ab. Goldens dort erzeugen, wo verglichen wird (z. B. im \
-                     CI-Container), oder max_diff_ratio / same_renderer_only setzen."
+                    "\n  Hint: the golden comes from a different renderer or system – fonts and \
+                     anti-aliasing differ then. Create goldens where they are compared (e.g. in the \
+                     CI container), or set max_diff_ratio / same_renderer_only."
                 );
             }
             let errors = app.errors();
             if !errors.is_empty() {
-                let _ = write!(m, "\n  Fehler in der App: {}", errors.join(" | ").replace('\n', " "));
+                let _ = write!(m, "\n  Errors in the app: {}", errors.join(" | ").replace('\n', " "));
             }
-            let _ = write!(m, "\n  {UPDATE_TIP} das neue Bild.");
+            let _ = write!(m, "\n  {UPDATE_TIP} the new image.");
             panic!("{m}");
         }
     }
@@ -330,7 +330,7 @@ pub(crate) fn assert_tree(app: &mut TestApp, name: &str, at: Location) {
         if let Some(d) = path.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        std::fs::write(path, &text).unwrap_or_else(|e| panic!("{call}: {} schreiben: {e}", path.display()));
+        std::fs::write(path, &text).unwrap_or_else(|e| panic!("{call}: writing {}: {e}", path.display()));
     };
 
     if !golden.exists() {
@@ -338,20 +338,20 @@ pub(crate) fn assert_tree(app: &mut TestApp, name: &str, at: Location) {
             write(&actual);
             ensure_gitignore(&dir);
             panic!(
-                "{call}: Golden fehlt: {}\n  Aktueller Baum: {}\n  Anlegen mit `VELT_UPDATE_SNAPSHOTS=1 cargo test` und \
-                 einchecken.",
+                "{call}: golden missing: {}\n  Current tree: {}\n  Create it with `VELT_UPDATE_SNAPSHOTS=1 cargo test` \
+                 and commit it.",
                 shown(&golden),
                 shown(&actual)
             );
         }
         write(&golden);
         remove_stale(&[&actual]);
-        eprintln!("{call}: neues Golden {} angelegt – bitte einchecken", shown(&golden));
+        eprintln!("{call}: created new golden {} – please commit it", shown(&golden));
         return;
     }
 
     let old = std::fs::read_to_string(&golden)
-        .unwrap_or_else(|e| panic!("{call}: {} lesen: {e}", shown(&golden)))
+        .unwrap_or_else(|e| panic!("{call}: reading {}: {e}", shown(&golden)))
         .replace("\r\n", "\n");
     if old.trim_end() == text.trim_end() {
         remove_stale(&[&actual]);
@@ -360,19 +360,19 @@ pub(crate) fn assert_tree(app: &mut TestApp, name: &str, at: Location) {
     if mode == Update::All {
         write(&golden);
         remove_stale(&[&actual]);
-        eprintln!("{call}: Golden {} aktualisiert", shown(&golden));
+        eprintln!("{call}: golden {} updated", shown(&golden));
         return;
     }
     write(&actual);
     ensure_gitignore(&dir);
-    let mut m = format!("{call}: Baum weicht vom Golden ab ({})\n  (- Golden, + jetzt)\n", shown(&golden));
+    let mut m = format!("{call}: tree differs from the golden ({})\n  (- golden, + now)\n", shown(&golden));
     m.push_str(&line_diff(&old, &text, "  "));
-    let _ = write!(m, "\n  Ganzer Baum jetzt: {}", shown(&actual));
+    let _ = write!(m, "\n  Full tree now: {}", shown(&actual));
     let errors = app.errors();
     if !errors.is_empty() {
-        let _ = write!(m, "\n  Fehler in der App: {}", errors.join(" | ").replace('\n', " "));
+        let _ = write!(m, "\n  Errors in the app: {}", errors.join(" | ").replace('\n', " "));
     }
-    let _ = write!(m, "\n  {UPDATE_TIP} den neuen Baum.");
+    let _ = write!(m, "\n  {UPDATE_TIP} the new tree.");
     panic!("{m}");
 }
 
@@ -430,7 +430,7 @@ pub(crate) fn line_diff(old: &str, new: &str, indent: &str) -> String {
         }
         skipped = false;
         if lines >= 80 {
-            let _ = writeln!(out, "{indent}  … (weitere Änderungen in der .actual-Datei)");
+            let _ = writeln!(out, "{indent}  … (more changes in the .actual file)");
             break;
         }
         let _ = writeln!(out, "{indent}{kind} {line}");

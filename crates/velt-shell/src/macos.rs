@@ -333,17 +333,65 @@ pub(crate) fn toggle_fullscreen(window: &Window) {
     win.toggleFullScreen(None);
 }
 
+/// Text der Menüleiste in der UI-Sprache (Englisch/Deutsch eingebaut, überschreibbar mit
+/// `i18n::add_translations`); `{app}` wird durch den App-Namen ersetzt.
+fn menu_text(key: &str, app: &str) -> String {
+    thread_local! {
+        static LOADED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if !LOADED.with(|l| l.replace(true)) {
+        let _ = velt_ui::i18n::load_default_translations(
+            "en",
+            "os.menu.about = About {app}\n\
+             os.menu.hide = Hide {app}\n\
+             os.menu.hide_others = Hide Others\n\
+             os.menu.show_all = Show All\n\
+             os.menu.quit = Quit {app}\n\
+             os.menu.edit = Edit\n\
+             os.menu.cut = Cut\n\
+             os.menu.copy = Copy\n\
+             os.menu.paste = Paste\n\
+             os.menu.select_all = Select All\n\
+             os.menu.window = Window\n\
+             os.menu.minimize = Minimize\n\
+             os.menu.zoom = Zoom\n\
+             os.menu.fullscreen = Toggle Full Screen\n\
+             os.menu.close = Close",
+        );
+        let _ = velt_ui::i18n::load_default_translations(
+            "de",
+            "os.menu.about = Über {app}\n\
+             os.menu.hide = {app} ausblenden\n\
+             os.menu.hide_others = Andere ausblenden\n\
+             os.menu.show_all = Alle einblenden\n\
+             os.menu.quit = {app} beenden\n\
+             os.menu.edit = Bearbeiten\n\
+             os.menu.cut = Ausschneiden\n\
+             os.menu.copy = Kopieren\n\
+             os.menu.paste = Einfügen\n\
+             os.menu.select_all = Alles auswählen\n\
+             os.menu.window = Fenster\n\
+             os.menu.minimize = Minimieren\n\
+             os.menu.zoom = Zoomen\n\
+             os.menu.fullscreen = Vollbild ein/aus\n\
+             os.menu.close = Schließen",
+        );
+    }
+    velt_ui::i18n::tr_args(key, &[("app", app.to_string())])
+}
+
 /// Richtet eine echte native macOS-Menüleiste ein (App, Bearbeiten, Fenster).
 pub(crate) fn install_menu_bar(app_title: &str) {
     let Some(mtm) = MainThreadMarker::new() else { return };
     let app = NSApplication::sharedApplication(mtm);
+    let t = |key: &str| menu_text(key, app_title);
     unsafe {
         let main_menu = NSMenu::new(mtm);
 
         // --- App-Menü ---
         let app_item = NSMenuItem::new(mtm);
         let app_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(app_title));
-        let about_title = format!("Über {app_title}");
+        let about_title = t("os.menu.about");
         add_item(
             &app_menu,
             mtm,
@@ -353,12 +401,12 @@ pub(crate) fn install_menu_bar(app_title: &str) {
             NSEventModifierFlags::empty(),
         );
         app_menu.addItem(&NSMenuItem::separatorItem(mtm));
-        let hide_title = format!("{app_title} ausblenden");
+        let hide_title = t("os.menu.hide");
         add_item(&app_menu, mtm, &hide_title, Some(sel!(hide:)), "h", NSEventModifierFlags::NSEventModifierFlagCommand);
         add_item(
             &app_menu,
             mtm,
-            "Andere ausblenden",
+            &t("os.menu.hide_others"),
             Some(sel!(hideOtherApplications:)),
             "h",
             NSEventModifierFlags::NSEventModifierFlagCommand | NSEventModifierFlags::NSEventModifierFlagOption,
@@ -366,13 +414,13 @@ pub(crate) fn install_menu_bar(app_title: &str) {
         add_item(
             &app_menu,
             mtm,
-            "Alle einblenden",
+            &t("os.menu.show_all"),
             Some(sel!(unhideAllApplications:)),
             "",
             NSEventModifierFlags::empty(),
         );
         app_menu.addItem(&NSMenuItem::separatorItem(mtm));
-        let quit_title = format!("{app_title} beenden");
+        let quit_title = t("os.menu.quit");
         add_item(
             &app_menu,
             mtm,
@@ -386,20 +434,27 @@ pub(crate) fn install_menu_bar(app_title: &str) {
 
         // --- Bearbeiten ---
         let edit_item = NSMenuItem::new(mtm);
-        let edit_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("Bearbeiten"));
+        let edit_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(&t("os.menu.edit")));
         add_item(
             &edit_menu,
             mtm,
-            "Ausschneiden",
+            &t("os.menu.cut"),
             Some(sel!(cut:)),
             "x",
             NSEventModifierFlags::NSEventModifierFlagCommand,
         );
-        add_item(&edit_menu, mtm, "Kopieren", Some(sel!(copy:)), "c", NSEventModifierFlags::NSEventModifierFlagCommand);
         add_item(
             &edit_menu,
             mtm,
-            "Einfügen",
+            &t("os.menu.copy"),
+            Some(sel!(copy:)),
+            "c",
+            NSEventModifierFlags::NSEventModifierFlagCommand,
+        );
+        add_item(
+            &edit_menu,
+            mtm,
+            &t("os.menu.paste"),
             Some(sel!(paste:)),
             "v",
             NSEventModifierFlags::NSEventModifierFlagCommand,
@@ -407,7 +462,7 @@ pub(crate) fn install_menu_bar(app_title: &str) {
         add_item(
             &edit_menu,
             mtm,
-            "Alles auswählen",
+            &t("os.menu.select_all"),
             Some(sel!(selectAll:)),
             "a",
             NSEventModifierFlags::NSEventModifierFlagCommand,
@@ -417,20 +472,20 @@ pub(crate) fn install_menu_bar(app_title: &str) {
 
         // --- Fenster ---
         let win_item = NSMenuItem::new(mtm);
-        let win_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("Fenster"));
+        let win_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(&t("os.menu.window")));
         add_item(
             &win_menu,
             mtm,
-            "Minimieren",
+            &t("os.menu.minimize"),
             Some(sel!(performMiniaturize:)),
             "m",
             NSEventModifierFlags::NSEventModifierFlagCommand,
         );
-        add_item(&win_menu, mtm, "Zoomen", Some(sel!(performZoom:)), "", NSEventModifierFlags::empty());
+        add_item(&win_menu, mtm, &t("os.menu.zoom"), Some(sel!(performZoom:)), "", NSEventModifierFlags::empty());
         add_item(
             &win_menu,
             mtm,
-            "Vollbild ein/aus",
+            &t("os.menu.fullscreen"),
             Some(sel!(toggleFullScreen:)),
             "f",
             NSEventModifierFlags::NSEventModifierFlagCommand | NSEventModifierFlags::NSEventModifierFlagControl,
@@ -439,7 +494,7 @@ pub(crate) fn install_menu_bar(app_title: &str) {
         add_item(
             &win_menu,
             mtm,
-            "Schließen",
+            &t("os.menu.close"),
             Some(sel!(performClose:)),
             "w",
             NSEventModifierFlags::NSEventModifierFlagCommand,
@@ -538,21 +593,21 @@ pub(crate) fn haptic_tap() {
 /// `App::icon`: Dock-Symbol aus PNG-/JPEG-Bytes (`NSApplication.applicationIconImage`). Ein
 /// `.app`-Bundle hat sein Symbol schon – das hier zählt vor allem bei `cargo run`.
 pub(crate) fn set_dock_icon(png: &[u8]) -> Result<(), String> {
-    let mtm = MainThreadMarker::new().ok_or("nicht auf dem Main-Thread")?;
+    let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
     // SAFETY: Main-Thread; NSData kopiert die Bytes, NSImage hält die Daten selbst. Beide sind
     // nach `alloc`/`init` mit +1 gezählt und werden unten freigegeben, die App behält das Bild.
     unsafe {
-        let data_cls = objc2::runtime::AnyClass::get("NSData").ok_or("NSData fehlt")?;
-        let image_cls = objc2::runtime::AnyClass::get("NSImage").ok_or("NSImage fehlt")?;
+        let data_cls = objc2::runtime::AnyClass::get("NSData").ok_or("NSData missing")?;
+        let image_cls = objc2::runtime::AnyClass::get("NSImage").ok_or("NSImage missing")?;
         let data: *mut AnyObject =
             msg_send![data_cls, dataWithBytes: png.as_ptr().cast::<std::ffi::c_void>(), length: png.len()];
         if data.is_null() {
-            return Err("keine Daten".into());
+            return Err("no data".into());
         }
         let image: *mut AnyObject = msg_send![image_cls, alloc];
         let image: *mut AnyObject = msg_send![image, initWithData: data];
         if image.is_null() {
-            return Err("kein lesbares Bild".into());
+            return Err("not a readable image".into());
         }
         let app = NSApplication::sharedApplication(mtm);
         let _: () = msg_send![&*app, setApplicationIconImage: image];
