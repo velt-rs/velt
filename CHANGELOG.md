@@ -79,6 +79,13 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 - `number_input` is a text field with the role `spinbutton` instead of a label between two
   buttons; the buttons are "Decrease"/"Increase" instead of "Less"/"More", and Home/End and
   ←/→ no longer change the value (the cursor moves in the field instead).
+- **Layout reuse follows moved children.** After a rebuild, children are matched by `key` (without
+  keys: by equal ends), like React. Inserting a row at the top or filtering a long list no longer
+  re-measures every row behind it (stress test: layout time −41 % / −43 %). Text styles are
+  resolved in the same pass instead of a separate walk over the whole tree.
+- **Fewer draw calls for effects.** Short runs of surfaces, glyphs and lines between two shadows (or
+  other effects) are drawn by the effects pipeline in the same draw call, in the same order (Velt
+  Check `effects`: 91 → 11 draw calls, renderer CPU time −17 %).
 
 ### Deprecated
 
