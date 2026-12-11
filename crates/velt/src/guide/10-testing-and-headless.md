@@ -469,7 +469,7 @@ Use the rectangles to compute `click <x> <y>` targets for elements without a tes
   run: |
     mkdir -p shots
     ./target/release/my-app --script @tests/smoke.txt --screenshot shots/smoke.png --size 1280x820
-- uses: actions/upload-artifact@v4
+- uses: actions/upload-artifact@v7
   if: always()
   with:
     name: screenshots
