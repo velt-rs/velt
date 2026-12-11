@@ -45,6 +45,8 @@ cargo build --profile profiling -p showcase      # Release mit Symbolen für sam
 | `overview-rebuild` | dito, jeder Frame baut den ganzen View neu |
 | `stress-*` | `velt-bench-app --scene stress`: 2.000 Zeilen + 300 Karten + Textseite (≈16.000 Elemente) |
 | `stress-typing` | Tippen ins Suchfeld oben im großen Baum, ein Frame je Taste |
+| `stress-insert` | dito, jedes Zeichen setzt eine neue Zeile oben in die Liste (Zeilen ohne Schlüssel) |
+| `stress-filter` | dito, jedes Zeichen blendet jede dritte Zeile aus bzw. wieder ein (Zeilen mit Schlüssel) |
 | `stress-scroll` | Dauer-Scrollen der 2.000-Zeilen-Liste |
 | `stress-hitch` | längster Frame beim Tippen nach 700 reinen Paint-Frames |
 | `rss` | Speicher nach Start und nach 60 s Leerlauf im Fenster |
@@ -281,7 +283,7 @@ Load 5,6–8,8 (für diese Maschine ruhig):
 
 ¹ Ganzer Prozess je Scroll-Schritt, also auch der Script-Schritt selbst (`scroll` sucht sein Ziel
 im ganzen Baum). Der absolute Gewinn (−0,65 Mio.) ist derselbe wie beim reinen Paint (−0,67 Mio.).
-² Build und Layout-Übernahme dominieren diesen Frame (siehe „Element kleiner“ und „Was noch offen ist“, Punkt 1 und 3).
+² Build und Layout-Übernahme dominieren diesen Frame (siehe „Element kleiner“, „Verschobene Kinder, Text-Stile, Effekte“ und „Was noch offen ist“, Punkt 2).
 
 Gegenprobe unter starker Last (Load 32–41, n = 5): Paint −41 / −63 / −62 %, Frame-CPU p50
 −18 / −34 / −32 %, Instruktionen −21 / −36 / −18 % (Übersicht / Stressszene / Scrollen). Im
@@ -488,37 +490,114 @@ xzone-Malloc mit Thread-Caches) dichter liegt. Eine Arena je Build würde das um
 Lebensdauern oder `unsafe` im ganzen Baum – für noch rund 17 % Allokationskosten im
 Rebuild-Frame nicht einfach und sicher genug.
 
+## Verschobene Kinder, Text-Stile, Effekte (Messung)
+
+Stand vorher: `fd73819` (mit den neuen Szenarien `stress-insert` und `stress-filter`), nachher
+dieser Stand. `scripts/bench.sh --ab -n 7 --no-rss`, verschränkt, Release-Profil, M1 Air, Load
+beim Start 30, am Ende 7. Neue Szenarien: je Zeichen im Suchfeld eine neue Zeile oben in der
+2.000-Zeilen-Liste, ohne Schlüssel (`stress-insert`), bzw. jede dritte Zeile aus- und wieder
+eingeblendet, mit Schlüssel (`stress-filter`).
+
+| Szenario | Instruktionen/Frame | Takte/Frame | Frame-CPU p50 | Layout p50 |
+|---|---:|---:|---:|---:|
+| Stressszene, Zeile oben einfügen | 44,39 → 40,55 Mio. (−8,7 %) | −12,0 % | 4,50 → 4,18 ms (−7,1 %) | 1,203 → 0,677 ms (−44 %) |
+| Stressszene, Filtern | 37,03 → 36,49 Mio. (−1,5 %) | −9,4 % | 4,14 → 3,77 ms (−8,8 %) | 0,911 → 0,533 ms (−42 %) |
+| Stressszene, Rebuild je Frame | 30,50 → 30,90 Mio. (+1,3 %)¹ | −1,4 % | 3,36 → 3,27 ms (−2,9 %) | 0,005 ms (±0) |
+| Stressszene, Tippen | 30,98 → 31,41 Mio. (+1,4 %)¹ | +1,9 % | 3,48 → 3,28 ms (−5,7 %) | 0,042 → 0,041 ms |
+| Übersicht, Rebuild je Frame | 2,11 → 1,97 Mio. (−6,4 %)² | −0,5 % | 0,279 → 0,264 ms (−5,4 %) | −5 % |
+| Übersicht, nur Paint | 1,04 → 0,99 Mio. (−4,8 %)² | +9,6 % | 0,127 → 0,123 ms (−3,1 %) | – |
+| Stressszene, nur Paint | 1,12 → 1,11 Mio. (−0,4 %) | +22 %³ | 0,120 → 0,123 ms (+2,5 %) | – |
+
+¹ Die Einzelläufe überlappen fast: vorher 29,9–30,7, nachher 30,6–31,1 Mio. Der Abgleich nach
+Schlüssel kostet im unveränderten Baum je Element einen Schlüsselvergleich mehr.
+² Weniger Draw-Calls: die Übersicht zeichnet 5 statt 11 (Schatten der Karten, siehe unten).
+³ Takte streuen bei Paint-Frames stark mit dem Kerntyp (Einzelläufe ±30 %).
+
+Velt Check, Szene `effects` (Verläufe, `shadow_lg`, Glas, 1280 × 720, Metal auf dem M1, Release),
+drei Prozesse je Variante verschränkt mit je fünf Messungen à 90 Frames, Median:
+
+| `effects` | vorher | nachher | Δ |
+|---|---:|---:|---:|
+| Draw-Calls | 91 | 11 | −88 % |
+| `Renderer::render` (CPU) | 172 µs | 142 µs | −17 % |
+| bis zur Übergabe an die GPU | 0,184 ms | 0,155 ms | −16 % |
+| Frame bis die GPU fertig ist | 2,06 ms | 2,05 ms | ±0 (GPU-gebunden) |
+
+Die übrigen 11 Draw-Calls sind die Blur-Durchgänge des Glas-Panels. Die Szene `static` bleibt bei
+einem Draw-Call (34 → 35 µs).
+
+### Was gemacht wurde
+
+| Maßnahme | Wirkung |
+|---|---|
+| **Layout-Übernahme nach Schlüssel.** `reuse_layout` ordnet die Kinder wie React zu: gleiche Anzahl und Schlüssel an gleicher Stelle wie bisher nach Index (inline), sonst (`reuse_moved`) zuerst die gleichen Enden, dazwischen nach `key`, Kinder ohne Schlüssel der Reihe nach. Ohne Schlüssel endet ein Ende am ersten ungleichen Paar; welches Ende zuerst kommt, entscheidet eine nur lesende Probe am ersten Kind (oben eingefügt oder unten angehängt). Die Zuordnung entscheidet nur, wie viel übernommen wird – jedes Paar wird weiter vollständig verglichen, `arrange` rechnet Lage und (ohne Schlüssel) Id neu. | Einfügen oben: Layout −44 %, Filtern: −42 % |
+| **Text-Stile im selben Durchgang.** `reuse_layout` löst die Stile des neuen Baums Element für Element selbst auf (`resolve_node`), statt dass `resolve_text` vorher einmal über den ganzen Baum läuft; neue Kinder ohne Partner werden nur aufgelöst. | −1,5 % Instruktionen (Rebuild und Tippen), erwartet waren −10…13 % |
+| **Gleicher Fall ohne Umweg.** Die erste Fassung ging für jedes Element durch die allgemeine Zuordnung: +3,6 % Instruktionen beim unveränderten Rebuild. Jetzt prüft eine kleine Schleife inline Index für Index und gibt erst ab dem ersten anderen Schlüssel ab. | −1,4 % gegenüber der ersten Fassung |
+| **Effekte bündeln.** fx.wgsl baut auf ui.wgsl auf: die FX-Pipeline kann auch Flächen, Glyphen und Linien zeichnen, mit demselben Code. `compute_runs` gibt „ui“-Läufe mit höchstens 128 Instanzen zwischen zwei FX-Läufen an „fx“ – gleiche Reihenfolge, ein Draw-Call statt drei je Karte mit Schatten. Längere Strecken (Text) bleiben bei der schlanken „ui“-Pipeline. | `effects` 91 → 11 Draw-Calls, Übersicht 11 → 5 |
+
+Warum die Text-Stile so wenig brachten: Der neue Baum liegt nach dem Build noch im Cache; die 14 %
+im Profil waren die Arbeit selbst (`merge`, `to_style`, Zurückschreiben), nicht der zweite Lauf.
+Nur Geändertes aufzulösen, hieße die eigenen Text-Eigenschaften neben den aufgelösten aufzuheben
+(heute überschreibt `resolve_text` sie) – 44 Byte mehr je Element oder eine weitere Box. Nicht
+gemacht.
+
+**Gemessen bzw. geprüft und nicht übernommen:**
+
+| Versuch | Warum nicht |
+|---|---|
+| **Instanzen umsortieren** (klassisches Batching: eine Instanz rückt zum letzten Lauf ihrer Pipeline vor, wenn sie nichts dazwischen überdeckt) | In `effects` (und überall mit `shadow_lg` im Raster) überdeckt jeder Schatten die Nachbarkarte: er reicht 30 pt über die Karte hinaus (σ = 11, Rand 3σ + 1, `spread` −4), der Abstand ist 18 pt. Am Körper der Nachbarkarte hat er noch ≈ 0,7/255 Deckkraft – umsortiert änderte sich das Bild. |
+| **Schatten in die „ui“-Pipeline** | Nicht versucht: „ui“ bleibt bewusst schlank (Registerlast, Kompilierzeit beim Start); die Schatten kosten dort jeden Pixel jeder Fläche. |
+| **`#[inline]` auf `resolve_node`** | Instruktionen +1,5 % / −1,1 % (Rebuild / Tippen, n = 3) – kein Unterschied, zurückgenommen. |
+| **Verschobene Teilbäume nur verschieben** | Nicht exakt: `arrange` rechnet Kind-Positionen als `inner.y + pos`; ein verschobenes Kind auf `y_alt + Δ` zu setzen, rundet in f32 anders als `(y_neu + innen) + pos`. Bliebe nur mit Positionen relativ zum Elternelement (siehe unten, Punkt 1). |
+
+Bildgleichheit: `scripts/bench-shots.sh` vorher gegen jetzt, Exit 0: 19 von 27 Bildern pixelgleich
+(innerhalb 2/255), die übrigen sind die uhrabhängigen Seiten (Übersicht ×4, Glas ×3, Komponenten
+mit Rebuild). Außerhalb der schwankenden Bereiche weichen nur die Übersicht (≈ 2.000 Pixel, 0,05 %)
+und die Komponenten mit Rebuild (48 Pixel) ab: die Übersicht zeigt ihre eigenen Messwerte an –
+„5 Draw-Calls“ statt „11 Draw-Calls“ –, bei den Komponenten sind es der Lade-Spinner und der
+Shimmer der Platzhalter darunter (beide uhrabhängig, nur knapp außerhalb des erkannten Bereichs). Velt Check `effects`
+in 2× gerendert und Pixel für Pixel verglichen: 1 von 3.686.400 Pixeln weicht um 1/255 in einem
+Kanal ab (unter dem Glas-Panel) – die Flächen zwischen den Schatten zeichnet jetzt der Shader der
+FX-Pipeline, der Compiler darf dort minimal anders runden; `static` ist bitgleich.
+
+Tests: `layout::tests::reuse_follows_keys_and_shifted_ends` (zwölf Fälle – oben, unten, in der
+Mitte eingefügt, herausgefiltert, umgedreht, vertauscht, mit und ohne Schlüssel, feste und
+inhaltsabhängige Zeilenhöhe, Stile vorher oder im Durchgang aufgelöst: Ids und Rechtecke gleichen
+einem frischen Layout, und bei fester Zeilenhöhe fragt der Rebuild höchstens die Text-Layouts der
+neuen Zeilen ab), `ui::tests::moved_children_paint_like_a_fresh_ui_and_keep_focus_and_scroll`
+(gescrollte Liste mit umbrechendem Text: nach jeder Umordnung exakt dieselben Instanzen wie ein
+frisches `Ui`; Fokus, Eingabe und Scroll-Position bleiben beim Umordnen mit Schlüssel am Feld),
+`velt-render` `short_ui_runs_between_effects_join_the_fx_run`.
+
+Profil der Stressszene beim Filtern danach (`sample`, Profil `profiling`): View bauen 44 %,
+Layout übernehmen samt Text-Stilen und Abräumen 31 %, `arrange` 20 % (fast nur die verschobenen
+Zeilen), Rendern 4 %.
+
 ## Was noch offen ist
 
 Nach erwartetem Gewinn und Aufwand sortiert; die Schätzungen beruhen auf den Profilen der
 Stressszene (`sample` auf `cargo build --profile profiling`) und sind nicht gemessen. Erledigt
 (Messungen oben): Glyphen beim Zeichnen, `Element` 728 → 408 Byte, Start-Überlappung,
-Release-Profil `dist`; gemessen und verworfen: Pools/Arena für die Allokationen des Baums.
+Release-Profil `dist`, Layout-Übernahme bei verschobenen Kindern, Text-Stile im Durchgang der
+Übernahme, Effekte bündeln; gemessen und verworfen: Pools/Arena für die Allokationen des Baums,
+Instanzen umsortieren.
 
-1. **Text-Stile nur für Geändertes auflösen.** `resolve_text` läuft vor der Layout-Übernahme
-   über den ganzen neuen Baum (14 % des Rebuild-Frames), weil `reuse_layout` die aufgelösten
-   Stile vergleicht. Vergleicht die Übernahme stattdessen die eigenen Text-Eigenschaften plus
-   die geerbten des Elternelements, muss nur noch Geändertes aufgelöst werden – in einem
-   gemeinsamen Durchgang. Erwartet: −10…13 % im Rebuild-Frame.
-2. **Layout-Übernahme auch bei verschobenen Kindern.** `reuse_layout` vergleicht Kinder nach
-   Index: wird oben eine Zeile eingefügt oder eine Liste gefiltert, wird alles dahinter neu
-   vermessen. Abgleich über `key` (und Präfix/Suffix bei Kindern ohne Schlüssel) wie in React:
-   beim Filtern großer Listen fällt das Layout auf das Niveau eines unveränderten Rebuilds
-   (Stressszene: 4 ms → < 0,1 ms je Frame).
-3. **Element weiter verkleinern.** `memmove` ist noch 31 % des Builds. Im Element liegen noch
+1. **Verschobene Teilbäume nur verschieben.** Nach Einfügen oder Filtern übernimmt die Liste jetzt
+   alle Messungen, aber `arrange` legt jede verschobene Zeile samt Kindern neu an (Filtern: 20 %
+   des Frames, Layout 0,53 ms statt 0,005 ms beim unveränderten Rebuild). Ein verschobener,
+   gleich großer Teilbaum ließe sich in einem Lauf verschieben – exakt aber nur, wenn die Lage
+   relativ zum Elternelement gespeichert ist (siehe „Gemessen bzw. geprüft“ oben). Erwartet:
+   Filtern/Einfügen −10…15 % je Frame.
+2. **Element weiter verkleinern.** `memmove` ist noch 31 % des Builds. Im Element liegen noch
    das Aussehen (88 Byte, vor allem Farben und Ecken), die Text-Eigenschaften (44 Byte, die die
    meisten Container nicht setzen) und `Kind` (80 Byte, Text inline). 728 → 408 Byte brachten
    je 100 Byte etwa −5…7 % Instruktionen im Rebuild-Frame; jede neue Box kostet aber ein
    `malloc` bei den Elementen, die sie brauchen (siehe „Element als Box“ oben).
    Erwartet bei ≈ 300 Byte: −5…8 %.
-4. **Effekte bündeln.** Velt Check misst in der Szene `effects` (Verläufe, `shadow_lg`,
-   Glas-Panel, 123 Elemente) 91 Draw-Calls statt einem und ≈ 9,5 ms Render-Zeit (Debug-Build,
-   M1): Schatten, Verläufe und Glas brechen die Instanz-Batches auf. Gleiche Pipelines
-   zusammenfassen, wo die Zeichenreihenfolge es erlaubt.
-5. **Kleinere Glyphen-Instanzen.** In Paint-Frames bleibt nach dem Glyphen-Cache vor allem das
+3. **Kleinere Glyphen-Instanzen.** In Paint-Frames bleibt nach dem Glyphen-Cache vor allem das
    Schreiben der 160-Byte-Instanz je Glyphe; eine eigene, schmale Glyphen-Instanz würde Paint
    und GPU-Upload weiter senken.
-6. **Start, Rest.** Erledigt ist die Überlappung, soweit sie geht (siehe „Start bis zum ersten
+4. **Start, Rest.** Erledigt ist die Überlappung, soweit sie geht (siehe „Start bis zum ersten
    Frame“). Offen: (a) Glyphen des ersten Frames parallel rastern – der Stresstest verbringt
    40 ms im CPU-Teil des ersten Frames, großteils beim Setzen und Rastern von Text; braucht einen
    `Send`-fähigen Rasterpfad in velt-text. (b) Windows: der erste Lauf von Velt Check auf einem
