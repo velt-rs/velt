@@ -1164,21 +1164,35 @@ mod tests {
             "AMD Radeon(TM) Graphics – Vulkan 1.3 (Velt prefers Vulkan on Windows); \
              NVIDIA GeForce RTX 4070 stays idle (VELT_GPU=high uses it)"
         );
-        assert!(gpu(base().vulkan(both).var("VELT_GPU", "high")).detail.starts_with("NVIDIA GeForce RTX 4070 – Vulkan 1.3"));
+        assert!(
+            gpu(base().vulkan(both).var("VELT_GPU", "high")).detail.starts_with("NVIDIA GeForce RTX 4070 – Vulkan 1.3")
+        );
         // WGPU_BACKEND legt fest.
         assert_eq!(
             gpu(base().vulkan(both).var("WGPU_BACKEND", "dx12")).detail,
             "AMD Radeon(TM) Graphics, NVIDIA GeForce RTX 4070 – DirectX 12 (WGPU_BACKEND=dx12)"
         );
-        assert!(gpu(base().vulkan(both).var("WGPU_BACKEND", "vulkan")).detail.contains("Vulkan 1.3 (WGPU_BACKEND=vulkan)"));
+        assert!(
+            gpu(base().vulkan(both).var("WGPU_BACKEND", "vulkan")).detail.contains("Vulkan 1.3 (WGPU_BACKEND=vulkan)")
+        );
         assert_eq!(gpu(base().vulkan(both).var("WGPU_BACKEND", "metal")).level, Level::Error);
         // Ohne brauchbaren Vulkan-Treiber: DirectX 12 mit Grund.
         let soft = gpu(base().vulkan("gpu\tcpu\t1.3.0\tllvmpipe\ndone\n"));
-        assert_eq!(soft.detail, "AMD Radeon(TM) Graphics, NVIDIA GeForce RTX 4070 – DirectX 12 (Vulkan only in software: llvmpipe)");
+        assert_eq!(
+            soft.detail,
+            "AMD Radeon(TM) Graphics, NVIDIA GeForce RTX 4070 – DirectX 12 (Vulkan only in software: llvmpipe)"
+        );
         assert!(gpu(base().vulkan("instance\t-9\n")).detail.ends_with("DirectX 12 (no Vulkan driver)"));
-        assert!(gpu(base().vulkan("gpu\tintegrated\t1.0.5\tIntel HD 4000\ndone\n")).detail.ends_with("(Vulkan driver too old (1.0))"));
+        assert!(
+            gpu(base().vulkan("gpu\tintegrated\t1.0.5\tIntel HD 4000\ndone\n"))
+                .detail
+                .ends_with("(Vulkan driver too old (1.0))")
+        );
         // Abfrage abgestürzt: Warnung mit Ausweg.
-        let crashed = Fake { vulkan: Some(CmdOut { success: false, stdout: String::new(), stderr: "no answer after 15 s".into() }), ..base() };
+        let crashed = Fake {
+            vulkan: Some(CmdOut { success: false, stdout: String::new(), stderr: "no answer after 15 s".into() }),
+            ..base()
+        };
         let c = gpu(crashed);
         assert_eq!(c.level, Level::Warn);
         assert!(c.fix.unwrap().contains("WGPU_BACKEND=dx12"));

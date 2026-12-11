@@ -43,9 +43,9 @@ mod deep_link;
 mod desktop;
 mod devtools;
 mod devtools_exec;
-mod gpu_sleep;
 #[cfg(feature = "dialogs")]
 mod dialogs;
+mod gpu_sleep;
 mod headless;
 mod locale;
 #[cfg(target_os = "macos")]
