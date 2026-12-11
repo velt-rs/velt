@@ -3,7 +3,7 @@
 //! Gemessen unter Windows (Ryzen-iGPU, Vulkan, Tray-App mit verstecktem Fenster): Device, Renderer
 //! und Swapchains belegen ~30 MB privaten Speicher (größtenteils im Treiber) plus ~40 MB
 //! GPU-Speicher; nur die Swapchains abzugeben bringt ~7 MB GPU-Speicher und 0 MB privat. Deshalb
-//! geht nach [`SLEEP_AFTER`] alles: Swapchains, Renderer (Pipelines, Atlas, Puffer), Device,
+//! geht nach [`SLEEP_AFTER`] (5 s) alles: Swapchains, Renderer (Pipelines, Atlas, Puffer), Device,
 //! Adapter und Instanz. UI, Szenen, Schriften und Zustand der App bleiben.
 //!
 //! Aufgeweckt wird, bevor ein Fenster wieder sichtbar wird: `os::show_window()` (Tray, Single
@@ -19,12 +19,22 @@ use crate::{Gpu, PreGpu, Runner, desktop, startup};
 
 /// So lange müssen alle Fenster versteckt sein: schnelles Ein- und Ausblenden über das Tray
 /// weckt nichts auf.
-pub(crate) const SLEEP_AFTER: Duration = Duration::from_secs(5);
+const SLEEP_AFTER: Duration = Duration::from_secs(5);
 
-/// GPU-Schlaf für diese Plattform und diesen Lauf? `VELT_GPU_SLEEP=0` schaltet ihn ab.
-fn enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| cfg!(windows) && std::env::var_os("VELT_GPU_SLEEP").is_none_or(|v| v.to_str() != Some("0")))
+/// Nach wie vielen Sekunden mit nur versteckten Fenstern die GPU geht (`None`: nie). Nur unter
+/// Windows; `VELT_GPU_SLEEP=0` schaltet ab, `VELT_GPU_SLEEP=<s>` setzt die Frist (Tests).
+fn sleep_after() -> Option<Duration> {
+    static AFTER: std::sync::OnceLock<Option<Duration>> = std::sync::OnceLock::new();
+    *AFTER.get_or_init(|| {
+        if !cfg!(windows) {
+            return None;
+        }
+        match std::env::var("VELT_GPU_SLEEP").ok().and_then(|v| v.trim().parse::<f32>().ok()) {
+            Some(s) if s <= 0.0 => None,
+            Some(s) => Some(Duration::from_secs_f32(s)),
+            None => Some(SLEEP_AFTER),
+        }
+    })
 }
 
 /// Wann die GPU schlafen darf, solange alle Fenster versteckt bleiben (`None`: gar nicht).
@@ -40,7 +50,8 @@ impl Runner {
     /// Am Ende von `before_wait`: GPU abgeben, wenn alle Fenster lange genug versteckt sind.
     /// Gibt den Zeitpunkt zurück, zu dem die Schleife dafür wieder aufwachen muss.
     pub(crate) fn plan_gpu_sleep(&mut self, now: Instant) -> Option<Instant> {
-        let all_hidden = enabled()
+        let after = sleep_after();
+        let all_hidden = after.is_some()
             && self.gpu.is_some()
             && self.startup_done
             && self.bench.is_none()
@@ -51,8 +62,9 @@ impl Runner {
             return None;
         }
         let since = *self.gpu_sleep.hidden_since.get_or_insert(now);
-        if now < since + SLEEP_AFTER {
-            return Some(since + SLEEP_AFTER);
+        let due = since + after.unwrap_or(SLEEP_AFTER);
+        if now < due {
+            return Some(due);
         }
         self.sleep_gpu();
         None
