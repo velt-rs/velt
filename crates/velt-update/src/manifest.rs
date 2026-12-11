@@ -161,7 +161,7 @@ mod octal {
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
         let s = String::deserialize(d)?;
         u32::from_str_radix(&s, 8)
-            .map_err(|_| serde::de::Error::custom(format!("ungültige Rechte '{s}' (oktal erwartet)")))
+            .map_err(|_| serde::de::Error::custom(format!("invalid permissions '{s}' (octal expected)")))
     }
 }
 
@@ -214,15 +214,14 @@ fn is_platform_key(k: &str) -> bool {
 
 impl Manifest {
     pub fn to_json(&self) -> Vec<u8> {
-        let mut v = serde_json::to_vec_pretty(self).expect("Manifest ist immer serialisierbar");
+        let mut v = serde_json::to_vec_pretty(self).expect("manifest is always serializable");
         v.push(b'\n');
         v
     }
 
     /// Parst die (bereits signaturgeprüften!) Bytes und prüft die Struktur.
     pub fn parse(bytes: &[u8]) -> Result<Manifest> {
-        let m: Manifest =
-            serde_json::from_slice(bytes).map_err(|e| Error::Manifest(format!("kein gültiges JSON: {e}")))?;
+        let m: Manifest = serde_json::from_slice(bytes).map_err(|e| Error::Manifest(format!("not valid JSON: {e}")))?;
         m.validate()?;
         Ok(m)
     }
@@ -231,19 +230,19 @@ impl Manifest {
     pub fn validate(&self) -> Result<()> {
         if self.format != FORMAT {
             return Err(Error::Manifest(format!(
-                "Format {} wird nicht unterstützt (dieser Updater kann Format {FORMAT}) – App manuell aktualisieren",
+                "format {} is not supported (this updater reads format {FORMAT}) – update the app manually",
                 self.format
             )));
         }
         if self.app_id.trim().is_empty() || self.version.trim().is_empty() {
-            return Err(Error::Manifest("app_id oder version fehlt".into()));
+            return Err(Error::Manifest("app_id or version missing".into()));
         }
         // Pfad → Art aller bisher gesehenen Einträge (Eltern stehen immer vor ihren Kindern).
         let mut seen: HashMap<&str, EntryKind> = HashMap::new();
         for e in &self.files {
             check_rel_path(&e.path)?;
             if seen.contains_key(e.path.as_str()) {
-                return Err(Error::Manifest(format!("Pfad doppelt: {}", e.path)));
+                return Err(Error::Manifest(format!("duplicate path: {}", e.path)));
             }
             // Jeder Elternordner muss vorher als echter Ordner im Manifest stehen – so kann kein
             // Eintrag *durch* einen Symlink hindurch geschrieben werden.
@@ -251,31 +250,30 @@ impl Manifest {
                 match seen.get(parent) {
                     Some(EntryKind::Dir) => {}
                     Some(_) => {
-                        return Err(Error::Manifest(format!(
-                            "{} liegt unter einem Symlink oder einer Datei ({parent})",
-                            e.path
-                        )));
+                        return Err(Error::Manifest(format!("{} lies below a symlink or a file ({parent})", e.path)));
                     }
-                    None => return Err(Error::Manifest(format!("Elternordner fehlt oder steht zu spät: {}", e.path))),
+                    None => {
+                        return Err(Error::Manifest(format!("parent folder missing or listed too late: {}", e.path)));
+                    }
                 }
             }
             seen.insert(e.path.as_str(), e.kind);
             if e.mode > 0o7777 {
-                return Err(Error::Manifest(format!("ungültige Rechte bei {}", e.path)));
+                return Err(Error::Manifest(format!("invalid permissions for {}", e.path)));
             }
             match e.kind {
                 EntryKind::Dir => {}
                 EntryKind::File => {
                     if !is_sha256_hex(&e.sha256) {
-                        return Err(Error::Manifest(format!("SHA-256 fehlt/ungültig bei {}", e.path)));
+                        return Err(Error::Manifest(format!("SHA-256 missing or invalid for {}", e.path)));
                     }
                     if e.url.as_deref().is_none_or(str::is_empty) {
-                        return Err(Error::Manifest(format!("Download-URL fehlt bei {}", e.path)));
+                        return Err(Error::Manifest(format!("download URL missing for {}", e.path)));
                     }
                     check_url(e.url.as_deref().unwrap_or_default())?;
                     for p in &e.patches {
                         if !is_sha256_hex(&p.from_sha256) || !is_sha256_hex(&p.sha256) || p.url.is_empty() {
-                            return Err(Error::Manifest(format!("Patch-Eintrag unvollständig bei {}", e.path)));
+                            return Err(Error::Manifest(format!("incomplete patch entry for {}", e.path)));
                         }
                         check_url(&p.url)?;
                     }
@@ -289,10 +287,10 @@ impl Manifest {
         check_symlink_chains(&self.files)?;
         for (platform, i) in &self.installers {
             if !is_platform_key(platform) {
-                return Err(Error::Manifest(format!("ungültiger Plattform-Schlüssel bei installers: {platform:?}")));
+                return Err(Error::Manifest(format!("invalid platform key in installers: {platform:?}")));
             }
             if i.kind.trim().is_empty() || i.url.trim().is_empty() || !is_sha256_hex(&i.sha256) || i.size == 0 {
-                return Err(Error::Manifest(format!("Installer-Eintrag für {platform} unvollständig")));
+                return Err(Error::Manifest(format!("incomplete installer entry for {platform}")));
             }
             check_url(&i.url)?;
         }
@@ -326,7 +324,7 @@ fn check_url(u: &str) -> Result<()> {
         }
         None => !u.contains(':'),
     };
-    if bad || !scheme_ok { Err(Error::Manifest(format!("ungültige Download-URL im Manifest: {u:?}"))) } else { Ok(()) }
+    if bad || !scheme_ok { Err(Error::Manifest(format!("invalid download URL in manifest: {u:?}"))) } else { Ok(()) }
 }
 
 /// Relativer Pfad, nur mit `/` getrennt, aus lauter gewöhnlichen Namen. Abgelehnt werden:
@@ -340,7 +338,7 @@ pub(crate) fn check_rel_path(p: &str) -> Result<()> {
         || p.starts_with('/')
         || p.chars().any(|c| c.is_control() || c == '\\' || c == ':')
         || p.split('/').any(|c| !is_plain_name(c));
-    if bad { Err(Error::Manifest(format!("unsicherer Pfad im Manifest: {p:?}"))) } else { Ok(()) }
+    if bad { Err(Error::Manifest(format!("unsafe path in the manifest: {p:?}"))) } else { Ok(()) }
 }
 
 /// Ein einzelner, harmloser Datei-/Ordnername.
@@ -367,7 +365,7 @@ fn is_plain_name(c: &str) -> bool {
 /// Symlink-Ziel muss relativ sein und darf das Bundle nicht verlassen
 /// (Apple-Codesignatur verlangt das ohnehin).
 pub(crate) fn check_symlink_target(link: &str, target: &str) -> Result<()> {
-    let err = || Error::Manifest(format!("Symlink {link:?} zeigt aus dem Bundle heraus: {target:?}"));
+    let err = || Error::Manifest(format!("symlink {link:?} points out of the bundle: {target:?}"));
     if target.is_empty()
         || target.len() > 1024
         || target.starts_with('/')
@@ -413,7 +411,7 @@ const MAX_SYMLINK_HOPS: usize = 32;
 
 fn resolve_in_bundle(links: &HashMap<&str, &str>, link: &str, target: &str) -> Result<()> {
     let escape =
-        || Error::Manifest(format!("Symlink {link:?} → {target:?} führt (über andere Symlinks) aus dem Bundle heraus"));
+        || Error::Manifest(format!("symlink {link:?} → {target:?} leads out of the bundle (via other symlinks)"));
     // Start im Ordner des Links (Pfad relativ zum Bundle, leer = Bundle-Wurzel).
     let mut cur: Vec<&str> = link.split('/').collect();
     cur.pop();
@@ -432,7 +430,7 @@ fn resolve_in_bundle(links: &HashMap<&str, &str>, link: &str, target: &str) -> R
                 if let Some(next) = links.get(cur.join("/").as_str()) {
                     hops += 1;
                     if hops > MAX_SYMLINK_HOPS {
-                        return Err(Error::Manifest(format!("Symlink-Schleife bei {link:?}")));
+                        return Err(Error::Manifest(format!("symlink loop at {link:?}")));
                     }
                     if next.starts_with('/') {
                         return Err(escape());
@@ -552,7 +550,7 @@ mod tests {
         m.files.sort_by(|a, b| a.path.cmp(&b.path));
         assert!(check_symlink_target("Contents/raus", "A/B/tief/../..").is_ok(), "lexikalisch unauffällig");
         let err = m.validate().unwrap_err().to_string();
-        assert!(err.contains("Bundle"), "{err}");
+        assert!(err.contains("bundle"), "{err}");
 
         // Schleifen werden erkannt statt endlos aufgelöst.
         let mut m = sample();
@@ -584,7 +582,7 @@ mod tests {
         f.url = Some(format!("files/{sha}"));
         m.files.push(f);
         m.files.sort_by(|a, b| a.path.cmp(&b.path));
-        assert!(m.validate().unwrap_err().to_string().contains("Symlink"));
+        assert!(m.validate().unwrap_err().to_string().contains("symlink"));
 
         // Elternordner fehlt.
         let mut m = sample();

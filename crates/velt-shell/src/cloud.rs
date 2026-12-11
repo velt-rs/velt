@@ -44,7 +44,7 @@ pub fn http_get(url: &str, headers: &[(&str, &str)]) -> Result<String, String> {
         req = req.header(*k, *v);
     }
     let mut resp = req.call().map_err(|e| format!("HTTP GET {url}: {e}"))?;
-    resp.body_mut().read_to_string().map_err(|e| format!("HTTP Body lesen: {e}"))
+    resp.body_mut().read_to_string().map_err(|e| format!("reading HTTP body: {e}"))
 }
 
 /// Synchrones HTTP GET für Binärdaten (Bilder, Dateien) – höchstens 64 MB.
@@ -55,7 +55,7 @@ pub fn http_get_bytes(url: &str, headers: &[(&str, &str)]) -> Result<Vec<u8>, St
         req = req.header(*k, *v);
     }
     let mut resp = req.call().map_err(|e| format!("HTTP GET {url}: {e}"))?;
-    resp.body_mut().with_config().limit(64 << 20).read_to_vec().map_err(|e| format!("HTTP Body lesen: {e}"))
+    resp.body_mut().with_config().limit(64 << 20).read_to_vec().map_err(|e| format!("reading HTTP body: {e}"))
 }
 
 /// Bild aus dem Netz (PNG, JPEG, GIF, WebP, SVG): geladen, sobald es sichtbar wird – im
@@ -78,7 +78,7 @@ pub fn http_post_json(url: &str, json_body: &str, headers: &[(&str, &str)]) -> R
         req = req.header(*k, *v);
     }
     let mut resp = req.send(json_body).map_err(|e| format!("HTTP POST {url}: {e}"))?;
-    resp.body_mut().read_to_string().map_err(|e| format!("HTTP Body lesen: {e}"))
+    resp.body_mut().read_to_string().map_err(|e| format!("reading HTTP body: {e}"))
 }
 
 /// Pfad zu den JSON-App-Einstellungen `<Konfigurationsordner>/<app_id>/prefs.json`: macOS
@@ -213,7 +213,7 @@ impl PrefsLock {
         // Ein Mutex für alle Dateien: Einstellungen werden selten geschrieben.
         static IN_PROCESS: Mutex<()> = Mutex::new(());
         if HOLDS_LOCK.with(Cell::get) {
-            return Err(format!("{}: in `prefs_update` keine weiteren Einstellungen speichern", path.display()));
+            return Err(format!("{}: don't save other preferences inside `prefs_update`", path.display()));
         }
         let guard = IN_PROCESS.lock().unwrap_or_else(PoisonError::into_inner);
         let file = lock_file(path)?;
@@ -259,11 +259,7 @@ fn lock_file(path: &Path) -> Result<Option<fs::File>, String> {
                 std::thread::sleep(Duration::from_millis(5));
             }
             Err(fs::TryLockError::WouldBlock) => {
-                return Err(format!(
-                    "{}: seit {} s von einem anderen Prozess gesperrt",
-                    path.display(),
-                    LOCK_WAIT.as_secs()
-                ));
+                return Err(format!("{}: locked by another process for {} s", path.display(), LOCK_WAIT.as_secs()));
             }
             // Manche Netzlaufwerke können nicht sperren: dann schützt nur der Mutex im Prozess.
             Err(fs::TryLockError::Error(_)) => return Ok(None),

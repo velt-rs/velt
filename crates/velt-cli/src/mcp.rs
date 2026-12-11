@@ -46,24 +46,24 @@ const INSTRUCTIONS: &str = "Velt builds GPU-rendered desktop apps in Rust. These
 
 pub(crate) fn print_help() {
     println!(
-        r#"velt mcp – MCP-Server (stdio) für KI-Agents: bauen, starten, sehen, klicken, prüfen
+        r#"velt mcp – MCP server (stdio) for AI agents: build, run, see, click, check
 
-AUFRUF:
-  velt mcp [--project <ordner>] [--headless]
+USAGE:
+  velt mcp [--project <folder>] [--headless]
 
-  --project <ordner>   Projektordner (Vorgabe: aktueller Ordner)
-  --headless           Apps immer ohne Fenster starten (Vorgabe: Fenster, wenn ein Bildschirm da ist)
+  --project <folder>   Project folder (default: current folder)
+  --headless           Always start apps without a window (default: a window if a display is available)
 
-Einbinden, z. B. in .mcp.json des Projekts (legt `velt new` schon an):
+Register it, e.g. in the project's .mcp.json (`velt new` already creates it):
   {{ "mcpServers": {{ "velt": {{ "type": "stdio", "command": "velt", "args": ["mcp"] }} }} }}
-Claude Code ohne .mcp.json: claude mcp add velt -- velt mcp
+Claude Code without .mcp.json: claude mcp add velt -- velt mcp
 
-Werkzeuge: velt_build, velt_run, velt_stop, velt_screenshot, velt_tree, velt_click, velt_type,
+Tools: velt_build, velt_run, velt_stop, velt_screenshot, velt_tree, velt_click, velt_type,
 velt_press, velt_scroll, velt_wait, velt_inspect, velt_logs, velt_perf, velt_run_script,
 velt_test, velt_new, velt_add, velt_doctor, velt_docs, velt_command.
-Läuft schon ein `velt dev`-Fenster des Projekts, dockt der Server daran an. Ohne Binary
-(UI-Paket aus `velt new --template plugin`) starten die Werkzeuge examples/demo.rs.
-Doku: docs/ai/mcp.md im Velt-Repository."#
+If a `velt dev` window of the project is already running, the server attaches to it. Without a
+binary (UI package from `velt new --template plugin`) the tools start examples/demo.rs.
+Docs: docs/ai/mcp.md in the Velt repository."#
     );
 }
 
@@ -75,7 +75,7 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
         match args[i].as_str() {
             "--project" => {
                 let Some(p) = args.get(i + 1) else {
-                    eprintln!("velt mcp: --project braucht einen Ordner");
+                    eprintln!("velt mcp: --project needs a folder");
                     return ExitCode::from(2);
                 };
                 project = project.join(p);
@@ -86,7 +86,7 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
                 i += 1;
             }
             other => {
-                eprintln!("velt mcp: unbekannte Option '{other}' – Hilfe mit `velt mcp --help`");
+                eprintln!("velt mcp: unknown option '{other}' – see `velt mcp --help`");
                 return ExitCode::from(2);
             }
         }
@@ -245,7 +245,7 @@ mod tests {
     }
 
     fn ask(s: &mut Server, v: Value) -> Value {
-        serde_json::from_str(&s.handle_line(&v.to_string()).expect("Antwort erwartet")).unwrap()
+        serde_json::from_str(&s.handle_line(&v.to_string()).expect("reply expected")).unwrap()
     }
 
     #[test]

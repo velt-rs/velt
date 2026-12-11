@@ -108,7 +108,7 @@ impl VeltSource {
                     Some(("tag", v)) => Some(GitRef::Tag(v.to_string())),
                     Some(("rev", v)) => Some(GitRef::Rev(v.to_string())),
                     Some((other, _)) => {
-                        return Err(format!("{SOURCE_ENV}: unbekannt `#{other}=` (branch, tag oder rev)"));
+                        return Err(format!("{SOURCE_ENV}: unknown `#{other}=` (use branch, tag or rev)"));
                     }
                     // Nur `#abc123`: sieht es aus wie ein Commit, ist es eine rev, sonst ein Branch.
                     None if (7..=40).contains(&fragment.len()) && fragment.bytes().all(|b| b.is_ascii_hexdigit()) => {
@@ -119,7 +119,7 @@ impl VeltSource {
                 Ok(VeltSource::Git { url: url.to_string(), reference })
             }
             _ => Err(format!(
-                "{SOURCE_ENV}='{spec}' nicht verstanden – erlaubt: crates, crates:0.2, path:<ordner>, git:<url>[#tag=v0.2.0]"
+                "{SOURCE_ENV}='{spec}' not understood – allowed: crates, crates:0.2, path:<dir>, git:<url>[#tag=v0.2.0]"
             )),
         }
     }
@@ -176,7 +176,7 @@ impl VeltSource {
     pub fn describe(&self) -> String {
         match self {
             VeltSource::Crates(req) => format!("crates.io (velt = \"{req}\")"),
-            VeltSource::Path(p) => format!("lokaler Checkout {}", p.display()),
+            VeltSource::Path(p) => format!("local checkout {}", p.display()),
             VeltSource::Git { url, reference } => match reference {
                 None => format!("Git {url}"),
                 Some(GitRef::Branch(b)) => format!("Git {url} (Branch {b})"),
@@ -241,12 +241,13 @@ pub fn velt_crate_dir(given: &Path, cwd: &Path) -> Result<PathBuf, String> {
         None => given.to_path_buf(),
     };
     let abs = if expanded.is_absolute() { expanded } else { cwd.join(expanded) };
-    let dir = [abs.clone(), abs.join("crates").join("velt")].into_iter().find(|d| is_velt_crate(d)).ok_or_else(|| {
-        format!(
-            "Kein Velt-Checkout unter {} – erwartet wird die Wurzel des Repos (mit crates/velt) oder crates/velt selbst",
-            abs.display()
-        )
-    })?;
+    let dir =
+        [abs.clone(), abs.join("crates").join("velt")].into_iter().find(|d| is_velt_crate(d)).ok_or_else(|| {
+            format!(
+                "No Velt checkout at {} – expected the repository root (with crates/velt) or crates/velt itself",
+                abs.display()
+            )
+        })?;
     Ok(fs::canonicalize(&dir).unwrap_or(dir))
 }
 
@@ -281,17 +282,17 @@ pub fn resolve_source(
     built_from: Option<&str>,
 ) -> Result<Resolved, String> {
     if let Some(source) = explicit {
-        return Ok(Resolved { source, origin: "per Option".into(), note: None });
+        return Ok(Resolved { source, origin: "from option".into(), note: None });
     }
     if let Some(spec) = env_spec.filter(|s| !s.trim().is_empty()) {
         return Ok(Resolved {
             source: VeltSource::parse(&spec, cwd)?,
-            origin: format!("aus {SOURCE_ENV}"),
+            origin: format!("from {SOURCE_ENV}"),
             note: None,
         });
     }
     if let Some(dir) = checkout_above(cwd) {
-        return Ok(Resolved { source: VeltSource::Path(dir), origin: "Velt-Checkout hier".into(), note: None });
+        return Ok(Resolved { source: VeltSource::Path(dir), origin: "Velt checkout here".into(), note: None });
     }
     let mut note = None;
     if let Some(checkout) = built_from.filter(|c| !c.is_empty()) {
@@ -299,13 +300,13 @@ pub fn resolve_source(
         if is_velt_crate(&dir) {
             return Ok(Resolved {
                 source: VeltSource::Path(dir),
-                origin: "Checkout dieser CLI (install.sh --from-source)".into(),
+                origin: "checkout this CLI was built from (install.sh --from-source)".into(),
                 note: None,
             });
         }
-        note = Some(format!("Checkout {checkout} (install.sh --from-source) gibt es nicht mehr – nehme crates.io"));
+        note = Some(format!("Checkout {checkout} (install.sh --from-source) no longer exists – using crates.io"));
     }
-    Ok(Resolved { source: VeltSource::Crates(default_req()), origin: "Vorgabe".into(), note })
+    Ok(Resolved { source: VeltSource::Crates(default_req()), origin: "default".into(), note })
 }
 
 // ---------------------------------------------------------------- Argumente
@@ -339,7 +340,7 @@ fn parse_args(args: &[String], cwd: &Path) -> Result<NewArgs, String> {
                 return Ok(v);
             }
             i += 1;
-            args.get(i).filter(|v| !v.starts_with('-')).cloned().ok_or_else(|| format!("`{flag}` braucht einen Wert"))
+            args.get(i).filter(|v| !v.starts_with('-')).cloned().ok_or_else(|| format!("`{flag}` needs a value"))
         };
         match flag {
             "--template" | "-t" => template = value()?,
@@ -351,22 +352,22 @@ fn parse_args(args: &[String], cwd: &Path) -> Result<NewArgs, String> {
             "--velt-version" => version = Some(value()?),
             "--no-git" => git = false,
             f if f.starts_with('-') => {
-                return Err(format!("Unbekannte Option '{f}' für `velt new` – Hilfe mit `velt new --help`"));
+                return Err(format!("Unknown option '{f}' for `velt new` – help: `velt new --help`"));
             }
             name if target.is_none() => target = Some(name.to_string()),
-            extra => return Err(format!("Nur ein Projekt je Aufruf – '{extra}' ist zu viel")),
+            extra => return Err(format!("Only one project per call – '{extra}' is one too many")),
         }
         i += 1;
     }
-    let target = target.ok_or("Bitte Projektnamen angeben: `velt new meine-app`")?;
+    let target = target.ok_or("Please give a project name: `velt new my-app`")?;
     if !TEMPLATES.contains(&template.as_str()) {
-        return Err(format!("Unbekanntes Template '{template}' (verfügbar: {})", TEMPLATES.join(", ")));
+        return Err(format!("Unknown template '{template}' (available: {})", TEMPLATES.join(", ")));
     }
     if [path.is_some(), git_url.is_some(), version.is_some()].iter().filter(|b| **b).count() > 1 {
-        return Err("Nur eine Quelle: --velt-path, --velt-git oder --velt-version".into());
+        return Err("Only one source: --velt-path, --velt-git or --velt-version".into());
     }
     if git_ref.is_some() && git_url.is_none() {
-        return Err("--velt-branch/--velt-tag/--velt-rev gehen nur zusammen mit --velt-git <url>".into());
+        return Err("--velt-branch/--velt-tag/--velt-rev only work together with --velt-git <url>".into());
     }
     let source = if let Some(p) = path {
         Some(VeltSource::Path(velt_crate_dir(Path::new(&p), cwd)?))
@@ -391,14 +392,14 @@ fn check_name(name: &str, template: &str) -> Result<(), String> {
             .trim_matches('-')
             .to_string();
         return Err(format!(
-            "Ungültiger Projektname '{name}': nur Kleinbuchstaben, Ziffern, - und _, beginnend mit einem Buchstaben{}",
-            if hint.is_empty() { String::new() } else { format!(" – z. B. `velt new {hint}`") }
+            "Invalid project name '{name}': only lowercase letters, digits, - and _, starting with a letter{}",
+            if hint.is_empty() { String::new() } else { format!(" – e.g. `velt new {hint}`") }
         ));
     }
     let effective = if template == "plugin" { plugin::crate_name(name) } else { name.to_string() };
     if RESERVED.contains(&effective.as_str()) || RESERVED.contains(&name) {
         return Err(format!(
-            "Der Name '{effective}' ist reserviert (Velt selbst bzw. Rust) – bitte einen anderen wählen"
+            "The name '{effective}' is reserved (by Velt itself or by Rust) – please pick another one"
         ));
     }
     Ok(())
@@ -588,19 +589,19 @@ fn prepare_dir(dir: &Path) -> Result<bool, String> {
     if dir.exists() {
         let empty = fs::read_dir(dir).map(|mut rd| rd.next().is_none()).unwrap_or(false);
         if !dir.is_dir() || !empty {
-            return Err(format!("Ordner '{}' existiert bereits und ist nicht leer", dir.display()));
+            return Err(format!("Folder '{}' already exists and is not empty", dir.display()));
         }
         return Ok(false);
     }
-    fs::create_dir_all(dir).map_err(|e| format!("{} anlegen: {e}", dir.display()))?;
+    fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
     Ok(true)
 }
 
 fn write(path: &Path, body: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| format!("{} anlegen: {e}", parent.display()))?;
+        fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
     }
-    fs::write(path, body).map_err(|e| format!("{} schreiben: {e}", path.display()))
+    fs::write(path, body).map_err(|e| format!("write {}: {e}", path.display()))
 }
 
 /// Was ein fertig angelegtes Projekt ausmacht (für Ausgabe und Tests).
@@ -626,7 +627,7 @@ pub fn create_project(
         let krate = plugin::create(dir, name, source)?;
         if let Workspace::Foreign(root) = &workspace {
             let manifest = dir.join("Cargo.toml");
-            let text = fs::read_to_string(&manifest).map_err(|e| format!("{} lesen: {e}", manifest.display()))?;
+            let text = fs::read_to_string(&manifest).map_err(|e| format!("read {}: {e}", manifest.display()))?;
             let standalone = format!(
                 "{text}\n# Standalone package, although {} is a Cargo workspace.\n[workspace]\n",
                 root.display()
@@ -659,14 +660,14 @@ pub fn create_project(
 }
 
 pub fn cmd_new(args: &[String]) -> Result<(), String> {
-    let cwd = env::current_dir().map_err(|e| format!("Aktueller Ordner: {e}"))?;
+    let cwd = env::current_dir().map_err(|e| format!("Current folder: {e}"))?;
     let opts = parse_args(args, &cwd)?;
     let dir = PathBuf::from(&opts.target);
     let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or(opts.target.as_str()).to_string();
     check_name(&name, &opts.template)?;
     let resolved = resolve_source(opts.source, env::var(SOURCE_ENV).ok(), &cwd, option_env!("VELT_BUILD_CHECKOUT"))?;
     if let Some(note) = &resolved.note {
-        eprintln!("Hinweis: {note}");
+        eprintln!("Note: {note}");
     }
     let fresh = prepare_dir(&dir)?;
     let created = match create_project(&dir, &name, &opts.template, &resolved.source, opts.git) {
@@ -682,25 +683,25 @@ pub fn cmd_new(args: &[String]) -> Result<(), String> {
 
     let shown = opts.target.as_str();
     if opts.template == "plugin" {
-        println!("✓ UI-Paket '{}' angelegt in {shown}", created.package);
+        println!("✓ UI package '{}' created in {shown}", created.package);
     } else {
-        println!("✓ Projekt '{name}' angelegt in {shown} (Template {})", opts.template);
+        println!("✓ Project '{name}' created in {shown} (template {})", opts.template);
     }
     println!("  velt:    {} – {}", resolved.source.describe(), resolved.origin);
     match &created.workspace {
         Workspace::Foreign(root) => {
-            println!("  Cargo:   eigenständig (eigenes [workspace], obwohl {} ein Workspace ist)", root.display())
+            println!("  Cargo:   standalone (own [workspace], although {} is a workspace)", root.display())
         }
-        Workspace::Member(root) => println!("  Cargo:   Mitglied des Workspace {}", root.display()),
+        Workspace::Member(root) => println!("  Cargo:   member of the workspace {}", root.display()),
         Workspace::None => {}
     }
     match &created.git {
-        Some(GitInit::Created) => println!("  Git:     neues Repository angelegt"),
+        Some(GitInit::Created) => println!("  Git:     new repository created"),
         Some(GitInit::InsideRepo) => {
-            println!("  Git:     liegt in einem bestehenden Repository – kein eigenes angelegt")
+            println!("  Git:     inside an existing repository – no new one created")
         }
         Some(GitInit::Failed(e)) => {
-            println!("  Git:     `git init` fehlgeschlagen ({e}) – Projekt ist trotzdem fertig")
+            println!("  Git:     `git init` failed ({e}) – the project is ready anyway")
         }
         Some(GitInit::NoGit) | None => {}
     }
@@ -709,54 +710,51 @@ pub fn cmd_new(args: &[String]) -> Result<(), String> {
     }
     if !created.extras.skipped.is_empty() {
         eprintln!(
-            "  ⚠ Extras übersprungen (gehören dem Template): {} – bitte aus templates/project-extras entfernen",
+            "  ⚠ Extras skipped (they belong to the template): {} – please remove them from templates/project-extras",
             created.extras.skipped.join(", ")
         );
     }
     println!();
-    println!("Weiter:");
+    println!("Next steps:");
     println!("  cd {shown}");
     if opts.template == "plugin" {
-        println!("  cargo run --example demo   # Komponente ansehen (erster Build: ein paar Minuten)");
-        println!(
-            "  cargo publish              # veröffentlichen → `velt add {}`",
-            created.package.trim_start_matches("velt-")
-        );
+        println!("  cargo run --example demo   # see the component (first build: a few minutes)");
+        println!("  cargo publish              # publish → `velt add {}`", created.package.trim_start_matches("velt-"));
     } else {
-        println!("  cargo run                  # bauen & starten (erster Build: ein paar Minuten)");
-        println!("  velt dev                   # mit Hot-Reload");
+        println!("  cargo run                  # build & run (first build: a few minutes)");
+        println!("  velt dev                   # with hot reload");
     }
     Ok(())
 }
 
 pub fn print_help() {
     println!(
-        r#"velt new <name> – neues Velt-Projekt anlegen, das sofort mit `cargo run` startet
+        r#"velt new <name> – create a new Velt project that runs right away with `cargo run`
 
-OPTIONEN:
-  --template <t>           minimal (Vorgabe) | dashboard | ai-chat | plugin
-                           (plugin = eigenes UI-Paket `velt-<name>` zum Veröffentlichen)
-  --velt-path <ordner>     velt aus einem lokalen Checkout (Repo-Wurzel oder crates/velt)
-  --velt-git <url>         velt aus Git, optional --velt-branch <b> | --velt-tag <t> | --velt-rev <sha>
-  --velt-version <anf>     velt von crates.io mit dieser Versionsanforderung (Vorgabe: {req})
-  --no-git                 kein Git-Repository anlegen
+OPTIONS:
+  --template <t>           minimal (default) | dashboard | ai-chat | plugin
+                           (plugin = your own UI package `velt-<name>` to publish)
+  --velt-path <dir>        velt from a local checkout (repository root or crates/velt)
+  --velt-git <url>         velt from Git, optionally --velt-branch <b> | --velt-tag <t> | --velt-rev <sha>
+  --velt-version <req>     velt from crates.io with this version requirement (default: {req})
+  --no-git                 do not create a Git repository
 
-UMGEBUNG:
-  {SOURCE_ENV}=path:<ordner> | git:<url>[#tag=v0.2.0] | crates[:<anf>]
-                           Quelle für alle neuen Projekte (Optionen haben Vorrang)
+ENVIRONMENT:
+  {SOURCE_ENV}=path:<dir> | git:<url>[#tag=v0.2.0] | crates[:<req>]
+                           source for all new projects (options take precedence)
 
-Ohne Angabe: Velt-Checkout im aktuellen Ordner, sonst der Checkout, aus dem diese CLI gebaut
-wurde (`install.sh --from-source`), sonst crates.io (velt = "{req}").
+Without a source: the Velt checkout in the current folder, otherwise the checkout this CLI was
+built from (`install.sh --from-source`), otherwise crates.io (velt = "{req}").
 
-Angelegt werden Cargo.toml, src/main.rs (plugin: src/lib.rs + examples/demo.rs), README.md,
-.gitignore und die Projekt-Extras: AGENTS.md und CLAUDE.md für KI-Agents, .mcp.json (`velt mcp`),
-.github/workflows/ci.yml (Linux, headless Screenshots) und .devcontainer/devcontainer.json;
-dazu `git init`, wenn git installiert ist.
+Creates Cargo.toml, src/main.rs (plugin: src/lib.rs + examples/demo.rs), README.md, .gitignore
+and the project extras: AGENTS.md and CLAUDE.md for AI agents, .mcp.json (`velt mcp`),
+tests/ui.rs (UI tests with `cargo test`), .github/workflows/ci.yml (Linux, headless
+screenshots) and .devcontainer/devcontainer.json; plus `git init` if git is installed.
 
-BEISPIELE:
-  velt new notizen
+EXAMPLES:
+  velt new notes
   velt new crm --template dashboard
-  velt new demo --velt-path ~/velt        # gegen einen lokalen Velt-Checkout"#,
+  velt new demo --velt-path ~/velt        # against a local Velt checkout"#,
         req = default_req(),
     );
 }

@@ -473,7 +473,7 @@ fn toast_card(id: ToastId, toast: &Toast, t: Theme, content: bool) -> Element {
 
 /// Früher der Stapel aller Toasts zum Einhängen an der Wurzel. Toasts erscheinen jetzt von
 /// selbst; `toaster()` liefert nur noch ein leeres, verstecktes Element.
-#[deprecated(since = "0.2.0", note = "Toasts erscheinen jetzt von selbst; `.child(toaster())` kann weg")]
+#[deprecated(since = "0.2.0", note = "toasts now appear on their own; remove `.child(toaster())`")]
 pub fn toaster() -> Element {
     div().hidden(true)
 }

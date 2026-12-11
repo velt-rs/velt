@@ -293,7 +293,7 @@ fn write(key: &str) {
     }
     match crate::desktop::write_atomic(&path, render(&state).as_bytes()) {
         Ok(()) => with(key, |t| t.written = Some(state)),
-        Err(e) => eprintln!("velt: Fensterzustand nicht gespeichert ({e})"),
+        Err(e) => eprintln!("velt: window state not saved ({e})"),
     }
 }
 

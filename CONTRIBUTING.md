@@ -83,11 +83,11 @@ guide chapter 10 (`velt docs testing`).
   parallel API.
 - **Performance:** an idle Velt app renders no frames. Don't add per-frame work to the idle path,
   and keep `velt-core` free of dependencies.
-- **Language:** code comments, doc comments in the engine crates, CLI output and commit messages in
-  this repository are German; the guide and other app-developer docs are English. You don't need
-  to write German – **contributions in English are welcome**, and maintainers will help with
-  translations where it matters (for example built-in UI strings, which exist in English and
-  German via `i18n` keys).
+- **Language:** code comments, doc comments in the engine crates and commit messages in this
+  repository are German; everything users read (CLI output, runtime messages, test failures, the
+  guide and other app-developer docs) is English. You don't need to write German –
+  **contributions in English are welcome**, and maintainers will help with translations where it
+  matters (for example built-in UI strings, which exist in English and German via `i18n` keys).
 - **Commits:** keep each change focused and describe what and why.
 
 ## Writing a plugin

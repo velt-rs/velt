@@ -68,13 +68,13 @@ pub fn parse(velt: &Value) -> Result<AppMeta, String> {
     if velt.is_null() {
         return Ok(AppMeta::default());
     }
-    let obj = velt.as_object().ok_or("[package.metadata.velt] muss eine Tabelle sein")?;
+    let obj = velt.as_object().ok_or("[package.metadata.velt] must be a table")?;
     warn_unknown(obj, TOP_KEYS, "[package.metadata.velt]");
     let s = |k: &str| -> Result<Option<String>, String> {
         match obj.get(k) {
             None => Ok(None),
             Some(Value::String(v)) if !v.trim().is_empty() => Ok(Some(v.trim().to_string())),
-            Some(_) => Err(format!("[package.metadata.velt] {k} muss ein nicht leerer Text sein")),
+            Some(_) => Err(format!("[package.metadata.velt] {k} must be a non-empty string")),
         }
     };
     let id = s("id")?;
@@ -90,27 +90,27 @@ pub fn parse(velt: &Value) -> Result<AppMeta, String> {
 
 fn parse_updates(v: &Value) -> Result<Updates, String> {
     const T: &str = "[package.metadata.velt.updates]";
-    let obj = v.as_object().ok_or(format!("{T} muss eine Tabelle sein"))?;
+    let obj = v.as_object().ok_or(format!("{T} must be a table"))?;
     warn_unknown(obj, UPDATE_KEYS, T);
     let s = |k: &str| -> Result<Option<String>, String> {
         match obj.get(k) {
             None => Ok(None),
             Some(Value::String(v)) if !v.trim().is_empty() => Ok(Some(v.trim().to_string())),
-            Some(_) => Err(format!("{T} {k} muss ein nicht leerer Text sein")),
+            Some(_) => Err(format!("{T} {k} must be a non-empty string")),
         }
     };
     let feed = match (s("github")?, s("url")?) {
         (Some(_), Some(_)) => {
-            return Err(format!("{T}: entweder github = \"owner/repo\" oder url = \"…\", nicht beides"));
+            return Err(format!("{T}: either github = \"owner/repo\" or url = \"…\", not both"));
         }
         (None, None) => {
             return Err(format!(
-                "{T}: Feed fehlt – github = \"owner/repo\" (GitHub Releases) oder url = \"https://…/manifest.json\""
+                "{T}: feed is missing – github = \"owner/repo\" (GitHub Releases) or url = \"https://…/manifest.json\""
             ));
         }
         (Some(g), None) => {
             let (owner, repo) = github_slug(&g).ok_or_else(|| {
-                format!("{T} github = \"{g}\": erwartet \"owner/repo\" (oder https://github.com/owner/repo)")
+                format!("{T} github = \"{g}\": expected \"owner/repo\" (or https://github.com/owner/repo)")
             })?;
             Feed::GitHub { owner, repo }
         }
@@ -122,23 +122,23 @@ fn parse_updates(v: &Value) -> Result<Updates, String> {
     let public_key = s("public-key")?;
     if let Some(k) = &public_key {
         velt_update::PublicKey::from_base64(k)
-            .map_err(|e| format!("{T} public-key ist kein Public Key aus `velt keygen` ({e})"))?;
+            .map_err(|e| format!("{T} public-key is not a public key from `velt keygen` ({e})"))?;
     }
     let auto = match obj.get("auto") {
         None => false,
         Some(Value::Bool(b)) => *b,
-        Some(_) => return Err(format!("{T} auto muss true oder false sein")),
+        Some(_) => return Err(format!("{T} auto must be true or false")),
     };
     let upload = s("upload")?;
     if upload.is_some() && matches!(feed, Feed::GitHub { .. }) {
-        return Err(format!("{T} upload gilt nur für url = … (GitHub lädt `velt publish` selbst hoch)"));
+        return Err(format!("{T} upload only applies to url = … (for GitHub, `velt publish` uploads itself)"));
     }
     Ok(Updates { feed, public_key, auto, upload })
 }
 
 fn warn_unknown(obj: &serde_json::Map<String, Value>, known: &[&str], table: &str) {
     for k in obj.keys().filter(|k| !known.contains(&k.as_str())) {
-        eprintln!("Hinweis: {table} kennt `{k}` nicht (bekannt: {}) – ignoriert", known.join(", "));
+        eprintln!("Note: {table} does not know `{k}` (known: {}) – ignored", known.join(", "));
     }
 }
 
@@ -146,12 +146,12 @@ fn warn_unknown(obj: &serde_json::Map<String, Value>, known: &[&str], table: &st
 pub fn check_feed_url(u: &str) -> Result<(), String> {
     let l = u.to_ascii_lowercase();
     if l.starts_with("http://") {
-        eprintln!("Hinweis: Update-Feed mit http:// – die Signatur schützt den Inhalt, besser https://");
+        eprintln!("Note: update feed uses http:// – the signature protects the content, but https:// is better");
     } else if !l.starts_with("https://") && !l.starts_with("file://") {
-        return Err(format!("muss mit https:// (oder file:// zum Testen) beginnen: {u}"));
+        return Err(format!("must start with https:// (or file:// for testing): {u}"));
     }
     if u.chars().any(char::is_whitespace) {
-        return Err(format!("enthält Leerzeichen: {u:?}"));
+        return Err(format!("contains whitespace: {u:?}"));
     }
     Ok(())
 }
@@ -257,8 +257,8 @@ pub fn set_keys(src: &str, table: &str, values: &[(&str, String)]) -> Result<Str
         let in_velt = full == "package.metadata.velt" || full.starts_with("package.metadata.velt.");
         if in_velt && odd {
             return Err(format!(
-                "Cargo.toml schreibt [package.metadata.velt] als gepunkteten Schlüssel oder Inline-Tabelle ({}) – \
-                 bitte als eigene Tabelle [{table}] schreiben oder die Werte von Hand eintragen",
+                "Cargo.toml writes [package.metadata.velt] as a dotted key or inline table ({}) – \
+                 please write it as its own table [{table}] or enter the values by hand",
                 key.trim()
             ));
         }
@@ -348,15 +348,15 @@ mod tests {
         assert_eq!(u.feed, Feed::Url("https://u.example/notes/manifest.json".into()));
         assert!(!u.auto && u.public_key.is_none());
         for (bad, why) in [
-            (json!({ "updates": { "github": "a/b", "url": "https://x/m.json" } }), "nicht beides"),
-            (json!({ "updates": {} }), "Feed fehlt"),
+            (json!({ "updates": { "github": "a/b", "url": "https://x/m.json" } }), "not both"),
+            (json!({ "updates": {} }), "feed is missing"),
             (json!({ "updates": { "github": "nur-owner" } }), "owner/repo"),
             (json!({ "updates": { "url": "ftp://x/m.json" } }), "https://"),
             (json!({ "updates": { "github": "a/b", "public-key": "kaputt" } }), "public-key"),
             (json!({ "updates": { "github": "a/b", "auto": "ja" } }), "auto"),
             (json!({ "updates": { "github": "a/b", "upload": "scp" } }), "upload"),
-            (json!({ "id": "kein id!" }), "erlaubt"),
-            (json!({ "id": 5 }), "Text"),
+            (json!({ "id": "kein id!" }), "allowed"),
+            (json!({ "id": 5 }), "string"),
         ] {
             let e = parse(&bad).unwrap_err();
             assert!(e.contains(why), "{bad}: {e}");

@@ -1,38 +1,39 @@
-# Vorlagen für `velt new`
+# Templates for `velt new`
 
-## `project-extras/` – Dateien für jedes neue Projekt
+## `project-extras/` – files for every new project
 
-Jede Datei unter `project-extras/` landet in **jedem** Projekt, das `velt new` anlegt (alle
-Templates, auch `plugin`). Der Pfad relativ zu `project-extras/` ist der Pfad im Projekt – auch
-Punkt-Ordner wie `.github/workflows/ci.yml` oder `.devcontainer/devcontainer.json`.
+Every file under `project-extras/` ends up in **every** project `velt new` creates (all
+templates, `plugin` included). The path relative to `project-extras/` is the path in the
+project – dot folders such as `.github/workflows/ci.yml` or `.devcontainer/devcontainer.json`
+included.
 
-`build.rs` bettet den Ordner beim Bauen der CLI ein. Neue Datei anlegen genügt – kein Code nötig.
-`cargo test -p velt-cli` prüft, dass alles eingebettet ist und sich in ein Projekt schreiben lässt.
+`build.rs` embeds the folder when the CLI is built. Adding a file is enough – no code needed.
+`cargo test -p velt-cli` checks that everything is embedded and can be written into a project.
 
-Platzhalter (in Pfad und Inhalt; Binärdateien bleiben unverändert):
+Placeholders (in path and content; binary files stay unchanged):
 
-| Platzhalter        | `velt new meine-app` | `velt new kpi --template plugin` |
+| Placeholder        | `velt new my-app`    | `velt new kpi --template plugin` |
 |--------------------|----------------------|----------------------------------|
-| `{{name}}`         | `meine-app`          | `kpi`                            |
-| `{{package_name}}` | `meine-app`          | `velt-kpi`                       |
-| `{{crate_name}}`   | `meine_app`          | `velt_kpi`                       |
-| `{{velt_version}}` | Version der CLI, z. B. `0.2.0` | dito                   |
+| `{{name}}`         | `my-app`             | `kpi`                            |
+| `{{package_name}}` | `my-app`             | `velt-kpi`                       |
+| `{{crate_name}}`   | `my_app`             | `velt_kpi`                       |
+| `{{velt_version}}` | CLI version, e.g. `0.2.0` | same                        |
 | `{{template}}`     | `minimal`            | `plugin`                         |
 | `{{run}}`          | `cargo run`          | `cargo run --example demo`       |
 
-Andere `{{…}}` bleiben stehen – `${{ matrix.os }}` in GitHub-Workflows funktioniert also.
+Any other `{{…}}` stays as it is – so `${{ matrix.os }}` in GitHub workflows works.
 
-Die Extras sind englisch (sie landen in Projekten auf der ganzen Welt) und gelten für alle
-Templates – Befehle zum Starten daher als `{{run}} -- --screenshot …`, nie fest `cargo run`.
+The extras are in English (they end up in projects all over the world) and apply to every
+template – so start commands are written as `{{run}} -- --screenshot …`, never a fixed `cargo run`.
 
-Regeln:
+Rules:
 
-- Extras ersetzen gleichnamige Standarddateien (`README.md`, `AGENTS.md`).
-- `.gitignore` wird zusammengeführt, die Schutzzeilen (`/keys`, `*.key`) bleiben.
-- `Cargo.toml`, `Cargo.lock` und `src/…` erzeugt das Template – solche Extras werden übersprungen.
-  Ein `Cargo.toml` irgendwo im Ordner würde außerdem `cargo package` stören (der Unterordner gälte
-  als eigenes Paket und fehlte in der veröffentlichten CLI) – der Test schlägt dann an.
-- `.gitkeep`, `.DS_Store` u. Ä. werden nie kopiert.
-- Wurzel-`.gitignore` beachten: `*.png` ist dort ausgeschlossen; Bilder hier also mit
-  `git add -f` einchecken, sonst fehlen sie im crates.io-Paket (`scripts/release-rehearsal.sh`
-  vergleicht das Paket mit diesem Ordner).
+- Extras replace default files of the same name (`README.md`, `AGENTS.md`).
+- `.gitignore` is merged; the protective lines (`/keys`, `*.key`) stay.
+- `Cargo.toml`, `Cargo.lock` and `src/…` are created by the template – such extras are skipped.
+  A `Cargo.toml` anywhere in the folder would also break `cargo package` (the subfolder would
+  count as a separate package and be missing from the published CLI) – the test catches that.
+- `.gitkeep`, `.DS_Store` and the like are never copied.
+- Mind the root `.gitignore`: it excludes `*.png`, so commit images here with `git add -f`,
+  otherwise they are missing from the crates.io package (`scripts/release-rehearsal.sh`
+  compares the package with this folder).

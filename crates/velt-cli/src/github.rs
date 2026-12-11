@@ -113,7 +113,7 @@ impl GitHub {
         if out.is_empty() {
             return Ok(Value::Null);
         }
-        serde_json::from_slice(&out).map_err(|e| format!("GitHub {method} {path}: Antwort unlesbar ({e})"))
+        serde_json::from_slice(&out).map_err(|e| format!("GitHub {method} {path}: unreadable response ({e})"))
     }
 }
 
@@ -129,9 +129,9 @@ fn api_error(method: &str, path: &str, status: u16, out: &[u8]) -> String {
         .and_then(|v| v["message"].as_str().map(String::from))
         .unwrap_or_else(|| String::from_utf8_lossy(out).chars().take(200).collect());
     let hint = match status {
-        401 => " – Token ungültig (GITHUB_TOKEN / GH_TOKEN)",
+        401 => " – invalid token (GITHUB_TOKEN / GH_TOKEN)",
         403 | 404 => {
-            " – kein Zugriff: Token braucht Schreibrecht auf Inhalte (Actions: `permissions: contents: write`)"
+            " – no access: the token needs write access to contents (Actions: `permissions: contents: write`)"
         }
         _ => "",
     };
@@ -207,7 +207,7 @@ impl Host for GitHub {
     }
 
     fn fetch(&self, url: &str) -> Result<Vec<u8>, String> {
-        http_get(url)?.ok_or_else(|| format!("{url}: nicht gefunden (404)"))
+        http_get(url)?.ok_or_else(|| format!("{url}: not found (404)"))
     }
 }
 
@@ -281,7 +281,7 @@ fn curl(
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("curl nicht gefunden ({e}) – curl installieren"))?;
+            .map_err(|e| format!("curl not found ({e}) – install curl"))?;
         child.stdin.take().expect("stdin").write_all(cfg.as_bytes()).map_err(|e| e.to_string())?;
         let res = child.wait_with_output().map_err(|e| format!("curl: {e}"))?;
         let code: u16 = String::from_utf8_lossy(&res.stdout).trim().parse().unwrap_or(0);
@@ -379,7 +379,7 @@ impl Mirror {
 
     fn write_info(&self, r: &Release) -> Result<(), String> {
         let p = self.info_path(&r.tag);
-        fs::create_dir_all(p.parent().expect("Elternordner")).map_err(|e| e.to_string())?;
+        fs::create_dir_all(p.parent().expect("parent folder")).map_err(|e| e.to_string())?;
         let v = json!({ "id": r.id, "tag": r.tag, "draft": r.draft, "prerelease": r.prerelease, "body": r.body });
         fs::write(&p, v.to_string()).map_err(|e| format!("{}: {e}", p.display()))
     }
@@ -428,7 +428,7 @@ impl Mirror {
 
 impl Host for Mirror {
     fn label(&self) -> String {
-        format!("Spiegel {}", self.root.display())
+        format!("mirror {}", self.root.display())
     }
 
     fn download_base(&self, tag: &str) -> String {
@@ -460,7 +460,7 @@ impl Host for Mirror {
     fn upload(&self, rel: &Release, name: &str, file: &Path) -> Result<(), String> {
         let dst = self.dir(&rel.tag).join(name);
         if dst.exists() {
-            return Err(format!("{name} gibt es in {} schon (erst löschen)", rel.tag));
+            return Err(format!("{name} already exists in {} (delete it first)", rel.tag));
         }
         fs::copy(file, &dst).map(|_| ()).map_err(|e| format!("{}: {e}", dst.display()))?;
         if !rel.draft { self.refresh_latest() } else { Ok(()) }
@@ -475,14 +475,14 @@ impl Host for Mirror {
     }
 
     fn publish(&self, rel: &Release) -> Result<(), String> {
-        let mut r = self.read(&rel.tag).ok_or_else(|| format!("Release {} fehlt", rel.tag))?;
+        let mut r = self.read(&rel.tag).ok_or_else(|| format!("Release {} is missing", rel.tag))?;
         r.draft = false;
         self.write_info(&r)?;
         self.refresh_latest()
     }
 
     fn fetch(&self, url: &str) -> Result<Vec<u8>, String> {
-        http_get(url)?.ok_or_else(|| format!("{url}: nicht gefunden"))
+        http_get(url)?.ok_or_else(|| format!("{url}: not found"))
     }
 }
 

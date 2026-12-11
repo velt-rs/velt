@@ -53,7 +53,7 @@ fn main() -> ExitCode {
             None => println!("{HELP}"),
             Some(cmd) if COMMANDS.contains(&cmd) => print_command_help(cmd),
             Some(other) => {
-                eprintln!("velt fehler: Unbekannter Befehl '{other}'. Hilfe mit `velt --help`.");
+                eprintln!("velt error: Unknown command '{other}'. Help: `velt --help`.");
                 return ExitCode::FAILURE;
             }
         }
@@ -81,12 +81,12 @@ fn main() -> ExitCode {
         "self-update" => selfupdate::cmd_self_update(&args[1..]),
         "devtools" => return devtools_cli::run(&args[1..]),
         "mcp" => return mcp::run(&args[1..]),
-        other => Err(format!("Unbekannter Befehl '{other}'. Hilfe mit `velt --help`.")),
+        other => Err(format!("Unknown command '{other}'. Help: `velt --help`.")),
     };
     match res {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("velt fehler: {e}");
+            eprintln!("velt error: {e}");
             ExitCode::FAILURE
         }
     }
@@ -112,64 +112,64 @@ const COMMANDS: &[&str] = &[
     "self-update",
 ];
 
-const HELP: &str = r#"velt – GPU-native Desktop-Apps in Rust
+const HELP: &str = r#"velt – GPU-native desktop apps in Rust
 
-AUFRUF:
-  velt <befehl> [optionen]              Details: velt <befehl> --help  (oder: velt help <befehl>)
+USAGE:
+  velt <command> [options]              Details: velt <command> --help  (or: velt help <command>)
 
-PROJEKT:
-  velt new <name> [--template minimal|dashboard|ai-chat|plugin] [--velt-path <ordner> | --velt-git <url>]
-                                        Neues Projekt, startet sofort mit `cargo run`; mit AGENTS.md,
-                                        CLAUDE.md, .mcp.json, CI und Devcontainer
-                                        (plugin = eigenes UI-Paket `velt-<name>` zum Veröffentlichen)
-  velt add <paket…> [--force]           Fertige UI-Pakete installieren/aktualisieren (eigene Änderungen
-                                        bleiben erhalten; --force sichert sie als .bak und überschreibt)
-  velt add kit                          Optionales Komponenten-Kit (Paket velt-kit) aktivieren
-  velt add <name>                       Plugin `velt-<name>` von crates.io installieren (wie npm install)
-  velt add --crate <crate…>             Beliebige Cargo-Crates hinzufügen (cargo add)
-  velt list                             Alle installierbaren Velt-Pakete & Templates
-  velt search <begriff…>                Velt-Plugins auf crates.io suchen
+PROJECT:
+  velt new <name> [--template minimal|dashboard|ai-chat|plugin] [--velt-path <dir> | --velt-git <url>]
+                                        New project that runs right away with `cargo run`; includes
+                                        AGENTS.md, CLAUDE.md, .mcp.json, CI and a dev container
+                                        (plugin = your own UI package `velt-<name>` to publish)
+  velt add <package…> [--force]         Install/update ready-made UI packages (your own edits are
+                                        kept; --force backs them up as .bak and overwrites)
+  velt add kit                          Enable the optional component kit (package velt-kit)
+  velt add <name>                       Install the plugin `velt-<name>` from crates.io (like npm install)
+  velt add --crate <crate…>             Add any Cargo crate (cargo add)
+  velt list                             All installable Velt packages & templates
+  velt search <term…>                   Search crates.io for Velt plugins
 
-ENTWICKELN & TESTEN:
-  velt dev [--bin <paket>]              Starten & bei Dateiänderungen live nachziehen (Hot-Patch oder
-                                        Neubau); die App läuft mit Devtools
-  velt docs [kapitel | --search <begriffe> | --llms | --quick [thema]]
-                                        Velt-Guide offline (Englisch): Kapitel, Suche, alles für KI-Agents,
-                                        deutsche Spickzettel
-  velt devtools <befehl>                Laufende App sehen & steuern: tree, screenshot, click, type,
-                                        logs … (Details: `velt devtools --help`)
-  velt mcp [--project <ordner>] [--headless]
-                                        MCP-Server (stdio) für KI-Agents: bauen, starten, sehen, klicken
-  velt doctor [--json]                  Prüft Rust, C-Toolchain, Bibliotheken, GPU & Umgebung
-                                        (Exit-Code 1, wenn etwas das Bauen/Starten blockiert)
+DEVELOP & TEST:
+  velt dev [--bin <package>]            Run & apply file changes live (hot patch or rebuild);
+                                        the app runs with devtools
+  velt docs [chapter | --search <terms> | --llms | --quick [topic]]
+                                        Velt guide offline: chapters, search, everything for AI agents,
+                                        short cheat sheets
+  velt devtools <command>               See & drive the running app: tree, screenshot, click, type,
+                                        logs … (details: `velt devtools --help`)
+  velt mcp [--project <dir>] [--headless]
+                                        MCP server (stdio) for AI agents: build, run, see, click
+  velt doctor [--json]                  Checks Rust, C toolchain, libraries, GPU & environment
+                                        (exit code 1 if something blocks building/running)
 
-AUSLIEFERN:
-  velt bundle [--bin <name>] [--name <Titel>] [--version <0.1.0>] [--id <app.id>] [--icon <png|icns|ico>]
-              [--update-url <url> --update-key <base64>] [--url-scheme <schema>]
-              [--dmg] [--sign <Identität>] [--entitlements <datei>] [--notarize <profil>]
-                                        Release bauen und für dieses System verpacken: macOS .app (+ .dmg,
-                                        Signatur, Notarisierung), Windows .zip + Installer, Linux .tar.gz,
-                                        .deb, AppImage (Details: `velt bundle --help`)
-  velt install [optionen wie bundle]    Bauen, verpacken und auf diesem Rechner installieren
-  velt keygen [--out <datei>] [--id <app.id>] [--force]
-                                        Ed25519-Schlüssel für signierte Updates erzeugen
-                                        (überschreibt einen vorhandenen nur mit --force)
-  velt release --app <Neu.app> --version <v> --key <datei> [--prev <Alt.app>] [--out <ordner>]
+SHIP:
+  velt bundle [--bin <name>] [--name <title>] [--version <0.1.0>] [--id <app.id>] [--icon <png|icns|ico>]
+              [--update-url <url> --update-key <base64>] [--url-scheme <scheme>]
+              [--dmg] [--sign <identity>] [--entitlements <file>] [--notarize <profile>]
+                                        Build a release and package it for this OS: macOS .app (+ .dmg,
+                                        signing, notarization), Windows .zip + installer, Linux .tar.gz,
+                                        .deb, AppImage (details: `velt bundle --help`)
+  velt install [options like bundle]    Build, package and install on this machine
+  velt keygen [--out <file>] [--id <app.id>] [--force]
+                                        Create an Ed25519 key for signed updates
+                                        (replaces an existing key only with --force)
+  velt release --app <New.app> --version <v> --key <file> [--prev <Old.app>] [--out <dir>]
                [--notes <text>] [--id <app.id>] [--windows-installer <setup.exe>]
-                                        Signiertes Release bauen: macOS-Deltas (bsdiff), Windows-Installer
-  velt release --add-to <release-ordner> --windows-installer <setup.exe> --key <datei>
-                                        Windows-Installer zu einem (auf dem Mac gebauten) Release hinzufügen
+                                        Build a signed release: macOS deltas (bsdiff), Windows installer
+  velt release --add-to <release-dir> --windows-installer <setup.exe> --key <file>
+                                        Add a Windows installer to a release (built on the Mac)
   velt updates init [--github owner/repo | --url <manifest-url>] [--id <app.id>] [--ui] [--no-auto]
-                                        Updates einrichten: Schlüssel, [package.metadata.velt] in der
-                                        Cargo.toml, Feature `updater`, GitHub-Workflow für Tags v*
-  velt publish [--notes <text>] [--draft] [--dry-run] [optionen wie bundle]
-                                        Bauen, signiertes Update bauen und veröffentlichen: GitHub
-                                        Releases (Vorversion für Deltas von dort) oder eigener Host
+                                        Set up updates: key, [package.metadata.velt] in Cargo.toml,
+                                        feature `updater`, GitHub workflow for tags v*
+  velt publish [--notes <text>] [--draft] [--dry-run] [options like bundle]
+                                        Build, create a signed update and publish it: GitHub Releases
+                                        (previous version for deltas comes from there) or your own host
 
 CLI:
   velt self-update [--check] [--version <v>] [--force] [--dry-run]
-                                        velt auf demselben Weg aktualisieren, auf dem es kam
-  velt --version                        Version anzeigen"#;
+                                        Update velt the same way it was installed
+  velt --version                        Show the version"#;
 
 fn print_command_help(cmd: &str) {
     match cmd {
@@ -231,19 +231,18 @@ fn project_package() -> Option<(String, Option<String>)> {
 
 fn print_keygen_help() {
     println!(
-        r#"velt keygen – Ed25519-Schlüssel für signierte Updates erzeugen (einmal je App)
+        r#"velt keygen – create an Ed25519 key for signed updates (once per app)
 
-AUFRUF:
-  velt keygen [--out <datei>] [--id <app.id>] [--force]
+USAGE:
+  velt keygen [--out <file>] [--id <app.id>] [--force]
 
-  --out <datei>    Schlüsseldatei (Vorgabe: keys/velt-signing.key)
-  --id <app.id>    App-Kennung im Kopf der Datei (Vorgabe: com.example.<paket> aus ./Cargo.toml)
-  --force          vorhandene Datei ersetzen – ausgelieferte Versionen vertrauen nur dem alten
-                   Schlüssel und nehmen danach keine Updates mehr an
+  --out <file>     key file (default: keys/velt-signing.key)
+  --id <app.id>    app ID in the file header (default: com.example.<package> from ./Cargo.toml)
+  --force          replace an existing file – shipped versions trust only the old key and
+                   will not accept any further updates
 
-Gibt den Public Key (Base64) aus: er gehört in die App (`App::updater(..)`). Den geheimen
-Schlüssel sichern und nie einchecken (`velt new` ignoriert keys/ und *.key). Weiter mit
-`velt release`."#
+Prints the public key (Base64): it goes into the app (`App::updater(..)`). Back up the secret
+key and never commit it (`velt new` ignores keys/ and *.key). Next step: `velt release`."#
     );
 }
 
@@ -255,8 +254,8 @@ fn cmd_keygen(args: &[String]) -> Result<(), String> {
     // Ein überschriebener Schlüssel heißt: keine ausgelieferte App bekommt je wieder ein Update.
     if out.exists() && !has_flag(args, "--force") {
         return Err(format!(
-            "{} existiert schon. Ein neuer Schlüssel macht Updates für alle bereits ausgelieferten Versionen \
-             unmöglich (sie vertrauen dem alten Public Key). Wirklich ersetzen: `velt keygen --force`",
+            "{} already exists. A new key makes updates impossible for every version already shipped \
+             (they trust the old public key). To replace it anyway: `velt keygen --force`",
             out.display()
         ));
     }
@@ -272,8 +271,8 @@ fn cmd_keygen(args: &[String]) -> Result<(), String> {
         fs::remove_file(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     }
     updates::write_secret_file(&out, &sk.to_key_file(&app_id)).map_err(|e| format!("{}: {e}", out.display()))?;
-    println!("✓ Ed25519-Schlüssel gespeichert: {} (geheim halten, nie einchecken – sicher sichern!)", out.display());
-    println!("  Public Key (in die App einbetten): {}", pk.to_base64());
+    println!("✓ Ed25519 key saved: {} (keep it secret, never commit it – back it up safely!)", out.display());
+    println!("  Public key (embed it in the app): {}", pk.to_base64());
     Ok(())
 }
 
@@ -292,7 +291,7 @@ mod tests {
             "--velt-path",
             "--force",
             "--crate",
-            "--bin <paket>",
+            "--bin <package>",
             "--quick",
             "--search",
             "--llms",
@@ -304,10 +303,10 @@ mod tests {
             "--update-url",
             "--update-key",
             "--url-scheme",
-            "--out <datei>",
+            "--out <file>",
             "--id <app.id>",
             "--prev",
-            "--out <ordner>",
+            "--out <dir>",
             "--notes",
             "--windows-installer",
             "--add-to",

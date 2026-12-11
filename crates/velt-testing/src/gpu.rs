@@ -109,10 +109,7 @@ pub(crate) fn font_db(dir: Option<&Path>) -> Result<fontdb::Database, String> {
     let mut db = fontdb::Database::new();
     db.load_fonts_dir(dir);
     let Some(family) = db.faces().find_map(|f| f.families.first().map(|(n, _)| n.clone())) else {
-        return Err(format!(
-            "keine Schriften in {} (erwartet .ttf/.otf/.ttc – z. B. Inter oder Noto Sans)",
-            dir.display()
-        ));
+        return Err(format!("no fonts in {} (expected .ttf/.otf/.ttc – e.g. Inter or Noto Sans)", dir.display()));
     };
     // Alles, was nach einer generischen Familie fragt, landet bei den mitgebrachten Schriften.
     let mono = db

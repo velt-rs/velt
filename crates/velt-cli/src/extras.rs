@@ -114,7 +114,7 @@ pub fn apply(dir: &Path, files: &[ExtraTemplate], vars: &Vars) -> Result<Applied
         }
         let target = dir.join(&rel);
         if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).map_err(|e| format!("{} anlegen: {e}", parent.display()))?;
+            fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
         }
         let bytes = match std::str::from_utf8(file.bytes) {
             Ok(text) => {
@@ -127,7 +127,7 @@ pub fn apply(dir: &Path, files: &[ExtraTemplate], vars: &Vars) -> Result<Applied
             }
             Err(_) => file.bytes.to_vec(),
         };
-        fs::write(&target, bytes).map_err(|e| format!("{} schreiben: {e}", target.display()))?;
+        fs::write(&target, bytes).map_err(|e| format!("write {}: {e}", target.display()))?;
         if file.executable {
             set_executable(&target);
         }

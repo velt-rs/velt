@@ -66,7 +66,7 @@ impl FileDialog {
 
     /// Eine Datei wählen; `None` bei Abbruch.
     pub fn pick_file(self) -> Option<PathBuf> {
-        if skipped("Datei öffnen", &self.title) {
+        if skipped("open file", &self.title) {
             return None;
         }
         imp::pick(&self, false, false).into_iter().next()
@@ -74,7 +74,7 @@ impl FileDialog {
 
     /// Mehrere Dateien wählen; leer bei Abbruch.
     pub fn pick_files(self) -> Vec<PathBuf> {
-        if skipped("Dateien öffnen", &self.title) {
+        if skipped("open files", &self.title) {
             return Vec::new();
         }
         imp::pick(&self, false, true)
@@ -82,7 +82,7 @@ impl FileDialog {
 
     /// Einen Ordner wählen; `None` bei Abbruch.
     pub fn pick_folder(self) -> Option<PathBuf> {
-        if skipped("Ordner wählen", &self.title) {
+        if skipped("pick folder", &self.title) {
             return None;
         }
         imp::pick(&self, true, false).into_iter().next()
@@ -90,7 +90,7 @@ impl FileDialog {
 
     /// Speicherort wählen (fragt selbst nach, wenn die Datei schon existiert); `None` bei Abbruch.
     pub fn save_file(self) -> Option<PathBuf> {
-        if skipped("Speichern", &self.title) {
+        if skipped("save", &self.title) {
             return None;
         }
         imp::save(&self)
@@ -141,19 +141,19 @@ impl MessageDialog {
 
     /// Meldung mit „OK“.
     pub fn show(self) {
-        if !skipped("Meldung", &Some(self.title.clone())) {
+        if !skipped("message", &Some(self.title.clone())) {
             imp::message(&self, Buttons::Ok);
         }
     }
 
     /// „OK“ / „Abbrechen“ – `true` bei OK.
     pub fn confirm(self) -> bool {
-        !skipped("Bestätigung", &Some(self.title.clone())) && imp::message(&self, Buttons::OkCancel)
+        !skipped("confirm", &Some(self.title.clone())) && imp::message(&self, Buttons::OkCancel)
     }
 
     /// „Ja“ / „Nein“ – `true` bei Ja.
     pub fn ask(self) -> bool {
-        !skipped("Frage", &Some(self.title.clone())) && imp::message(&self, Buttons::YesNo)
+        !skipped("question", &Some(self.title.clone())) && imp::message(&self, Buttons::YesNo)
     }
 }
 
@@ -177,10 +177,7 @@ fn skipped(what: &str, title: &Option<String>) -> bool {
     if !crate::desktop::is_headless() {
         return false;
     }
-    eprintln!(
-        "velt headless: Dialog „{what}“ ({}) übersprungen – Ergebnis: abgebrochen",
-        title.as_deref().unwrap_or("")
-    );
+    eprintln!("velt headless: dialog \"{what}\" ({}) skipped – result: cancelled", title.as_deref().unwrap_or(""));
     true
 }
 
@@ -216,7 +213,7 @@ mod imp {
     fn main_thread() -> Option<MainThreadMarker> {
         let mtm = MainThreadMarker::new();
         if mtm.is_none() {
-            eprintln!("velt: Dialoge gehen unter macOS nur auf dem UI-Thread (aus einem Handler aufrufen)");
+            eprintln!("velt: on macOS, dialogs only work on the UI thread (call them from a handler)");
         }
         mtm
     }
@@ -418,8 +415,8 @@ mod imp {
             Ok(status) => status.success(),
             Err(_) => {
                 eprintln!(
-                    "velt: Meldungsdialog „{}“ nicht möglich – unter Linux braucht Velt dafür `zenity` oder `kdialog` \
-                     (z. B. `sudo apt install zenity`)",
+                    "velt: message dialog \"{}\" not possible – on Linux Velt needs `zenity` or `kdialog` for it \
+                     (e.g. `sudo apt install zenity`)",
                     m.title
                 );
                 false

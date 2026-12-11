@@ -104,7 +104,7 @@ jobs:
             start=$(date +%s); cargo build; echo "Erster Build einer neuen App: $(( $(date +%s) - start )) s"
             ./target/debug/smoke --screenshot /shots/new-app.png
             ./target/debug/smoke --screenshot /shots/new-app-clicked.png --script \
-              "click-id inc-btn; click-id inc-btn; wait 10; assert-text Klicks: 2; theme light; wait 30"
+              "click-id inc-btn; click-id inc-btn; wait 10; assert-text Clicks: 2; theme light; wait 30"
           '
           ls -la shots
 

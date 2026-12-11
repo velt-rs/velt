@@ -1086,27 +1086,27 @@ const VALUE_PREFIXES: &[&str] = &[
 fn special_hint(class: &str) -> Option<&'static str> {
     Some(match class {
         "block" | "inline" | "inline-block" | "contents" | "flow-root" | "table" => {
-            "Jedes Element ist ein Flex-Container: `flex` (Zeile) oder `flex-col` (Spalte)."
+            "Every element is a flex container: `flex` (row) or `flex-col` (column)."
         }
-        "inline-grid" => "`grid` mit `grid-cols-N`.",
+        "inline-grid" => "`grid` with `grid-cols-N`.",
         "fixed" | "sticky" | "static" => {
-            "`absolute` liegt relativ zum Elternelement; über allem liegen Overlays (`stack()`, Popover, Dialog)."
+            "`absolute` is relative to the parent; overlays (`stack()`, popover, dialog) sit above everything."
         }
         "w-screen" | "h-screen" | "min-h-screen" | "min-w-screen" | "w-dvw" | "h-dvh" | "h-svh" => {
-            "`w-full`/`h-full` füllen das Elternelement – die Wurzel ist das Fenster."
+            "`w-full`/`h-full` fill the parent – the root is the window."
         }
-        "border-solid" | "border-dashed" | "border-dotted" => "Rahmen sind immer durchgezogen.",
+        "border-solid" | "border-dashed" | "border-dotted" => "Borders are always solid.",
         c if c.starts_with("z-") => {
-            "Kein z-index: spätere Geschwister liegen oben, `stack()` legt Kinder übereinander."
+            "No z-index: later siblings are on top, `stack()` layers children on top of each other."
         }
         c if c.starts_with("overflow-") => {
-            "`overflow-hidden` schneidet ab; gescrollt wird mit `scroll()` (senkrecht) bzw. `scroll().scroll_x()`."
+            "`overflow-hidden` clips; scroll with `scroll()` (vertical) or `scroll().scroll_x()`."
         }
         c if c.starts_with("translate-x-") || c.starts_with("-translate-x-") => {
-            "Nur `translate-y-*`; waagerecht verschiebt `.offset(x, y)`."
+            "Only `translate-y-*`; `.offset(x, y)` shifts horizontally."
         }
         c if c.starts_with("-m") || c.starts_with("-space-") => {
-            "Keine negativen Abstände; `.offset(x, y)` verschiebt ohne Einfluss aufs Layout."
+            "No negative spacing; `.offset(x, y)` shifts without affecting the layout."
         }
         _ => return None,
     })
@@ -1203,31 +1203,31 @@ fn warn_unknown(raw: &str, why: Unknown, at: &'static Location<'static>) {
     let base = raw.rsplit_once(':').map_or(raw, |(_, c)| c);
     let hint = match &why {
         Unknown::Variant(v) if matches!(v.as_str(), "sm" | "md" | "lg" | "xl" | "2xl") || v.starts_with("max-") => {
-            "Keine Breakpoint-Varianten: die Fenstergröße in der View mit `cx.viewport()` abfragen.".to_string()
+            "No breakpoint variants: query the window size in the view with `cx.viewport()`.".to_string()
         }
         Unknown::Variant(_) => {
-            "Varianten: `hover:`, `active:`, `focus:`, `focus-visible:`, `group-hover:`, `disabled:`, `dark:`."
+            "Variants: `hover:`, `active:`, `focus:`, `focus-visible:`, `group-hover:`, `disabled:`, `dark:`."
                 .to_string()
         }
-        Unknown::NotVisual => "Zustands-Varianten (`hover:` …) wirken nur auf Farben, Rahmenfarbe, Ring, Deckkraft, \
-                               Skalierung, `translate-y` und Schatten."
+        Unknown::NotVisual => "State variants (`hover:` …) only affect colors, border color, ring, opacity, \
+                               scale, `translate-y` and shadows."
             .to_string(),
         Unknown::Class => match special_hint(base) {
             Some(h) => h.to_string(),
             None => match suggest(base) {
-                Some(s) => format!("Meinten Sie `{}{s}`?", &raw[..raw.len() - base.len()]),
-                None => "Alle Klassen: Guide-Kapitel „Layout and styling“ (`velt docs tailwind`).".to_string(),
+                Some(s) => format!("Did you mean `{}{s}`?", &raw[..raw.len() - base.len()]),
+                None => "All classes: guide chapter \"Layout and styling\" (`velt docs tailwind`).".to_string(),
             },
         },
     };
     let what = match why {
-        Unknown::NotVisual => "wirkt hier nicht",
-        _ => "ist unbekannt",
+        Unknown::NotVisual => "has no effect here",
+        _ => "is unknown",
     };
     crate::devtools::log::log_with(
         crate::devtools::Level::Warn,
         "tw",
-        &format!("Klasse `{raw}` in .tw(..) {what} und wird ignoriert ({at})"),
+        &format!("class `{raw}` in .tw(..) {what} and is ignored ({at})"),
         vec![
             ("hint".to_string(), crate::devtools::Json::from(hint)),
             ("location".to_string(), crate::devtools::Json::from(at.to_string())),

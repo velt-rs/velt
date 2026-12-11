@@ -111,7 +111,7 @@ pub fn save_file(title: &str, default_name: &str) -> Option<PathBuf> {
 /// Ohne Feature `dialogs` gibt es auf Windows/Linux keine Dialoge – laut sagen statt still `None`.
 #[cfg(all(not(feature = "dialogs"), not(target_os = "macos")))]
 fn dialogs_missing(title: &str) -> Option<PathBuf> {
-    eprintln!("velt: Dateidialog „{title}“ braucht unter Windows/Linux das Feature `dialogs` (Standard in `velt`)");
+    eprintln!("velt: file dialog \"{title}\" needs the `dialogs` feature on Windows/Linux (on by default in `velt`)");
     None
 }
 

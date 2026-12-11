@@ -28,9 +28,9 @@ pub fn analytics_overview() -> Element {
             grid(3)
                 .gap(12.0)
                 .w_full()
-                .child(stat_card("Aktive Nutzer", "14.820", "+18,4 % ggü. Vormonat", Icon::Sparkles))
-                .child(stat_card("Frame-Zeit (p95)", "0,48 ms", "120 Hz ProMotion", Icon::Zap))
-                .child(stat_card("Crash-Free Rate", "99,97 %", "Auto-Rollback aktiv", Icon::CheckCircle)),
+                .child(stat_card("Active users", "14,820", "+18.4% vs. last month", Icon::Sparkles))
+                .child(stat_card("Frame time (p95)", "0.48 ms", "120 Hz ProMotion", Icon::Zap))
+                .child(stat_card("Crash-free rate", "99.97%", "Auto-rollback on", Icon::CheckCircle)),
         )
         .child(
             row()
@@ -40,24 +40,24 @@ pub fn analytics_overview() -> Element {
                 .child(
                     card()
                         .grow(1.4)
-                        .child(card_header("Wachstum & Traffic", "Interaktive GPU-Spline-Kurve mit Scrubbing"))
+                        .child(card_header("Growth & traffic", "Interactive GPU spline curve with scrubbing"))
                         .child(area_chart(
                             &[
-                                ("Anfragen", &[28.0, 34.0, 41.0, 39.0, 52.0, 64.0, 61.0, 78.0, 86.0, 94.0]),
-                                ("Cache-Hits", &[18.0, 24.0, 29.0, 31.0, 40.0, 50.0, 49.0, 63.0, 71.0, 79.0]),
+                                ("Requests", &[28.0, 34.0, 41.0, 39.0, 52.0, 64.0, 61.0, 78.0, 86.0, 94.0]),
+                                ("Cache hits", &[18.0, 24.0, 29.0, 31.0, 40.0, 50.0, 49.0, 63.0, 71.0, 79.0]),
                             ],
-                            &["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So", "Mo2", "Di2", "Mi2"],
+                            &["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Mon2", "Tue2", "Wed2"],
                             150.0,
                         )),
                 )
                 .child(
                     card()
                         .grow(1.0)
-                        .child(card_header("Verteilung", "GPU-Donut & Auslastung"))
+                        .child(card_header("Breakdown", "GPU donut & utilization"))
                         .child(donut_chart(
                             &[("Desktop", 64.0), ("Cloud Sync", 24.0), ("CLI Agents", 12.0)],
                             116.0,
-                            "Gesamt",
+                            "Total",
                             "100%",
                         ))
                         .child(separator())
@@ -76,7 +76,7 @@ pub fn analytics_overview() -> Element {
     PackageSpec {
         id: "command-palette",
         mod_name: "command_palette",
-        summary: "⌘K Command-Palette Overlay mit Live-Filter & Frosted Backdrop",
+        summary: "⌘K command palette overlay with live filter & frosted backdrop",
         usage: "components::command_palette::command_palette_modal(open, query, &items)",
         code: r#"#![allow(dead_code)]
 use velt::prelude::*;
@@ -124,7 +124,7 @@ pub fn command_palette_modal(open: Signal<bool>, query: Signal<String>, items: &
                 .items_center()
                 .child(icon(Icon::Search).icon_size(14.5).color(t.muted_foreground))
                 .child(
-                    input(query, "Befehl suchen …")
+                    input(query, "Search commands …")
                         .bg(Color::TRANSPARENT)
                         .border(0.0, Color::TRANSPARENT)
                         .shadows([Shadow::NONE, Shadow::NONE])
@@ -160,7 +160,7 @@ pub fn command_palette_modal(open: Signal<bool>, query: Signal<String>, items: &
     PackageSpec {
         id: "updater-ui",
         mod_name: "updater_ui",
-        summary: "Cleanes Auto-Updater-Modal + Status-Banner für `velt::update_status()`",
+        summary: "Clean auto-updater modal + status banner for `velt::update_status()`",
         usage: "components::updater_ui::updater_modal(open)",
         code: r#"#![allow(dead_code)]
 use velt::prelude::*;
@@ -170,26 +170,26 @@ pub fn updater_modal(open: Signal<bool>) -> Element {
     let st = update_status();
     let (title_s, desc_s, pct, ready) = match &st {
         UpdateStatus::Available { version, current, delta_bytes, .. } => (
-            format!("Update verfügbar · v{version}"),
-            format!("v{current} → v{version} · {} bsdiff-Delta", velt::update::format_bytes(*delta_bytes)),
+            format!("Update available · v{version}"),
+            format!("v{current} → v{version} · {} bsdiff delta", velt::update::format_bytes(*delta_bytes)),
             None,
             false,
         ),
         UpdateStatus::Downloading { version, percent, .. } => (
-            format!("Lade v{version} …"),
-            "Signierte Pakete werden verifiziert".into(),
+            format!("Downloading v{version} …"),
+            "Verifying signed packages".into(),
             Some(*percent),
             false,
         ),
         UpdateStatus::ReadyToRestart { version, saved_pct, .. } => (
-            format!("v{version} bereit"),
-            format!("Atomar installiert (-{saved_pct}% gespart) · Auto-Rollback aktiv"),
+            format!("v{version} ready"),
+            format!("Installed atomically ({saved_pct}% smaller download) · auto-rollback on"),
             Some(100),
             true,
         ),
         _ => (
-            "Software-Update".into(),
-            format!("Installiert: v{}", update_current_version()),
+            "Software update".into(),
+            format!("Installed: v{}", update_current_version()),
             None,
             false,
         ),
@@ -202,23 +202,23 @@ pub fn updater_modal(open: Signal<bool>) -> Element {
             row()
                 .gap(8.0)
                 .items_center()
-                .child(badge("Ed25519 Verifiziert", t.success))
+                .child(badge("Ed25519 verified", t.success))
                 .child(theme_switcher_width(60.0)),
         )
         .child_opt(pct.map(|p| {
             col()
                 .w_full()
                 .gap(6.0)
-                .child(caption(format!("Fortschritt: {p}%")))
+                .child(caption(format!("Progress: {p}%")))
                 .child(progress(p as f32 / 100.0))
         }));
 
     let footer = card_footer()
-        .child(button_outline("Schließen").on_click(move |_| open.set(false)))
+        .child(button_outline("Close").on_click(move |_| open.set(false)))
         .child(if ready {
-            button_icon(Icon::Zap, "Neustart").on_click(|_| relaunch_app())
+            button_icon(Icon::Zap, "Restart").on_click(|_| relaunch_app())
         } else {
-            button_primary("Nach Updates suchen").on_click(|_| check_for_updates())
+            button_primary("Check for updates").on_click(|_| check_for_updates())
         });
 
     Dialog::new(open)
@@ -234,12 +234,12 @@ pub fn updater_modal(open: Signal<bool>) -> Element {
     PackageSpec {
         id: "data-table",
         mod_name: "data_table",
-        summary: "Datentabelle (Kit): virtuell, sortier- & filterbar, Spaltenbreiten, Mehrfachauswahl, Status-Badges",
+        summary: "Data table (kit): virtualized, sortable & filterable, resizable columns, multi-select, status badges",
         usage: "components::data_table::data_table(rows_signal, search_signal)",
         code: r#"#![allow(dead_code)]
-//! Datentabelle auf Basis von `DataTable` aus dem Kit: baut nur sichtbare Zeilen (auch
-//! 100.000 Einträge scrollen flüssig), sortiert per Klick auf den Spaltenkopf, Spaltenbreiten
-//! lassen sich ziehen, Auswahl mit ⇧/⌘-Klick und Tastatur (↑↓, Leertaste, ⌘A, Enter, Esc).
+//! Data table built on the kit's `DataTable`: builds only the visible rows (even 100,000
+//! entries scroll smoothly), sorts by a click on the column header, column widths can be
+//! dragged, selection with ⇧/⌘-click and keyboard (↑↓, Space, ⌘A, Enter, Esc).
 use velt::prelude::*;
 
 #[derive(Clone)]
@@ -254,8 +254,8 @@ pub fn data_table(rows: Signal<Vec<DataRow>>, query: Signal<String>) -> Element 
     let state = use_table_state();
     let selected = state.selected_count();
     let status_color = |s: &str| match s {
-        "Aktiv" | "Active" => theme().success,
-        "Fehler" | "Error" => theme().destructive,
+        "Active" => theme().success,
+        "Error" => theme().destructive,
         _ => theme().muted_foreground,
     };
     col()
@@ -266,8 +266,8 @@ pub fn data_table(rows: Signal<Vec<DataRow>>, query: Signal<String>) -> Element 
                 .w_full()
                 .gap(10.0)
                 .items_center()
-                .child(search_input(query, "Einträge filtern …").grow(1.0))
-                .child_if(selected > 0, || badge_secondary(&format!("{selected} ausgewählt"))),
+                .child(search_input(query, "Filter entries …").grow(1.0))
+                .child_if(selected > 0, || badge_secondary(&format!("{selected} selected"))),
         )
         .child(
             DataTable::new(rows)
@@ -278,12 +278,12 @@ pub fn data_table(rows: Signal<Vec<DataRow>>, query: Signal<String>) -> Element 
                         .sort_by_key(|r: &DataRow| r.status.clone())
                         .search_text(|r: &DataRow| r.status.clone()),
                 )
-                .column(Column::text("Wert", |r: &DataRow| r.metric.clone()).width(110.0).align_end())
+                .column(Column::text("Value", |r: &DataRow| r.metric.clone()).width(110.0).align_end())
                 .state(state)
                 .selection(SelectionMode::Multi)
                 .search(query)
-                .empty("Keine Treffer", "Suchbegriff ändern oder Filter zurücksetzen.")
-                .label("Einträge")
+                .empty("No matches", "Change the search term or reset the filters.")
+                .label("Entries")
                 .height(420.0),
         )
 }
@@ -292,7 +292,7 @@ pub fn data_table(rows: Signal<Vec<DataRow>>, query: Signal<String>) -> Element 
     PackageSpec {
         id: "kanban",
         mod_name: "kanban",
-        summary: "3-Spalten Kanban-Board mit Status-Spalten und interaktiven Karten",
+        summary: "3-column kanban board with status columns and interactive cards",
         usage: "components::kanban::kanban_board(tasks)",
         code: r#"#![allow(dead_code)]
 use velt::prelude::*;
@@ -302,12 +302,12 @@ pub struct KanbanCard {
     pub id: u64,
     pub title: String,
     pub tag: String,
-    pub col: usize, // 0 = Offen, 1 = In Arbeit, 2 = Fertig
+    pub col: usize, // 0 = To do, 1 = In progress, 2 = Done
 }
 
 pub fn kanban_board(cards: Signal<Vec<KanbanCard>>) -> Element {
     let t = theme();
-    let cols = [("Offen", t.muted_foreground), ("In Arbeit", t.info), ("Fertig", t.success)];
+    let cols = [("To do", t.muted_foreground), ("In progress", t.info), ("Done", t.success)];
     let items = cards.get();
     row()
         .w_full()
@@ -344,7 +344,7 @@ pub fn kanban_board(cards: Signal<Vec<KanbanCard>>) -> Element {
                             });
                         })
                         .child(text(c.title).font_size(13.0).medium())
-                        .child(row().justify_between().child(badge_secondary(&c.tag)).child(caption("Weiter →")))
+                        .child(row().justify_between().child(badge_secondary(&c.tag)).child(caption("Next →")))
                 }))
         }))
 }
@@ -353,7 +353,7 @@ pub fn kanban_board(cards: Signal<Vec<KanbanCard>>) -> Element {
     PackageSpec {
         id: "ai-chat",
         mod_name: "ai_chat",
-        summary: "Streaming Chat-Stream + Markdown-Renderer + Cloud HTTP-Worker",
+        summary: "Streaming chat + Markdown renderer + cloud HTTP worker",
         usage: "components::ai_chat::chat_bubble(from_user, &markdown_body)",
         code: r#"#![allow(dead_code)]
 use velt::prelude::*;
@@ -387,7 +387,7 @@ pub fn call_llm_async(endpoint: String, payload_json: String, on_done: impl FnOn
     PackageSpec {
         id: "settings-panel",
         mod_name: "settings_panel",
-        summary: "Natives macOS-Einstellungs-Panel inkl. `theme_switcher()` & BaseColor",
+        summary: "Native macOS-style settings panel incl. `theme_switcher()` & BaseColor",
         usage: "components::settings_panel::settings_panel()",
         code: r#"#![allow(dead_code)]
 use velt::prelude::*;
@@ -397,7 +397,7 @@ pub fn settings_panel() -> Element {
     card()
         .w_full()
         .gap(12.0)
-        .child(card_header("Erscheinungsbild & System", "Synchronisiert live mit macOS Light/Dark Mode"))
+        .child(card_header("Appearance & system", "Syncs live with macOS light/dark mode"))
         .child(separator())
         .child(
             row()
@@ -406,8 +406,8 @@ pub fn settings_panel() -> Element {
                 .items_center()
                 .child(
                     col()
-                        .child(field_label("Farbmodus"))
-                        .child(caption("Auto folgt macOS System Settings sofort")),
+                        .child(field_label("Color mode"))
+                        .child(caption("Auto follows macOS System Settings instantly")),
                 )
                 .child(theme_switcher()),
         )
@@ -416,7 +416,7 @@ pub fn settings_panel() -> Element {
                 .w_full()
                 .justify_between()
                 .items_center()
-                .child(field_label("Farbpalette"))
+                .child(field_label("Color palette"))
                 .child(
                     row().gap(4.0).children([BaseColor::Zinc, BaseColor::Neutral, BaseColor::Slate].into_iter().map(|b| {
                         let active = base_color() == b;
@@ -439,35 +439,35 @@ pub fn settings_panel() -> Element {
     PackageSpec {
         id: "auth-modal",
         mod_name: "auth_modal",
-        summary: "Anmelde-/API-Key-Modal mit Passwort-Feld; Key liegt im System-Schlüsselbund",
-        usage: "components::auth_modal::auth_modal(\"dev.firma.app\", open, api_key)",
+        summary: "Sign-in/API key modal with password field; the key lives in the system keychain",
+        usage: "components::auth_modal::auth_modal(\"com.example.app\", open, api_key)",
         code: r#"#![allow(dead_code)]
 use velt::prelude::*;
 
-/// Name des Eintrags im Schlüsselbund (je App-ID).
+/// Name of the keychain entry (per app ID).
 const SECRET: &str = "api-key";
 
-/// Gespeicherten Key beim Start laden: `let api_key = Signal::new(load_api_key(APP_ID));`
+/// Load the saved key at startup: `let api_key = Signal::new(load_api_key(APP_ID));`
 pub fn load_api_key(app_id: &'static str) -> String {
     velt::secrets::get(app_id, SECRET).ok().flatten().unwrap_or_default()
 }
 
-/// Der Key wird nie in eine Datei geschrieben: macOS-Schlüsselbund, Windows Credential Manager,
-/// Linux Secret Service. Leeres Feld + Speichern = Key entfernen.
+/// The key is never written to a file: macOS Keychain, Windows Credential Manager,
+/// Linux Secret Service. Empty field + Save = remove the key.
 pub fn auth_modal(app_id: &'static str, open: Signal<bool>, api_key: Signal<String>) -> Element {
     let error = use_state(|| None::<String>);
     let mut content = col()
         .w_full()
         .gap(10.0)
-        .child(field_label("API-Key"))
+        .child(field_label("API key"))
         .child(input(api_key, "sk-…").secure().w_full())
-        .child(caption("Wird im Schlüsselbund des Systems gespeichert, nicht in einer Datei."));
+        .child(caption("Stored in the system keychain, not in a file."));
     if let Some(e) = error.get() {
         content = content.child(text(e).font_size(12.0).color(theme().destructive));
     }
     let footer = card_footer()
-        .child(button_outline("Abbrechen").on_click(move |_| open.set(false)))
-        .child(button_primary("Speichern").on_click(move |_| {
+        .child(button_outline("Cancel").on_click(move |_| open.set(false)))
+        .child(button_primary("Save").on_click(move |_| {
             match velt::secrets::set(app_id, SECRET, api_key.get().trim()) {
                 Ok(()) => {
                     error.set(None);
@@ -478,8 +478,8 @@ pub fn auth_modal(app_id: &'static str, open: Signal<bool>, api_key: Signal<Stri
         }));
     Dialog::new(open)
         .width(420.0)
-        .title("Anmelden")
-        .description("Mit Workspace oder API-Schlüssel verbinden.")
+        .title("Sign in")
+        .description("Connect with a workspace or an API key.")
         .child(content)
         .footer(footer)
         .into()
@@ -489,7 +489,7 @@ pub fn auth_modal(app_id: &'static str, open: Signal<bool>, api_key: Signal<Stri
     PackageSpec {
         id: "cloud-sync",
         mod_name: "cloud_sync",
-        summary: "Background Cloud-HTTP + `prefs.json` Persistenz im lokalen App-Ordner",
+        summary: "Background cloud HTTP + `prefs.json` persistence in the local app folder",
         usage: "components::cloud_sync::sync_card(app_id, status)",
         code: r#"#![allow(dead_code)]
 use velt::prelude::*;
@@ -499,12 +499,12 @@ pub fn sync_card(app_id: &'static str, status: Signal<String>) -> Element {
     card()
         .w_full()
         .gap(10.0)
-        .child(row().justify_between().child(card_header("Cloud Sync", "Hintergrund-HTTP ohne UI-Blockade")).child(badge("Async", t.info)))
+        .child(row().justify_between().child(card_header("Cloud sync", "Background HTTP that never blocks the UI")).child(badge("Async", t.info)))
         .child(caption(status.get()))
         .child(
-            button_outline("Status speichern").on_click(move |_| {
+            button_outline("Save status").on_click(move |_| {
                 let _ = cloud::pref_set_str(app_id, "last_sync", "ok");
-                status.set("Lokal gespeichert in prefs.json ✓".into());
+                status.set("Saved locally to prefs.json ✓".into());
             }),
         )
 }
@@ -513,20 +513,20 @@ pub fn sync_card(app_id: &'static str, status: Signal<String>) -> Element {
 ];
 
 pub fn cmd_list() -> Result<(), String> {
-    println!("Verfügbare Velt-Pakete (`velt add <paket>`):\n");
+    println!("Available Velt packages (`velt add <package>`):\n");
     for p in PACKAGES {
         println!("  {:<18} {}", p.id, p.summary);
     }
-    println!("\nTemplates für `velt new <name> --template <t>`:");
-    println!("  minimal            Minimaler Counter + Dark/Light-Theme");
-    println!("  dashboard          Analytics-Dashboard mit GPU-Area-Spline, Donut & Theme-Switcher");
-    println!("  ai-chat            Chat-Workspace mit Markdown, Composer & Cloud-Sync");
-    println!("  plugin             Eigenes UI-Paket `velt-<name>` zum Veröffentlichen (lib + examples/demo.rs)");
-    println!("\nPlugins (eigene Pakete, wie npm-Pakete):");
-    println!("  kit                Komponenten-Kit: Toasts, Menüs, Combobox, Datepicker, Sheets, Tree …");
-    println!("                     (optionales Paket `velt-kit`, aktivieren mit `velt add kit`)");
-    println!("  velt-<name>        Komponenten-Pakete von crates.io: `velt add <name>` installiert `velt-<name>`");
-    println!("\nSuchen: `velt search <begriff>` · Beliebige Crates: `velt add --crate reqwest serde`");
+    println!("\nTemplates for `velt new <name> --template <t>`:");
+    println!("  minimal            Minimal counter + dark/light theme");
+    println!("  dashboard          Analytics dashboard with GPU area spline, donut & theme switcher");
+    println!("  ai-chat            Chat workspace with Markdown, composer & cloud sync");
+    println!("  plugin             Your own UI package `velt-<name>` to publish (lib + examples/demo.rs)");
+    println!("\nPlugins (separate packages, like npm packages):");
+    println!("  kit                Component kit: toasts, menus, combobox, date picker, sheets, tree …");
+    println!("                     (optional package `velt-kit`, enable it with `velt add kit`)");
+    println!("  velt-<name>        Component packages from crates.io: `velt add <name>` installs `velt-<name>`");
+    println!("\nSearch: `velt search <term>` · Any crate: `velt add --crate reqwest serde`");
     Ok(())
 }
 
@@ -538,13 +538,13 @@ pub fn cmd_search(args: &[String]) -> Result<(), String> {
         .output()
         .map_err(|e| format!("cargo search: {e}"))?;
     if !out.status.success() {
-        return Err(format!("cargo search fehlgeschlagen: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(format!("cargo search failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
     }
     let hits = velt_search_hits(&String::from_utf8_lossy(&out.stdout));
     if hits.is_empty() {
-        println!("Keine Velt-Pakete zu „{}“ gefunden.", query.trim());
+        println!("No Velt packages found for \"{}\".", query.trim());
     } else {
-        println!("Velt-Pakete auf crates.io (installieren mit `velt add <name>`):\n");
+        println!("Velt packages on crates.io (install with `velt add <name>`):\n");
         for (name, version, about) in hits {
             let short = name.strip_prefix("velt-").unwrap_or(&name);
             println!("  {short:<18} {version:<9} {about}");
@@ -605,16 +605,16 @@ fn closest_package(name: &str) -> Option<&'static str> {
 
 pub fn cmd_add(args: &[String]) -> Result<(), String> {
     if args.is_empty() {
-        return Err("Bitte Paketnamen angeben, z. B. `velt add analytics kanban` (Liste mit `velt list`)".into());
+        return Err("Please give a package name, e.g. `velt add analytics kanban` (list: `velt list`)".into());
     }
     if let Some(pos) = args.iter().position(|a| a == "--crate") {
         let crates: Vec<&str> = args[pos + 1..].iter().map(|s| s.as_str()).filter(|s| !s.starts_with("--")).collect();
         if crates.is_empty() {
-            return Err("Bitte Crate-Name nach `--crate` angeben".into());
+            return Err("Please give a crate name after `--crate`".into());
         }
         let status = Command::new("cargo").arg("add").args(&crates).status().map_err(|e| format!("cargo add: {e}"))?;
         if !status.success() {
-            return Err("cargo add fehlgeschlagen".into());
+            return Err("cargo add failed".into());
         }
         return Ok(());
     }
@@ -625,13 +625,13 @@ pub fn cmd_add(args: &[String]) -> Result<(), String> {
         match a.as_str() {
             "--force" | "-f" => force = true,
             opt if opt.starts_with('-') => {
-                return Err(format!("Unbekannte Option '{opt}' für `velt add` (erlaubt: --force, --crate <crate…>)"));
+                return Err(format!("Unknown option '{opt}' for `velt add` (allowed: --force, --crate <crate…>)"));
             }
             name => names.push(name),
         }
     }
     if names.is_empty() {
-        return Err("Bitte Paketnamen angeben, z. B. `velt add kanban` (Liste mit `velt list`)".into());
+        return Err("Please give a package name, e.g. `velt add kanban` (list: `velt list`)".into());
     }
     // Erst alle Namen prüfen – bei einem Tippfehler wird gar nichts geschrieben.
     let mut pkgs: Vec<&'static PackageSpec> = Vec::new();
@@ -650,15 +650,15 @@ pub fn cmd_add(args: &[String]) -> Result<(), String> {
         }
         // Tippfehler nie still als fremdes Paket installieren.
         if let Some(near) = closest_package(name) {
-            return Err(format!("Unbekanntes Paket '{name}' – meintest du `{near}`? (Liste: `velt list`)"));
+            return Err(format!("Unknown package '{name}' – did you mean `{near}`? (list: `velt list`)"));
         }
         // Wie npm: `velt add charts-pro` holt das Plugin `velt-charts-pro` von crates.io.
         // Nur der `velt-`-Namensraum wird automatisch aufgelöst; alles andere braucht `--crate`.
         let krate = if name.starts_with("velt-") { name.to_string() } else { format!("velt-{name}") };
         if !crate_exists(&krate) {
             return Err(format!(
-                "Unbekanntes Paket '{name}': weder eingebaut (`velt list`) noch `{krate}` auf crates.io \
-                 (`velt search {name}`). Andere Crates: `velt add --crate {name}`."
+                "Unknown package '{name}': neither built in (`velt list`) nor `{krate}` on crates.io \
+                 (`velt search {name}`). Other crates: `velt add --crate {name}`."
             ));
         }
         plugins.push(krate);
@@ -667,7 +667,7 @@ pub fn cmd_add(args: &[String]) -> Result<(), String> {
     let root = Path::new(".");
     if want_kit {
         ensure_velt_features(root, &["kit"])?;
-        println!("  ✓ Kit bereit: toast_success(..), combobox(..), date_picker(..) … direkt aus `velt::prelude`");
+        println!("  ✓ Kit ready: toast_success(..), combobox(..), date_picker(..) … straight from `velt::prelude`");
     }
     if !pkgs.is_empty() {
         let report = add_packages(root, &pkgs, force)?;
@@ -676,10 +676,10 @@ pub fn cmd_add(args: &[String]) -> Result<(), String> {
     if !plugins.is_empty() {
         let status = Command::new("cargo").arg("add").args(&plugins).status().map_err(|e| format!("cargo add: {e}"))?;
         if !status.success() {
-            return Err(format!("cargo add {} fehlgeschlagen", plugins.join(" ")));
+            return Err(format!("cargo add {} failed", plugins.join(" ")));
         }
         for p in &plugins {
-            println!("  ✓ Plugin `{p}` von crates.io installiert – Nutzung: `use {}::*;`", p.replace('-', "_"));
+            println!("  ✓ Plugin `{p}` installed from crates.io – use it with `use {}::*;`", p.replace('-', "_"));
         }
     }
 
@@ -736,9 +736,9 @@ impl Lock {
 
     fn save(&self, root: &Path) -> Result<(), String> {
         let mut out = String::from(
-            "# velt-components.lock – von `velt add` verwaltet, bitte mit einchecken.\n\
-             # SHA-256 der Fassung, die `velt add` installiert hat. So erkennt `velt add`, ob du eine\n\
-             # Datei seitdem geändert hast, und überschreibt sie dann nicht (außer mit --force).\n",
+            "# velt-components.lock – managed by `velt add`, please commit it.\n\
+             # SHA-256 of the version `velt add` installed. This is how `velt add` notices that you\n\
+             # changed a file since, and then leaves it alone (unless you pass --force).\n",
         );
         for (path, hash) in &self.files {
             out.push_str(&format!("{hash}  {path}\n"));
@@ -776,7 +776,7 @@ struct AddReport {
 /// Installiert die Pakete unter `<root>/src/components/`, ohne Nutzerarbeit zu zerstören.
 fn add_packages(root: &Path, pkgs: &[&PackageSpec], force: bool) -> Result<AddReport, String> {
     let comp_dir = root.join("src/components");
-    fs::create_dir_all(&comp_dir).map_err(|e| format!("src/components anlegen: {e}"))?;
+    fs::create_dir_all(&comp_dir).map_err(|e| format!("create src/components: {e}"))?;
     let mut lock = Lock::load(root);
     let mut report = AddReport::default();
     let mut result = Ok(());
@@ -810,7 +810,7 @@ fn install_file(root: &Path, rel: &str, content: &[u8], lock: &mut Lock, force: 
             lock.files.insert(rel.to_string(), new_hash);
             return Ok(FileOutcome::Created);
         }
-        Err(e) => return Err(format!("{} lesen: {e}", path.display())),
+        Err(e) => return Err(format!("read {}: {e}", path.display())),
     };
     let cur_hash = velt_update::sha256_hex(&current);
     if cur_hash == new_hash {
@@ -848,7 +848,7 @@ fn backup_path(path: &Path) -> PathBuf {
     if !first.exists() {
         return first;
     }
-    (2..).map(|n| with(&format!(".bak.{n}"))).find(|p| !p.exists()).expect("unendlich viele Namen")
+    (2..).map(|n| with(&format!(".bak.{n}"))).find(|p| !p.exists()).expect("endless supply of names")
 }
 
 /// Schreibt über eine temporäre Datei + `rename`: kein halb geschriebener Stand, und ein
@@ -857,10 +857,10 @@ fn write_file(path: &Path, body: &[u8]) -> Result<(), String> {
     let mut tmp = path.as_os_str().to_os_string();
     tmp.push(format!(".velt-tmp-{}", std::process::id()));
     let tmp = PathBuf::from(tmp);
-    fs::write(&tmp, body).map_err(|e| format!("{} schreiben: {e}", path.display()))?;
+    fs::write(&tmp, body).map_err(|e| format!("write {}: {e}", path.display()))?;
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
-        format!("{} schreiben: {e}", path.display())
+        format!("write {}: {e}", path.display())
     })
 }
 
@@ -868,11 +868,11 @@ fn print_add_report(report: &AddReport, pkgs: &[&PackageSpec]) {
     let mut skipped = Vec::new();
     for ((rel, outcome), pkg) in report.files.iter().zip(pkgs) {
         match outcome {
-            FileOutcome::Created => println!("✓ Paket `{}` installiert -> {rel}", pkg.id),
-            FileOutcome::Updated => println!("✓ Paket `{}` aktualisiert -> {rel}", pkg.id),
-            FileOutcome::Unchanged => println!("✓ Paket `{}` ist schon aktuell -> {rel}", pkg.id),
+            FileOutcome::Created => println!("✓ Package `{}` installed -> {rel}", pkg.id),
+            FileOutcome::Updated => println!("✓ Package `{}` updated -> {rel}", pkg.id),
+            FileOutcome::Unchanged => println!("✓ Package `{}` is already up to date -> {rel}", pkg.id),
             FileOutcome::Overwritten { backup } => println!(
-                "✓ Paket `{}` neu eingespielt -> {rel} (deine Fassung gesichert: {})",
+                "✓ Package `{}` reinstalled -> {rel} (your version is backed up: {})",
                 pkg.id,
                 backup.strip_prefix(".").unwrap_or(backup).display()
             ),
@@ -881,26 +881,26 @@ fn print_add_report(report: &AddReport, pkgs: &[&PackageSpec]) {
                 continue;
             }
         }
-        println!("  Aufruf: {}", pkg.usage);
+        println!("  Usage: {}", pkg.usage);
     }
     for m in &report.mods_added {
-        println!("  ✓ src/components/mod.rs: `pub mod {m};` ergänzt");
+        println!("  ✓ src/components/mod.rs: added `pub mod {m};`");
     }
     if report.main_rs_patched {
-        println!("  ✓ src/main.rs: `mod components;` ergänzt");
+        println!("  ✓ src/main.rs: added `mod components;`");
     }
     if !skipped.is_empty() {
         if skipped.len() < report.files.len() {
             eprintln!();
         }
-        eprintln!("⚠ Nicht überschrieben – diese Dateien wurden seit der Installation geändert:");
+        eprintln!("⚠ Not overwritten – these files were changed since they were installed:");
         for (rel, _) in &skipped {
             eprintln!("    {rel}");
         }
         let ids: Vec<&str> = skipped.iter().map(|(_, id)| *id).collect();
-        eprintln!("  Deine Änderungen bleiben erhalten. Neue Fassung trotzdem einspielen:");
+        eprintln!("  Your changes are kept. To install the new version anyway:");
         eprintln!("    velt add {} --force", ids.join(" "));
-        eprintln!("  (--force sichert deine Fassung vorher als <datei>.bak)");
+        eprintln!("  (--force first backs up your version as <file>.bak)");
     }
 }
 
@@ -944,7 +944,7 @@ fn ensure_mod_decls(comp_dir: &Path, mods: &[&str]) -> Result<Vec<String>, Strin
     let existing = match fs::read_to_string(&path) {
         Ok(s) => Some(s),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(format!("{} lesen: {e}", path.display())),
+        Err(e) => return Err(format!("read {}: {e}", path.display())),
     };
     let mut wanted: Vec<String> = mods.iter().map(|m| m.to_string()).collect();
     if existing.is_none() {
@@ -1038,7 +1038,7 @@ enum FeatureEdit {
 fn add_velt_features(src: &str, feats: &[&str]) -> FeatureEdit {
     let manual = |why: &str| {
         let list = feats.iter().map(|f| format!("\"{f}\"")).collect::<Vec<_>>().join(", ");
-        FeatureEdit::Manual(format!("{why} – bitte in Cargo.toml bei velt `features = [{list}]` ergänzen"))
+        FeatureEdit::Manual(format!("{why} – please add `features = [{list}]` to the velt dependency in Cargo.toml"))
     };
     let lines: Vec<&str> = src.split_inclusive('\n').collect();
     let mut section = String::new();
@@ -1048,7 +1048,7 @@ fn add_velt_features(src: &str, feats: &[&str]) -> FeatureEdit {
             section = t.trim_matches(['[', ']']).replace([' ', '"', '\'', '\t'], "");
             if section == "dependencies.velt" || section.ends_with(".dependencies.velt") {
                 return edit_velt_table(&lines, i, feats)
-                    .unwrap_or_else(|| manual("`[dependencies.velt]` nicht eindeutig"));
+                    .unwrap_or_else(|| manual("`[dependencies.velt]` is ambiguous"));
             }
             continue;
         }
@@ -1059,23 +1059,23 @@ fn add_velt_features(src: &str, feats: &[&str]) -> FeatureEdit {
         let Some((key, value)) = line.split_once('=') else { continue };
         let key = key.trim().trim_matches('"');
         if key.starts_with("velt.") {
-            return manual("`velt.…`-Schreibweise wird nicht automatisch geändert");
+            return manual("the `velt.…` form is not changed automatically");
         }
         if key != "velt" {
             continue;
         }
         let Some(new_value) = edit_dep_value(value, feats) else {
-            return manual("Form der velt-Abhängigkeit unbekannt");
+            return manual("unknown form of the velt dependency");
         };
         let Some(new_value) = new_value else { return FeatureEdit::Unchanged };
-        let eq = line.find('=').expect("enthält '='");
+        let eq = line.find('=').expect("contains '='");
         let mut out: String = lines[..i].concat();
         out.push_str(&line[..=eq]);
         out.push_str(&new_value);
         out.push_str(&lines[i + 1..].concat());
         return FeatureEdit::Changed(out);
     }
-    manual("keine `velt`-Abhängigkeit unter [dependencies] gefunden")
+    manual("no `velt` dependency found under [dependencies]")
 }
 
 /// Wert hinter `velt =` (inkl. Zeilenende/Kommentar). `None` = unbekannte Form,
@@ -1207,12 +1207,12 @@ fn edit_velt_table(lines: &[&str], header: usize, feats: &[&str]) -> Option<Feat
 
 pub(crate) fn ensure_velt_features(root: &Path, feats: &[&str]) -> Result<(), String> {
     let cargo_path = root.join("Cargo.toml");
-    let src = fs::read_to_string(&cargo_path).map_err(|e| format!("{} lesen: {e}", cargo_path.display()))?;
+    let src = fs::read_to_string(&cargo_path).map_err(|e| format!("read {}: {e}", cargo_path.display()))?;
     match add_velt_features(&src, feats) {
         FeatureEdit::Unchanged => {}
         FeatureEdit::Changed(new_src) => {
             write_file(&cargo_path, new_src.as_bytes())?;
-            println!("  ✓ Cargo.toml: velt-Features ({}) aktiviert", feats.join(", "));
+            println!("  ✓ Cargo.toml: enabled velt features ({})", feats.join(", "));
         }
         FeatureEdit::Manual(hint) => return Err(format!("Cargo.toml: {hint}")),
     }
@@ -1223,80 +1223,80 @@ pub(crate) fn ensure_velt_features(root: &Path, feats: &[&str]) -> Result<(), St
 pub fn print_help(cmd: &str) {
     match cmd {
         "add" => println!(
-            r#"velt add – UI-Pakete, das Komponenten-Kit oder beliebige Crates ins Projekt holen
+            r#"velt add – bring UI packages, the component kit or any crate into the project
 
-AUFRUF:
-  velt add <paket…> [--force]
+USAGE:
+  velt add <package…> [--force]
   velt add --crate <crate…>
 
-  <paket>            eingebautes Paket (Liste: `velt list`) – der Quellcode landet in src/components/
-  kit                Optionales Komponenten-Kit aktivieren (Paket velt-kit)
-  <name>             Plugin velt-<name> von crates.io (Suche: `velt search <begriff>`)
-  --force, -f        auch selbst geänderte Dateien ersetzen (Sicherung als .bak)
-  --crate <crate…>   beliebige Crates per `cargo add`
+  <package>          built-in package (list: `velt list`) – its source code goes to src/components/
+  kit                enable the optional component kit (package velt-kit)
+  <name>             plugin velt-<name> from crates.io (search: `velt search <term>`)
+  --force, -f        also replace files you changed (backup as .bak)
+  --crate <crate…>   any crate via `cargo add`
 
-Erneutes `velt add` aktualisiert nur unveränderte Dateien; eigene Änderungen bleiben erhalten.
-{LOCK_FILE} merkt sich den Stand – mit einchecken.
+Running `velt add` again updates only unchanged files; your own edits are kept.
+{LOCK_FILE} remembers the installed state – commit it.
 
-BEISPIELE:
+EXAMPLES:
   velt add command-palette data-table
   velt add kit
   velt add --crate reqwest serde"#
         ),
         "search" => println!(
-            r#"velt search – Velt-Plugins (Crates velt-*) auf crates.io suchen
+            r#"velt search – search crates.io for Velt plugins (crates velt-*)
 
-AUFRUF:
-  velt search <begriff…>
+USAGE:
+  velt search <term…>
 
-Installieren mit `velt add <name>` (ohne das Präfix velt-). Braucht Netz (cargo search)."#
+Install with `velt add <name>` (without the velt- prefix). Needs network access (cargo search)."#
         ),
         _ => println!(
-            r#"velt list – eingebaute Pakete, Templates und Plugins anzeigen
+            r#"velt list – show built-in packages, templates and plugins
 
-AUFRUF:
+USAGE:
   velt list
 
-Pakete installiert `velt add <paket>`, Templates nutzt `velt new <name> --template <t>`."#
+Install packages with `velt add <package>`, use templates with `velt new <name> --template <t>`."#
         ),
     }
 }
 
-/// `velt docs --quick [thema]`: kurze deutsche Spickzettel (der Guide selbst: `velt docs`).
+/// `velt docs --quick [thema]`: kurze Spickzettel (der Guide selbst: `velt docs`).
 pub fn cmd_docs_quick(args: &[String]) -> Result<(), String> {
     let q = args.first().map(|s| s.to_lowercase());
     let sections: [(&str, &str); 7] = [
         (
             "layout",
-            "LAYOUT & STYLING:\n  row(), col(), stack(), grid(cols), scroll(), virtual_list(count, h, fn)\n  .p(16.0), .px(12.0), .gap(8.0), .grow(1.0), .full(), .w(320.0), .h(40.0)\n  .tw(\"flex items-center gap-3 p-4 rounded-xl bg-card border shadow-xs\")\n  .test_id(\"btn-save\")  -> für AI-Agents (--dump-tree / click-id / assert-id)",
+            "LAYOUT & STYLING:\n  row(), col(), stack(), grid(cols), scroll(), virtual_list(count, h, fn)\n  .p(16.0), .px(12.0), .gap(8.0), .grow(1.0), .full(), .w(320.0), .h(40.0)\n  .tw(\"flex items-center gap-3 p-4 rounded-xl bg-card border shadow-xs\")\n  .test_id(\"btn-save\")  -> for AI agents (--dump-tree / click-id / assert-id)",
         ),
         (
             "theme",
-            "NATIVES DARK & LIGHT MODE:\n  theme_switcher()               // 3-Wege Auto | Hell | Dunkel (macOS NSAppearance Sync)\n  theme_toggle()                 // kompakter Icon-Toggle\n  set_theme_mode(ThemeMode::System | ThemeMode::Light | ThemeMode::Dark)\n  set_base_color(BaseColor::Zinc | Neutral | Slate | Stone | Gray)\n  Alle Tokens (background, card, popover, muted, border, chart[0..4]) blenden nahtlos in OKLab.",
+            "NATIVE DARK & LIGHT MODE:\n  theme_switcher()               // 3-way Auto | Light | Dark (macOS NSAppearance sync)\n  theme_toggle()                 // compact icon toggle\n  set_theme_mode(ThemeMode::System | ThemeMode::Light | ThemeMode::Dark)\n  set_base_color(BaseColor::Zinc | Neutral | Slate | Stone | Gray)\n  All tokens (background, card, popover, muted, border, chart[0..4]) blend seamlessly in OKLab.",
         ),
         (
             "chart",
-            "GPU CHARTS & KURVEN:\n  line_chart(&[(\"Mo\", 12.0), (\"Di\", 24.0)], 160.0)\n  area_chart(&[(\"FPS\", &[60.0, 120.0]), (\"Build\", &[12.0, 8.0])], &[\"T1\", \"T2\"], 160.0)\n  donut_chart(&[(\"Velt\", 85.0), (\"Tauri\", 210.0)], 120.0, \"MB\", \"85\")\n  ring_gauge(0.92, 72.0, \"Health\", theme().success)\n  bar_chart(&[(\"A\", 10.0), (\"B\", 20.0)], 120.0)\n  sparkline_curve(&[1.0, 4.0, 3.0, 7.0], theme().chart[0])\n  CanvasCx: c.line(a, b, w, col), c.smooth_curve(&pts, w, col), c.smooth_area(...), c.arc(...)",
+            "GPU CHARTS & CURVES:\n  line_chart(&[(\"Mon\", 12.0), (\"Tue\", 24.0)], 160.0)\n  area_chart(&[(\"FPS\", &[60.0, 120.0]), (\"Build\", &[12.0, 8.0])], &[\"T1\", \"T2\"], 160.0)\n  donut_chart(&[(\"Velt\", 85.0), (\"Tauri\", 210.0)], 120.0, \"MB\", \"85\")\n  ring_gauge(0.92, 72.0, \"Health\", theme().success)\n  bar_chart(&[(\"A\", 10.0), (\"B\", 20.0)], 120.0)\n  sparkline_curve(&[1.0, 4.0, 3.0, 7.0], theme().chart[0])\n  CanvasCx: c.line(a, b, w, col), c.smooth_curve(&pts, w, col), c.smooth_area(...), c.arc(...)",
         ),
         (
             "modal",
-            "MODALS, POPOVERS & OVERLAYS:\n  Dialog::new(open).title(\"Titel\").description(\"Beschreibung\").child(body).footer(button_primary(\"OK\"))\n  Dialog::new(open).width(520.0) …\n  Sheet::new(open).side(SheetSide::Left) …   Sheet::drawer(open) …  (velt add kit)\n  popover(open, trigger, Placement::BottomEnd, content)\n  markdown(\"# Titel\\nText mit `inline code` und **fett**\\n```rust\\ncode()\\n```\")",
+            "MODALS, POPOVERS & OVERLAYS:\n  Dialog::new(open).title(\"Title\").description(\"Description\").child(body).footer(button_primary(\"OK\"))\n  Dialog::new(open).width(520.0) …\n  Sheet::new(open).side(SheetSide::Left) …   Sheet::drawer(open) …  (velt add kit)\n  popover(open, trigger, Placement::BottomEnd, content)\n  markdown(\"# Title\\nText with `inline code` and **bold**\\n```rust\\ncode()\\n```\")",
         ),
         (
             "updater",
-            "AUTO-UPDATER (Ed25519 + bsdiff + Auto-Rollback):\n  App::new(view).updater(APP_ID, \"0.1.0\", MANIFEST_URL, PUBKEY_B64).run()\n  oder ohne Code: `velt bundle --update-url MANIFEST_URL --update-key PUBKEY_B64` (Info.plist + ins Programm eingebettet)\n  update_status(), check_for_updates(), install_update(), relaunch_app()\n  Installieren: macOS-.app (Delta) und Windows-Installation aus dem Setup (Installer still beim Beenden/Neustart) – Linux und portable Kopien melden neue Versionen nur\n  Am einfachsten (GitHub Releases): `velt updates init --github owner/repo`, Secret VELT_SIGNING_KEY anlegen, `git tag v1.1.0 && git push origin v1.1.0` – der Workflow ruft `velt publish` je System auf; `auto = true` in der Cargo.toml (oder App::auto_update()): laden, beim Beenden installieren, Systemmitteilung\n  CLI von Hand: `velt keygen`, `velt bundle --dmg`, `velt release --app Neu.app --prev Alt.app --version 0.2.0 --key key --out dir`, `velt release --add-to dir --windows-installer X-setup.exe --key key`",
+            "AUTO-UPDATER (Ed25519 + bsdiff + auto-rollback):\n  App::new(view).updater(APP_ID, \"0.1.0\", MANIFEST_URL, PUBKEY_B64).run()\n  or without code: `velt bundle --update-url MANIFEST_URL --update-key PUBKEY_B64` (Info.plist + embedded in the binary)\n  update_status(), check_for_updates(), install_update(), relaunch_app()\n  Installs: macOS .app (delta) and Windows installs made by the setup (installer runs silently on quit/restart) – Linux and portable copies only report new versions\n  Easiest (GitHub Releases): `velt updates init --github owner/repo`, add the secret VELT_SIGNING_KEY, `git tag v1.1.0 && git push origin v1.1.0` – the workflow runs `velt publish` on each OS; `auto = true` in Cargo.toml (or App::auto_update()): download, install on quit, system notification\n  CLI by hand: `velt keygen`, `velt bundle --dmg`, `velt release --app New.app --prev Old.app --version 0.2.0 --key key --out dir`, `velt release --add-to dir --windows-installer X-setup.exe --key key`",
         ),
         (
             "cloud",
-            "CLOUD, HTTP & PERSISTENZ:\n  cloud::spawn_bg(|| { let res = cloud::http_post_json(url, body, &[]); … })\n  cloud::http_get(url, &[]), cloud::pref_get_str(app_id, key), cloud::pref_set_str(app_id, key, val)",
+            "CLOUD, HTTP & PERSISTENCE:\n  cloud::spawn_bg(|| { let res = cloud::http_post_json(url, body, &[]); … })\n  cloud::http_get(url, &[]), cloud::pref_get_str(app_id, key), cloud::pref_set_str(app_id, key, val)",
         ),
         (
             "ai",
-            "AI-AGENT WORKFLOWS & HEADLESS TESTING:\n  app --dump-tree tree.json            // Kompletter UI-Baum als JSON inkl. Koordinaten & test_id\n  app --script \"assert-id btn; click-id btn; wait 10; assert-text Ok; resize 900 600; theme light\"\n  app --script @ui-test.txt            // Script aus Datei (eine Zeile je Schritt, # = Kommentar)\n  app --script \"right-click-text Datei; wait 300ms; assert-text Umbenennen\"   // Kontextmenü, Echtzeit-Wartezeit\n  Exit-Codes: 0 = alles bestanden, 1 = Prüfung fehlgeschlagen, 2 = Script-Fehler (wird vorab geprüft)\n  app --screenshot out.png --size 1360x860\n  velt add <analytics|kanban|data-table|command-palette|updater-ui|ai-chat|settings-panel|auth-modal|cloud-sync>",
+            "AI AGENT WORKFLOWS & HEADLESS TESTING:\n  app --dump-tree tree.json            // the whole UI tree as JSON incl. coordinates & test_id\n  app --script \"assert-id btn; click-id btn; wait 10; assert-text Ok; resize 900 600; theme light\"\n  app --script @ui-test.txt            // script from a file (one step per line, # = comment)\n  app --script \"right-click-text File; wait 300ms; assert-text Rename\"   // context menu, real-time wait\n  Exit codes: 0 = all passed, 1 = a check failed, 2 = script error (checked up front)\n  app --screenshot out.png --size 1360x860\n  velt add <analytics|kanban|data-table|command-palette|updater-ui|ai-chat|settings-panel|auth-modal|cloud-sync>",
         ),
     ];
 
-    println!("velt docs --quick – Spickzettel (ausführlich und mit Beispielen: velt docs --search <begriffe>)\n");
+    println!("velt docs --quick – cheat sheets (in depth and with examples: velt docs --search <terms>)\n");
     let mut matched = 0;
     for (k, body) in sections {
         if q.as_ref().is_none_or(|needle| k.contains(needle.as_str()) || body.to_lowercase().contains(needle.as_str()))
@@ -1307,8 +1307,8 @@ pub fn cmd_docs_quick(args: &[String]) -> Result<(), String> {
     }
     if matched == 0 {
         println!(
-            "Kein Treffer für '{}'. Themen: layout, theme, chart, modal, updater, cloud, ai – \
-             im Guide suchen: velt docs --search {}",
+            "No match for '{}'. Topics: layout, theme, chart, modal, updater, cloud, ai – \
+             search the guide: velt docs --search {}",
             q.as_deref().unwrap_or_default(),
             q.as_deref().unwrap_or_default()
         );
@@ -1366,58 +1366,58 @@ fn header() -> Element {{
         .child(theme_switcher())
 }}
 
-// Beispieldaten – ersetze sie durch deine eigenen.
+// Sample data – replace it with your own.
 
 fn stats() -> Element {{
     grid(3)
         .w_full()
         .gap(12.0)
         .child(stat_card(
-            "Umsatz",
-            "12.480 €",
-            "+8,2 % zum Vormonat",
+            "Revenue",
+            "$12,480",
+            "+8.2% vs. last month",
             Icon::ArrowUpRight,
         ))
         .child(stat_card(
-            "Bestellungen",
+            "Orders",
             "342",
-            "+3,9 % zum Vormonat",
+            "+3.9% vs. last month",
             Icon::List,
         ))
         .child(stat_card(
-            "Aktive Nutzer",
-            "1.204",
-            "+57 seit gestern",
+            "Active users",
+            "1,204",
+            "+57 since yesterday",
             Icon::Zap,
         ))
 }}
 
 fn revenue() -> Element {{
     let weeks = [
-        "KW 1", "KW 2", "KW 3", "KW 4", "KW 5", "KW 6", "KW 7", "KW 8",
+        "Wk 1", "Wk 2", "Wk 3", "Wk 4", "Wk 5", "Wk 6", "Wk 7", "Wk 8",
     ];
     let sales = [8.1, 9.4, 9.0, 10.6, 11.2, 10.9, 11.8, 12.5];
     card()
-        .child(card_header("Umsatz", "Letzte 8 Wochen, in Tsd. €"))
-        .child(area_chart(&[("Umsatz", &sales)], &weeks, 170.0))
+        .child(card_header("Revenue", "Last 8 weeks, in $1,000s"))
+        .child(area_chart(&[("Revenue", &sales)], &weeks, 170.0))
 }}
 
 fn channels() -> Element {{
-    let data = [("Shop", 168.0), ("Marktplatz", 102.0), ("Laden", 72.0)];
+    let data = [("Shop", 168.0), ("Marketplace", 102.0), ("Store", 72.0)];
     card()
-        .child(card_header("Kanäle", "Woher die Bestellungen kommen"))
-        .child(donut_chart(&data, 104.0, "gesamt", "342"))
+        .child(card_header("Channels", "Where the orders come from"))
+        .child(donut_chart(&data, 104.0, "total", "342"))
 }}
 "#
         ),
         "ai-chat" => format!(
             r##"use velt::prelude::*;
 
-/// Hier dein Modell anbinden – z. B. `velt add ai-chat` (Cloud-Anbindung, API-Key im Schlüsselbund)
-/// oder selbst über `velt::cloud`. Bis dahin antwortet die App mit einem Echo.
+/// Connect your model here – e.g. with `velt add ai-chat` (cloud access, API key in the system
+/// keychain) or on your own via `velt::cloud`. Until then the app replies with an echo.
 fn reply(prompt: &str) -> String {{
     format!(
-        "**Echo:** {{prompt}}\n\nNoch ist kein Modell angebunden – siehe `fn reply` in `src/main.rs`."
+        "**Echo:** {{prompt}}\n\nNo model is connected yet – see `fn reply` in `src/main.rs` to add one."
     )
 }}
 
@@ -1425,11 +1425,11 @@ fn main() {{
     let prompt = Signal::new(String::new());
     let messages = Signal::new(vec![(
         false,
-        "# Willkommen in **{name}**\nSchreib unten eine Nachricht und drück Enter. Antworten werden als \
-         Markdown gezeigt – mit `Code`, **Fettdruck** und Listen."
+        "# Welcome to **{name}**\nWrite a message below and press Enter. Replies are shown as \
+         Markdown – with `code`, **bold text** and lists."
             .to_string(),
     )]);
-    // Signals sind Copy – die Closure damit auch: einmal schreiben, für Enter und Button nutzen.
+    // Signals are Copy – and so is this closure: write it once, use it for Enter and the button.
     let send = move || {{
         let q = prompt.get().trim().to_string();
         if q.is_empty() {{
@@ -1493,13 +1493,13 @@ fn main() {{
                     .p(16.0)
                     .gap(8.0)
                     .child(
-                        input(prompt, "Nachricht schreiben …")
+                        input(prompt, "Write a message …")
                             .grow(1.0)
                             .test_id("chat-input")
                             .on_submit(move |_| send()),
                     )
                     .child(
-                        button_primary("Senden")
+                        button_primary("Send")
                             .test_id("send-btn")
                             .on_click(move |_| send()),
                     ),
@@ -1534,9 +1534,9 @@ fn main() {{
                                     .child(heading("{name}"))
                                     .child(theme_switcher()),
                             )
-                            .child(caption("Gebaut mit Velt – GPU-native Desktop-UI in Rust."))
+                            .child(caption("Built with Velt – GPU-native desktop UI in Rust."))
                             .child(
-                                text(format!("Klicks: {{}}", count.get()))
+                                text(format!("Clicks: {{}}", count.get()))
                                     .font_size(32.0)
                                     .bold()
                                     .tabular(),

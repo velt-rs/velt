@@ -234,7 +234,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Frames, String> {
         Format::Gif => decode_gif(bytes)?,
         Format::Webp => decode_webp(bytes)?,
         Format::Svg => decode_svg(bytes)?,
-        Format::Unknown => return Err("unbekanntes Bildformat (unterstützt: PNG, JPEG, GIF, WebP)".into()),
+        Format::Unknown => return Err("unknown image format (supported: PNG, JPEG, GIF, WebP)".into()),
     };
     let max = fit_edge(f.width, f.height);
     if f.width > max || f.height > max {
@@ -271,7 +271,7 @@ fn decode_svg(bytes: &[u8]) -> Result<Frames, String> {
     let size = tree.size();
     let k = (MAX_SVG_RASTER_PX as f32 / size.width().max(size.height())).min(2.0);
     let (w, h) = (((size.width() * k).round() as u32).max(1), ((size.height() * k).round() as u32).max(1));
-    let mut pm = tiny_skia::Pixmap::new(w, h).ok_or("SVG: leere Fläche")?;
+    let mut pm = tiny_skia::Pixmap::new(w, h).ok_or("SVG: empty area")?;
     let ts = tiny_skia::Transform::from_scale(w as f32 / size.width(), h as f32 / size.height());
     resvg::render(&tree, ts, &mut pm.as_mut());
     let mut f = Frames::still(w, h, pm.take_demultiplied());
@@ -288,7 +288,7 @@ pub(crate) fn rasterize_svg(bytes: &[u8], edge: u32) -> Result<(u32, u32, Vec<u8
     let size = tree.size();
     let k = edge.max(1) as f32 / size.width().max(size.height());
     let (w, h) = (((size.width() * k).round() as u32).max(1), ((size.height() * k).round() as u32).max(1));
-    let mut pm = tiny_skia::Pixmap::new(w, h).ok_or("SVG: leere Fläche")?;
+    let mut pm = tiny_skia::Pixmap::new(w, h).ok_or("SVG: empty area")?;
     let ts = tiny_skia::Transform::from_scale(w as f32 / size.width(), h as f32 / size.height());
     resvg::render(&tree, ts, &mut pm.as_mut());
     Ok((w, h, pm.take_demultiplied()))
@@ -296,19 +296,19 @@ pub(crate) fn rasterize_svg(bytes: &[u8], edge: u32) -> Result<(u32, u32, Vec<u8
 
 #[cfg(not(feature = "svg"))]
 pub(crate) fn rasterize_svg(_: &[u8], _: u32) -> Result<(u32, u32, Vec<u8>), String> {
-    Err("SVG-Unterstützung ist abgeschaltet (Feature `svg`)".into())
+    Err("SVG support is disabled (feature `svg`)".into())
 }
 
 #[cfg(not(feature = "svg"))]
 fn decode_svg(_: &[u8]) -> Result<Frames, String> {
-    Err("SVG-Unterstützung ist abgeschaltet (Feature `svg`)".into())
+    Err("SVG support is disabled (feature `svg`)".into())
 }
 
 fn decode_png(bytes: &[u8]) -> Result<Frames, String> {
     let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
     dec.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = dec.read_info().map_err(|e| format!("PNG: {e}"))?;
-    let mut buf = vec![0; reader.output_buffer_size().ok_or("PNG: zu groß")?];
+    let mut buf = vec![0; reader.output_buffer_size().ok_or("PNG: too large")?];
     let info = reader.next_frame(&mut buf).map_err(|e| format!("PNG: {e}"))?;
     let (w, h) = (info.width, info.height);
     let px = (w * h) as usize;
@@ -319,7 +319,7 @@ fn decode_png(bytes: &[u8]) -> Result<Frames, String> {
             buf[..px * 2].as_chunks::<2>().0.iter().flat_map(|c| [c[0], c[0], c[0], c[1]]).collect()
         }
         png::ColorType::Grayscale => buf[..px].iter().flat_map(|&g| [g, g, g, 255]).collect(),
-        png::ColorType::Indexed => return Err("PNG: Palette nicht expandiert".into()),
+        png::ColorType::Indexed => return Err("PNG: palette not expanded".into()),
     };
     Ok(Frames::still(w, h, rgba))
 }
@@ -333,7 +333,7 @@ fn decode_jpeg(bytes: &[u8]) -> Result<Frames, String> {
     let opts = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA).set_strict_mode(false);
     let mut dec = JpegDecoder::new_with_options(bytes, opts);
     let px = dec.decode().map_err(|e| format!("JPEG: {e:?}"))?;
-    let (w, h) = dec.dimensions().ok_or("JPEG: keine Abmessungen")?;
+    let (w, h) = dec.dimensions().ok_or("JPEG: no dimensions")?;
     // Handyfotos liegen oft gedreht in der Datei – die EXIF-Ausrichtung sagt, wie herum.
     let o = probe_jpeg(bytes).map_or(1, |(_, _, o)| o);
     let (w, h, px) = orient(w as u32, h as u32, px, o);
@@ -342,7 +342,7 @@ fn decode_jpeg(bytes: &[u8]) -> Result<Frames, String> {
 
 #[cfg(not(feature = "jpeg"))]
 fn decode_jpeg(_: &[u8]) -> Result<Frames, String> {
-    Err("JPEG-Unterstützung ist abgeschaltet (Feature `jpeg`)".into())
+    Err("JPEG support is disabled (feature `jpeg`)".into())
 }
 
 /// Wendet die EXIF-Ausrichtung 1…8 an (Spiegeln/Drehen), sodass das Bild aufrecht steht.
@@ -385,7 +385,7 @@ fn decode_gif(bytes: &[u8]) -> Result<Frames, String> {
     let mut dec = opts.read_info(std::io::Cursor::new(bytes)).map_err(|e| format!("GIF: {e}"))?;
     let (w, h) = (dec.width() as u32, dec.height() as u32);
     if w == 0 || h == 0 {
-        return Err("GIF: leere Leinwand".into());
+        return Err("GIF: empty canvas".into());
     }
     let loops = match dec.repeat() {
         gif::Repeat::Infinite => None,
@@ -446,7 +446,7 @@ fn decode_gif(bytes: &[u8]) -> Result<Frames, String> {
         }
     }
     if frames.is_empty() {
-        return Err("GIF: keine Frames".into());
+        return Err("GIF: no frames".into());
     }
     if frames.len() == 1 {
         frames[0].1 = 0;
@@ -456,7 +456,7 @@ fn decode_gif(bytes: &[u8]) -> Result<Frames, String> {
 
 #[cfg(not(feature = "gif"))]
 fn decode_gif(_: &[u8]) -> Result<Frames, String> {
-    Err("GIF-Unterstützung ist abgeschaltet (Feature `gif`)".into())
+    Err("GIF support is disabled (feature `gif`)".into())
 }
 
 #[cfg(feature = "webp")]
@@ -465,7 +465,7 @@ fn decode_webp(bytes: &[u8]) -> Result<Frames, String> {
     let mut dec = WebPDecoder::new(std::io::Cursor::new(bytes)).map_err(|e| format!("WebP: {e}"))?;
     let (w, h) = dec.dimensions();
     let alpha = dec.has_alpha();
-    let size = dec.output_buffer_size().ok_or("WebP: zu groß")?;
+    let size = dec.output_buffer_size().ok_or("WebP: too large")?;
     let to_rgba = |buf: &[u8]| -> Vec<u8> {
         if alpha { buf.to_vec() } else { buf.as_chunks::<3>().0.iter().flat_map(|c| [c[0], c[1], c[2], 255]).collect() }
     };
@@ -493,14 +493,14 @@ fn decode_webp(bytes: &[u8]) -> Result<Frames, String> {
         }
     }
     if frames.is_empty() {
-        return Err("WebP: keine Frames".into());
+        return Err("WebP: no frames".into());
     }
     Ok(Frames { width: w, height: h, frames, loops, density: 1.0 })
 }
 
 #[cfg(not(feature = "webp"))]
 fn decode_webp(_: &[u8]) -> Result<Frames, String> {
-    Err("WebP-Unterstützung ist abgeschaltet (Feature `webp`)".into())
+    Err("WebP support is disabled (feature `webp`)".into())
 }
 
 // ------------------------------------------------------------------ Pixel-Helfer
@@ -634,7 +634,7 @@ pub(crate) fn mip_chain(w: u32, h: u32, px: Vec<u8>) -> Vec<(u32, u32, Vec<u8>)>
     let opaque = rgba_opaque(&px); // deckende Stufe → alle halben Stufen sind deckend
     let mut levels = vec![(w, h, px)];
     loop {
-        let (lw, lh, lp) = levels.last().expect("mindestens Stufe 0");
+        let (lw, lh, lp) = levels.last().expect("at least level 0");
         if lw.min(lh) / 2 < MIN_MIP_PX {
             break;
         }
@@ -891,7 +891,7 @@ pub(crate) mod tests {
     #[test]
     fn reports_decoding_errors() {
         assert!(decode(b"").is_err());
-        assert!(decode(b"definitely not an image").unwrap_err().contains("unbekanntes Bildformat"));
+        assert!(decode(b"definitely not an image").unwrap_err().contains("unknown image format"));
         let png = png_bytes(16, 16);
         assert!(decode(&png[..png.len() / 2]).unwrap_err().starts_with("PNG"));
         let svg =

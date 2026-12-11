@@ -301,7 +301,7 @@ pub(crate) fn paint_icon(
     let doc = match icon_doc(icon, stroke) {
         Ok(d) => d,
         Err(e) => {
-            crate::image::report_once(&format!("SVG-Icon {}: {e}", icon.name()));
+            crate::image::report_once(&format!("SVG icon {}: {e}", icon.name()));
             return;
         }
     };

@@ -120,7 +120,7 @@ impl Options {
                 let v = args
                     .get(i + 1)
                     .filter(|v| !v.starts_with("--") && !v.trim().is_empty())
-                    .ok_or_else(|| format!("`{a}` braucht einen Wert – Hilfe mit `velt bundle --help`"))?
+                    .ok_or_else(|| format!("`{a}` needs a value – see `velt bundle --help`"))?
                     .clone();
                 match a {
                     "--bin" => o.bin = Some(v),
@@ -140,19 +140,19 @@ impl Options {
                 i += 2;
             } else {
                 // Tippfehler wie `--sing` sollen nicht still zu einer unsignierten App führen.
-                return Err(format!("Unbekannte Option '{a}' – Hilfe mit `velt bundle --help`"));
+                return Err(format!("Unknown option '{a}' – see `velt bundle --help`"));
             }
         }
         if host != HostOs::Macos
             && let Some(flag) = MACOS_ONLY.iter().find(|f| args.iter().any(|a| a == **f))
         {
             let here = if host == HostOs::Windows {
-                ".zip und Installer – signiert wird danach mit `signtool sign …`"
+                ".zip and installer – sign them afterwards with `signtool sign …`"
             } else {
-                ".tar.gz, .deb und AppImage"
+                ".tar.gz, .deb and AppImage"
             };
             return Err(format!(
-                "`{flag}` gibt es nur unter macOS (`.dmg`, codesign, Notarisierung). Hier baut `velt bundle` {here}"
+                "`{flag}` is only available on macOS (`.dmg`, codesign, notarization). Here `velt bundle` builds {here}"
             ));
         }
         if let Some(u) = &o.update {
@@ -178,12 +178,12 @@ pub fn check_url_scheme(scheme: &str) -> Result<String, String> {
         && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '+' | '-' | '.'));
     if !valid {
         return Err(format!(
-            "--url-scheme: „{scheme}“ ist kein gültiges URL-Schema (Buchstabe, dann a-z 0-9 + - ., mind. 2 Zeichen)"
+            "--url-scheme: \"{scheme}\" is not a valid URL scheme (a letter, then a-z 0-9 + - ., at least 2 characters)"
         ));
     }
     if matches!(s.as_str(), "http" | "https" | "file") {
         return Err(format!(
-            "--url-scheme: „{s}“ gehört dem Browser bzw. dem Dateimanager und ist kein Deep-Link-Schema"
+            "--url-scheme: \"{s}\" belongs to the browser or the file manager and is not a deep-link scheme"
         ));
     }
     Ok(s)
@@ -191,22 +191,22 @@ pub fn check_url_scheme(scheme: &str) -> Result<String, String> {
 
 fn check_update(u: &UpdateConfig) -> Result<(), String> {
     match (u.url.is_empty(), u.key.is_empty()) {
-        (true, _) => return Err("--update-key braucht auch --update-url (die Feed-URL der manifest.json)".into()),
+        (true, _) => return Err("--update-key also needs --update-url (the feed URL of manifest.json)".into()),
         (_, true) => {
-            return Err("--update-url braucht auch --update-key (den Public Key aus `velt keygen`, Base64)".into());
+            return Err("--update-url also needs --update-key (the public key from `velt keygen`, Base64)".into());
         }
         _ => {}
     }
     let lower = u.url.to_ascii_lowercase();
     if lower.starts_with("http://") {
         eprintln!(
-            "Hinweis: --update-url mit http:// – die Signatur schützt den Inhalt, für Auslieferungen besser https://"
+            "Note: --update-url uses http:// – the signature protects the content, but use https:// for releases"
         );
     } else if !lower.starts_with("https://") && !lower.starts_with("file://") {
-        return Err(format!("--update-url muss mit https:// (oder file:// zum Testen) beginnen: {}", u.url));
+        return Err(format!("--update-url must start with https:// (or file:// for testing): {}", u.url));
     }
     velt_update::PublicKey::from_base64(u.key.trim())
-        .map_err(|e| format!("--update-key ist kein Ed25519-Public-Key aus `velt keygen` ({e})"))?;
+        .map_err(|e| format!("--update-key is not an Ed25519 public key from `velt keygen` ({e})"))?;
     Ok(())
 }
 
@@ -218,14 +218,14 @@ pub(crate) fn check_app_id(id: &str) -> Result<(), String> {
         && !id.starts_with('.')
         && !id.ends_with('.')
         && !id.contains("..");
-    if ok { Ok(()) } else { Err(format!("--id „{id}“: erlaubt sind a-z A-Z 0-9 . - _ (z. B. com.firma.app)")) }
+    if ok { Ok(()) } else { Err(format!("--id \"{id}\": only a-z A-Z 0-9 . - _ allowed (e.g. com.company.app)")) }
 }
 
 /// Versionen wie Cargo: beginnt mit einer Ziffer, nur `0-9 a-z A-Z . - +`.
 fn check_version(v: &str) -> Result<(), String> {
     let ok = v.starts_with(|c: char| c.is_ascii_digit())
         && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'));
-    if ok { Ok(()) } else { Err(format!("--version „{v}“: erwartet z. B. 1.2.0 oder 1.2.0-beta.1")) }
+    if ok { Ok(()) } else { Err(format!("--version \"{v}\": expected e.g. 1.2.0 or 1.2.0-beta.1")) }
 }
 
 // ====================================================================== Projekt
@@ -287,12 +287,12 @@ pub fn select_project(meta: &serde_json::Value, cwd: &Path, bin: Option<&str>) -
             .find(|p| p["name"] == b)
             .or_else(|| packages.iter().filter(|p| bins_of(p).iter().any(|n| n == b)).max_by_key(|p| depth(p)))
             .copied()
-            .ok_or_else(|| format!("Kein Paket und kein Programm namens „{b}“ in diesem Workspace"))?,
+            .ok_or_else(|| format!("No package or binary named \"{b}\" in this workspace"))?,
         None => packages.iter().filter(|p| depth(p) > 0).max_by_key(|p| depth(p)).copied().ok_or_else(|| {
             let names: Vec<&str> =
                 packages.iter().filter(|p| !bins_of(p).is_empty()).filter_map(|p| p["name"].as_str()).collect();
             format!(
-                "Kein Paket in diesem Ordner – im Projektordner starten oder `--bin <name>` angeben ({})",
+                "No package in this folder – run it in the project folder or pass `--bin <name>` ({})",
                 names.join(", ")
             )
         })?,
@@ -304,11 +304,11 @@ pub fn select_project(meta: &serde_json::Value, cwd: &Path, bin: Option<&str>) -
         None if bins.len() == 1 => bins[0].clone(),
         None if bins.contains(&name) => name.clone(),
         None if bins.is_empty() => {
-            return Err(format!("Paket „{name}“ hat kein Programm (kein [[bin]], keine src/main.rs)"));
+            return Err(format!("Package \"{name}\" has no binary (no [[bin]], no src/main.rs)"));
         }
         None => {
             return Err(format!(
-                "Paket „{name}“ hat mehrere Programme – eins wählen: --bin {}",
+                "Package \"{name}\" has several binaries – choose one: --bin {}",
                 bins.join(" | --bin ")
             ));
         }
@@ -339,12 +339,12 @@ pub fn load_project(bin: Option<&str>) -> Result<Project, String> {
         .args(["metadata", "--format-version", "1", "--no-deps"])
         .stderr(Stdio::inherit())
         .output()
-        .map_err(|e| format!("cargo metadata: {e} – ist Rust installiert? (velt doctor)"))?;
+        .map_err(|e| format!("cargo metadata: {e} – is Rust installed? (velt doctor)"))?;
     if !out.status.success() {
-        return Err("Kein Cargo-Projekt hier (cargo metadata schlug fehl) – im Projektordner starten".into());
+        return Err("No Cargo project here (cargo metadata failed) – run it in the project folder".into());
     }
     let meta: serde_json::Value =
-        serde_json::from_slice(&out.stdout).map_err(|e| format!("cargo metadata unlesbar: {e}"))?;
+        serde_json::from_slice(&out.stdout).map_err(|e| format!("cargo metadata unreadable: {e}"))?;
     let cwd = env::current_dir().map_err(|e| e.to_string())?;
     let cwd = fs::canonicalize(&cwd).unwrap_or(cwd);
     select_project(&meta, &cwd, bin)
@@ -452,7 +452,7 @@ pub struct Bundled {
 /// `velt bundle` / `velt install`: bauen, verpacken, (installieren). Liefert, was entstanden ist.
 pub fn run(args: &[String], install: bool) -> Result<Bundled, String> {
     let host = HostOs::current()
-        .ok_or("`velt bundle` verpackt für macOS, Windows und Linux – dieses System wird nicht unterstützt")?;
+        .ok_or("`velt bundle` packages for macOS, Windows and Linux – this system is not supported")?;
     let opts = Options::parse(args, host)?;
     let sign = if host == HostOs::Macos { Some(macos::SignPlan::resolve(args, |k| env::var(k).ok())?) } else { None };
     let project = load_project(opts.bin.as_deref())?;
@@ -462,15 +462,15 @@ pub fn run(args: &[String], install: bool) -> Result<Bundled, String> {
     let id = match opts.id.as_ref().or(app_meta.id.as_ref()) {
         Some(id) => id.clone(),
         None if sign.as_ref().is_some_and(|s| s.identity.is_some()) => {
-            return Err("Zum Signieren/Notarisieren braucht die App eine eigene Kennung: `--id com.deinefirma.app` \
-                 (oder id = \"…\" unter [package.metadata.velt] in der Cargo.toml)"
+            return Err("To sign/notarize, the app needs its own identifier: `--id com.yourcompany.app` \
+                 (or id = \"…\" under [package.metadata.velt] in Cargo.toml)"
                 .into());
         }
         None => {
             let id = format!("com.example.{}", project.bin.replace('_', "-"));
             eprintln!(
-                "Hinweis: keine `--id` angegeben – nutze {id} (vor der Veröffentlichung eigene Kennung setzen: \
-                 --id oder id = \"…\" unter [package.metadata.velt])"
+                "Note: no `--id` given – using {id} (set your own identifier before publishing: \
+                 --id or id = \"…\" under [package.metadata.velt])"
             );
             id
         }
@@ -500,7 +500,7 @@ pub fn run(args: &[String], install: bool) -> Result<Bundled, String> {
         Some(p) => icon::load(p)?,
         None => match icon::find_project_icon(&[project.dir.clone(), project.workspace_root.clone()]) {
             Some(p) => icon::load(&p).unwrap_or_else(|e| {
-                eprintln!("Hinweis: {e} – nehme das Velt-Standard-Icon");
+                eprintln!("Note: {e} – using the default Velt icon");
                 icon::builtin()
             }),
             None => icon::builtin(),
@@ -519,9 +519,9 @@ pub fn run(args: &[String], install: bool) -> Result<Bundled, String> {
         env_vars.push(("VELT_BUNDLE_ICON", Some(ico.display().to_string())));
         if !project.uses_velt_build {
             eprintln!(
-                "Hinweis: {} nutzt velt-build nicht – die .exe bekommt kein Icon und keine Versionsinfo.\n  \
-                 build.rs mit `velt_build::windows_resources().compile();` und velt-build unter \
-                 [build-dependencies] anlegen (velt new macht das schon; siehe `velt docs packaging`).",
+                "Note: {} does not use velt-build – the .exe gets no icon and no version info.\n  \
+                 Add a build.rs with `velt_build::windows_resources().compile();` and velt-build under \
+                 [build-dependencies] (velt new already does this; see `velt docs packaging`).",
                 project.package
             );
         }
@@ -546,14 +546,14 @@ pub fn run(args: &[String], install: bool) -> Result<Bundled, String> {
 
     let root_manifest = fs::read_to_string(project.workspace_root.join("Cargo.toml")).unwrap_or_default();
     let profile = build_profile(&root_manifest);
-    println!("1/3 Release bauen (`{}`, Programm `{}`, Profil `{profile}`) …", project.package, project.bin);
+    println!("1/3 Building release (`{}`, binary `{}`, profile `{profile}`) …", project.package, project.bin);
     let exe = build_release(&project, profile, &env_vars)?;
     if let Some(u) = &meta.update {
         let bytes = fs::read(&exe).map_err(|e| format!("{}: {e}", exe.display()))?;
         if !contains(&bytes, u.url.as_bytes()) {
             eprintln!(
-                "  ⚠ {} liest keine Update-Konfiguration: velt ohne Feature `updater`. Feed und Schlüssel \
-                 (--update-url/--update-key bzw. [package.metadata.velt.updates]) wirken erst mit \
+                "  ⚠ {} reads no update configuration: velt without feature `updater`. Feed and key \
+                 (--update-url/--update-key or [package.metadata.velt.updates]) only take effect with \
                  velt = {{ …, features = [\"updater\"] }}.",
                 project.package
             );
@@ -567,13 +567,13 @@ pub fn run(args: &[String], install: bool) -> Result<Bundled, String> {
         HostOs::Linux => linux::bundle(&ctx)?,
     };
     println!();
-    println!("Fertig ({}, {} {}, Icon: {}):", meta.name, meta.version, meta.arch, icon.origin);
+    println!("Done ({}, {} {}, icon: {}):", meta.name, meta.version, meta.arch, icon.origin);
     for p in &outputs {
         let size = if p.is_dir() { dir_size(p) } else { fs::metadata(p).map(|m| m.len()).unwrap_or(0) };
         println!("  {:<48} {}", p.display(), format_bytes(size));
     }
     if let Some(u) = &meta.update {
-        let auto = if meta.auto_update { ", Automatik an" } else { "" };
+        let auto = if meta.auto_update { ", auto-install on" } else { "" };
         println!("  Updates: {}{auto}", u.url);
     }
     Ok(Bundled { meta, outputs })
@@ -591,8 +591,8 @@ fn update_from(opts: &Options, app_meta: &crate::appmeta::AppMeta) -> (Option<Up
         Some(key) => (Some(UpdateConfig { url: u.feed.manifest_url(), key: key.clone() }), auto),
         None => {
             eprintln!(
-                "Hinweis: [package.metadata.velt.updates] ohne public-key – keine Updates eingebettet \
-                 (`velt updates init` trägt ihn ein)"
+                "Note: [package.metadata.velt.updates] without public-key – no updates embedded \
+                 (`velt updates init` adds it)"
             );
             (None, false)
         }
@@ -636,9 +636,9 @@ fn build_release(project: &Project, profile: &str, env_vars: &[(&str, Option<Str
     }
     let status = child.wait().map_err(|e| format!("cargo build: {e}"))?;
     if !status.success() {
-        return Err("Release-Build fehlgeschlagen".into());
+        return Err("Release build failed".into());
     }
-    exe.ok_or_else(|| format!("cargo hat kein Programm `{}` gemeldet", project.bin))
+    exe.ok_or_else(|| format!("cargo reported no binary `{}`", project.bin))
 }
 
 /// `"reason":"compiler-artifact"` eines Programms namens `bin` → `executable`.
@@ -697,65 +697,65 @@ pub fn write(path: &Path, data: impl AsRef<[u8]>) -> Result<(), String> {
 
 pub fn print_help(cmd: &str) {
     let install = if cmd == "install" {
-        "\n\nvelt install = velt bundle, danach installieren: macOS nach /Applications (bzw. ~/Applications),\n\
-         Linux für diesen Benutzer (install.sh: ~/.local), Windows mit dem Installer (sonst nach\n\
+        "\n\nvelt install = velt bundle, then install: macOS into /Applications (or ~/Applications),\n\
+         Linux for this user (install.sh: ~/.local), Windows with the installer (otherwise into\n\
          %LOCALAPPDATA%\\Programs\\<Name>)."
     } else {
         ""
     };
     println!(
-        r#"velt {cmd} – Release bauen und für dieses Betriebssystem verpacken{install}
+        r#"velt {cmd} – build a release and package it for this operating system{install}
 
-AUFRUF:
-  velt {cmd} [optionen]          im Projektordner (Cargo.toml); gebaut wird für das System, auf dem
-                                 velt läuft – für alle drei Systeme z. B. per CI-Matrix
-                                 Profil: `dist`, wenn die Cargo.toml im Workspace-Wurzelordner
-                                 [profile.dist] hat (velt new legt es an: Fat-LTO), sonst `release`
+USAGE:
+  velt {cmd} [options]           in the project folder (Cargo.toml); builds for the system velt
+                                 runs on – for all three systems use e.g. a CI matrix
+                                 Profile: `dist` if the Cargo.toml in the workspace root has
+                                 [profile.dist] (velt new adds it: fat LTO), otherwise `release`
 
-ERGEBNIS (in dist/):
-  macOS    <Name>.app                       ad-hoc signiert (läuft auf diesem Mac) oder mit --sign
-           <Name>-<version>.dmg             mit --dmg: gestyltes Disk-Image
-  Windows  <Name>-<version>-windows-<arch>.zip   portabel: <Name>\<bin>.exe + LICENSE/README
-           <Name>-<version>-windows-<arch>-setup.exe   Installer (Inno Setup 6.3+, pro Benutzer, ohne
-                                            Admin) – nur wenn `iscc` da ist; sonst Hinweis.
-                                            Skript: dist\windows\<Name>.iss
-  Linux    <Name>-<version>-linux-<arch>.tar.gz   Programm, .desktop, Icons, install.sh/uninstall.sh
-           <paket>_<version>_<arch>.deb     Debian/Ubuntu-Paket (ohne dpkg-deb gebaut)
-           <Name>-<version>-<arch>.AppImage nur wenn `appimagetool` im PATH ist; sonst Hinweis
+OUTPUT (in dist/):
+  macOS    <Name>.app                       ad-hoc signed (runs on this Mac) or with --sign
+           <Name>-<version>.dmg             with --dmg: styled disk image
+  Windows  <Name>-<version>-windows-<arch>.zip   portable: <Name>\<bin>.exe + LICENSE/README
+           <Name>-<version>-windows-<arch>-setup.exe   installer (Inno Setup 6.3+, per user, no
+                                            admin) – only if `iscc` is available; otherwise a note.
+                                            Script: dist\windows\<Name>.iss
+  Linux    <Name>-<version>-linux-<arch>.tar.gz   binary, .desktop, icons, install.sh/uninstall.sh
+           <package>_<version>_<arch>.deb   Debian/Ubuntu package (built without dpkg-deb)
+           <Name>-<version>-<arch>.AppImage only if `appimagetool` is in PATH; otherwise a note
 
-OPTIONEN:
-  --bin <name>             Paket oder Programm (Vorgabe: das Paket im aktuellen Ordner)
-  --name <Titel>           App-Name (Vorgabe: aus dem Programmnamen, z. B. notes → Notes)
-  --version <1.2.0>        Version (Vorgabe: version aus Cargo.toml)
-  --id <com.firma.app>     Kennung: CFBundleIdentifier, .desktop-Datei, Installer-AppId – dieselbe wie
-                           App::app_id (Pflicht mit --sign; sonst Vorgabe com.example.<bin>)
-  --icon <png|icns|ico>    App-Icon (am besten PNG, 1024×1024). Vorgabe: assets/icon.png, brand/app-icon-1024.png
-                           … im Projekt bzw. Workspace, sonst das Velt-Icon
-  --update-url <url>       Feed (manifest.json) für den eingebauten Updater – nur mit --update-key.
-                           macOS: Info.plist (VeltUpdateURL); alle Systeme: beim Bauen ins Programm
-                           eingebettet (App mit Feature `updater`)
-  --update-key <base64>    Public Key aus `velt keygen` (VeltUpdatePublicKey)
-  --url-scheme <schema>    Deep Links <schema>://… : macOS CFBundleURLTypes, Linux MimeType im
-                           .desktop-Eintrag, Windows im Installer (die App meldet es zusätzlich mit
-                           os::register_url_scheme beim Start an)
+OPTIONS:
+  --bin <name>             Package or binary (default: the package in the current folder)
+  --name <Title>           App name (default: from the binary name, e.g. notes → Notes)
+  --version <1.2.0>        Version (default: version from Cargo.toml)
+  --id <com.company.app>   Identifier: CFBundleIdentifier, .desktop file, installer AppId – the same as
+                           App::app_id (required with --sign; otherwise default com.example.<bin>)
+  --icon <png|icns|ico>    App icon (ideally PNG, 1024×1024). Default: assets/icon.png, brand/app-icon-1024.png
+                           … in the project or workspace, otherwise the Velt icon
+  --update-url <url>       Feed (manifest.json) for the built-in updater – only with --update-key.
+                           macOS: Info.plist (VeltUpdateURL); all systems: embedded into the binary
+                           at build time (app with feature `updater`)
+  --update-key <base64>    Public key from `velt keygen` (VeltUpdatePublicKey)
+  --url-scheme <scheme>    Deep links <scheme>://… : macOS CFBundleURLTypes, Linux MimeType in the
+                           .desktop entry, Windows in the installer (the app also registers it with
+                           os::register_url_scheme at startup)
 
-NUR macOS:
-  --dmg                    Zusätzlich ein gestyltes .dmg bauen
-  --sign <Identität>       Mit echter Identität signieren (Hardened Runtime + Zeitstempel),
-                           z. B. "Developer ID Application: Firma GmbH (TEAMID1234)"
-                           Umgebung: {SIGN_ENV}
-  --entitlements <datei>   Entitlements-Plist für codesign (nur mit --sign)
-                           Umgebung: {ENT_ENV}
-  --notarize <profil>      Bei Apple notarisieren (xcrun notarytool, Profil aus dem Schlüsselbund)
-                           und Ticket anheften (stapler) – braucht --sign
-                           Umgebung: {NOTARY_ENV}
+macOS ONLY:
+  --dmg                    Also build a styled .dmg
+  --sign <identity>        Sign with a real identity (hardened runtime + timestamp),
+                           e.g. "Developer ID Application: Company Inc. (TEAMID1234)"
+                           Environment: {SIGN_ENV}
+  --entitlements <file>    Entitlements plist for codesign (only with --sign)
+                           Environment: {ENT_ENV}
+  --notarize <profile>     Notarize with Apple (xcrun notarytool, profile from the keychain)
+                           and staple the ticket (stapler) – needs --sign
+                           Environment: {NOTARY_ENV}
 
-Ohne --sign wird nur ad-hoc signiert: Das läuft auf diesem Mac, auf anderen Macs blockiert
-Gatekeeper die App. Notar-Profil einmalig anlegen:
-  xcrun notarytool store-credentials <profil> --apple-id <mail> --team-id <TEAMID>
-Prüfen: spctl -a -vv "dist/<Titel>.app"
+Without --sign the app is only ad-hoc signed: it runs on this Mac, but Gatekeeper blocks it
+on other Macs. Create a notary profile once:
+  xcrun notarytool store-credentials <profile> --apple-id <mail> --team-id <TEAMID>
+Check: spctl -a -vv "dist/<Title>.app"
 
-Welche Werkzeuge da sind (iconutil, iscc, appimagetool …), zeigt `velt doctor`."#
+`velt doctor` shows which tools are available (iconutil, iscc, appimagetool …)."#
     );
 }
 
@@ -879,7 +879,7 @@ mod tests {
         assert!(!t.uses_velt_build);
         let e = select_project(&m, Path::new("/ws/tool"), None).unwrap_err();
         assert!(e.contains("--bin tool-a"), "{e}");
-        assert!(select_project(&m, Path::new("/ws/lib"), None).unwrap_err().contains("kein Programm"));
+        assert!(select_project(&m, Path::new("/ws/lib"), None).unwrap_err().contains("has no binary"));
         assert!(select_project(&m, Path::new("/anderswo"), None).unwrap_err().contains("hello"));
         assert!(select_project(&m, Path::new("/ws"), Some("fremd")).is_err(), "nur Workspace-Pakete");
     }

@@ -137,8 +137,8 @@ impl ThemeMode {
     pub fn label(self) -> &'static str {
         match self {
             ThemeMode::System => "System",
-            ThemeMode::Light => "Hell",
-            ThemeMode::Dark => "Dunkel",
+            ThemeMode::Light => "Light",
+            ThemeMode::Dark => "Dark",
         }
     }
 }
@@ -599,7 +599,7 @@ impl Theme {
     pub fn from_css(css: &str, dark: bool) -> Result<Theme, String> {
         let blocks = css_blocks(css);
         if blocks.is_empty() {
-            return Err("keine CSS-Variablen gefunden (erwartet :root { --background: … })".into());
+            return Err("no CSS variables found (expected :root { --background: … })".into());
         }
         let has_dark = blocks.iter().any(|(sel, _)| sel.contains("dark"));
         let mut t = Theme::neutral(dark);
@@ -632,9 +632,9 @@ impl Theme {
         }
         if seen == 0 {
             return Err(if errors.is_empty() {
-                "keine bekannten Farb-Variablen gefunden".into()
+                "no known color variables found".into()
             } else {
-                format!("Farben nicht lesbar: {}", errors.join(", "))
+                format!("colors not readable: {}", errors.join(", "))
             });
         }
         t.dark = dark;
@@ -1077,10 +1077,10 @@ pub(crate) fn poll_theme_file(now: Instant) -> Option<Instant> {
                             }
                         });
                         set_theme(th);
-                        eprintln!("velt: Theme neu geladen ({})", path.display());
+                        eprintln!("velt: theme reloaded ({})", path.display());
                     }
                     Err(e) => {
-                        eprintln!("velt: Theme-Datei {}: {e}", path.display());
+                        eprintln!("velt: theme file {}: {e}", path.display());
                         THEME.with(|t| {
                             if let Some(w) = &mut t.borrow_mut().watch {
                                 w.last_error = Some(e);
@@ -1089,7 +1089,7 @@ pub(crate) fn poll_theme_file(now: Instant) -> Option<Instant> {
                     }
                 }
             }
-            Err(e) => eprintln!("velt: Theme-Datei {} nicht lesbar: {e}", path.display()),
+            Err(e) => eprintln!("velt: theme file {} not readable: {e}", path.display()),
         }
     }
     Some(next)

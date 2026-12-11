@@ -86,7 +86,7 @@ impl LogEntry {
         for (k, v) in &self.fields {
             let label = match k.as_str() {
                 "element" => "Element",
-                "hint" => "Hinweis",
+                "hint" => "Hint",
                 _ => continue,
             };
             let text = v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
@@ -249,15 +249,15 @@ mod tests {
         let b = record(
             Level::Error,
             "panic",
-            "Klick-Handler: boom",
-            vec![("element".into(), Json::from("Button \"+1\"")), ("hint".into(), Json::from("prüfen"))],
+            "Click handler: boom",
+            vec![("element".into(), Json::from("Button \"+1\"")), ("hint".into(), Json::from("check it"))],
         );
         let (all, last, _) = entries_since(a - 1, 100, Level::Debug);
         assert!(last >= b);
         assert!(all.iter().any(|e| e.seq == a && e.msg == "eins"));
         let (errs, _, _) = entries_since(a - 1, 100, Level::Error);
         let e = errs.iter().find(|e| e.seq == b).unwrap();
-        assert_eq!(e.to_text(), "velt panic: Klick-Handler: boom\n  Element: Button \"+1\"\n  Hinweis: prüfen");
+        assert_eq!(e.to_text(), "velt panic: Click handler: boom\n  Element: Button \"+1\"\n  Hint: check it");
         let j = e.to_json();
         assert_eq!(j.get("level").and_then(Json::as_str), Some("error"));
         assert_eq!(j.get("element").and_then(Json::as_str), Some("Button \"+1\""));

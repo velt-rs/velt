@@ -206,8 +206,8 @@ fn stale_write(idx: u32) {
     diag(
         Diag::Debug,
         &format!(
-            "Signal#{idx} wurde nach `dispose` geändert ({}) – ignoriert. Normal für Timer und \
-             Hintergrund-Ergebnisse, die erst nach ihrer Komponente ankommen; dieser Hinweis erscheint nur einmal",
+            "Signal#{idx} was set after `dispose` ({}) – ignored. This is normal for timers and \
+             background results that arrive after their component is gone; this note appears only once",
             Location::caller()
         ),
     );
@@ -218,15 +218,15 @@ fn stale_write(idx: u32) {
 fn stale_read(idx: u32) -> ! {
     if thread_ending() {
         panic!(
-            "Signal#{idx} wurde beim Ende seines Threads gelesen – die Signals sind schon freigegeben. \
-             Hinweis: in `Drop` `try_get()`/`try_with(..)` nehmen (liefern dann `None`)"
+            "Signal#{idx} was read while its thread was ending – the signals are already disposed. \
+             Hint: use `try_get()`/`try_with(..)` in `Drop` (they return `None` then)"
         )
     }
     panic!(
-        "Signal#{idx} wurde nach `dispose` gelesen – das Handle ist veraltet (z. B. in einem Timer oder einer \
-         Closure einer Komponente, die nicht mehr gebaut wird; ihr use_state-Zustand wird mit ihr freigegeben). \
-         Hinweis: `try_get()`/`try_with(..)` nehmen (liefern dann `None`) oder den Zustand länger leben lassen \
-         (Signal::new in main() statt use_state)"
+        "Signal#{idx} was read after `dispose` – the handle is stale (e.g. in a timer or a closure of a \
+         component that is no longer built; its use_state state is disposed with it). \
+         Hint: use `try_get()`/`try_with(..)` (they return `None` then) or let the state live longer \
+         (Signal::new in main() instead of use_state)"
     )
 }
 
@@ -234,8 +234,8 @@ fn stale_read(idx: u32) -> ! {
 #[track_caller]
 fn busy_read(idx: u32) -> ! {
     panic!(
-        "Signal#{idx} wird gerade geändert. Hinweis: innerhalb von signal.update(..) dasselbe Signal nicht \
-         lesen – den neuen Wert über die Closure-Variable nehmen"
+        "Signal#{idx} is being changed right now. Hint: don't read the same signal inside \
+         signal.update(..) – take the new value from the closure variable"
     )
 }
 
@@ -243,13 +243,13 @@ fn busy_read(idx: u32) -> ! {
 #[track_caller]
 fn busy_write(idx: u32) -> ! {
     panic!(
-        "Signal#{idx} wird gerade gelesen oder geändert. Hinweis: innerhalb von signal.with(..)/update(..) \
-         dasselbe Signal nicht erneut setzen – erst den Wert lesen, dann außerhalb der Closure ändern"
+        "Signal#{idx} is being read or changed right now. Hint: don't set the same signal again inside \
+         signal.with(..)/update(..) – read the value first, then change it outside the closure"
     )
 }
 
 /// Ein Handle passt nur zu Werten seines Typs (Generation + Platz) – alles andere ist ein Fehler in Velt.
-const TYPE_MSG: &str = "Signal: Wert hat nicht den Typ des Handles (Fehler in Velt)";
+const TYPE_MSG: &str = "Signal: value does not have the handle's type (bug in Velt)";
 
 // ------------------------------------------------------------------ Lecksuche (nur Debug-Build)
 
@@ -323,9 +323,9 @@ mod leak {
             super::diag(
                 Diag::Warn,
                 &format!(
-                    "Signal::new im View ({at}) legt bei jedem Neuaufbau ein neues Signal an – der Wert beginnt \
-                     von vorn, der alte Platz bleibt belegt. In Komponenten use_state(|| …) nehmen, App-Zustand \
-                     einmal in main() anlegen"
+                    "Signal::new in the view ({at}) creates a new signal on every rebuild – the value starts \
+                     over and the old slot stays occupied. Use use_state(|| …) in components, create app state \
+                     once in main()"
                 ),
             );
         }
@@ -434,7 +434,7 @@ impl<T: 'static> Signal<T> {
                 e.version = e.version.wrapping_add(1).max(1);
                 Signal { idx, generation: e.generation, _marker: PhantomData }
             } else {
-                let idx = u32::try_from(a.entries.len()).expect("mehr als 4 Milliarden Signals");
+                let idx = u32::try_from(a.entries.len()).expect("more than 4 billion signals");
                 a.entries.push(Entry { value: Some(slot), version: 1, generation: NonZeroU32::MIN });
                 Signal { idx, generation: NonZeroU32::MIN, _marker: PhantomData }
             }
@@ -468,7 +468,7 @@ impl<T: 'static> Signal<T> {
     }
 
     /// Anzahl belegter Signals (für Inspector/Tests).
-    #[deprecated(since = "0.2.0", note = "`velt_core::signal_count()` nehmen – ohne Typparameter")]
+    #[deprecated(since = "0.2.0", note = "use `velt_core::signal_count()` – no type parameter")]
     pub fn live_count() -> usize {
         signal_count()
     }
@@ -666,7 +666,7 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "nach `dispose` gelesen")]
+    #[should_panic(expected = "read after `dispose`")]
     fn stale_get_panics_with_explanation() {
         let s = Signal::new(String::from("weg"));
         s.dispose();
@@ -833,7 +833,7 @@ mod tests {
         if cfg!(debug_assertions) {
             assert_eq!(seen.len(), 1, "{seen:?}");
             assert_eq!(seen[0].0, Diag::Debug);
-            assert!(seen[0].1.contains("nach `dispose` geändert") && seen[0].1.contains("signal.rs"), "{seen:?}");
+            assert!(seen[0].1.contains("set after `dispose`") && seen[0].1.contains("signal.rs"), "{seen:?}");
         } else {
             assert!(seen.is_empty());
         }

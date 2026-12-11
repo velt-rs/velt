@@ -16,16 +16,16 @@ pub fn main() {
             titlebar_spacer(),
             col().tw("w-full flex-1 items-center justify-center p-6").child(
                 card_box![
-                    card_header("Velt Counter", "Reines Rust, shadcn/ui + Zero-Compile Live-Patch."),
+                    card_header("Velt Counter", "Pure Rust, shadcn/ui + zero-compile live patching."),
                     col()
                         .tw("items-center py-4 gap-2")
                         .child(text(count).font_size(64.0).bold().tabular().tracking(-0.04).test_id("count"))
-                        .child(badge_secondary("0 % CPU im Leerlauf")),
+                        .child(badge_secondary("0 % CPU when idle")),
                     separator(),
                     hstack![
-                        button_outline("Zurücksetzen").on_click(count.set_to(0)),
+                        button_outline("Reset").on_click(count.set_to(0)),
                         spacer(),
-                        button_ghost("Dialog testen").on_click(dialog_open.set_to(true)),
+                        button_ghost("Open dialog").on_click(dialog_open.set_to(true)),
                         button_secondary("−1").on_click(count.dec()),
                         button_primary("+1").on_click(count.inc()),
                     ]
@@ -36,21 +36,21 @@ pub fn main() {
                 .w(420.0),
             ),
             Dialog::new(dialog_open)
-                .title("Live-Patch Testdialog")
-                .description("Ändere Abstände oder Button-Texte im Code – Dialog, Fokus & Eingaben bleiben erhalten.")
+                .title("Live patch test dialog")
+                .description("Change spacing or button labels in the code – dialog, focus and input stay as they are.")
                 .child(
                     vstack![
                         field_label("Name"),
-                        input(name, "z. B. Ada Lovelace"),
-                        field_label("E-Mail"),
+                        input(name, "e.g. Ada Lovelace"),
+                        field_label("Email"),
                         input(email, "ada@velt.rs"),
                     ]
                     .gap(8.0)
                 )
                 .footer(
                     hstack![
-                        button_outline("Abbrechen").on_click(dialog_open.set_to(false)),
-                        button_primary("Speichern").on_click(dialog_open.set_to(false)),
+                        button_outline("Cancel").on_click(dialog_open.set_to(false)),
+                        button_primary("Save").on_click(dialog_open.set_to(false)),
                     ]
                     .w_full()
                     .justify_end()
@@ -59,7 +59,7 @@ pub fn main() {
         ]
         .tw("w-full h-full bg-background")
     })
-    .title("Hallo Velt")
+    .title("Hello Velt")
     .size(620.0, 480.0)
     .run();
 }

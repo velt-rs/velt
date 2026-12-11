@@ -15,10 +15,10 @@ pub fn diff(old: &[u8], new: &[u8]) -> Result<Vec<u8>> {
 
 /// Patch auf `old` anwenden. `max_size` begrenzt das Ergebnis (aus dem signierten Manifest).
 pub fn apply(old: &[u8], patch: &[u8], max_size: u64) -> Result<Vec<u8>> {
-    let patcher = qbsdiff::Bspatch::new(patch).map_err(|e| Error::Patch(format!("Patch-Kopf: {e}")))?;
+    let patcher = qbsdiff::Bspatch::new(patch).map_err(|e| Error::Patch(format!("patch header: {e}")))?;
     let hint = patcher.hint_target_size();
     if hint > max_size {
-        return Err(Error::Patch(format!("Patch würde {hint} Bytes erzeugen, erwartet höchstens {max_size}")));
+        return Err(Error::Patch(format!("patch would produce {hint} bytes, expected at most {max_size}")));
     }
     let mut out = Vec::with_capacity(hint as usize);
     patcher.apply(old, Cursor::new(&mut out)).map_err(|e| Error::Patch(format!("bspatch: {e}")))?;

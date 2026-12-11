@@ -30,8 +30,8 @@ const WAIT_FRAMES: u32 = 300;
 /// Höchstens so viele Zeilen des Baums in Fehlermeldungen.
 const EXCERPT_LINES: usize = 40;
 
-const NOT_FOUND_TIP: &str = "app.tree_text() zeigt alles Sichtbare mit Rolle, Name und #test_id. Weggescrolltes erst \
-                             mit app.scroll(..) holen, Erscheinendes mit app.wait_for(..) abwarten.";
+const NOT_FOUND_TIP: &str = "app.tree_text() lists everything visible with role, name and #test_id. Scroll hidden \
+                             elements into view with app.scroll(..); wait for appearing ones with app.wait_for(..).";
 
 thread_local! {
     /// Fehler, die der Fehler-Hook auf diesem Thread gesehen hat (abgefangene Panics, `report_error`).
@@ -183,8 +183,8 @@ impl TestApp {
         match test_support::capture(main) {
             Some(app) => TestApp::from_app(app),
             None => panic!(
-                "TestApp::from_main: die Funktion hat keine App gestartet – sie muss `App::new(..)…run()` aufrufen \
-                 (beendet sie sich vorher, z. B. wegen fehlender Argumente?)"
+                "TestApp::from_main: the function did not start an app – it must call `App::new(..)…run()` \
+                 (does it return early, e.g. because of missing arguments?)"
             ),
         }
     }
@@ -203,7 +203,7 @@ impl TestApp {
 
     /// Pixel je pt (Vorgabe 1.0 – kleine, schnelle Bilder; 2.0 wie ein Retina-Display).
     pub fn scale(mut self, scale: f32) -> TestApp {
-        assert!(scale > 0.0 && scale <= 4.0, "TestApp::scale: {scale} – erlaubt sind Werte über 0 bis 4");
+        assert!(scale > 0.0 && scale <= 4.0, "TestApp::scale: {scale} – must be greater than 0 and at most 4");
         self.cfg.scale = scale;
         if let Some(host) = &mut self.host {
             host.scale = scale;
@@ -284,7 +284,7 @@ impl TestApp {
     /// vergleichbar werden. Muss vor der ersten Aktion stehen.
     #[track_caller]
     pub fn font_dir(mut self, dir: impl Into<PathBuf>) -> TestApp {
-        assert!(self.host.is_none(), "TestApp::font_dir muss vor der ersten Aktion stehen");
+        assert!(self.host.is_none(), "TestApp::font_dir must come before the first action");
         self.cfg.font_dir = Some(dir.into());
         self
     }
@@ -300,7 +300,7 @@ impl TestApp {
         }
         match &mut self.host {
             Some(h) => h,
-            None => unreachable!("gerade gestartet"),
+            None => unreachable!("just started"),
         }
     }
 
@@ -375,7 +375,7 @@ impl TestApp {
                 Poll::Pending(_) => {}
             }
         }
-        Err(CmdError::new("timeout", "Befehl wurde nicht fertig"))
+        Err(CmdError::new("timeout", "command did not finish"))
     }
 
     #[track_caller]
@@ -383,7 +383,7 @@ impl TestApp {
         match self.exec(cmd) {
             Ok(j) => j,
             Err(e) => {
-                let msg = self.failure(&format!("{call} fehlgeschlagen: {}", e.message), Some(&e));
+                let msg = self.failure(&format!("{call} failed: {}", e.message), Some(&e));
                 panic!("{msg}")
             }
         }
@@ -470,8 +470,8 @@ impl TestApp {
         if r.get("warning").is_some() {
             let msg = self.failure(
                 &format!(
-                    "{call} fehlgeschlagen: kein Textfeld fokussiert – die Tasten gingen an Tastenkürzel.\n  Tipp: \
-                     app.type_into(\"#feld\", ..) oder vorher app.click(\"#feld\")"
+                    "{call} failed: no text field focused – the keys went to keyboard shortcuts.\n  Tip: \
+                     app.type_into(\"#field\", ..) or click the field first: app.click(\"#field\")"
                 ),
                 None,
             );
@@ -556,7 +556,7 @@ impl TestApp {
         let steps = match parse_script(script) {
             Ok(s) => s,
             Err(errors) => {
-                let mut m = format!("run_script: Script ungültig ({} Fehler), nichts ausgeführt", errors.len());
+                let mut m = format!("run_script: invalid script ({} error(s)), nothing was run", errors.len());
                 for e in &errors {
                     let _ = write!(m, "\n  {e}");
                 }
@@ -571,11 +571,11 @@ impl TestApp {
             let f = j.get("failure").cloned().unwrap_or(Json::Null);
             let mut head = format!("run_script: {}", run.outcome().summary().trim_start_matches("velt headless: "));
             if let Some(hint) = f.get("hint").and_then(Json::as_str) {
-                let _ = write!(head, "\n  Hinweis: {hint}");
+                let _ = write!(head, "\n  Hint: {hint}");
             }
             if let Some(Json::Arr(s)) = f.get("suggestions") {
                 let s: Vec<String> = s.iter().filter_map(Json::as_str).map(str::to_string).collect();
-                let _ = write!(head, "\n  Ähnlich: {}", s.join(", "));
+                let _ = write!(head, "\n  Similar: {}", s.join(", "));
             }
             let msg = self.failure(&head, None);
             panic!("{msg}");
@@ -621,7 +621,7 @@ impl TestApp {
         if !self.try_wait_until(cond, frames) {
             let secs = frames as f32 / 60.0;
             let msg = self.read_current(|app| {
-                app.failure(&format!("wait_until: Bedingung nach {frames} Frames ({secs:.1} s) nicht erfüllt"), None)
+                app.failure(&format!("wait_until: condition not met after {frames} frames ({secs:.1} s)"), None)
             });
             panic!("{msg}");
         }
@@ -673,7 +673,7 @@ impl TestApp {
         if !self.try_wait_until(|app| app.locate(&sel).is_ok(), WAIT_FRAMES) {
             let msg = self.read_current(|app| {
                 let nf = app.locate(&sel).err();
-                app.failure_not_found(&format!("{call}: nach 5 s nicht erschienen"), nf.as_ref())
+                app.failure_not_found(&format!("{call}: did not appear within 5 s"), nf.as_ref())
             });
             panic!("{msg}");
         }
@@ -688,7 +688,7 @@ impl TestApp {
         if !self.try_wait_until(|app| app.locate(&sel).is_err(), WAIT_FRAMES) {
             let msg = self.read_current(|app| {
                 let still = app.locate(&sel).map(|n| n.to_string()).unwrap_or_default();
-                app.failure(&format!("{call}: nach 5 s noch sichtbar: {still}"), None)
+                app.failure(&format!("{call}: still visible after 5 s: {still}"), None)
             });
             panic!("{msg}");
         }
@@ -844,7 +844,7 @@ impl TestApp {
         let call = format!("window({target:?})");
         if let Err(e) = self.exec(Command::Window(target.to_string())) {
             let open = Host::windows(self.host()).iter().map(WindowInfo::describe).collect::<Vec<_>>().join(", ");
-            panic!("{call} fehlgeschlagen: {}\n  Offen: {open}", e.message);
+            panic!("{call} failed: {}\n  Open: {open}", e.message);
         }
         self
     }
@@ -882,7 +882,7 @@ impl TestApp {
         let n = self.find_for(&call, target);
         if n.text.trim() != expected.trim() {
             let head = format!(
-                "{call} fehlgeschlagen:\n  Element:  {n}\n  zeigt:    {}\n  erwartet: {}",
+                "{call} failed:\n  Element:  {n}\n  shows:    {}\n  expected: {}",
                 quoted(&n.text),
                 quoted(expected)
             );
@@ -900,7 +900,7 @@ impl TestApp {
         let n = self.find_for(&call, target);
         if !n.text.contains(part) {
             let head = format!(
-                "{call} fehlgeschlagen:\n  Element:  {n}\n  zeigt:    {}\n  erwartet: enthält {}",
+                "{call} failed:\n  Element:  {n}\n  shows:    {}\n  expected: contains {}",
                 quoted(&n.text),
                 quoted(part)
             );
@@ -924,7 +924,7 @@ impl TestApp {
     pub fn assert_gone(&mut self, target: &str) -> &mut TestApp {
         let call = format!("assert_gone({target:?})");
         if let Some(n) = self.try_find(target) {
-            let msg = self.failure(&format!("{call} fehlgeschlagen: noch sichtbar: {n}"), None);
+            let msg = self.failure(&format!("{call} failed: still visible: {n}"), None);
             panic!("{msg}");
         }
         self
@@ -938,17 +938,15 @@ impl TestApp {
         if !n.focused {
             let now = match self.focused() {
                 Some(f) => f.to_string(),
-                None => "nichts".into(),
+                None => "nothing".into(),
             };
             let hint = if n.focusable || n.role == "textbox" {
-                "app.focus(..) oder app.click(..) setzt den Fokus; Tab wandert weiter"
+                "app.focus(..) or app.click(..) sets the focus; Tab moves it on"
             } else {
-                "das Element ist nicht fokussierbar (nur Eingaben und Bedienelemente)"
+                "the element cannot take focus (only inputs and controls can)"
             };
-            let msg = self.failure(
-                &format!("{call} fehlgeschlagen:\n  Element:      {n}\n  Fokus liegt auf: {now}\n  Tipp: {hint}"),
-                None,
-            );
+            let msg =
+                self.failure(&format!("{call} failed:\n  Element:     {n}\n  focus is on: {now}\n  Tip: {hint}"), None);
             panic!("{msg}");
         }
         self
@@ -959,7 +957,7 @@ impl TestApp {
     pub fn assert_no_errors(&mut self) -> &mut TestApp {
         let errors = self.errors();
         if !errors.is_empty() {
-            let mut m = format!("assert_no_errors: die App hat {} Fehler gemeldet:", errors.len());
+            let mut m = format!("assert_no_errors: the app reported {} error(s):", errors.len());
             for e in &errors {
                 let _ = write!(m, "\n  ✗ {}", e.replace('\n', "\n    "));
             }
@@ -998,7 +996,7 @@ impl TestApp {
             .map(|n| Node::from_dev(n).to_string())
             .collect();
         if !hits.is_empty() {
-            let _ = write!(head, "\n  {} steht hier: {}", quoted(text.trim()), hits.join(" | "));
+            let _ = write!(head, "\n  {} is shown here: {}", quoted(text.trim()), hits.join(" | "));
         }
         head
     }
@@ -1008,9 +1006,9 @@ impl TestApp {
         if let Some(nf) = nf
             && !nf.suggestions.is_empty()
         {
-            let _ = write!(m, "\n  Ähnlich: {}", nf.suggestions.join(", "));
+            let _ = write!(m, "\n  Similar: {}", nf.suggestions.join(", "));
         }
-        let _ = write!(m, "\n  Tipp: {NOT_FOUND_TIP}");
+        let _ = write!(m, "\n  Tip: {NOT_FOUND_TIP}");
         self.with_context(m)
     }
 
@@ -1019,15 +1017,15 @@ impl TestApp {
         let mut m = head.to_string();
         if let Some(e) = err {
             if !e.suggestions.is_empty() {
-                let _ = write!(m, "\n  Ähnlich: {}", e.suggestions.join(", "));
+                let _ = write!(m, "\n  Similar: {}", e.suggestions.join(", "));
             }
             match e.code {
                 "not_found" | "timeout" => {
-                    let _ = write!(m, "\n  Tipp: {NOT_FOUND_TIP}");
+                    let _ = write!(m, "\n  Tip: {NOT_FOUND_TIP}");
                 }
                 _ => {
                     if let Some(h) = &e.hint {
-                        let _ = write!(m, "\n  Hinweis: {h}");
+                        let _ = write!(m, "\n  Hint: {h}");
                     }
                 }
             }
@@ -1038,7 +1036,7 @@ impl TestApp {
     fn with_context(&mut self, mut m: String) -> String {
         let errors = self.errors();
         if !errors.is_empty() {
-            m.push_str("\n  Fehler in der App:");
+            m.push_str("\n  Errors in the app:");
             for e in errors.iter().take(5) {
                 let _ = write!(m, "\n    ✗ {}", e.replace('\n', "\n      "));
             }
@@ -1046,10 +1044,10 @@ impl TestApp {
         let tree = self.tree();
         if tree.modal {
             m.push_str(
-                "\n  Ein Dialog ist offen – nur sein Inhalt ist bedienbar (app.press(\"Escape\") schließt ihn meist).",
+                "\n  A dialog is open – only its content can be used (app.press(\"Escape\") usually closes it).",
             );
         }
-        m.push_str("\n  Sichtbar (app.tree_text()):\n");
+        m.push_str("\n  Visible (app.tree_text()):\n");
         m.push_str(&query::excerpt(&tree, EXCERPT_LINES, "    "));
         m
     }
@@ -1269,7 +1267,7 @@ impl Host for Harness {
         let Harness { gpu, windows, .. } = self;
         match gpu {
             Some(g) => Ok((w, h, g.capture(&windows[i].scene, w, h))),
-            None => Err("keine GPU".into()),
+            None => Err("no GPU".into()),
         }
     }
 

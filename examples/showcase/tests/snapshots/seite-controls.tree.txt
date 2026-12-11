@@ -246,7 +246,7 @@ window "Velt" 1320x3000
     textbox "0.00" value="49.00"
     label "€"
     label "EUR"
-    password "Password" value=<verborgen>
+    password "Password" value=<hidden>
     button "Show"
     label "Progress & people"
     label "Progress rings, stacked avatars and a vertical separator."

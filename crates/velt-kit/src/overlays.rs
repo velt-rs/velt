@@ -96,7 +96,7 @@ const SHEET_EXIT: Duration = Duration::from_millis(300);
 ///     .child(checkbox(only_open, "Nur offene"))
 ///     .footer(button_primary("Anwenden").on_click(move |_| open.set(false)))
 /// ```
-#[must_use = "ein Sheet erscheint erst als Kind: `.child(Sheet::new(open)…)`"]
+#[must_use = "a sheet only appears as a child: `.child(Sheet::new(open)…)`"]
 pub struct Sheet {
     open: Signal<bool>,
     side: SheetSide,
@@ -210,7 +210,7 @@ impl From<Sheet> for Element {
 /// Altes Seitenpanel mit festen Teilen.
 #[deprecated(
     since = "0.2.0",
-    note = "Sheet::new(open).side(..).title(..).description(..).child(..).footer(..) – leere Teile einfach weglassen"
+    note = "use Sheet::new(open).side(..).title(..).description(..).child(..).footer(..) – just leave out empty parts"
 )]
 #[track_caller]
 pub fn sheet(
@@ -229,7 +229,7 @@ pub fn sheet(
 /// Altes Seitenpanel mit eigener Breite bzw. Höhe.
 #[deprecated(
     since = "0.2.0",
-    note = "Sheet::new(open).side(..).width(..) bzw. .height(..), dann .title(..).child(..).footer(..)"
+    note = "use Sheet::new(open).side(..).width(..) or .height(..), then .title(..).child(..).footer(..)"
 )]
 #[track_caller]
 pub fn sheet_with_size(
@@ -246,7 +246,7 @@ pub fn sheet_with_size(
 }
 
 /// Alte Schublade von unten mit festen Teilen.
-#[deprecated(since = "0.2.0", note = "Sheet::drawer(open).title(..).description(..).child(..).footer(..)")]
+#[deprecated(since = "0.2.0", note = "use Sheet::drawer(open).title(..).description(..).child(..).footer(..)")]
 #[track_caller]
 pub fn drawer(open: Signal<bool>, title_text: &str, description: &str, content: Element, footer: Element) -> Element {
     let at = std::panic::Location::caller();

@@ -26,54 +26,54 @@ use crate::{flag_val, has_flag};
 
 pub fn print_help() {
     println!(
-        r#"velt release – signiertes Update-Verzeichnis für den eingebauten Updater bauen
+        r#"velt release – build a signed update folder for the built-in updater
 
-AUFRUF:
-  velt release --app <Neu.app> --version <v> --key <datei> [optionen]
-  velt release --windows-installer <setup.exe> --version <v> --key <datei> --id <app.id> [optionen]
-  velt release --add-to <release-ordner> --windows-installer <setup.exe> --key <datei>
+USAGE:
+  velt release --app <New.app> --version <v> --key <file> [options]
+  velt release --windows-installer <setup.exe> --version <v> --key <file> --id <app.id> [options]
+  velt release --add-to <release-folder> --windows-installer <setup.exe> --key <file>
 
-  --app <Neu.app>      die neue macOS-App (z. B. aus `velt bundle`): Delta-Updates
+  --app <New.app>      the new macOS app (e.g. from `velt bundle`): delta updates
   --windows-installer <setup.exe>
-                       der Installer aus `velt bundle` unter Windows (…-windows-x64-setup.exe):
-                       die App lädt ihn, prüft ihn und führt ihn nach dem Beenden still aus
-  --windows-arch <a>   x86_64 oder aarch64 (Vorgabe: aus dem Dateinamen, sonst x86_64)
-  --add-to <ordner>    ein vorhandenes Release (z. B. auf dem Mac gebaut) um den Installer
-                       ergänzen und neu signieren – Version, App-Kennung und Dateien bleiben
-  --version <v>        Version dieses Releases, z. B. 1.1.0
-  --key <datei>        geheimer Schlüssel aus `velt keygen`
-  --prev <Alt.app>     die zuletzt ausgelieferte App: geänderte Dateien kommen als bsdiff-Patch,
-                       unveränderte gar nicht (ohne: nur volle Dateien)
-  --out <ordner>       Ziel (Vorgabe: dist/release-<v>)
-  --notes <text>       Release-Notes, die die App im Update-Dialog zeigt
-  --id <app.id>        App-Kennung (Vorgabe: CFBundleIdentifier aus der Info.plist der App)
-  --force              Installer annehmen, obwohl die Version nicht im Dateinamen steht
+                       the installer from `velt bundle` on Windows (…-windows-x64-setup.exe):
+                       the app downloads it, verifies it and runs it silently after quitting
+  --windows-arch <a>   x86_64 or aarch64 (default: from the file name, otherwise x86_64)
+  --add-to <folder>    add the installer to an existing release (e.g. built on the Mac) and
+                       sign it again – version, app identifier and files stay
+  --version <v>        version of this release, e.g. 1.1.0
+  --key <file>         secret key from `velt keygen`
+  --prev <Old.app>     the last shipped app: changed files come as bsdiff patches,
+                       unchanged ones not at all (without it: only full files)
+  --out <folder>       target (default: dist/release-<v>)
+  --notes <text>       release notes the app shows in the update dialog
+  --id <app.id>        app identifier (default: CFBundleIdentifier from the app's Info.plist)
+  --force              accept the installer even though the version is not in its file name
 
-Ergebnis: manifest.json + manifest.json.sig (Ed25519), files/ und patches/ (macOS),
-installers/ (Windows) – alles relativ, also auf jeden statischen Host hochladen, sodass
-manifest.json unter der Feed-URL liegt.
+Output: manifest.json + manifest.json.sig (Ed25519), files/ and patches/ (macOS),
+installers/ (Windows) – all relative, so upload it to any static host so that
+manifest.json is at the feed URL.
 
-BEISPIELE:
+EXAMPLES:
   velt release --app dist/Notes.app --prev releases/1.0.0/Notes.app \
-    --version 1.1.0 --key keys/velt-signing.key --notes "Schnellere Suche"
+    --version 1.1.0 --key keys/velt-signing.key --notes "Faster search"
   velt release --add-to dist/release-1.1.0 --key keys/velt-signing.key \
     --windows-installer Notes-1.1.0-windows-x64-setup.exe"#
     );
 }
 
 pub fn cmd_release(args: &[String]) -> Result<(), String> {
-    let key_path = PathBuf::from(flag_val(args, "--key").ok_or("Fehlt: --key <velt-signing.key>")?);
-    let sk_str = fs::read_to_string(&key_path).map_err(|e| format!("Key lesen: {e}"))?;
+    let key_path = PathBuf::from(flag_val(args, "--key").ok_or("Missing: --key <velt-signing.key>")?);
+    let sk_str = fs::read_to_string(&key_path).map_err(|e| format!("Reading the key: {e}"))?;
     let sk = SigningKey::from_key_file(&sk_str).map_err(|e| e.to_string())?;
     let installer = flag_val(args, "--windows-installer").map(PathBuf::from);
     let arch = flag_val(args, "--windows-arch");
     let force = has_flag(args, "--force");
 
     if let Some(dir) = flag_val(args, "--add-to") {
-        let installer = installer.ok_or("--add-to braucht --windows-installer <setup.exe>")?;
+        let installer = installer.ok_or("--add-to needs --windows-installer <setup.exe>")?;
         for f in ["--app", "--prev", "--notes", "--id"] {
             if has_flag(args, f) {
-                return Err(format!("{f} passt nicht zu --add-to (das Release bleibt, wie es ist)"));
+                return Err(format!("{f} does not go with --add-to (the release stays as it is)"));
             }
         }
         let m = add_installer_to_release(
@@ -84,23 +84,23 @@ pub fn cmd_release(args: &[String]) -> Result<(), String> {
             flag_val(args, "--version").as_deref(),
             force,
         )?;
-        println!("✓ Windows-Installer zu Release v{} hinzugefügt: {dir}", m.version);
+        println!("✓ Windows installer added to release v{}: {dir}", m.version);
         print_installers(&m);
-        println!("  Signatur:   Ed25519 (manifest.json.sig, neu signiert)");
+        println!("  Signature:  Ed25519 (manifest.json.sig, signed again)");
         return Ok(());
     }
 
-    let version = flag_val(args, "--version").ok_or("Fehlt: --version <z.B. 0.2.0>")?;
+    let version = flag_val(args, "--version").ok_or("Missing: --version <e.g. 0.2.0>")?;
     let out = PathBuf::from(flag_val(args, "--out").unwrap_or_else(|| format!("dist/release-{version}")));
     let notes = flag_val(args, "--notes").unwrap_or_default();
     let app = flag_val(args, "--app").map(PathBuf::from);
     if app.is_none() && installer.is_none() {
-        return Err("Fehlt: --app <Pfad/zur/App.app> und/oder --windows-installer <setup.exe>".into());
+        return Err("Missing: --app <path/to/App.app> and/or --windows-installer <setup.exe>".into());
     }
     let plist_xml =
         app.as_ref().and_then(|a| fs::read_to_string(a.join("Contents/Info.plist")).ok()).unwrap_or_default();
     let app_id = flag_val(args, "--id").or_else(|| plist_string(&plist_xml, "CFBundleIdentifier")).ok_or(
-        "Keine App-Kennung: `--id <bundle.id>` angeben (wie `velt bundle --id`) oder eine App mit CFBundleIdentifier wählen",
+        "No app identifier: pass `--id <bundle.id>` (like `velt bundle --id`) or choose an app with CFBundleIdentifier",
     )?;
     fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
 
@@ -124,7 +124,7 @@ pub fn cmd_release(args: &[String]) -> Result<(), String> {
         manifest.files = files;
         stats = Some((s, prev.is_some()));
     } else if has_flag(args, "--prev") {
-        return Err("--prev gehört zu --app (Delta gegen die vorige macOS-App)".into());
+        return Err("--prev belongs to --app (delta against the previous macOS app)".into());
     }
     if let Some(installer) = &installer {
         let (platform, entry) = copy_installer(&out, installer, arch.as_deref(), &version, force, &Layout::Dirs)?;
@@ -132,18 +132,18 @@ pub fn cmd_release(args: &[String]) -> Result<(), String> {
     }
     write_signed(&out, &manifest, &sk)?;
 
-    println!("✓ Release v{version} erstellt in {}", out.display());
+    println!("✓ Release v{version} created in {}", out.display());
     if let Some(((full, delta), with_prev)) = stats {
-        println!("  macOS:      {} (Vollgröße)", format_bytes(full));
+        println!("  macOS:      {} (full size)", format_bytes(full));
         if with_prev {
             let saved = if full > 0 { 100.0 * (1.0 - delta as f64 / full as f64) } else { 0.0 };
-            println!("  Delta-Size: {} ({saved:.1} % gespart)", format_bytes(delta));
+            println!("  Delta size: {} ({saved:.1}% saved)", format_bytes(delta));
         }
     } else {
-        println!("  macOS:      – (kein --app; macOS-Apps sehen dieses Release nicht als Update)");
+        println!("  macOS:      – (no --app; macOS apps do not see this release as an update)");
     }
     print_installers(&manifest);
-    println!("  Signatur:   Ed25519 (manifest.json.sig)");
+    println!("  Signature:  Ed25519 (manifest.json.sig)");
     Ok(())
 }
 
@@ -248,13 +248,13 @@ impl Prev {
             PrevSrc::Url(u) => match fetch(u) {
                 Ok(b) => b,
                 Err(e) => {
-                    eprintln!("  Hinweis: {path} der Vorversion nicht geladen ({e}) – ohne Patch");
+                    eprintln!("  Note: {path} of the previous version not downloaded ({e}) – no patch");
                     return None;
                 }
             },
         };
         if sha256_hex(&bytes) != *sha {
-            eprintln!("  Hinweis: {path} der Vorversion hat nicht die erwartete Prüfsumme – ohne Patch");
+            eprintln!("  Note: {path} of the previous version does not have the expected checksum – no patch");
             return None;
         }
         Some(bytes)
@@ -352,7 +352,7 @@ fn windows_platform(file_name: &str, arch: Option<&str>) -> Result<String, Strin
         Some("x86_64" | "x64" | "amd64") => "x86_64",
         Some("aarch64" | "arm64") => "aarch64",
         Some("x86" | "i686") => "x86",
-        Some(other) => return Err(format!("--windows-arch {other}: erwartet x86_64 oder aarch64")),
+        Some(other) => return Err(format!("--windows-arch {other}: expected x86_64 or aarch64")),
         None => {
             let n = file_name.to_ascii_lowercase();
             if n.contains("-windows-arm64") || n.contains("-arm64-") {
@@ -387,15 +387,15 @@ pub fn copy_installer(
 ) -> Result<(String, InstallerEntry), String> {
     let bytes = fs::read(installer).map_err(|e| format!("{}: {e}", installer.display()))?;
     if !bytes.starts_with(b"MZ") {
-        return Err(format!("{} ist kein Windows-Programm (.exe)", installer.display()));
+        return Err(format!("{} is not a Windows program (.exe)", installer.display()));
     }
     let name = installer.file_name().and_then(|n| n.to_str()).unwrap_or("setup.exe");
     // Ein Installer mit falscher Version wäre ein Downgrade unter neuem Namen – oder eine
     // Endlosschleife (die App installiert ihn, startet als alte Version und sieht das Update wieder).
     if !name.contains(&format!("-{version}-")) && !force {
         return Err(format!(
-            "{name}: die Version {version} steht nicht im Dateinamen (velt bundle schreibt <Name>-{version}-windows-…-setup.exe). \
-             Mit `velt bundle --version {version}` bauen – oder bewusst mit --force"
+            "{name}: the version {version} is not in the file name (velt bundle writes <Name>-{version}-windows-…-setup.exe). \
+             Build with `velt bundle --version {version}` – or deliberately use --force"
         ));
     }
     let platform = windows_platform(name, arch)?;
@@ -433,7 +433,7 @@ fn add_installer_to_release(
     let sig = fs::read(dir.join("manifest.json.sig")).map_err(|e| format!("{}.sig: {e}", path.display()))?;
     sk.public_key().verify(&json, &sig).map_err(|e| {
         format!(
-            "{}: Signatur passt nicht zu diesem Schlüssel ({e}) – anderes Release oder anderer Schlüssel?",
+            "{}: signature does not match this key ({e}) – is it a different release or a different key?",
             path.display()
         )
     })?;
@@ -441,7 +441,7 @@ fn add_installer_to_release(
     if let Some(v) = version
         && v != m.version
     {
-        return Err(format!("--version {v}, das Release in {} ist aber v{}", dir.display(), m.version));
+        return Err(format!("--version {v}, but the release in {} is v{}", dir.display(), m.version));
     }
     let (platform, entry) = copy_installer(dir, installer, arch, &m.version.clone(), force, &Layout::Dirs)?;
     if let Some(old) = m.installers.insert(platform, entry)
@@ -570,7 +570,7 @@ mod tests {
         };
         // Fremder Schlüssel: nichts neu signieren.
         let e = add(&key(&d, 5), None).unwrap_err();
-        assert!(e.contains("Signatur"), "{e}");
+        assert!(e.contains("signature"), "{e}");
         assert!(add(&k, Some("1.2.0")).unwrap_err().contains("1.1.0"));
         add(&k, Some("1.1.0")).unwrap();
         let after = read_manifest(&out, 4);

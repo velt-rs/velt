@@ -121,7 +121,7 @@ impl Input {
         let bytes = self.load()?;
         // Defekte Dateien dürfen den Dekoder nicht mitreißen (Panik → Fehlermeldung).
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode::decode(&bytes)))
-            .unwrap_or_else(|_| Err("Dekoder abgestürzt (defekte Datei?)".into()))
+            .unwrap_or_else(|_| Err("decoder crashed (broken file?)".into()))
             .map(Decoded::new)
     }
 }
@@ -268,7 +268,7 @@ impl Cache {
                 State::Ready { img: Arc::new(img), ready_at }
             }
             Err(e) => {
-                crate::ui::report_error(&format!("Bild: {e}"));
+                crate::ui::report_error(&format!("Image: {e}"));
                 State::Failed(e.into())
             }
         };
@@ -401,7 +401,7 @@ mod tests {
         assert_eq!((img.width, img.height, ready_at), (4, 4, None));
         assert!(ready(1001).is_some());
         let bad = request(1002, &Input::Static(b"kaputt"), false, now);
-        assert!(matches!(bad, State::Failed(ref e) if e.contains("unbekannt")));
+        assert!(matches!(bad, State::Failed(ref e) if e.contains("unknown")));
         // Ein zweites Mal: aus dem Cache, ohne erneuten Versuch.
         assert!(matches!(request(1002, &Input::Static(b"kaputt"), false, now), State::Failed(_)));
         set_sync(false);
