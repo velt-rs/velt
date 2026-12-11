@@ -4067,6 +4067,123 @@ mod tests {
         assert_eq!(culled, format!("{:?}", scene.instances), "Culling zeichnet anders als ohne");
     }
 
+    /// Eingefügte, herausgefilterte und umgeordnete Kinder – mit und ohne Schlüssel, in einer
+    /// gescrollten Liste: nach der Layout-Übernahme exakt dasselbe Bild wie ein frisches `Ui` mit
+    /// derselben Scroll-Position. Fokus und Eingabe bleiben beim Umordnen mit Schlüssel an ihrem
+    /// Feld, die Scroll-Position bleibt stehen.
+    #[test]
+    fn moved_children_paint_like_a_fresh_ui_and_keep_focus_and_scroll() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _keys = KeySchemeGuard::set(KeyScheme::Mac);
+        let order = Signal::new((0..40usize).collect::<Vec<_>>());
+        let keyed = Signal::new(true);
+        let note = Signal::new(String::new());
+        let mut view = move |_: &mut Cx| {
+            let keyed = keyed.get();
+            let rows = order.get().into_iter().map(move |i| {
+                let r = row()
+                    .gap(6.0)
+                    .items_center()
+                    .child(text(format!("Zeile {i}")).grow(1.0))
+                    .child(text("Fließtext, der in der schmalen Spalte umbricht.").w(120.0))
+                    .child(text(format!("{} €", i * 3)).text_right().w(60.0));
+                let r = if i == 2 { r.child(input(note, "Notiz").w(80.0).test_id("note")) } else { r };
+                if keyed { r.key(i) } else { r }
+            });
+            col()
+                .full()
+                .p(12.0)
+                .gap(8.0)
+                .child(text("Kopf"))
+                .child(scroll().w_full().h(300.0).child(col().w_full().gap(2.0).children(rows)))
+        };
+        let mut atlas = GlyphAtlas::new();
+        fn fresh_ui() -> Ui {
+            let mut ui = Ui::new(TextSystem::new_fast());
+            ui.fixed_dt = Some(1.0 / 120.0);
+            ui.set_viewport(Size::new(460.0, 400.0), 2.0);
+            ui
+        }
+        // Scroll-Position direkt gesetzt (ohne Eingabe: keine Scrollleiste nach der Wanduhr).
+        fn shot(ui: &mut Ui, atlas: &mut GlyphAtlas, view: &mut dyn FnMut(&mut Cx) -> Element) -> String {
+            let mut scene = Scene::new();
+            ui.frame(view, &mut scene, atlas);
+            let scroller = ui.root.as_ref().expect("Baum").children[1].id;
+            ui.store.scroll(scroller).offset = 120.0;
+            for _ in 0..3 {
+                ui.frame(view, &mut scene, atlas);
+            }
+            format!("{:?}", scene.instances)
+        }
+        let all: Vec<usize> = (0..40).collect();
+        let orders: Vec<Vec<usize>> = vec![
+            all.iter().copied().filter(|i| i % 3 != 0).collect(),
+            all.clone(),
+            all.iter().rev().copied().collect(),
+            [vec![100, 101], all.clone()].concat(),
+            [all.clone(), vec![102]].concat(),
+            all[5..].to_vec(),
+            (0..40)
+                .map(|i| {
+                    if i == 3 {
+                        30
+                    } else if i == 30 {
+                        3
+                    } else {
+                        i
+                    }
+                })
+                .collect(),
+            all.clone(),
+        ];
+        for k in [true, false] {
+            keyed.set(k);
+            order.set(all.clone());
+            let mut reused = fresh_ui();
+            shot(&mut reused, &mut atlas, &mut view);
+            for o in &orders {
+                order.set(o.clone());
+                let after_rebuild = shot(&mut reused, &mut atlas, &mut view);
+                let fresh = shot(&mut fresh_ui(), &mut atlas, &mut view);
+                assert_eq!(after_rebuild, fresh, "Übernahme zeichnet anders (Schlüssel: {k}, Reihenfolge {o:?})");
+            }
+        }
+
+        // Fokus und Scroll-Position beim Umordnen mit Schlüssel. Das Feld (Zeile 2) bleibt dabei
+        // sichtbar – nur gezeichnete Felder nehmen Eingaben an.
+        keyed.set(true);
+        order.set(all.clone());
+        let mut ui = fresh_ui();
+        let mut scene = Scene::new();
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let scroller = ui.root.as_ref().expect("Baum").children[1].id;
+        ui.store.scroll(scroller).offset = 30.0;
+        focus("note");
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        typ(&mut ui, "ab");
+        let focused = ui.focused;
+        assert!(focused.is_some(), "Feld hat den Fokus");
+        let moves: Vec<Vec<usize>> = vec![
+            orders[0].clone(),
+            all.clone(),
+            [vec![100, 101], all.clone()].concat(),
+            [all.clone(), vec![102]].concat(),
+            orders[6].clone(),
+            (0..6).rev().chain(6..40).collect(),
+            all.clone(),
+        ];
+        for (n, o) in moves.iter().enumerate() {
+            order.set(o.clone());
+            for _ in 0..2 {
+                ui.frame(&mut view, &mut scene, &mut atlas);
+            }
+            assert_eq!(ui.focused, focused, "Fokus nach Umordnen {n} verloren");
+            typ(&mut ui, &n.to_string());
+            assert_eq!(ui.store.scroll(scroller).offset, 30.0, "Scroll-Position nach Umordnen {n}");
+        }
+        assert_eq!(note.get(), "ab0123456", "Eingabe landet nach jedem Umordnen im selben Feld");
+    }
+
     /// Ein Rebuild übernimmt Messungen unveränderter Teilbäume. Das Bild muss trotzdem exakt dem eines
     /// frisch aufgebauten Ui gleichen – auch wenn darüber etwas umbricht, dazukommt und alles verschiebt.
     #[test]
