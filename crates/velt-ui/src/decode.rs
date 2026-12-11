@@ -938,7 +938,7 @@ pub(crate) mod tests {
             [225, 61, 200],
             [235, 63, 203],
         ];
-        for (i, px) in img.frames[0].0.chunks_exact(4).enumerate() {
+        for (i, px) in img.frames[0].0.as_chunks::<4>().0.iter().enumerate() {
             let want = REF[i % 16];
             for c in 0..3 {
                 assert!(px[c].abs_diff(want[c]) <= 2, "Pixel {i}, Kanal {c}: {} statt {}", px[c], want[c]);
