@@ -129,10 +129,7 @@ pub(crate) fn wait_for_pid(
             return Ok(info);
         }
         if start.elapsed() > timeout {
-            return Err(format!(
-                "Die App (PID {pid}) hat nach {} s keinen Devtools-Endpunkt gemeldet",
-                timeout.as_secs()
-            ));
+            return Err(format!("the app (PID {pid}) reported no devtools endpoint within {} s", timeout.as_secs()));
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -152,18 +149,18 @@ impl Stream {
             #[cfg(unix)]
             return std::os::unix::net::UnixStream::connect(path).map(Stream::Unix);
             #[cfg(not(unix))]
-            return Err(io::Error::new(io::ErrorKind::Unsupported, format!("Unix-Socket {path} hier nicht nutzbar")));
+            return Err(io::Error::new(io::ErrorKind::Unsupported, format!("Unix socket {path} is not usable here")));
         }
         if let Some(addr) = endpoint.strip_prefix("tcp:") {
             let addr: std::net::SocketAddr =
-                addr.parse().map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "Endpunkt ungültig"))?;
+                addr.parse().map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid endpoint"))?;
             // Nur lokal – eine Entdeckungsdatei darf uns nie ins Netz schicken.
             if !addr.ip().is_loopback() {
-                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "nur lokale Endpunkte (127.0.0.1)"));
+                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "only local endpoints (127.0.0.1)"));
             }
             return std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(3)).map(Stream::Tcp);
         }
-        Err(io::Error::new(io::ErrorKind::InvalidInput, format!("unbekannter Endpunkt '{endpoint}'")))
+        Err(io::Error::new(io::ErrorKind::InvalidInput, format!("unknown endpoint '{endpoint}'")))
     }
 
     fn try_clone(&self) -> io::Result<Stream> {
@@ -222,7 +219,7 @@ pub(crate) struct Client {
 impl Client {
     pub fn connect(app: AppInfo) -> Result<Client, String> {
         let stream = Stream::connect(&app.endpoint)
-            .map_err(|e| format!("Verbindung zu '{}' (PID {}) fehlgeschlagen: {e}", app.app, app.pid))?;
+            .map_err(|e| format!("could not connect to '{}' (PID {}): {e}", app.app, app.pid))?;
         let read = stream.try_clone().map_err(|e| e.to_string())?;
         Ok(Client { reader: BufReader::new(read), writer: stream, app, next: 1 })
     }
@@ -238,15 +235,15 @@ impl Client {
         }
         let mut line = req.to_string();
         line.push('\n');
-        let lost = |e: &dyn std::fmt::Display| format!("Verbindung zur App verloren ({e}) – beendet oder abgestürzt?");
+        let lost = |e: &dyn std::fmt::Display| format!("lost the connection to the app ({e}) – did it exit or crash?");
         self.writer.write_all(line.as_bytes()).and_then(|_| self.writer.flush()).map_err(|e| lost(&e))?;
         let _ = self.reader.get_ref().set_read_timeout(timeout);
         let mut buf = String::new();
         match self.reader.read_line(&mut buf) {
-            Ok(0) => Err(lost(&"Verbindung geschlossen")),
-            Ok(_) => serde_json::from_str(buf.trim()).map_err(|e| format!("Antwort der App unlesbar: {e}")),
+            Ok(0) => Err(lost(&"connection closed")),
+            Ok(_) => serde_json::from_str(buf.trim()).map_err(|e| format!("unreadable answer from the app: {e}")),
             Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
-                Err("Die App hat nicht rechtzeitig geantwortet (UI-Thread blockiert?)".into())
+                Err("the app did not answer in time (UI thread blocked?)".into())
             }
             Err(e) => Err(lost(&e)),
         }
@@ -255,16 +252,16 @@ impl Client {
 
 /// Fehlerantwort als Klartext: Meldung, Hinweis, Vorschläge.
 pub(crate) fn describe_error(resp: &Value) -> String {
-    let mut s = resp.get("error").and_then(Value::as_str).unwrap_or("unbekannter Fehler").to_string();
+    let mut s = resp.get("error").and_then(Value::as_str).unwrap_or("unknown error").to_string();
     if let Some(code) = resp.get("code").and_then(Value::as_str) {
         s.push_str(&format!(" [{code}]"));
     }
     if let Some(h) = resp.get("hint").and_then(Value::as_str) {
-        s.push_str(&format!("\n  Hinweis: {h}"));
+        s.push_str(&format!("\n  Hint: {h}"));
     }
     if let Some(list) = resp.get("suggestions").and_then(Value::as_array).filter(|l| !l.is_empty()) {
         let items: Vec<&str> = list.iter().filter_map(Value::as_str).collect();
-        s.push_str(&format!("\n  Vorschläge: {}", items.join(", ")));
+        s.push_str(&format!("\n  Suggestions: {}", items.join(", ")));
     }
     s
 }
@@ -312,51 +309,54 @@ fn parse_point(s: &str) -> Option<(f64, f64)> {
 
 pub(crate) fn print_help() {
     println!(
-        r#"velt devtools – eine laufende Velt-App sehen und steuern (Fenster oder headless)
+        r#"velt devtools – inspect and drive a running Velt app (window or headless)
 
-Die App braucht Devtools: `velt dev` (automatisch), `VELT_DEVTOOLS=1 cargo run` oder
-`VELT_HEADLESS=1 cargo run` (ohne Fenster). Nur lokal, mit Token aus der Entdeckungsdatei.
+The app needs devtools: `velt dev` (automatic), `VELT_DEVTOOLS=1 cargo run` or
+`VELT_HEADLESS=1 cargo run` (no window). Local only, with the token from the discovery file.
 
-AUFRUF:
-  velt devtools [--pid <pid> | --app <name>] [--window <fenster>] [--json] [--no-settle] <befehl> …
+USAGE:
+  velt devtools [--pid <pid> | --app <name>] [--window <window>] [--json] [--no-settle] <command> …
 
-BEFEHLE:
-  list                              Laufende Apps mit Devtools und ihren Fenstern
-  info | ping                       App, Version, Fenster, Fenstergröße, Sprache
-  tree [--json] [--max <n>]         Sichtbarer UI-Baum (Rollen, Namen, #test_id, Koordinaten in pt)
-  screenshot [datei.png] [--max-width <px>] [--of <ziel>]
-                                    Bildschirmfoto (Vorgabe: ./velt-screenshot.png)
-  click <ziel> [--right | --double] Klicken (wartet danach, bis die UI ruhig ist)
-  hover <ziel>                      Maus darüber (Tooltips, Hover-Zustände)
-  type <text> [--into <ziel>] [--clear] [--submit]
-                                    Tippen (ins fokussierte bzw. angegebene Feld)
-  press <taste> [mods]              Taste: enter, escape, tab, down, cmd+s, primary+z …
-  scroll [<ziel>] <dy> [--dx <n>]   Scrollen (positiv = nach unten, in pt)
-  drag <von> <nach>                 Ziehen
-  focus <ziel>                      Fokus setzen
-  wait <ms> | wait <ziel> [--gone] [--timeout <ms>]
-                                    Warten (Zeit, bis etwas erscheint bzw. verschwindet)
-  assert <ziel> [--gone]            Prüfen (Exit-Code 1, wenn nicht erfüllt)
-  inspect <ziel>                    Layout, Stil, Handler, Zustände eines Elements
-  state [--limit <n>]               Signals und Hook-Zustand
-  perf [--reset] [--ms <n>]         Frame-Zeiten, Neubauten, GPU-Zahlen
+COMMANDS:
+  list                              Running apps with devtools and their windows
+  info | ping                       App, version, windows, window size, language
+  tree [--json] [--max <n>]         Visible UI tree (roles, names, #test_id, coordinates in pt)
+  screenshot [file.png] [--max-width <px>] [--of <target>]
+                                    Screenshot (default: ./velt-screenshot.png)
+  click <target> [--right | --double]
+                                    Click (then waits until the UI is idle)
+  hover <target>                    Move the mouse over it (tooltips, hover states)
+  type <text> [--into <target>] [--clear] [--submit]
+                                    Type (into the focused or the given field)
+  press <key> [mods]                Key: enter, escape, tab, down, cmd+s, primary+z …
+  scroll [<target>] <dy> [--dx <n>] Scroll (positive = down, in pt)
+  drag <from> <to>                  Drag
+  focus <target>                    Set the focus
+  wait <ms> | wait <target> [--gone] [--timeout <ms>]
+                                    Wait (a time, or until something appears or disappears)
+  assert <target> [--gone]          Check (exit code 1 if it fails)
+  inspect <target>                  Layout, style, handlers, states of an element
+  state [--limit <n>]               Signals and hook state
+  perf [--reset] [--ms <n>]         Frame times, rebuilds, GPU numbers
   logs [--since <n>] [--level <l>] [--follow]
-                                    Log-Einträge der App (Fehler mit Element-Pfad)
-  resize <b> <h> | theme light|dark|system | locale <tag> | reload | quit
-  script <script | @datei>          Headless-Script-Schritte live ausführen (`;` oder Zeilen)
-  raw '<json>'                      Beliebiger Befehl, z. B. '{{"cmd":"tree","format":"json"}}'
+                                    Log entries of the app (errors with element path)
+  resize <w> <h> | theme light|dark|system | locale <tag> | reload | quit
+  script <script | @file>           Run headless script steps live (`;` or lines)
+  raw '<json>'                      Any command, e.g. '{{"cmd":"tree","format":"json"}}'
 
-ZIELE:
-  #save            test_id (am stabilsten)       "Speichern"     sichtbarer Text / Name
-  120,300          Punkt in pt                   node:42         Knoten-ID aus `tree`
-  role:button      Rolle                         role:button:OK  Rolle + Name
+TARGETS:
+  #save            test_id (most stable)         "Save"          visible text / name
+  120,300          point in pt                   node:42         node id from `tree`
+  role:button      role                          role:button:OK  role + name
 
-FENSTER (Apps mit mehreren Fenstern, `list` zeigt sie):
-  --window settings                 Kennung aus `Window::id(..)`, Titel (oder ein eindeutiger
-                                    Teil davon), Nummer (`#1`) oder `main`. Ohne: das zuletzt
-                                    fokussierte Fenster. In Scripts: Schritt `window settings`.
+Only painted elements count: scroll an element into view or make the window larger first.
 
-Exit-Codes: 0 erledigt · 1 Befehl fehlgeschlagen · 2 Aufruf-/Verbindungsfehler"#
+WINDOWS (apps with several windows, `list` shows them):
+  --window settings                 Id from `Window::id(..)`, title (or a unique part of it),
+                                    number (`#1`) or `main`. Without it: the window that had
+                                    the focus last. In scripts: step `window settings`.
+
+Exit codes: 0 done · 1 command failed · 2 usage or connection error"#
     );
 }
 
@@ -415,7 +415,7 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     }
     let req = match build_request(&cmd, &mut a, raw_json) {
         Ok(r) => r,
-        Err(e) => return usage(format!("{e} – Hilfe: velt devtools --help")),
+        Err(e) => return usage(format!("{e} – help: velt devtools --help")),
     };
     let app = match pick_app(apps, pid.as_deref(), app_name.as_deref()) {
         Ok(app) => app,
@@ -465,15 +465,15 @@ fn list(apps: &[AppInfo], raw_json: bool) -> ExitCode {
     }
     if apps.is_empty() {
         println!(
-            "Keine laufende App mit Devtools. Starten mit `velt dev`, `VELT_DEVTOOLS=1 cargo run` oder `VELT_HEADLESS=1 cargo run`."
+            "No running app with devtools. Start one with `velt dev`, `VELT_DEVTOOLS=1 cargo run` or `VELT_HEADLESS=1 cargo run`."
         );
         return ExitCode::SUCCESS;
     }
     for (a, w) in apps.iter().zip(&windows) {
         let mode = match (a.headless, a.dev) {
             (true, _) => "headless",
-            (false, true) => "Fenster (velt dev)",
-            (false, false) => "Fenster",
+            (false, true) => "window (velt dev)",
+            (false, false) => "window",
         };
         println!("{:>7}  {:<24} {:<20} {}", a.pid, a.app, mode, a.cwd);
         match w {
@@ -482,7 +482,7 @@ fn list(apps: &[AppInfo], raw_json: bool) -> ExitCode {
                     println!("{:>9}{line}", "");
                 }
             }
-            Err(e) => println!("{:>9}(Fenster unbekannt: {e})", ""),
+            Err(e) => println!("{:>9}(windows unknown: {e})", ""),
         }
     }
     ExitCode::SUCCESS
@@ -509,26 +509,26 @@ fn app_windows(app: &AppInfo) -> Result<Vec<Value>, String> {
 fn window_line(w: &Value) -> String {
     let n = w.get("handle").and_then(Value::as_u64).unwrap_or(0);
     let title = w.get("title").and_then(Value::as_str).unwrap_or("");
-    let mut line = format!("#{n} „{title}“");
+    let mut line = format!("#{n} \"{title}\"");
     if let Some([w, h]) = w.get("size").and_then(Value::as_array).map(Vec::as_slice) {
         let pt = |v: &Value| v.as_f64().unwrap_or(0.0).round();
         line.push_str(&format!(" {}×{} pt", pt(w), pt(h)));
     }
     let flag = |k: &str| w.get(k).and_then(Value::as_bool).unwrap_or(false);
     if flag("main") {
-        line.push_str(" · Hauptfenster");
+        line.push_str(" · main window");
     }
     if let Some(id) = w.get("id").and_then(Value::as_str) {
-        line.push_str(&format!(" · Kennung {id}"));
+        line.push_str(&format!(" · id {id}"));
     }
     if flag("focused") {
-        line.push_str(" · fokussiert");
+        line.push_str(" · focused");
     }
     if w.get("visible").and_then(Value::as_bool) == Some(false) {
-        line.push_str(" · versteckt");
+        line.push_str(" · hidden");
     }
     if flag("selected") {
-        line.push_str(" · Ziel ohne --window");
+        line.push_str(" · target without --window");
     }
     line
 }
@@ -536,23 +536,23 @@ fn window_line(w: &Value) -> String {
 /// Welche App? `--pid`, `--app` (Teil des Namens), sonst die des aktuellen Ordners bzw. die neueste.
 fn pick_app(apps: Vec<AppInfo>, pid: Option<&str>, name: Option<&str>) -> Result<AppInfo, String> {
     if apps.is_empty() {
-        return Err("keine laufende App mit Devtools gefunden – starten mit `velt dev`, `VELT_DEVTOOLS=1 cargo run` \
-                    oder `VELT_HEADLESS=1 cargo run`"
+        return Err("no running app with devtools found – start one with `velt dev`, `VELT_DEVTOOLS=1 cargo run` \
+                    or `VELT_HEADLESS=1 cargo run`"
             .into());
     }
     if let Some(p) = pid {
-        let p: u32 = p.parse().map_err(|_| format!("--pid '{p}' ist keine Zahl"))?;
+        let p: u32 = p.parse().map_err(|_| format!("--pid '{p}' is not a number"))?;
         return apps
             .into_iter()
             .find(|a| a.pid == p)
-            .ok_or_else(|| format!("keine App mit PID {p} (siehe `velt devtools list`)"));
+            .ok_or_else(|| format!("no app with PID {p} (see `velt devtools list`)"));
     }
     if let Some(n) = name {
         let n = n.to_lowercase();
         return apps
             .into_iter()
             .find(|a| a.app.to_lowercase().contains(&n))
-            .ok_or_else(|| format!("keine App namens '{n}' (siehe `velt devtools list`)"));
+            .ok_or_else(|| format!("no app named '{n}' (see `velt devtools list`)"));
     }
     let here = std::env::current_dir().unwrap_or_default();
     let count = apps.len();
@@ -560,7 +560,7 @@ fn pick_app(apps: Vec<AppInfo>, pid: Option<&str>, name: Option<&str>) -> Result
     let i = apps.iter().position(|a| a.belongs_to(&here)).unwrap_or(0);
     if count > 1 {
         eprintln!(
-            "velt devtools: {count} Apps laufen – nehme '{}' (PID {}); andere mit --pid wählen",
+            "velt devtools: {count} apps are running – using '{}' (PID {}); pick another with --pid",
             apps[i].app, apps[i].pid
         );
     }
@@ -568,7 +568,7 @@ fn pick_app(apps: Vec<AppInfo>, pid: Option<&str>, name: Option<&str>) -> Result
 }
 
 fn num(s: &str, what: &str) -> Result<f64, String> {
-    s.trim().parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| format!("{what}: '{s}' ist keine Zahl"))
+    s.trim().parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| format!("{what}: '{s}' is not a number"))
 }
 
 /// Dauer: `500`, `500ms`, `1.5s`.
@@ -594,7 +594,7 @@ fn build_request(cmd: &str, a: &mut Args, raw_json: bool) -> Result<Value, Strin
     let mut req = Map::new();
     req.insert("cmd".into(), cmd.replace('-', "_").into());
     let first = |a: &Args, what: &str| -> Result<String, String> {
-        a.rest.first().cloned().ok_or_else(|| format!("`{cmd}` braucht {what}"))
+        a.rest.first().cloned().ok_or_else(|| format!("`{cmd}` needs {what}"))
     };
     Ok(match cmd {
         "info" | "ping" | "reload" | "quit" => Value::Object(req),
@@ -627,14 +627,14 @@ fn build_request(cmd: &str, a: &mut Args, raw_json: bool) -> Result<Value, Strin
             if a.flag("--double") {
                 req.insert("count".into(), 2.into());
             }
-            with_target(req, &first(a, "ein Ziel (#id, Text oder x,y)")?)
+            with_target(req, &first(a, "a target (#id, text or x,y)")?)
         }
-        "hover" | "focus" | "inspect" => with_target(req, &first(a, "ein Ziel (#id, Text oder x,y)")?),
+        "hover" | "focus" | "inspect" => with_target(req, &first(a, "a target (#id, text or x,y)")?),
         "assert" => {
             if a.flag("--gone") {
                 req.insert("gone".into(), true.into());
             }
-            with_target(req, &first(a, "ein Ziel (#id, Text oder x,y)")?)
+            with_target(req, &first(a, "a target (#id, text or x,y)")?)
         }
         "type" => {
             if let Some(t) = a.take("--into") {
@@ -648,12 +648,12 @@ fn build_request(cmd: &str, a: &mut Args, raw_json: bool) -> Result<Value, Strin
             }
             req.insert("text".into(), a.rest.join(" ").into());
             if a.rest.is_empty() {
-                return Err("`type` braucht Text".into());
+                return Err("`type` needs text".into());
             }
             Value::Object(req)
         }
         "press" => {
-            req.insert("key".into(), first(a, "eine Taste")?.into());
+            req.insert("key".into(), first(a, "a key")?.into());
             if let Some(m) = a.rest.get(1) {
                 req.insert("mods".into(), m.clone().into());
             }
@@ -672,7 +672,7 @@ fn build_request(cmd: &str, a: &mut Args, raw_json: bool) -> Result<Value, Strin
                     req.insert("dy".into(), num(dy, "dy")?.into());
                 }
                 [] if req.contains_key("dx") => {}
-                _ => return Err("`scroll` braucht [<ziel>] <dy>".into()),
+                _ => return Err("`scroll` needs [<target>] <dy>".into()),
             }
             Value::Object(req)
         }
@@ -682,16 +682,16 @@ fn build_request(cmd: &str, a: &mut Args, raw_json: bool) -> Result<Value, Strin
                 req.insert("to".into(), Value::Object(parse_target(to)));
                 Value::Object(req)
             }
-            _ => return Err("`drag` braucht <von> <nach>, z. B. drag 100,200 400,200".into()),
+            _ => return Err("`drag` needs <from> <to>, e.g. drag 100,200 400,200".into()),
         },
         "wait" => {
             if let Some(t) = a.take("--timeout") {
-                req.insert("timeout_ms".into(), parse_ms(&t).ok_or("--timeout: Dauer wie 5000 oder 5s")?.into());
+                req.insert("timeout_ms".into(), parse_ms(&t).ok_or("--timeout: a duration like 5000 or 5s")?.into());
             }
             if a.flag("--gone") {
                 req.insert("gone".into(), true.into());
             }
-            let arg = first(a, "eine Dauer (500ms) oder ein Ziel")?;
+            let arg = first(a, "a duration (500ms) or a target")?;
             match parse_ms(&arg) {
                 Some(ms) if !arg.contains(',') => {
                     req.insert("ms".into(), ms.into());
@@ -704,21 +704,21 @@ fn build_request(cmd: &str, a: &mut Args, raw_json: bool) -> Result<Value, Strin
             let (w, h) = match a.rest.as_slice() {
                 [wh] if wh.contains('x') => {
                     let (w, h) = wh.split_once('x').unwrap_or_default();
-                    (num(w, "Breite")?, num(h, "Höhe")?)
+                    (num(w, "width")?, num(h, "height")?)
                 }
-                [w, h] => (num(w, "Breite")?, num(h, "Höhe")?),
-                _ => return Err("`resize` braucht <breite> <höhe> in pt".into()),
+                [w, h] => (num(w, "width")?, num(h, "height")?),
+                _ => return Err("`resize` needs <width> <height> in pt".into()),
             };
             req.insert("w".into(), w.into());
             req.insert("h".into(), h.into());
             Value::Object(req)
         }
         "theme" => {
-            req.insert("mode".into(), first(a, "light, dark oder system")?.into());
+            req.insert("mode".into(), first(a, "light, dark or system")?.into());
             Value::Object(req)
         }
         "locale" => {
-            req.insert("locale".into(), first(a, "eine Sprache, z. B. en-US")?.into());
+            req.insert("locale".into(), first(a, "a language, e.g. en-US")?.into());
             Value::Object(req)
         }
         "logs" => {
@@ -738,7 +738,7 @@ fn build_request(cmd: &str, a: &mut Args, raw_json: bool) -> Result<Value, Strin
                 req.insert("reset".into(), true.into());
             }
             if let Some(ms) = a.take("--ms") {
-                req.insert("ms".into(), parse_ms(&ms).ok_or("--ms: Dauer wie 1000")?.into());
+                req.insert("ms".into(), parse_ms(&ms).ok_or("--ms: a duration like 1000")?.into());
             }
             Value::Object(req)
         }
@@ -751,23 +751,23 @@ fn build_request(cmd: &str, a: &mut Args, raw_json: bool) -> Result<Value, Strin
         "script" => {
             let src = a.rest.join(" ");
             let src = match src.strip_prefix('@') {
-                Some(file) => std::fs::read_to_string(file).map_err(|e| format!("Script-Datei '{file}': {e}"))?,
+                Some(file) => std::fs::read_to_string(file).map_err(|e| format!("script file '{file}': {e}"))?,
                 None => src,
             };
             if src.trim().is_empty() {
-                return Err("`script` braucht Schritte, z. B. script \"click-id save; wait-text Gespeichert\"".into());
+                return Err("`script` needs steps, e.g. script \"click-id save; wait-text Saved\"".into());
             }
             req.insert("script".into(), src.into());
             Value::Object(req)
         }
         "raw" => {
-            let v: Value = serde_json::from_str(&a.rest.join(" ")).map_err(|e| format!("kein gültiges JSON: {e}"))?;
+            let v: Value = serde_json::from_str(&a.rest.join(" ")).map_err(|e| format!("not valid JSON: {e}"))?;
             if !v.is_object() {
-                return Err("`raw` braucht ein JSON-Objekt mit \"cmd\"".into());
+                return Err("`raw` needs a JSON object with \"cmd\"".into());
             }
             v
         }
-        other => return Err(format!("unbekannter Befehl '{other}'")),
+        other => return Err(format!("unknown command '{other}'")),
     })
 }
 
@@ -788,7 +788,7 @@ fn print_response(cmd: &str, resp: &Value, raw_json: bool) -> ExitCode {
             None => println!("{}", serde_json::to_string_pretty(&result).unwrap_or_default()),
         },
         "screenshot" => println!(
-            "Screenshot: {} ({}×{} px, {} px je pt)",
+            "Screenshot: {} ({}×{} px, {} px per pt)",
             result.get("path").and_then(Value::as_str).unwrap_or("?"),
             result.get("width").and_then(Value::as_u64).unwrap_or(0),
             result.get("height").and_then(Value::as_u64).unwrap_or(0),
@@ -799,7 +799,7 @@ fn print_response(cmd: &str, resp: &Value, raw_json: bool) -> ExitCode {
             let summary = result.get("summary").and_then(Value::as_str).unwrap_or("");
             println!("{summary}");
             if let Some(h) = result.pointer("/failure/hint").and_then(Value::as_str) {
-                println!("  Hinweis: {h}");
+                println!("  Hint: {h}");
             }
             if result.get("ok").and_then(Value::as_bool) == Some(false) {
                 return ExitCode::from(1);
@@ -942,10 +942,10 @@ mod tests {
                        "visible": true, "selected": true, "size": [480.0, 360.4]});
         assert_eq!(
             window_line(&w),
-            "#1 „Einstellungen“ 480×360 pt · Kennung settings · fokussiert · Ziel ohne --window"
+            "#1 \"Einstellungen\" 480×360 pt · id settings · focused · target without --window"
         );
         let main = json!({"handle": 0, "title": "Notizen", "main": true, "visible": false, "size": [960, 640]});
-        assert_eq!(window_line(&main), "#0 „Notizen“ 960×640 pt · Hauptfenster · versteckt");
+        assert_eq!(window_line(&main), "#0 \"Notizen\" 960×640 pt · main window · hidden");
     }
 
     #[test]
@@ -967,6 +967,6 @@ mod tests {
     fn errors_read_well() {
         let resp = json!({"ok": false, "error": "kein Element", "code": "not_found", "hint": "tree zeigt alles", "suggestions": ["#save"]});
         let s = describe_error(&resp);
-        assert!(s.contains("[not_found]") && s.contains("Hinweis: tree") && s.contains("Vorschläge: #save"), "{s}");
+        assert!(s.contains("[not_found]") && s.contains("Hint: tree") && s.contains("Suggestions: #save"), "{s}");
     }
 }
