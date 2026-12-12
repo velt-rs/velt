@@ -66,6 +66,14 @@ impl crate::App {
         self
     }
 
+    /// Hauptfenster mit eigener Titelleiste: unter Windows ohne die des Systems, mit Schatten,
+    /// runden Ecken und Größe ändern an den Kanten; die App zeichnet Leiste und Knöpfe selbst
+    /// (siehe [`velt_ui::Window::custom_titlebar`]). macOS und Linux bleiben, wie sie sind.
+    pub fn custom_titlebar(mut self, on: bool) -> Self {
+        self.window = self.window.custom_titlebar(on);
+        self
+    }
+
     /// Windows: Hauptfenster ohne Eintrag in der Taskleiste (Tray-Apps). Andere Systeme ignorieren es.
     pub fn skip_taskbar(mut self, on: bool) -> Self {
         self.window = self.window.skip_taskbar(on);
@@ -118,7 +126,15 @@ pub(crate) fn attributes(mut attrs: WindowAttributes, p: &WindowParts) -> Window
     }
     #[cfg(windows)]
     {
-        use winit::platform::windows::WindowAttributesExtWindows;
+        use winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
+        if p.custom_titlebar {
+            // Ohne Titelleiste, aber mit dem Schatten und den runden Ecken eines normalen
+            // Fensters; die Kanten zum Ziehen bringt `created` an (`titlebar.rs`).
+            attrs = attrs
+                .with_decorations(false)
+                .with_undecorated_shadow(true)
+                .with_corner_preference(CornerPreference::Round);
+        }
         attrs = attrs.with_skip_taskbar(p.skip_taskbar);
         let (small, big) = icons(p.icon);
         attrs = attrs.with_window_icon(small).with_taskbar_icon(big);
@@ -164,6 +180,10 @@ pub(crate) fn created(handle: WindowHandle, window: &Window, p: &WindowParts) {
         if let Some((x, y)) = monitors::place(&screens, placement, monitors::outer_size(window)) {
             window.set_outer_position(monitors::to_position(x, y));
         }
+    }
+    #[cfg(windows)]
+    if p.custom_titlebar {
+        crate::titlebar::install(window);
     }
     #[cfg(not(target_os = "macos"))]
     if p.fullscreen {

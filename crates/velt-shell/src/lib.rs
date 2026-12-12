@@ -64,6 +64,7 @@ mod single_instance;
 mod startup;
 #[doc(hidden)]
 pub mod test_support;
+mod titlebar;
 #[cfg(feature = "tray")]
 mod tray;
 #[cfg(feature = "tray")]

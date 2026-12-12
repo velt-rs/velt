@@ -166,6 +166,7 @@ pub struct Window {
     centered: bool,
     always_on_top: bool,
     decorations: bool,
+    custom_titlebar: bool,
     skip_taskbar: bool,
     fullscreen: bool,
     icon: Option<Arc<[u8]>>,
@@ -202,6 +203,7 @@ impl Window {
             centered: false,
             always_on_top: false,
             decorations: true,
+            custom_titlebar: false,
             skip_taskbar: false,
             fullscreen: false,
             icon: None,
@@ -278,6 +280,18 @@ impl Window {
         self
     }
 
+    /// Eigene Titelleiste. Unter Windows fehlt die des Systems, das Fenster behält aber Schatten,
+    /// runde Ecken (Windows 11) und lässt sich an den Kanten in der Größe ändern. Die Leiste
+    /// zeichnet die App: ziehen mit `drag_window()` (Doppelklick maximiert), die Knöpfe mit
+    /// [`window_action`](crate::window_action) (`Minimize`, `ToggleMaximize`, `Close`);
+    /// [`WindowMetrics::maximized`](crate::WindowMetrics::maximized) sagt, welches Symbol der
+    /// mittlere Knopf zeigt. macOS hat die Titelleiste ohnehin im Inhalt (die Ampeln bleiben),
+    /// Linux behält die des Systems.
+    pub fn custom_titlebar(mut self, on: bool) -> Window {
+        self.custom_titlebar = on;
+        self
+    }
+
     /// Windows: kein Eintrag in der Taskleiste (Hinweis- und Pausenfenster). macOS zeigt Fenster
     /// ohnehin nicht einzeln an; Linux ignoriert es.
     pub fn skip_taskbar(mut self, on: bool) -> Window {
@@ -324,6 +338,7 @@ impl Window {
             centered: self.centered,
             always_on_top: self.always_on_top,
             decorations: self.decorations,
+            custom_titlebar: self.custom_titlebar,
             skip_taskbar: self.skip_taskbar,
             fullscreen: self.fullscreen,
             icon: self.icon.as_deref(),
@@ -346,6 +361,7 @@ pub struct WindowParts<'a> {
     pub centered: bool,
     pub always_on_top: bool,
     pub decorations: bool,
+    pub custom_titlebar: bool,
     pub skip_taskbar: bool,
     pub fullscreen: bool,
     pub icon: Option<&'a [u8]>,
