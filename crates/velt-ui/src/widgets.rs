@@ -5,7 +5,9 @@
 //! oder Builder-Methoden weiter anpassen.
 
 use std::panic::Location;
+use std::rc::Rc;
 use velt_core::{Color, Point, Rect, Signal, Spring, hot};
+use velt_text::TextAlign;
 
 use crate::element::*;
 use crate::icons::{Icon, icon};
@@ -1226,21 +1228,200 @@ fn ordered_item(line: &str) -> Option<(&str, &str)> {
     Some((&line[..digits], item))
 }
 
+/// `[Text](Ziel)` am Anfang von `s` → (Text, Ziel, Länge des ganzen Links in Bytes).
+fn link_at(s: &str) -> Option<(&str, &str, usize)> {
+    let rest = s.strip_prefix('[')?;
+    let close = rest.find("](")?;
+    let label = &rest[..close];
+    if label.is_empty() || label.contains('[') {
+        return None;
+    }
+    let target = &rest[close + 2..];
+    let end = target.find(')')?;
+    if target[..end].contains(char::is_whitespace) {
+        return None;
+    }
+    Some((label, &target[..end], 1 + close + 2 + end + 1))
+}
+
+/// Beginnt `s` mit `http://` oder `https://` (Groß/klein egal)?
+fn starts_with_web_scheme(s: &str) -> bool {
+    let lower = |n: usize| s.get(..n).map(str::to_ascii_lowercase);
+    lower(7).as_deref() == Some("http://") || lower(8).as_deref() == Some("https://")
+}
+
+/// Nackte URL am Anfang von `s` (GFM-Autolink) → Länge in Bytes. Satzzeichen am Ende gehören
+/// nicht dazu, eine schließende Klammer nur, wenn die URL selbst eine geöffnet hat
+/// (`(siehe https://a.de/x_(y))`).
+fn bare_url_at(s: &str) -> Option<usize> {
+    if !starts_with_web_scheme(s) {
+        return None;
+    }
+    let mut end = s.find(|c: char| c.is_whitespace() || c == '<' || c == '>' || c == '`').unwrap_or(s.len());
+    loop {
+        let url = &s[..end];
+        let last = url.chars().next_back()?;
+        let unbalanced = last == ')' && url.matches(')').count() > url.matches('(').count();
+        if unbalanced || matches!(last, '.' | ',' | ';' | ':' | '!' | '?' | '"' | '\'' | '*' | '_' | '~') {
+            end -= last.len_utf8();
+        } else {
+            break;
+        }
+    }
+    let host = &s[s.find("://")? + 3..end];
+    (!host.is_empty()).then_some(end)
+}
+
+/// `<https://…>` / `<mailto:…>` am Anfang von `s` → (Ziel, Länge mit Klammern).
+fn angle_link_at(s: &str) -> Option<(&str, usize)> {
+    let rest = s.strip_prefix('<')?;
+    let end = rest.find('>')?;
+    let url = &rest[..end];
+    let web = starts_with_web_scheme(url) || url.get(..7).is_some_and(|m| m.eq_ignore_ascii_case("mailto:"));
+    (web && url.len() > 8 && !url.contains(char::is_whitespace)).then_some((url, end + 2))
+}
+
+/// Ein Wort eines Links: Hand-Cursor, beim Hovern unterstrichen – alle Wörter desselben Links
+/// zugleich (`hover_group`), auch wenn er umbricht. Klick ohne Ziehen öffnet ihn ([`crate::open_link`]).
+fn link_word(word: &str, url: &Rc<str>, group: u64, tip: bool, size: f32) -> Element {
+    let t = theme();
+    let ink = t.info;
+    let target = url.clone();
+    let mut el = div()
+        .group()
+        .hover_group(group)
+        .cursor(Cursor::Pointer)
+        .on_click(move |e| {
+            // Gezogen statt geklickt (z. B. beim Markieren): nicht öffnen.
+            if e.total.x.abs().max(e.total.y.abs()) < 4.0 {
+                crate::link::open_link(&target);
+            }
+        })
+        .child(text(word).font_size(size).medium().line_height(1.5).color(ink).nowrap())
+        .child(
+            div().absolute().left(0.0).right(0.0).bottom((size * 0.2).round()).h(1.0).group_hover(move |v| v.bg(ink)),
+        );
+    if tip {
+        el = el.tooltip(url.to_string());
+    }
+    el
+}
+
+/// Zellen einer Tabellenzeile `| a | b |` (äußere Striche optional, `\|` bleibt im Text).
+fn table_cells(line: &str) -> Option<Vec<String>> {
+    let inner = line.trim().strip_prefix('|')?;
+    let inner = inner.strip_suffix('|').filter(|i| !i.ends_with('\\')).unwrap_or(inner);
+    let mut cells = vec![String::new()];
+    let mut chars = inner.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'|') => {
+                chars.next();
+                cells.last_mut().unwrap().push('|');
+            }
+            '|' => cells.push(String::new()),
+            _ => cells.last_mut().unwrap().push(c),
+        }
+    }
+    Some(cells.into_iter().map(|c| c.trim().to_string()).collect())
+}
+
+/// Trennzeile `|---|:--:|--:|` → Ausrichtung je Spalte.
+fn table_align(line: &str) -> Option<Vec<TextAlign>> {
+    let cells = table_cells(line)?;
+    cells
+        .iter()
+        .map(|c| {
+            let dashes = c.trim_start_matches(':').trim_end_matches(':');
+            if dashes.is_empty() || !dashes.chars().all(|ch| ch == '-') {
+                return None;
+            }
+            Some(match (c.starts_with(':'), c.ends_with(':')) {
+                (true, true) => TextAlign::Center,
+                (false, true) => TextAlign::End,
+                _ => TextAlign::Start,
+            })
+        })
+        .collect()
+}
+
+/// GFM-Tabelle: Kopfzeile abgesetzt, Spalten so breit wie ihr längster Inhalt es nahelegt
+/// (Anteil, nicht Pixel – lange Zellen brechen um), Ausrichtung aus der Trennzeile.
+fn md_table(head: Vec<String>, align: Vec<TextAlign>, rows: Vec<Vec<String>>) -> Element {
+    let t = theme();
+    let n = head.len();
+    let weight = |col: usize| {
+        let longest = std::iter::once(&head)
+            .chain(rows.iter())
+            .filter_map(|r| r.get(col))
+            .map(|c| c.chars().count())
+            .max()
+            .unwrap_or(0);
+        longest.clamp(3, 40) as f32
+    };
+    let weights: Vec<f32> = (0..n).map(weight).collect();
+    let line = |cells: &[String], header: bool| {
+        row().w_full().items_stretch().children((0..n).map(|i| {
+            let cell = cells.get(i).map(String::as_str).unwrap_or("");
+            let a = align.get(i).copied().unwrap_or(TextAlign::Start);
+            let body = if header {
+                text(strip_inline_marks(cell)).font_size(12.5).semibold().line_height(1.5).color(t.foreground)
+            } else if cell.contains('`') || cell.contains("**") || cell.contains('[') || cell.contains("://") {
+                rich_inline(cell, 13.0)
+            } else {
+                text(cell).font_size(13.0).line_height(1.5).tabular().color(t.foreground)
+            };
+            div()
+                .grow(weights[i])
+                .min_w(0.0)
+                .px(10.0)
+                .py(6.0)
+                .when(i > 0, |d| d.border_l(HAIRLINE, t.border))
+                .child(body.w_full().text_align(a))
+        }))
+    };
+    let mut table =
+        col().w_full().hairline(t.border).squircle(t.radius_md()).clip().child(line(&head, true).bg(t.muted.fade(0.5)));
+    for r in &rows {
+        table = table.child(line(r, false).border_t(HAIRLINE, t.border));
+    }
+    table
+}
+
 fn rich_inline(line: &str, size: f32) -> Element {
     let t = theme();
-    if !line.contains('`') && !line.contains("**") {
+    if !line.contains('`') && !line.contains("**") && !line.contains("](") && !line.contains(':') {
         return text(line).font_size(size).line_height(1.55).color(t.foreground);
     }
     enum Span<'a> {
         Plain(&'a str),
         Bold(&'a str),
         Code(&'a str),
+        /// Beschriftung, Ziel, Byte-Position in der Zeile (für den Hover-Schlüssel), `[..](..)`?
+        Link(&'a str, &'a str, usize, bool),
     }
     let mut spans: Vec<Span<'_>> = Vec::new();
     let mut i = 0;
     let bytes = line.as_bytes();
     let mut plain_start = 0;
     while i < bytes.len() {
+        let link = match bytes[i] {
+            b'[' => link_at(&line[i..]).map(|(label, url, len)| (label, url, len, true)),
+            b'<' => angle_link_at(&line[i..]).map(|(url, len)| (url, url, len, false)),
+            b'h' | b'H' if i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'/') => {
+                bare_url_at(&line[i..]).map(|len| (&line[i..i + len], &line[i..i + len], len, false))
+            }
+            _ => None,
+        };
+        if let Some((label, url, len, md)) = link {
+            if i > plain_start {
+                spans.push(Span::Plain(&line[plain_start..i]));
+            }
+            spans.push(Span::Link(label, url, i, md));
+            i += len;
+            plain_start = i;
+            continue;
+        }
         if bytes[i] == b'`'
             && let Some(rel_end) = line[i + 1..].find('`')
         {
@@ -1269,6 +1450,9 @@ fn rich_inline(line: &str, size: f32) -> Element {
     if plain_start < line.len() {
         spans.push(Span::Plain(&line[plain_start..]));
     }
+    if let [Span::Plain(only)] = spans.as_slice() {
+        return text(*only).font_size(size).line_height(1.55).color(t.foreground);
+    }
 
     let mut r = row().w_full().wrap().items_center().gap(0.0).row_gap(3.0);
     for sp in spans {
@@ -1290,6 +1474,18 @@ fn rich_inline(line: &str, size: f32) -> Element {
             Span::Code(c) => {
                 r = r.child(code_inline(c));
             }
+            Span::Link(label, url, at, md) => {
+                let label = if md { strip_inline_marks(label) } else { label.to_string() };
+                let target: Rc<str> = url.into();
+                // Gleiche Zeile, gleiche Stelle, gleiches Ziel: derselbe Link (stabil über Neuaufbauten).
+                let group = velt_core::hash_of(&(line, at, url));
+                let tip = md && label != url;
+                for tok in label.split_inclusive(' ') {
+                    if !tok.is_empty() {
+                        r = r.child(link_word(tok, &target, group, tip, size));
+                    }
+                }
+            }
         }
     }
     r
@@ -1297,7 +1493,10 @@ fn rich_inline(line: &str, size: f32) -> Element {
 
 /// Nativer GPU-Markdown-Renderer im shadcn-Stil:
 /// unterstützt `#`/`##`/`###` Überschriften, Fenced Code-Blöcke (```` ``` ````), Inline-Code (`` `…` ``),
-/// Fettdruck (`**…**`), Aufzählungen (`- ` / `* `), Zitate (`> `), Trennlinien (`---`) und Absätze.
+/// Fettdruck (`**…**`), Links (`[Text](Ziel)`, `<https://…>` und nackte `https://…`-URLs: Hand-Cursor,
+/// beim Hovern unterstrichen, Klick → [`crate::open_link`]), Aufzählungen (`- ` / `* `),
+/// nummerierte Listen, Zitate (`> `), Tabellen (GFM: `| a | b |` mit Trennzeile `|---|--:|`),
+/// Trennlinien (`---`) und Absätze.
 pub fn markdown(src: &str) -> Element {
     let t = theme();
     let mut root = col().w_full().gap(8.0);
@@ -1324,11 +1523,22 @@ pub fn markdown(src: &str) -> Element {
                     .border_b(HAIRLINE, t.border)
                     .child(text(lang).mono().font_size(10.5).color(t.muted_foreground))
             })
-            .child(div().p(11.0).child(text(code_body).mono().font_size(12.0).line_height(1.5).color(t.foreground)));
+            // Code bricht nie um: lange Zeilen scrollen waagerecht (Trackpad, ⇧+Mausrad).
+            .child(
+                scroll_x().w_full().child(
+                    div()
+                        .p(11.0)
+                        .child(text(code_body).mono().font_size(12.0).line_height(1.5).nowrap().color(t.foreground)),
+                ),
+            );
         root.child(card)
     };
 
-    for raw in src.lines() {
+    let lines: Vec<&str> = src.lines().collect();
+    let mut at = 0;
+    while at < lines.len() {
+        let raw = lines[at];
+        at += 1;
         let trimmed = raw.trim();
         if let Some(rest) = trimmed.strip_prefix("```") {
             if in_code {
@@ -1347,6 +1557,19 @@ pub fn markdown(src: &str) -> Element {
             continue;
         }
         if trimmed.is_empty() {
+            continue;
+        }
+        // Tabelle: Kopfzeile, Trennzeile, dann alle folgenden `|`-Zeilen.
+        if let (Some(head), Some(align)) = (table_cells(trimmed), lines.get(at).and_then(|l| table_align(l)))
+            && head.len() == align.len()
+        {
+            at += 1;
+            let mut rows = Vec::new();
+            while let Some(cells) = lines.get(at).and_then(|l| table_cells(l)) {
+                rows.push(cells);
+                at += 1;
+            }
+            root = root.child(md_table(head, align, rows));
             continue;
         }
         if trimmed == "---" || trimmed == "***" {
@@ -1595,6 +1818,74 @@ pub fn accordion_with(open: Signal<bool>, title_text: &str, content: Element) ->
         .child_if(is_open, || div().pb(12.0).px(4.0).enter(Enter::FADE).child(content))
 }
 
+/// Auf- und Zuklappen mit Höhenfeder: `content` wird von oben aufgedeckt, die folgenden
+/// Geschwister rücken in jedem Frame mit (die Höhe ist echtes Layout, kein Zeichentrick). Beim
+/// Zuklappen bleibt der Inhalt gebaut, bis die Feder zu ist; danach wird `content` nicht mehr
+/// aufgerufen. Beim ersten Erscheinen steht es ohne Animation auf `open`.
+///
+/// Feder `Spring::new(0.32, 1.0)` (kritisch gedämpft). Abstände gehören als Padding in den
+/// Inhalt, nicht als `gap` an den Elterncontainer – sonst springt der `gap` beim Öffnen.
+/// Identität wie `use_state`: in Listen mit `with_key(..)` bzw. stabilen Aufrufen.
+///
+/// ```ignore
+/// let open = use_state(|| false);
+/// col()
+///     .child(row().on_click(move |_| open.toggle()).child(icon(CARET_RIGHT).rotate(if open.get() { 90.0 } else { 0.0 })))
+///     .child(collapse(open.get(), || col().pt(6.0).child(text("Inhalt"))))
+///     .child(text("rückt mit"))
+/// ```
+#[track_caller]
+pub fn collapse(open: bool, content: impl FnOnce() -> Element) -> Element {
+    collapse_with(open, Spring::new(0.32, 1.0), content)
+}
+
+/// [`collapse`] mit eigener Feder.
+#[track_caller]
+pub fn collapse_with(open: bool, spring: Spring, content: impl FnOnce() -> Element) -> Element {
+    let f = crate::component::use_spring(if open { 1.0 } else { 0.0 }, spring);
+    if !open && f <= 0.0 {
+        return div().hidden(true);
+    }
+    div().w_full().clip().reveal(f).child(content())
+}
+
+/// Ziffern-Tick: Text (meist eine Zahl), der bei jedem neuen Wert 3 pt von unten einblendet –
+/// der alte verschwindet sofort, was mit `.tabular()` nicht auffällt. Beim ersten Erscheinen
+/// steht er ohne Animation (alte Zeilen federn beim Start oder Neubau nicht ein); bei
+/// `reduce_motion` tauscht er nur. Kein Zahlen-Tween (dafür `use_spring`). Nicht für Werte, die
+/// sich jede Sekunde ändern (Laufzeit), sonst zappelt es. Identität wie `use_state`
+/// (Aufrufstelle + Reihenfolge + `with_key`).
+///
+/// ```ignore
+/// row().child(text("·")).child(tick_text(format!("{n} Dateien")).tabular())
+/// ```
+#[track_caller]
+pub fn tick_text(value: impl Into<String>) -> Element {
+    tick_text_with(value, Enter::slide(0.0, 3.0), Spring::new(0.22, 1.0))
+}
+
+/// [`tick_text`] mit eigenem Einstieg und eigener Feder.
+#[track_caller]
+pub fn tick_text_with(value: impl Into<String>, enter: Enter, spring: Spring) -> Element {
+    type Last = Rc<std::cell::RefCell<(String, u32)>>;
+    fn keep(_: &dyn std::any::Any) {}
+    let value = value.into();
+    let (key, epoch) = crate::component::hook_key(Location::caller());
+    let (last, created) = crate::component::hook_slot(key, epoch, || -> Last { Rc::new(Default::default()) }, keep);
+    let generation = {
+        let mut l = last.borrow_mut();
+        if created {
+            l.0.clone_from(&value);
+        } else if l.0 != value {
+            l.0.clone_from(&value);
+            l.1 = l.1.wrapping_add(1);
+        }
+        l.1
+    };
+    let t = text(value).key((key, generation));
+    if generation == 0 { t } else { t.enter(enter).transition(spring) }
+}
+
 pub use crate::charts::{area_chart, bar_chart, donut_chart, line_chart, ring_gauge, sparkline_curve};
 
 #[cfg(test)]
@@ -1608,5 +1899,32 @@ mod tests {
         assert_eq!(ordered_item("12) Zwölf"), Some(("12", "Zwölf")));
         assert_eq!(ordered_item("2024 war gut"), None);
         assert_eq!(ordered_item("1.5 Liter"), None);
+    }
+
+    #[test]
+    fn markdown_links_and_tables() {
+        assert_eq!(
+            link_at("[probe.txt](file:///tmp/probe.txt) liegt da"),
+            Some(("probe.txt", "file:///tmp/probe.txt", 34))
+        );
+        assert_eq!(link_at("[a] (b)"), None);
+        assert_eq!(link_at("[a](b c)"), None, "Leerzeichen im Ziel: kein Link");
+        fn bare(s: &str) -> Option<&str> {
+            bare_url_at(s).map(|n| &s[..n])
+        }
+        assert_eq!(bare("https://velt.dev/a?b=1."), Some("https://velt.dev/a?b=1"));
+        assert_eq!(bare("HTTP://x.de/y), dann"), Some("HTTP://x.de/y"));
+        assert_eq!(bare("https://de.wikipedia.org/wiki/A_(B)) mehr"), Some("https://de.wikipedia.org/wiki/A_(B)"));
+        assert_eq!(bare("https://"), None);
+        assert_eq!(bare("ftp://x.de"), None);
+        assert_eq!(angle_link_at("<https://a.de/x> b"), Some(("https://a.de/x", 16)));
+        assert_eq!(angle_link_at("<mailto:a@b.de>"), Some(("mailto:a@b.de", 15)));
+        assert_eq!(angle_link_at("<div>"), None);
+        assert_eq!(table_cells("| Fall | vorher |"), Some(vec!["Fall".into(), "vorher".into()]));
+        assert_eq!(table_cells("| a \\| b | c"), Some(vec!["a | b".into(), "c".into()]));
+        assert_eq!(table_cells("kein | Tisch"), None);
+        assert_eq!(table_align("|---|:--:|--:|"), Some(vec![TextAlign::Start, TextAlign::Center, TextAlign::End]));
+        assert_eq!(table_align("| a | b |"), None);
+        assert_eq!(table_align("|---|x--|"), None);
     }
 }

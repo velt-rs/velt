@@ -1023,8 +1023,37 @@ handle.scroll_to_bottom(); // applied on the next layout
 Attach a `ScrollHandle` (part of the core, no `kit` needed) to `scroll()` or `virtual_list(..)`
 with `.scroll_handle(h)`; it is `Copy`, so handlers can capture it. `scroll_to(pt)`, `scroll_to_top()`, `scroll_to_bottom()`,
 `reveal(top, height)` and `reveal_row(index)` (virtual lists; both scroll as little as needed)
-take effect on the next frame; `offset()`, `viewport_height()` and `content_height()` report the
-last layout.
+take effect on the next frame; `scroll_to_id("msg-12", 8.0)` brings the element with that
+`.test_id(..)` to the top (8 pt below the edge), e.g. for a "jump to message" list.
+`offset()`, `viewport_height()` and `content_height()` report the last layout.
+
+### Find in text
+
+```rust
+use velt::prelude::*;
+
+let find = FindHandle::new(); // in a component: use_find()
+let query = Signal::new(String::new());
+let page = scroll().h(400.0).find(find).children((0..200).map(|i| text(format!("Line {i}"))));
+let bar = row()
+    .gap(8.0)
+    .child(input(query, "Find").on_change(move |q| find.set_query(&q)).on_key(move |k| {
+        if k.key == Key::Enter {
+            if k.modifiers.shift { find.prev() } else { find.next() }
+            return true;
+        }
+        false
+    }))
+    .child(text(format!("{}/{}", find.current().map_or(0, |i| i + 1), find.count())));
+# let _ = (page, bar);
+```
+
+`.find(h)` on a `scroll()` searches its laid-out text (also inside `markdown(..)` and `memo`),
+case-insensitively, like ⌘F in a browser: every match gets a soft highlight, the current one a
+strong one, and the area scrolls it into view. A new query starts at the first match from the
+visible top; `next()`/`prev()` wrap around; `count()`/`current()` report the last layout and the
+view is rebuilt when they change. A match does not span two text elements. While the query is
+empty nothing is searched.
 
 ## Toolbar, status bar and property grid *kit*
 

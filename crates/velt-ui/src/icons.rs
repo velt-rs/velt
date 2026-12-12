@@ -143,7 +143,9 @@ fn dot(scene: &mut Scene, c: Point, radius: f32, color: Color, clip: Clip) {
     scene.rect(Rect::new(c.x - radius, c.y - radius, radius * 2.0, radius * 2.0), radius, color, clip);
 }
 
-/// Zeichnet ein Icon im 24×24-Koordinatenraum (wie Lucide), skaliert auf `rect` (physische Pixel).
+/// Zeichnet ein Icon im 24×24-Koordinatenraum (wie Lucide), skaliert auf `rect` (physische Pixel),
+/// um `rotate` Grad (im Uhrzeigersinn) um die Mitte gedreht.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_icon(
     scene: &mut Scene,
     spec: &IconSpec,
@@ -151,6 +153,7 @@ pub(crate) fn paint_icon(
     color: Color,
     time: f32,
     spin: bool,
+    rotate: f32,
     clip: Clip,
 ) {
     if color.a <= 0.002 || rect.w <= 0.5 || rect.h <= 0.5 {
@@ -160,9 +163,20 @@ pub(crate) fn paint_icon(
     let ox = rect.x + (rect.w - 24.0 * s) * 0.5;
     let oy = rect.y + (rect.h - 24.0 * s) * 0.5;
     let sw = (spec.stroke * s).max(1.25);
-    let p = |x: f32, y: f32| Point::new(ox + x * s, oy + y * s);
+    let (sin, cos) = rotate.to_radians().sin_cos();
+    let p = |x: f32, y: f32| {
+        let (dx, dy) = (x - 12.0, y - 12.0);
+        Point::new(ox + (12.0 + dx * cos - dy * sin) * s, oy + (12.0 + dx * sin + dy * cos) * s)
+    };
     let seg =
         |sc: &mut Scene, x0: f32, y0: f32, x1: f32, y1: f32| stroke_seg(sc, p(x0, y0), p(x1, y1), sw, color, clip);
+    // Kästchen bleiben achsparallel: Mitte dreht mit, bei Vierteldrehung tauschen Breite und Höhe.
+    let quarter = (rotate / 90.0).round().rem_euclid(2.0) == 1.0;
+    let bx = |x: f32, y: f32, w: f32, h: f32| {
+        let c = p(x + w * 0.5, y + h * 0.5);
+        let (w, h) = if quarter { (h * s, w * s) } else { (w * s, h * s) };
+        Rect::new(c.x - w * 0.5, c.y - h * 0.5, w, h)
+    };
 
     match spec.icon {
         Icon::Check => {
@@ -244,16 +258,9 @@ pub(crate) fn paint_icon(
             ring(scene, p(12.0, 12.0), 7.8 * s, sw * 0.95, color, clip);
         }
         Icon::Command => {
-            box_stroke(scene, Rect::new(ox + 9.0 * s, oy + 9.0 * s, 6.0 * s, 6.0 * s), 0.5 * s, sw, color, clip);
+            box_stroke(scene, bx(9.0, 9.0, 6.0, 6.0), 0.5 * s, sw, color, clip);
             for (cx, cy) in [(6.5, 6.5), (17.5, 6.5), (6.5, 17.5), (17.5, 17.5)] {
-                box_stroke(
-                    scene,
-                    Rect::new(ox + (cx - 2.5) * s, oy + (cy - 2.5) * s, 5.0 * s, 5.0 * s),
-                    2.5 * s,
-                    sw,
-                    color,
-                    clip,
-                );
+                box_stroke(scene, bx(cx - 2.5, cy - 2.5, 5.0, 5.0), 2.5 * s, sw, color, clip);
             }
         }
         Icon::Layers => {
@@ -292,7 +299,7 @@ pub(crate) fn paint_icon(
             dot(scene, p(11.0, 17.0), 2.1 * s, color, clip);
         }
         Icon::Bell => {
-            box_stroke(scene, Rect::new(ox + 6.0 * s, oy + 5.0 * s, 12.0 * s, 11.0 * s), 6.0 * s, sw, color, clip);
+            box_stroke(scene, bx(6.0, 5.0, 12.0, 11.0), 6.0 * s, sw, color, clip);
             seg(scene, 4.5, 16.5, 19.5, 16.5);
             dot(scene, p(12.0, 19.5), 1.3 * s, color, clip);
         }
@@ -319,10 +326,10 @@ pub(crate) fn paint_icon(
             seg(scene, 12.5, 17.0, 19.5, 17.0);
         }
         Icon::LayoutDashboard => {
-            box_stroke(scene, Rect::new(ox + 3.5 * s, oy + 3.5 * s, 7.2 * s, 9.0 * s), 1.8 * s, sw, color, clip);
-            box_stroke(scene, Rect::new(ox + 13.3 * s, oy + 3.5 * s, 7.2 * s, 5.5 * s), 1.8 * s, sw, color, clip);
-            box_stroke(scene, Rect::new(ox + 13.3 * s, oy + 11.5 * s, 7.2 * s, 9.0 * s), 1.8 * s, sw, color, clip);
-            box_stroke(scene, Rect::new(ox + 3.5 * s, oy + 15.0 * s, 7.2 * s, 5.5 * s), 1.8 * s, sw, color, clip);
+            box_stroke(scene, bx(3.5, 3.5, 7.2, 9.0), 1.8 * s, sw, color, clip);
+            box_stroke(scene, bx(13.3, 3.5, 7.2, 5.5), 1.8 * s, sw, color, clip);
+            box_stroke(scene, bx(13.3, 11.5, 7.2, 9.0), 1.8 * s, sw, color, clip);
+            box_stroke(scene, bx(3.5, 15.0, 7.2, 5.5), 1.8 * s, sw, color, clip);
         }
         Icon::Palette => {
             ring(scene, p(12.0, 12.0), 8.5 * s, sw, color, clip);
@@ -339,7 +346,7 @@ pub(crate) fn paint_icon(
             seg(scene, 18.5, 11.0, 12.0, 11.0);
         }
         Icon::Copy => {
-            box_stroke(scene, Rect::new(ox + 8.5 * s, oy + 8.5 * s, 11.5 * s, 11.5 * s), 2.0 * s, sw, color, clip);
+            box_stroke(scene, bx(8.5, 8.5, 11.5, 11.5), 2.0 * s, sw, color, clip);
             seg(scene, 5.0, 15.0, 4.0, 15.0);
             seg(scene, 4.0, 15.0, 4.0, 4.5);
             seg(scene, 4.0, 4.5, 14.5, 4.5);

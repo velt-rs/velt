@@ -28,7 +28,8 @@ resvg = { version = "0.50", default-features = false, optional = true }
 # SVG-Pfaddaten für `VectorPath::from_svg` (steckt ohnehin in usvg).
 svgtypes = { version = "0.16", optional = true }
 
-# Zwischenablage (nur Text): NSPasteboard, Win32, Wayland (data-control) bzw. X11.
+# Zwischenablage (Text, Dateilisten; Bilder mit Feature `clipboard-image`): NSPasteboard, Win32,
+# Wayland (data-control) bzw. X11.
 # 3.7 statt 3.4: teilt objc2 0.6/windows-sys mit wgpu/winit und bringt die wenigsten Doppel-Crates.
 [target.'cfg(any(windows, all(unix, not(any(target_os = "android", target_os = "ios", target_os = "emscripten")))))'.dependencies]
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
@@ -47,3 +48,7 @@ vector = ["dep:tiny-skia"]
 svg = ["vector", "dep:resvg", "dep:svgtypes"]
 # Lucide-Icon-Set (ISC) als `lucide::name()` – nur benutzte Icons landen im Binary.
 icons = ["svg"]
+# Bilder in der Zwischenablage: `clipboard::image()` / `clipboard::set_image(..)` (Bildschirmfoto,
+# „Bild kopieren“). Zieht das `image`-Crate nach (macOS: TIFF, Windows: PNG/BMP, Linux: PNG).
+# Dateilisten (`clipboard::files()`) brauchen es nicht.
+clipboard-image = ["arboard/image-data"]

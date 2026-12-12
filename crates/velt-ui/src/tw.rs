@@ -508,6 +508,7 @@ fn apply_base(mut el: Element, op: &Op, t: &Theme) -> Element {
         Op::Effect(ef) => match ef {
             Effect::Pulse => el.pulse(),
             Effect::Spin => el.spin(),
+            Effect::Shimmer(fx) => el.shimmer_with(*fx),
         },
         Op::FontSize(sz, lh) => {
             el.text_props.size = Some(*sz);

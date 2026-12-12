@@ -172,7 +172,7 @@ pub fn hint_for(what: &str, msg: &str, at: Option<&str>) -> String {
         "View" => "The view function panicked; the last good tree stays on screen.",
         "Timer" => "A set_timeout callback panicked; the app keeps running.",
         "Key handler" => "A key handler panicked; the app keeps running.",
-        "on_change" | "on_submit" => "An input callback panicked; the field content stayed unchanged.",
+        "on_change" | "on_submit" | "on_paste" => "An input callback panicked; the field content stayed unchanged.",
         _ => "An event handler panicked; the app keeps running with the last good state.",
     };
     format!("{base}{wo}{cause} Set RUST_BACKTRACE=1 for the full backtrace.")

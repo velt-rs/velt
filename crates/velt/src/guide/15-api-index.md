@@ -39,7 +39,8 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `StartupPhase` | `name`, `ms`, `end_ms` (since `App::run`), `background` |
 | `cloud` | module: `spawn_bg` (same as above), and with feature `cloud`: `http_get`, `http_get_bytes`, `http_post_json`, `image_url`, `pref_*`, `prefs_*` |
 | `os` | module: native dialogs, window control, `open_path`, dropped files, `haptic` and the desktop integration below |
-| `clipboard` | module: `set(text)`, `get()` → `Option<String>`; plain text, `None` without a display |
+| `clipboard` | module: `set(text)`, `get()` → `Option<String>`, `files()` → `Vec<PathBuf>`, `set_files(paths)`, `image()` → `Option<ClipImage>` and `set_image(img)` (feature `clipboard-image`); nothing without a display |
+| `clipboard::ClipImage` | clipboard image `{ w, h, rgba }` (RGBA8): `is_valid`, `is_opaque`, `to_png` |
 
 ## State and hooks
 
@@ -69,8 +70,10 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `scroll()` | vertical scroll area with momentum |
 | `scroll_x()` | horizontal scroll area (children in a row) |
 | `virtual_list(count, row_h, build)` | scroll list that builds only visible rows |
-| `ScrollHandle` | scroll a `scroll()`, `scroll_x()` or `virtual_list` from code (`.scroll_handle(h)`): `scroll_to`, `scroll_to_bottom`, `reveal`, `reveal_row`, `offset` … |
+| `ScrollHandle` | scroll a `scroll()`, `scroll_x()` or `virtual_list` from code (`.scroll_handle(h)`): `scroll_to`, `scroll_to_bottom`, `scroll_to_id(test_id, margin)`, `reveal`, `reveal_row`, `offset` … |
 | `use_scroll_handle()` | component-local `ScrollHandle` |
+| `FindHandle` | find in the text of a `scroll()` like ⌘F in a browser (`.find(h)`): `set_query`, `next`, `prev`, `count`, `current`, `clear`; all matches highlighted, the current one scrolled into view |
+| `use_find()` | component-local `FindHandle` |
 | `spacer()` | flexible empty space |
 | `vstack![..]`, `hstack![..]`, `zstack![..]` | `col()`, `row()`, `stack()` with children |
 | `card_box![..]` | `card()` with children |
@@ -222,6 +225,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `color_input(value)` | *kit* text field for a CSS color with preview |
 | `color_swatches(value, colors)` | *kit* clickable color swatches |
 | `color_swatch(color, size)` | *kit* static color square |
+| `.on_paste(\|\| -> bool)` | ⌘V / Ctrl+V in a text field, before the text is inserted; `true` = handled (e.g. attach `clipboard::files()`), `false` = paste the text |
 | `.on_change(\|value\| ..)` | after the user changed a text field or a selection widget (`switch`, `checkbox`, `slider`, `select`, `tabs`, `segmented`, `radio_group`, `toggle_group`, `combobox`, `number_input`, `theme_switcher` …); `value` is the text, the chosen label, `"true"`/`"false"`, the number or `"system"`/`"light"`/`"dark"` — the place to save a setting |
 | `.on_blur(\|text\| ..)` | a text field lost the keyboard focus (click elsewhere, Tab); validate or commit there |
 | `.pass_arrow_keys()` | single-line text field: ↑/↓ and PageUp/PageDown go to `.on_key(..)` handlers instead of moving the cursor (spin buttons, suggestion lists) |
@@ -415,11 +419,12 @@ item pages of the API reference; the chapters linked per group explain how the p
 |---|---|
 | `EventCx` | pointer event data: `pos`, `local`, `rect`, `delta`, `total`, `phase`, `modifiers`, `click_count` |
 | `DragPhase` | `Start`, `Move`, `End` |
-| `KeyEvent` | key press: `key`, `text`, `modifiers`, `repeat`, `is_char(..)` |
+| `KeyEvent` | key press: `key`, `text`, `modifiers`, `repeat`, `is_char(..)`; a focused text field's own `.on_key(..)` runs before its built-in editing (return `true` to take ↑/↓/Enter for a list) |
 | `Key` | `Char(String)`, `Enter`, `Escape`, arrows, `Tab`, `F(n)` … |
 | `Modifiers` | `shift`, `ctrl`, `alt`, `cmd`; `primary()` = ⌘ on macOS, Ctrl elsewhere; `word()`, `types_text()` |
 | `KeyScheme` | `Mac` / `Pc` keyboard conventions: `current()`, `shortcut_label(shift, key)`, `set_for_thread(..)` |
 | `focus(test_id)` | move keyboard focus to the element with that `.test_id(..)` (or the first focusable one inside it) on the next frame; `.autofocus()` focuses an element when it appears |
+| `focus_end(test_id)` | like `focus(..)`, and puts a text field's cursor at the end (also when it already has focus) – after the app inserts text, e.g. completing a `/command` |
 
 ## Accessibility
 

@@ -71,8 +71,11 @@ desktop = [
     "global-shortcut",
     "autostart",
 ]
+# Bilder aus der Zwischenablage lesen und hineinlegen: `clipboard::image()`, `clipboard::set_image(..)`
+# (Bildschirmfoto mit ⌘V einfügen). Zieht das `image`-Crate nach (macOS: TIFF, Windows/Linux: PNG).
+clipboard-image = ["velt-ui/clipboard-image"]
 # Alles zusammen (Kit + Cloud + Auto-Updater + Schlüsselbund + Medien + Desktop-Integration).
-full = ["kit", "cloud", "updater", "secrets", "media", "desktop"]
+full = ["kit", "cloud", "updater", "secrets", "media", "desktop", "clipboard-image"]
 
 [package.metadata.docs.rs]
 # Guide und API-Doku auf docs.rs mit allen Teilen (Kit, Cloud, Updater, Testing …).

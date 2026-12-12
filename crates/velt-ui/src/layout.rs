@@ -111,6 +111,15 @@ pub(crate) fn measure(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size 
     if el.layout.hidden || el.is_portal() {
         return Size::ZERO;
     }
+    // `reveal`: natürliche Höhe (ohne Höhenbeschränkung gemessen), davon nur der Anteil.
+    if let Some(f) = el.layout.rare().reveal {
+        let s = measure_inner(el, Size::new(avail.w, f32::INFINITY), cx);
+        return Size::new(s.w, s.h * f);
+    }
+    measure_inner(el, avail, cx)
+}
+
+fn measure_inner(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
     let l = &el.layout;
     let (padding, aspect, max_w, max_h) = (l.padding, l.rare().aspect, l.rare().max_w, l.rare().max_h);
     let mut fw = resolve(l.width, avail.w);
@@ -352,7 +361,12 @@ pub(crate) fn arrange(el: &mut Element, rect: Rect, cx: &mut LayoutCx) {
     }
     cx.count += 1;
     assign_ids(el);
-    let inner = rect.inset(el.layout.padding);
+    let mut inner = rect.inset(el.layout.padding);
+    if el.layout.rare().reveal.is_some() {
+        // Kinder in voller (natürlicher) Höhe legen; was über `rect` hinausragt, schneidet der Clip ab.
+        let natural = measure_inner(el, Size::new(rect.w, f32::INFINITY), cx);
+        inner.h = (natural.h - el.layout.padding.vertical()).max(0.0);
+    }
     match &el.kind {
         Kind::Text(spec) => {
             let current = el.text_layout.as_ref().map(|t| t.size.w).unwrap_or(f32::INFINITY);
@@ -404,9 +418,10 @@ const SORTED_MIN: usize = 32;
 
 /// Liegen die Kinder ohne Überholen hintereinander und zeichnen sie (bis auf kleine Hover-Effekte)
 /// dort, wo das Layout sie hingelegt hat? Dann darf `paint` die sichtbaren per Binärsuche finden.
-/// Kinder mit Feder (Layout-Animation), Effekt, eigener Position oder mehr als 16 pt Versatz bzw.
+/// Kinder mit Feder (Layout-Animation), eigener Position oder mehr als 16 pt Versatz bzw.
 /// Skalierung schließen das aus – sie werden auch außerhalb des Sichtbereichs weiter animiert bzw.
-/// woanders gezeichnet. Hängt am Visual: nach jedem Rebuild neu bestimmen, auch ohne Layout.
+/// woanders gezeichnet. Effekte (`pulse`, `spin`, `shimmer`) nicht: sie hängen nur an der Uhr und
+/// laufen ohnehin nur, solange das Element sichtbar ist. Hängt am Visual: nach jedem Rebuild neu bestimmen, auch ohne Layout.
 pub(crate) fn sort_axis(el: &Element) -> u8 {
     if el.children.len() < SORTED_MIN {
         return 0;
@@ -420,13 +435,7 @@ pub(crate) fn sort_axis(el: &Element) -> u8 {
     for c in &el.children {
         let r = c.rare();
         let reach = r.offset.x.abs().max(r.offset.y.abs()) + (r.scale - 1.0).abs() * 0.5 * c.rect.w.max(c.rect.h);
-        if c.out_of_flow()
-            || r.transition.is_some()
-            || r.effect.is_some()
-            || c.rect.is_empty()
-            || reach.is_nan()
-            || reach > 16.0
-        {
+        if c.out_of_flow() || r.transition.is_some() || c.rect.is_empty() || reach.is_nan() || reach > 16.0 {
             return 0;
         }
         let span = if axis == SORTED_Y { (c.rect.y, c.rect.bottom()) } else { (c.rect.x, c.rect.right()) };
@@ -861,7 +870,18 @@ fn arrange_scroll(el: &mut Element, inner: Rect, horizontal: bool, cx: &mut Layo
             *t = t.clamp(0.0, st.max);
         }
     }
+    // Suche im Text und „zu Element mit test_id scrollen“ brauchen die fertigen Rechtecke.
+    let top = if horizontal { area.x } else { area.y };
+    if let Some(f) = el.extra.as_ref().and_then(|e| e.find) {
+        crate::find::update(f, el, top, st);
+    }
     if let Some(h) = handle {
+        if let Some((id, margin)) = crate::scroll_handle::take_id_request(h) {
+            let y = el.children.iter().find_map(|c| crate::find::test_id_top(c, &id, top));
+            if let Some(y) = y {
+                crate::scroll_handle::set_offset_request(h, (y - margin).max(0.0));
+            }
+        }
         crate::scroll_handle::sync(h, st, None);
     }
 }

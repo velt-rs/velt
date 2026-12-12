@@ -96,6 +96,7 @@ const TAG_BYTES: u64 = 0x494d_4221;
 const TAG_DATA: u64 = 0x494d_4444;
 const TAG_RGBA: u64 = 0x494d_5247;
 const TAG_LOADER: u64 = 0x494d_4c44;
+const TAG_FRAMES: u64 = 0x494d_4652;
 const TAG_ATLAS: u64 = 0x494d_4700;
 const TAG_ANIM: u64 = 0x494d_414e;
 
@@ -341,6 +342,50 @@ pub fn image_rgba(width: u32, height: u32, rgba: impl Into<Arc<[u8]>>) -> Elemen
 pub fn image_loader(key: impl Hash, load: impl Fn() -> Result<Vec<u8>, String> + Send + Sync + 'static) -> Element {
     let key = hash_of(&(TAG_LOADER, hash_of(&key)));
     raster(key, Input::Fetch(Arc::new(load)), None)
+}
+
+/// Animation aus selbst gerechneten Einzelbildern (RGBA8, nicht vormultipliziert, je `width ×
+/// height × 4` Bytes) – z. B. ein prozeduraler Effekt, der wie ein Shader Pixel für Pixel entsteht.
+/// `make` läuft im Hintergrund, erst wenn das Bild sichtbar wird, genau einmal je `key`; das
+/// Ergebnis liegt im Bild-Cache. Jedes Bild steht `frame_ms` Millisekunden, die Folge läuft endlos
+/// und lässt sich mit [`Element::playing`] anhalten (bleibt dann auf dem aktuellen Bild).
+/// `density` = Pixel je pt (2.0 = für Retina gerechnet; die natürliche Größe ist dann halb so groß).
+///
+/// ```ignore
+/// image_frames(("welle", 64), 64, 64, 2.0, 40, || (0..30).map(|i| welle(i)).collect())
+///     .size(32.0, 32.0)
+///     .playing(hover.get())
+/// ```
+pub fn image_frames(
+    key: impl Hash,
+    width: u32,
+    height: u32,
+    density: f32,
+    frame_ms: u32,
+    make: impl Fn() -> Vec<Vec<u8>> + Send + Sync + 'static,
+) -> Element {
+    let key = hash_of(&(TAG_FRAMES, hash_of(&key), width, height, density.to_bits(), frame_ms));
+    let need = width as usize * height as usize * 4;
+    let input = Input::Frames(Arc::new(move || {
+        let frames = make();
+        if width == 0 || height == 0 || frames.is_empty() {
+            return Err(format!("image_frames: leer ({width}×{height}, {} Bilder)", frames.len()));
+        }
+        if let Some(bad) = frames.iter().position(|f| f.len() < need) {
+            return Err(format!("image_frames: Bild {bad} hat zu wenig Bytes (braucht {need})"));
+        }
+        let ms = frame_ms.max(1);
+        Ok(decode::Frames {
+            width,
+            height,
+            frames: frames.into_iter().map(|f| (f, ms)).collect(),
+            loops: None,
+            density: density.max(0.1),
+        })
+    }));
+    let natural = (width as f32 / density.max(0.1), height as f32 / density.max(0.1));
+    let ready = crate::image_cache::ready(key);
+    element(Src::Raster { key, input: Some(input), ready, relayout: false }, natural)
 }
 
 #[cfg(feature = "svg")]

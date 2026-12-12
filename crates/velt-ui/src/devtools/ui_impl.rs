@@ -57,7 +57,7 @@ pub(super) fn on_panic(info: &std::panic::PanicHookInfo<'_>) -> bool {
 /// Von `guard` nach einem abgefangenen Panic gerufen: sofort melden oder – wenn ein Element
 /// dazugehört – im nächsten Frame mit Element-Pfad (der Baum steht dann noch unverändert).
 pub(super) fn caught(what: &str, msg: String, at: Option<String>, text: String, target: Option<u64>) {
-    if target.is_some() || matches!(what, "on_change" | "on_submit") {
+    if target.is_some() || matches!(what, "on_change" | "on_submit" | "on_paste") {
         devtools::defer(Caught { what: what.to_string(), msg, at, element: target, text });
         request_frame();
     } else {
@@ -73,7 +73,11 @@ pub(super) fn before_frame(ui: &Ui) {
     let pending = devtools::take_pending();
     let tree = ui.devtools_tree("");
     for c in pending {
-        let id = c.element.or(if matches!(c.what.as_str(), "on_change" | "on_submit") { ui.focused } else { None });
+        let id = c.element.or(if matches!(c.what.as_str(), "on_change" | "on_submit" | "on_paste") {
+            ui.focused
+        } else {
+            None
+        });
         let path = id.and_then(|id| node_path(&tree, id));
         report(&c.what, &c.msg, c.at.as_deref(), &c.text, path.as_ref());
     }
@@ -648,6 +652,9 @@ fn element_json(ui: &Ui, el: &Element) -> Json {
                 }
                 if s.on_submit.is_some() {
                     cb.push(Json::from("on_submit"));
+                }
+                if s.on_paste.is_some() {
+                    cb.push(Json::from("on_paste"));
                 }
                 Json::Arr(cb)
             });

@@ -16,7 +16,8 @@
 //! und lässt die Slots des weiter sichtbaren Baums stehen.
 //!
 //! Hooks: `use_state` (Signal), `use_memo` (abgeleiteter Wert), `use_resource` (Laden im
-//! Hintergrund, `resource.rs`), `use_timer`, `use_id`; dazu `memo` für ganze Teilbäume.
+//! Hintergrund, `resource.rs`), `use_timer`, `use_id`, `use_spring` (federnder Wert im Build);
+//! dazu `memo` für ganze Teilbäume.
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -24,8 +25,8 @@ use std::hash::Hash;
 use std::marker::PhantomData;
 use std::panic::Location;
 use std::rc::Rc;
-use std::time::Duration;
-use velt_core::{FxHashMap, Rect, Signal, Size, combine, hash_of};
+use std::time::{Duration, Instant};
+use velt_core::{Animated, FxHashMap, Rect, Signal, Size, Spring, combine, hash_of};
 
 use crate::element::{Element, Kind};
 use crate::style::TextProps;
@@ -255,6 +256,64 @@ pub fn use_memo<D: Hash, T: Clone + 'static>(deps: D, compute: impl FnOnce() -> 
     let value = velt_core::signal::hook_scope(compute);
     let reads = velt_core::end_track();
     *cell.borrow_mut() = Some(Derived { deps, reads, value: value.clone() });
+    value
+}
+
+/// Zustand von [`use_spring`]: die Feder und der Zeitpunkt ihres letzten Schritts (nur in
+/// Bewegung), dazu ein Signal, das jeder Schritt weiterzählt – so baut auch ein umgebendes
+/// `memo` im nächsten Frame neu.
+#[derive(Clone)]
+struct SpringHook {
+    anim: Rc<RefCell<(Animated<f32>, Option<Instant>)>>,
+    tick: Signal<u32>,
+}
+
+fn dispose_spring(v: &dyn Any) {
+    if let Some(h) = v.downcast_ref::<SpringHook>() {
+        h.tick.dispose();
+    }
+}
+
+/// Federnder Wert im Build: liefert den aktuellen Stand einer Feder, die `target` folgt. Solange
+/// sie läuft, baut die View (bzw. das umgebende `memo`) jeden Frame neu – für Werte, die das
+/// Layout ändern (Höhe beim Aufklappen, siehe [`crate::widgets::collapse`]) oder als Text
+/// erscheinen (Zähler). Reine Zeichen-Animationen (Farbe, Deckkraft, Versatz) gehen billiger mit
+/// `.transition(..)`. Beim ersten Aufruf steht die Feder schon am Ziel; bei `reduce_motion` springt
+/// sie. Identität wie `use_state` (Aufrufstelle + Reihenfolge + `with_key`).
+///
+/// ```ignore
+/// // Zähler, der zum neuen Wert hochläuft:
+/// let shown = use_spring(added as f32, Spring::new(0.5, 1.0));
+/// text(format!("+{}", shown.round() as i64)).tabular()
+/// ```
+#[track_caller]
+pub fn use_spring(target: f32, spring: Spring) -> f32 {
+    let (key, epoch) = hook_key(Location::caller());
+    let init =
+        || SpringHook { anim: Rc::new(RefCell::new((Animated::new(target, spring), None))), tick: Signal::new(0) };
+    let (h, _) = hook_slot(key, epoch, init, dispose_spring);
+    // Lesen: ein umgebendes `memo` hängt damit an jedem Schritt der Feder.
+    h.tick.with(|_| ());
+    let mut st = h.anim.borrow_mut();
+    let (anim, last) = &mut *st;
+    anim.spring = spring;
+    if crate::ui::window_metrics().reduce_motion {
+        anim.snap_to(target);
+        *last = None;
+        return target;
+    }
+    anim.set_target(target);
+    let now = velt_core::clock::now();
+    // Erster Schritt nach dem Anstoß: Zeit 0 (der Frame zeigt noch den alten Wert).
+    let dt = last.map_or(0.0, |t| now.saturating_duration_since(t).as_secs_f32().min(1.0 / 24.0));
+    let moving = anim.step(dt) || (dt == 0.0 && anim.is_animating());
+    let value = anim.value();
+    *last = moving.then_some(now);
+    drop(st);
+    if moving {
+        // Nächsten Frame neu bauen (der Wert ist dann einen Schritt weiter).
+        h.tick.update(|n| *n = n.wrapping_add(1));
+    }
     value
 }
 

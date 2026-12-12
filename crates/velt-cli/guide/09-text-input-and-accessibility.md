@@ -41,7 +41,10 @@ let composer = row()
   (`textarea` does this for you).
 - `.submit_on_enter()`: chat-style multi-line field — Enter submits, Shift+Enter inserts a
   line break (⌘Enter / Ctrl+Enter submits as well).
-- These five work on the field (`input`, `text_input`, `textarea`, `raw_input`) and on
+- `.on_paste(|| -> bool)`: runs on ⌘V / Ctrl+V before any text is inserted; return `true` when
+  you handled it yourself (attach `clipboard::files()` or `clipboard::image()` instead of their
+  names), `false` to paste the text as usual.
+- These six work on the field (`input`, `text_input`, `textarea`, `raw_input`) and on
   elements that contain one (`search_input`, `form.field`, an `input_group`): there they go to
   the first text field inside. On an element without a text field they do nothing, and debug
   builds log a warning with the call site.

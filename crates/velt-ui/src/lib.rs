@@ -15,12 +15,13 @@
 
 pub mod a11y;
 pub mod charts;
-/// Zwischenablage (Text) – `clipboard::get()` / `clipboard::set(..)`.
+/// Zwischenablage: Text (`get`/`set`), kopierte Dateien (`files`), Bilder (`image`, Feature `clipboard-image`).
 pub mod clipboard;
 mod component;
 mod decode;
 pub mod devtools;
 mod element;
+mod find;
 pub mod form;
 mod gpu;
 pub mod i18n;
@@ -30,6 +31,7 @@ mod image_cache;
 mod input;
 mod inspector;
 mod layout;
+mod link;
 #[macro_use]
 mod macros;
 mod overlay;
@@ -59,11 +61,14 @@ pub mod lucide;
 pub use a11y::{A11yAction, A11yNode, A11yTree, Role};
 pub use charts::{area_chart, bar_chart, donut_chart, line_chart, ring_gauge, sparkline_curve};
 
-pub use component::{Timer, memo, state_count, use_id, use_id_at, use_memo, use_state, use_timer, with_key};
+pub use component::{
+    Timer, memo, state_count, use_id, use_id_at, use_memo, use_spring, use_state, use_timer, with_key,
+};
 pub use element::{
     ChangeSlot, Element, Enter, Handlers, IntoText, canvas, check_handler_return, col, div, grid, raw_input, row,
     scroll, scroll_x, spacer, stack, text, virtual_list,
 };
+pub use find::{FindHandle, use_find};
 pub use form::{Form, Rule, form_valid, parse_number, use_form, validate};
 #[doc(hidden)]
 pub use gpu::set_gpu_info;
@@ -72,12 +77,13 @@ pub use i18n::{format_number, locale, set_locale, tr, tr_n};
 pub use icons::{Icon, IconSpec, SvgIcon, icon};
 pub use image::{
     DecodedImage, ImageFit, ImageSpec, MAX_IMAGE_PX, decode_image, decode_image_fit, image_bytes, image_cache_usage,
-    image_data, image_file, image_loader, image_rgba, is_svg, set_image_cache_budget,
+    image_data, image_file, image_frames, image_loader, image_rgba, is_svg, set_image_cache_budget,
 };
 pub use input::{
     ControlsSide, DragPhase, EventCx, Key, KeyEvent, KeyScheme, Modifiers, MouseButton, ScrollPhase, WindowAction,
     WindowMetrics,
 };
+pub use link::{clear_link_handler, is_web_link, open_link, set_link_handler, set_url_opener};
 pub use overlay::{Anchor, Placement, PortalSpec, anchored_portal, point_portal, portal, viewport_portal};
 pub use paint::CanvasCx;
 pub use resource::{Resource, ResourceState, resource_cancelled, use_resource};
@@ -88,7 +94,7 @@ pub use startup::record_startup_phase;
 pub use startup::{StartupPhase, startup_phases};
 pub use style::{
     Align, Background, Cursor, Direction, Effect, Glass, HAIRLINE, Inset, Justify, LayoutRare, LayoutStyle, Length,
-    Shadow, TextProps, TextTransform, Visual, sides,
+    Shadow, Shimmer, TextProps, TextTransform, Visual, sides,
 };
 #[cfg(feature = "svg")]
 pub use svg::{svg, svg_bytes, svg_file};
@@ -102,8 +108,8 @@ pub use ui::next_timer;
 #[doc(hidden)]
 pub use ui::notify_error_hook;
 pub use ui::{
-    Cx, FrameStats, TimerHandle, Ui, add_root_layer, focus, report_error, request_frame, request_rebuild,
-    set_error_hook, set_interval, set_timeout, toggle_inspector, window_action, window_metrics,
+    Cx, FrameStats, TimerHandle, Ui, add_root_layer, focus, focus_end, held_modifiers, report_error, request_frame,
+    request_rebuild, set_error_hook, set_interval, set_timeout, toggle_inspector, window_action, window_metrics,
 };
 #[cfg(feature = "vector")]
 pub use vector::{Stroke, StrokeCap, StrokeJoin, VectorPath};

@@ -14,7 +14,7 @@ use velt_core::FxHashMap;
 use crate::state::ScrollState;
 
 /// Ausstehender Scroll-Wunsch (wird im nächsten Layout angewendet).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Request {
     /// Absolute Position (Inhaltskoordinaten, pt).
     Offset(f64),
@@ -22,6 +22,8 @@ enum Request {
     Reveal { top: f64, height: f64 },
     /// Zeile einer virtuellen Liste sichtbar machen (Zeilenhöhe kennt erst das Layout).
     Row(usize),
+    /// Element mit dieser `test_id` an den oberen Rand (mit Abstand); löst das Layout auf.
+    Id(String, f32),
 }
 
 /// Zuletzt gelayoutete Werte.
@@ -97,6 +99,12 @@ impl ScrollHandle {
         self.request(Request::Reveal { top: top as f64, height: height.max(0.0) as f64 });
     }
 
+    /// Das Element mit dieser `.test_id(..)` an den oberen Rand holen, `margin` pt darunter (z. B.
+    /// „zur Nachricht springen“). Gibt es das Element im nächsten Layout nicht, passiert nichts.
+    pub fn scroll_to_id(self, test_id: &str, margin: f32) {
+        self.request(Request::Id(test_id.to_string(), margin));
+    }
+
     /// Zeile `index` einer `virtual_list` sichtbar machen (für Tastatur-Navigation).
     pub fn reveal_row(self, index: usize) {
         self.request(Request::Row(index));
@@ -124,10 +132,32 @@ pub fn use_scroll_handle() -> ScrollHandle {
     crate::component::use_state(ScrollHandle::new).get()
 }
 
+/// Offener „zu `test_id` scrollen“-Wunsch: herausnehmen, damit das Layout ihn auflöst.
+pub(crate) fn take_id_request(handle: ScrollHandle) -> Option<(String, f32)> {
+    HANDLES.with(|h| {
+        let mut h = h.borrow_mut();
+        let e = h.get_mut(&handle.0)?;
+        match e.pending.take() {
+            Some(Request::Id(id, margin)) => Some((id, margin)),
+            other => {
+                e.pending = other;
+                None
+            }
+        }
+    })
+}
+
+/// Aufgelöster Wunsch als Position (ohne neues Layout anzustoßen – es läuft gerade).
+pub(crate) fn set_offset_request(handle: ScrollHandle, offset: f32) {
+    HANDLES.with(|h| h.borrow_mut().entry(handle.0).or_default().pending = Some(Request::Offset(offset as f64)));
+}
+
 /// Neue Position für einen Wunsch (ungeklemmt; `None` = nichts zu tun).
 fn target_for(req: Request, offset: f64, viewport: f64, row_h: Option<f64>) -> Option<f64> {
     let (top, height) = match req {
         Request::Offset(o) => return Some(o),
+        // Unaufgelöst (Element nicht gefunden): nichts tun.
+        Request::Id(..) => return None,
         Request::Reveal { top, height } => (top, height),
         Request::Row(i) => {
             let h = row_h?;
