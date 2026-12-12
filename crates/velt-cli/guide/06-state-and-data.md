@@ -516,12 +516,37 @@ for dropped in os::take_dropped_files() {
 
 clipboard::set("copied text");
 let pasted: Option<String> = clipboard::get();
+// Files copied in Finder / Explorer, as paths (empty if there are none).
+let copied: Vec<std::path::PathBuf> = clipboard::files();
 ```
 
-The clipboard holds plain text on macOS, Windows and Linux (Wayland or X11). Without a display
-(headless runs, CI, SSH) `clipboard::get()` returns `None` and `clipboard::set` does nothing. On
-Linux the app itself serves the copied text, so copy from the UI thread rather than from a
+The clipboard works on macOS, Windows and Linux (Wayland or X11) and holds one thing at a
+time: text (`get`/`set`), files (`files`/`set_files`) or, with the feature `clipboard-image`, an
+image (`image`/`set_image`). `clipboard::image()` returns a `ClipImage { w, h, rgba }` (RGBA8,
+fits `image_rgba`); `ClipImage::to_png()` encodes it, e.g. to store a pasted screenshot as a
+file. It decodes the whole image, so call it when the user pastes, not in the view. Without a
+display (headless runs, CI, SSH) the getters return nothing and the setters do nothing. On
+Linux the app itself serves the copied content, so copy from the UI thread rather than from a
 short-lived background thread.
+
+To paste files or images into a text field instead of their names, give the field an
+`on_paste` handler — it runs on ⌘V / Ctrl+V before the text is inserted and returns `true` when
+it handled the paste:
+
+```rust
+use velt::prelude::*;
+
+let draft = Signal::new(String::new());
+let attached = Signal::new(Vec::<std::path::PathBuf>::new());
+let composer = textarea(draft, "Message …").on_paste(move || {
+    let files = clipboard::files();
+    if files.is_empty() {
+        return false; // paste the text as usual
+    }
+    attached.update(|a| a.extend(files));
+    true
+});
+```
 
 `os::pick_file`, `os::pick_files`, `os::pick_folder` and `os::save_file` show native dialogs on
 macOS, Windows and Linux (default feature `dialogs`); `os::FileDialog` adds filters and a start

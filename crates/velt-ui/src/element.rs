@@ -27,6 +27,8 @@ pub type ClickFn = Rc<dyn Fn(&EventCx)>;
 pub type HoverFn = Rc<dyn Fn(bool)>;
 pub type KeyFn = Rc<dyn Fn(&KeyEvent) -> bool>;
 pub type SubmitFn = Rc<dyn Fn(&str)>;
+/// `Element::on_paste`: `true` = Einfügen übernommen, das Feld fügt keinen Text ein.
+pub type PasteFn = Rc<dyn Fn() -> bool>;
 
 /// Verbindet `.on_change(..)` am fertigen Auswahl-Widget mit den Handlern darin. So bauen
 /// `switch`, `select`, `tabs` & Co. ihr `on_change` – und eigene Widgets genauso:
@@ -80,6 +82,12 @@ pub struct Handlers {
     pub(crate) key: Option<KeyFn>,
     /// Rechtsklick / Kontextmenü.
     pub(crate) context: Option<ClickFn>,
+    /// Tasten zuerst, solange das Element fokussiert ist (`on_raw_key`, eigene Editoren/Terminals).
+    pub(crate) raw_key: Option<KeyFn>,
+    /// Fokus kommt oder geht (`on_focus`).
+    pub(crate) focus: Option<HoverFn>,
+    /// Mausrad/Trackpad über dem Element (`on_wheel`).
+    pub(crate) wheel: Option<ClickFn>,
 }
 
 impl Handlers {
@@ -91,6 +99,9 @@ impl Handlers {
             || self.pointer_move.is_some()
             || self.key.is_some()
             || self.context.is_some()
+            || self.raw_key.is_some()
+            || self.focus.is_some()
+            || self.wheel.is_some()
     }
 }
 
@@ -108,10 +119,14 @@ pub(crate) struct ElementExtra {
     pub a11y: Option<Box<crate::a11y::A11ySpec>>,
     /// Programmgesteuertes Scrollen (`.scroll_handle(..)` an `scroll()`/`virtual_list`).
     pub scroll_handle: Option<crate::scroll_handle::ScrollHandle>,
+    /// Suche im Text (`.find(..)` an `scroll()`).
+    pub find: Option<crate::find::FindHandle>,
     /// `.autofocus()`: Fokus, sobald das Element erscheint.
     pub autofocus: bool,
     /// Auswahl-Widget: hier landet `.on_change(..)` (siehe [`ChangeSlot`]).
     pub change: Option<ChangeSlot>,
+    /// `.hover_group(..)`: gilt als gehovert, sobald ein Element derselben Gruppe es ist.
+    pub hover_group: Option<u64>,
 }
 
 /// Selten gesetzte Teile eines Elements: der Rest von [`Visual`] (Verlauf, Schatten, Ring, Glas,
@@ -127,10 +142,14 @@ pub(crate) struct Rare {
     pub ring_color: Color,
     pub scale: f32,
     pub offset: Point,
+    /// Drehung in Grad (`.rotate(..)`, nur Icons).
+    pub rotate: f32,
     pub glass: Option<Glass>,
     pub transition: Option<Spring>,
     pub layout_anim: bool,
     pub enter: Option<Enter>,
+    /// Verzögerung des Erscheinens (s, `.enter_delay(..)`).
+    pub enter_delay: f32,
     pub effect: Option<Effect>,
 }
 
@@ -142,10 +161,12 @@ impl Rare {
         ring_color: Color::TRANSPARENT,
         scale: 1.0,
         offset: Point::ZERO,
+        rotate: 0.0,
         glass: None,
         transition: None,
         layout_anim: false,
         enter: None,
+        enter_delay: 0.0,
         effect: None,
     };
 }
@@ -192,6 +213,8 @@ pub(crate) struct InputSpec {
     pub on_change: Option<SubmitFn>,
     /// Fokus verlassen (`on_blur`), mit dem aktuellen Text.
     pub on_blur: Option<SubmitFn>,
+    /// Vor dem Einfügen (⌘V bzw. Strg+V); `true` = übernommen.
+    pub on_paste: Option<PasteFn>,
     pub secure: bool,
     /// Mehrzeilig (`textarea`): Enter fügt einen Umbruch ein, Text bricht um.
     pub multiline: bool,
@@ -359,6 +382,7 @@ impl Element {
             opacity: c.opacity,
             scale: r.scale,
             offset: r.offset,
+            rotate: r.rotate,
             text_color: c.text_color,
             glass: r.glass,
         }
@@ -388,6 +412,7 @@ impl Element {
             && v.ring_color == d.ring_color
             && v.scale == d.scale
             && v.offset == d.offset
+            && v.rotate == d.rotate
             && v.glass.is_none();
         if self.rare.is_some() || !rare_default {
             let r = self.rare_mut();
@@ -397,6 +422,7 @@ impl Element {
             r.ring_color = v.ring_color;
             r.scale = v.scale;
             r.offset = v.offset;
+            r.rotate = v.rotate;
             r.glass = v.glass;
         }
     }
@@ -615,6 +641,7 @@ pub fn raw_input(value: Signal<String>, placeholder: String) -> Element {
         on_submit: None,
         on_change: None,
         on_blur: None,
+        on_paste: None,
         secure: false,
         multiline: false,
         rows: 1,
@@ -854,6 +881,12 @@ impl Element {
     /// Element ausblenden (`display: none`).
     pub fn hidden(mut self, hide: bool) -> Self {
         self.layout.hidden = hide;
+        self
+    }
+    /// Nur `fraction` (0…1) der natürlichen Höhe belegen; die Kinder liegen in voller Höhe oben
+    /// (mit `.clip()` abgeschnitten). Für [`crate::widgets::collapse`].
+    pub(crate) fn reveal(mut self, fraction: f32) -> Self {
+        self.layout.rare_mut().reveal = Some(fraction.clamp(0.0, 1.0));
         self
     }
 
@@ -1176,6 +1209,17 @@ impl Element {
         self.rare_mut().offset = Point::new(x, y);
         self
     }
+    /// Dreht ein Icon um `deg` Grad im Uhrzeigersinn um seine Mitte – mit `.transition(..)`
+    /// federnd, etwa der Aufklapp-Pfeil von 0° auf 90°. Wirkt nur auf `icon(..)` (eingebaute und
+    /// SVG-Icons; SVG in 3°-Schritten gerastert und gecacht), nicht auf Container oder Text.
+    ///
+    /// ```ignore
+    /// icon(CARET_RIGHT).icon_size(11.0).rotate(if open { 90.0 } else { 0.0 }).transition(Spring::new(0.24, 1.0))
+    /// ```
+    pub fn rotate(mut self, deg: f32) -> Self {
+        self.rare_mut().rotate = deg;
+        self
+    }
     /// Textfarbe (Text-Elemente direkt, Container vererben sie).
     pub fn color(mut self, c: Color) -> Self {
         match &mut self.kind {
@@ -1208,6 +1252,26 @@ impl Element {
         self.rare_mut().effect = Some(Effect::Spin);
         self
     }
+    /// Glanzband läuft über den Text – für „läuft gerade“ (laufendes Werkzeug, „Denkt …“).
+    /// Grundfarbe ist die Textfarbe, die Spitze `theme().foreground`; Band 72 pt, 2,2 s je
+    /// Durchlauf in 30 Schritten (siehe [`Shimmer`]). An einem Container läuft das Band über allen
+    /// Text darin. Zeichnet nur, solange sichtbar, und steht bei `reduce_motion` still.
+    ///
+    /// ```ignore
+    /// row().gap(4.0).shimmer()
+    ///     .child(text("Liest").medium())
+    ///     .child(text("src/main.rs").mono())
+    ///     .color(theme().muted_foreground)
+    /// ```
+    pub fn shimmer(self) -> Self {
+        self.shimmer_with(Shimmer::DEFAULT)
+    }
+    /// [`Element::shimmer`] mit eigenen Werten:
+    /// `.shimmer_with(Shimmer::DEFAULT.peak(theme().primary))`.
+    pub fn shimmer_with(mut self, s: Shimmer) -> Self {
+        self.rare_mut().effect = Some(Effect::Shimmer(s));
+        self
+    }
 
     // --- Zustände & Bewegung ---
     /// Aussehen beim Hovern (mehrfach aufrufbar – Varianten werden kombiniert).
@@ -1231,6 +1295,15 @@ impl Element {
     /// Markiert eine Gruppe: Kinder mit `.group_hover()` reagieren auf Hover über ihr.
     pub fn group(mut self) -> Self {
         self.group = true;
+        self
+    }
+    /// Hover-Gruppe über Geschwister hinweg: Alle Elemente mit demselben Schlüssel gelten als
+    /// gehovert, sobald der Zeiger über einem von ihnen ist – ihr `.hover()` und (mit `.group()`)
+    /// das `.group_hover()` ihrer Kinder. Für Dinge, die das Layout zerteilt, z. B. einen Link,
+    /// dessen Wörter einzeln umbrechen.
+    pub fn hover_group(mut self, key: impl Hash) -> Self {
+        // Eigener Namensraum, damit der Schlüssel nie wie die ID eines Elements aussieht.
+        self.extra_mut().hover_group = Some(hash_of(&("velt-hover-group", key)));
         self
     }
     /// Aussehen, wenn die nächste `.group()` darüber gehovert wird.
@@ -1334,6 +1407,12 @@ impl Element {
         self.extra_mut().scroll_handle = Some(h);
         self
     }
+    /// Suche im Text dieser Scroll-Fläche (wie ⌘F im Browser): Treffer markieren, den aktuellen ins
+    /// Bild holen. Begriff, Weiter/Zurück und Zähler über den [`FindHandle`](crate::FindHandle).
+    pub fn find(mut self, h: crate::find::FindHandle) -> Self {
+        self.extra_mut().find = Some(h);
+        self
+    }
     /// Tooltip nach kurzem Verweilen mit der Maus.
     pub fn tooltip(mut self, text: impl Into<String>) -> Self {
         let s: String = text.into();
@@ -1366,6 +1445,27 @@ impl Element {
     }
     pub fn appear(self) -> Self {
         self.enter(Enter::default())
+    }
+    /// Erscheinen um `d` verzögern: so lange bleibt das Element in seinen `Enter`-Werten stehen
+    /// (unsichtbar bei `opacity: 0`), dann federt es ein – für gestaffelte Listen. Das Layout
+    /// steht sofort; nur das Zeichnen wartet. Ohne `.enter(..)` gilt `Enter::FADE`. Wartet ohne
+    /// Dauerzeichnen (Weckruf zum Start); bei `reduce_motion` erscheint alles sofort.
+    ///
+    /// ```ignore
+    /// col().children(lines.iter().enumerate().map(|(i, l)| {
+    ///     text(l).key(i).enter(Enter::slide(0.0, 2.0)).enter_delay(Duration::from_millis(12 * i.min(24) as u64))
+    /// }))
+    /// ```
+    pub fn enter_delay(mut self, d: std::time::Duration) -> Self {
+        let r = self.rare_mut();
+        r.enter_delay = d.as_secs_f32();
+        if r.enter.is_none() {
+            r.enter = Some(Enter::FADE);
+        }
+        if r.transition.is_none() {
+            r.transition = Some(Spring::SMOOTH);
+        }
+        self
     }
     pub fn cursor(mut self, c: Cursor) -> Self {
         self.cursor = Some(c);
@@ -1448,6 +1548,39 @@ impl Element {
         self.extra_mut().handlers.key = Some(Rc::new(f));
         self
     }
+    /// Rohe Tastatur für eigene Editoren und Terminals: Ist das Element fokussiert (Klick darauf,
+    /// Tab oder [`focus`](crate::focus)), bekommt `f` jede Taste vor allem anderen – auch Tab,
+    /// Enter, Leertaste und Escape – und Text aus der Eingabemethode (Dead Keys, IME) als
+    /// `KeyEvent` mit `Key::Other` und `text`. `true` = verbraucht; sonst geht die Taste ihren
+    /// gewohnten Weg (Kurzbefehle der App). Macht das Element fokussierbar.
+    pub fn on_raw_key(mut self, f: impl Fn(&KeyEvent) -> bool + 'static) -> Self {
+        self.extra_mut().handlers.raw_key = Some(Rc::new(f));
+        self.focusable = true;
+        self
+    }
+    /// Tastaturfokus kommt (`true`) oder geht (`false`). Gemeldet zu Beginn des nächsten Frames,
+    /// vor dem Neuaufbau – ein Signal, das der Handler setzt, gilt also schon im selben Bild.
+    /// Verschwindet das fokussierte Element, kommt sein `false` erst, wenn der Fokus woanders
+    /// hingeht (Klick, Tab, nächste Taste).
+    #[track_caller]
+    pub fn on_focus<R>(mut self, f: impl Fn(bool) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        self.extra_mut().handlers.focus = Some(Rc::new(move |on: bool| {
+            f(on);
+        }));
+        self
+    }
+    /// Mausrad und Trackpad über dem Element (sonst bekäme es der Scrollbereich darunter). `delta`
+    /// wie vom System (pt, positiv = Inhalt nach unten bzw. rechts; eine Mausrad-Raste = 48 pt),
+    /// `pos`/`local` = Zeiger. Ein Scrollbereich *im* Element hat Vorrang.
+    #[track_caller]
+    pub fn on_wheel<R>(mut self, f: impl Fn(&EventCx) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        self.extra_mut().handlers.wheel = Some(Rc::new(move |e: &EventCx| {
+            f(e);
+        }));
+        self
+    }
     /// Enter im Textfeld (⌘Enter in `textarea`), mit dem aktuellen Text. Auf einem Element, das
     /// ein Textfeld enthält (`search_input`, `form.field` …), geht der Handler an dieses Feld.
     #[track_caller]
@@ -1511,6 +1644,20 @@ impl Element {
         self
     }
 
+    /// ⌘V bzw. Strg+V im Textfeld, bevor Text eingefügt wird – z. B. um kopierte Dateien
+    /// ([`clipboard::files`](crate::clipboard::files)) oder ein Bild
+    /// ([`clipboard::image`](crate::clipboard::image)) anzuhängen statt ihren Namen einzufügen.
+    /// `true` = übernommen, das Feld fügt nichts ein; `false` = wie immer den Text einfügen. Wie
+    /// `on_submit` auch auf Elementen, die ein Textfeld enthalten.
+    #[track_caller]
+    pub fn on_paste(mut self, f: impl Fn() -> bool + 'static) -> Self {
+        match self.field_spec() {
+            Some(s) => s.on_paste = Some(Rc::new(f)),
+            None => warn_no_field("on_paste", Location::caller()),
+        }
+        self
+    }
+
     /// Für eigene Auswahl-Widgets: `.on_change(..)` an diesem Element landet in `slot`, das
     /// Widget meldet Änderungen mit [`ChangeSlot::emit`].
     pub fn change_slot(mut self, slot: &ChangeSlot) -> Self {
@@ -1552,7 +1699,7 @@ impl Element {
         self
     }
 
-    /// Das Textfeld für `on_submit`, `on_change`, `secure` und `multiline`: das Element selbst
+    /// Das Textfeld für `on_submit`, `on_change`, `on_paste`, `secure` und `multiline`: das Element selbst
     /// oder das erste darin (Wrapper wie `search_input` oder `form.field`).
     fn field_spec(&mut self) -> Option<&mut InputSpec> {
         if let Kind::TextInput(s) = &mut self.kind {

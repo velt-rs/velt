@@ -84,6 +84,8 @@ thread_local! {
     static GPU_ASLEEP: Cell<bool> = const { Cell::new(false) };
     /// `show` kam während des GPU-Schlafs – `Runner::show_after_wake` holt es nach.
     static SHOW_DEFERRED: Cell<bool> = const { Cell::new(false) };
+    /// `os::on_exit`: Aufräumen der App, wenn sie endet.
+    static ON_EXIT: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(crate) fn set_gpu_asleep(asleep: bool) {
@@ -453,7 +455,22 @@ fn dispatch(event: Event) {
 pub(crate) fn exiting() {
     static DONE: AtomicBool = AtomicBool::new(false);
     if !DONE.swap(true, Ordering::AcqRel) {
+        run_exit_hooks();
         clean_up();
+    }
+}
+
+/// `f` läuft einmal, wenn die App endet – auch bei ⌘Q über das App-Menü, nach dem `App::run()`
+/// nicht mehr zurückkehrt (AppKit beendet den Prozess selbst), und vor dem Neustart durch den
+/// Updater. Für Aufräumen, das nicht warten darf, z. B. Kindprozesse beenden. Auf dem UI-Thread
+/// eintragen; die Haken laufen dort in ihrer Reihenfolge, vor dem Sichern des Fensterzustands.
+pub fn on_exit(f: impl FnOnce() + 'static) {
+    ON_EXIT.with_borrow_mut(|hooks| hooks.push(Box::new(f)));
+}
+
+fn run_exit_hooks() {
+    for f in ON_EXIT.with_borrow_mut(std::mem::take) {
+        call("Beenden", f);
     }
 }
 
@@ -938,6 +955,19 @@ pub fn quit() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `on_exit`: jeder Haken einmal, in der Reihenfolge des Eintragens.
+    #[test]
+    fn exit_hooks_run_once_in_order() {
+        let seen = std::rc::Rc::new(RefCell::new(Vec::new()));
+        for i in 0..3 {
+            let seen = seen.clone();
+            on_exit(move || seen.borrow_mut().push(i));
+        }
+        run_exit_hooks();
+        run_exit_hooks();
+        assert_eq!(*seen.borrow(), vec![0, 1, 2]);
+    }
 
     /// `os`-Aufrufe zwischen `App::app_id` und `run()` (Autostart, URL-Schema) sehen schon die ID.
     #[test]

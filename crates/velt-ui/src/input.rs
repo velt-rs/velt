@@ -97,6 +97,11 @@ pub enum ScrollPhase {
     Started,
     Moved,
     Ended,
+    /// Schwung nach dem Loslassen (Trackpad): Deltas, die das System nachliefert, wenn die Finger
+    /// schon weg sind. Überdehnt nicht, sondern prallt an der Grenze ab. macOS meldet ihn (über
+    /// winit) als neue `Started` … `Ended`-Folge direkt nach dem `Ended` der Geste – `Ui::scroll`
+    /// erkennt das selbst; wer den Schwung kennt, darf ihn auch direkt so melden.
+    Momentum,
     /// Mausrad ohne Gestenphase.
     None,
 }
@@ -305,6 +310,8 @@ pub(crate) struct InputInfo {
     pub on_blur: Option<crate::element::SubmitFn>,
     /// ↑/↓/Bild↑/Bild↓ an die Tasten-Handler weiterreichen (einzeilig).
     pub pass_arrows: bool,
+    /// Vor dem Einfügen (`Element::on_paste`); `true` = übernommen.
+    pub on_paste: Option<crate::element::PasteFn>,
     /// Passwortfeld: Layout zeigt Maskenzeichen, Cursor-Indizes zeigen in den Klartext.
     pub secure: bool,
 }
@@ -358,6 +365,8 @@ pub(crate) struct HitRegion {
     pub focusable: bool,
     pub tooltip: Option<Rc<str>>,
     pub input: Option<InputInfo>,
+    /// `.hover_group(..)`: Schlüssel, der beim Hovern mit in die Liste der gehoverten IDs kommt.
+    pub hover_group: Option<u64>,
 }
 
 impl HitRegion {

@@ -105,6 +105,8 @@ pub(crate) enum Input {
     Shared(Arc<[u8]>),
     File(PathBuf),
     Fetch(Arc<dyn Fn() -> Result<Vec<u8>, String> + Send + Sync>),
+    /// Fertige Pixel aus eigener Rechnung (z. B. eine prozedurale Animation) – ohne Dekoder.
+    Frames(Arc<dyn Fn() -> Result<decode::Frames, String> + Send + Sync>),
 }
 
 impl Input {
@@ -114,10 +116,16 @@ impl Input {
             Input::Shared(b) => Ok(Cow::Borrowed(b)),
             Input::File(p) => std::fs::read(p).map(Cow::Owned).map_err(|e| format!("{}: {e}", p.display())),
             Input::Fetch(f) => f().map(Cow::Owned),
+            Input::Frames(_) => Err("Frames haben keine Bytes".into()),
         }
     }
 
     pub(crate) fn decode(&self) -> Result<Decoded, String> {
+        if let Input::Frames(make) = self {
+            return std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make()))
+                .unwrap_or_else(|_| Err("Bildrechnung abgestürzt".into()))
+                .map(Decoded::new);
+        }
         let bytes = self.load()?;
         // Defekte Dateien dürfen den Dekoder nicht mitreißen (Panik → Fehlermeldung).
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode::decode(&bytes)))
@@ -345,6 +353,24 @@ fn worker(pool: &Pool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frames_input_builds_an_animation_without_decoder() {
+        let make = || {
+            Ok(decode::Frames {
+                width: 2,
+                height: 2,
+                frames: vec![(vec![255; 16], 40), (vec![0; 16], 40)],
+                loops: None,
+                density: 2.0,
+            })
+        };
+        let img = Input::Frames(Arc::new(make)).decode().expect("Frames");
+        assert!(img.animated());
+        assert_eq!((img.width, img.height), (2, 2));
+        let broken = Input::Frames(Arc::new(|| Err("kaputt".to_string())));
+        assert!(broken.decode().is_err());
+    }
     use crate::decode::tests::png_bytes;
 
     fn frames(delays: &[u32], loops: Option<u32>) -> Decoded {

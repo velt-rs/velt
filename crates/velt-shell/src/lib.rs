@@ -310,6 +310,9 @@ impl App {
                 end_ms: 0.0,
             });
         }
+        // Links (`markdown`, `velt_ui::open_link`) im Browser/Mailprogramm öffnen – nur mit
+        // Fenster: headless und in Tests öffnet ein Klick nichts.
+        velt_ui::set_url_opener(|url| os::open_path(url));
         // Single-Instance (ein zweiter Start endet hier), Fensterzustand, Desktop-Handler.
         desktop::launch(&mut self);
         window_options::launch(&self.window);
@@ -1106,8 +1109,12 @@ impl Runner {
                 None
             }
             // Verdeckt (macOS) oder keine Zeichenfläche frei: nachholen, sobald es sichtbar wird.
-            _ => {
+            other => {
                 s.missed_frame = true;
+                // Keine Zeichenfläche frei (kein Verdecken): gleich noch einmal versuchen.
+                if matches!(other, wgpu::CurrentSurfaceTexture::Timeout) {
+                    s.window.request_redraw();
+                }
                 None
             }
         };
@@ -1252,6 +1259,19 @@ fn map_key(ev: &winit::event::KeyEvent, modifiers: Modifiers) -> KeyEvent {
         WKey::Character(s) => Key::Char(s.to_string()),
         _ => Key::Other,
     };
+    // macOS: ⌥ verändert das Zeichen (⌥1 = „¡“, ⌥8 = „{“ auf deutscher Tastatur, ⌥E = toter Akzent).
+    // Für Kurzbefehle wie ⌥1 zählt – wie bei ⌘ – die Taste selbst; was getippt wird, steht
+    // weiter in `text`.
+    #[cfg(target_os = "macos")]
+    let key = if modifiers.alt && !modifiers.cmd && !modifiers.ctrl && matches!(key, Key::Char(_) | Key::Other) {
+        use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+        match ev.key_without_modifiers() {
+            WKey::Character(s) => Key::Char(s.to_string()),
+            _ => key,
+        }
+    } else {
+        key
+    };
     KeyEvent { key, text: ev.text.as_ref().map(|t| t.to_string()), modifiers, repeat: ev.repeat }
 }
 
@@ -1334,7 +1354,7 @@ impl ApplicationHandler<UserEvent> for Runner {
             WindowEvent::CloseRequested => self.request_close(el, i),
             WindowEvent::Resized(size) => {
                 let s = &mut self.windows[i];
-                s.sync_live_resize(system_dark);
+                s.sync_live_resize(system_dark, size.width > 0 && size.height > 0);
                 if let Some(gpu) = &self.gpu {
                     s.surface.resize(&gpu.device, size.width, size.height);
                 }
@@ -1487,7 +1507,7 @@ impl Runner {
         let system_dark = self.system_dark;
         for s in &mut self.windows {
             if s.last_live_resize {
-                s.sync_live_resize(system_dark);
+                s.sync_live_resize(system_dark, false);
             }
         }
         let devtools_wake = devtools::pump_windowed(self, el);
@@ -1581,6 +1601,12 @@ impl Runner {
         {
             s.window.request_redraw();
         }
+        // Nach einer Zoom-Animation die Metal-Ebene wieder auf normales Zeigen stellen.
+        let settle = self.windows.iter().filter(|s| s.last_live_resize).filter_map(|s| s.resize_settles_at()).min();
+        let wake = match (wake, settle) {
+            (Some(w), Some(t)) => Some(w.min(t)),
+            (w, t) => w.or(t),
+        };
         el.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 }

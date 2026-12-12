@@ -11,6 +11,7 @@
 //!   Größenänderungen betreffen ein Fenster; eine Signal-Änderung baut jedes Fenster einmal neu.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use velt_render::{GlyphAtlas, RenderTarget, Scene};
 use velt_text::TextSystem;
@@ -41,6 +42,9 @@ pub(crate) struct Slot {
     /// Zuletzt gemeldeter Maximiert-Zustand (Änderung → Fenstermaße neu).
     last_maximized: bool,
     pub(crate) last_live_resize: bool,
+    /// Letzte Größenänderung. Die Zoom-Animation (Doppelklick auf die Titelleiste, grüner Knopf)
+    /// ist kein `inLiveResize`, braucht aber genauso das Zeichnen im Takt der Fenster-Transaktion.
+    pub(crate) last_resize_at: Option<std::time::Instant>,
     /// Ein gezeichneter Frame kam nicht auf den Bildschirm (Fenster verdeckt – macOS liefert dann
     /// keine Zeichenfläche). Wird das Fenster wieder sichtbar, zeichnet es neu, sonst bliebe der
     /// alte Inhalt stehen, bis sich zufällig etwas ändert.
@@ -52,6 +56,9 @@ pub(crate) struct Slot {
     #[cfg(feature = "a11y")]
     pub(crate) a11y: Option<crate::a11y::A11y>,
 }
+
+/// So lange nach dem letzten `Resized` gilt eine Zoom-Animation noch als laufend.
+const RESIZE_SETTLE: Duration = Duration::from_millis(250);
 
 impl Slot {
     #[allow(clippy::too_many_arguments)]
@@ -80,6 +87,7 @@ impl Slot {
             last_fullscreen: false,
             last_maximized: false,
             last_live_resize: false,
+            last_resize_at: None,
             missed_frame: false,
             #[cfg(target_os = "macos")]
             last_appearance: None,
@@ -121,19 +129,37 @@ impl Slot {
         }
     }
 
-    pub(crate) fn sync_live_resize(&mut self, system_dark: bool) {
+    /// Größenänderung läuft: Ziehen an Ecke/Kante oder eine animierte Zoom-Folge (`resized`: gerade
+    /// kam ein `Resized`). Solange zeigt Metal jedes Bild mit der Fenster-Transaktion – Rahmen und
+    /// Inhalt bewegen sich zusammen statt gegeneinander zu ruckeln.
+    pub(crate) fn sync_live_resize(&mut self, system_dark: bool, resized: bool) {
         #[cfg(target_os = "macos")]
         {
-            let live = crate::macos::in_live_resize(&self.window);
+            if resized {
+                self.last_resize_at = Some(std::time::Instant::now());
+            }
+            let recent = self.resize_settles_at().is_some_and(|t| std::time::Instant::now() < t);
+            let live = recent || crate::macos::in_live_resize(&self.window);
             if live != self.last_live_resize {
                 crate::macos::sync_metal_layer_resize(&self.window, live);
                 self.last_live_resize = live;
                 if !live {
+                    // Während der Zoom-Animation meldet macOS das Fenster zeitweise als verdeckt; ein
+                    // dabei ausgefallenes Bild käme sonst erst beim nächsten Anlass – bis dahin
+                    // stünde das alte, verzerrte Bild da.
+                    if self.missed_frame {
+                        self.window.request_redraw();
+                    }
                     self.sync_metrics(system_dark);
                 }
             }
         }
-        let _ = system_dark;
+        let _ = (system_dark, resized);
+    }
+
+    /// Bis wann eine Größenänderung als laufend gilt (danach zeigt Metal wieder ohne Transaktion).
+    pub(crate) fn resize_settles_at(&self) -> Option<std::time::Instant> {
+        self.last_resize_at.map(|t| t + RESIZE_SETTLE)
     }
 
     pub(crate) fn sync_metrics(&mut self, system_dark: bool) {

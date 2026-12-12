@@ -133,7 +133,11 @@ thread_local! {
     /// Inspector umschalten – in diesem Fenster.
     static TOGGLE_INSPECTOR: Cell<Option<u32>> = const { Cell::new(None) };
     static WINDOW_METRICS: Cell<WindowMetrics> = Cell::new(WindowMetrics::default());
+    /// Gehaltene Modifier-Tasten ([`held_modifiers`]).
+    static HELD: velt_core::Signal<Modifiers> = velt_core::Signal::new(Modifiers::default());
     static FOCUS_REQUEST: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// `focus_end`: Schreibmarke ans Ende des Textfelds setzen.
+    static FOCUS_END: Cell<bool> = const { Cell::new(false) };
     /// Ebenen über jeder App (`add_root_layer`).
     static ROOT_LAYERS: RefCell<Vec<(&'static str, LayerFn)>> = const { RefCell::new(Vec::new()) };
 }
@@ -147,6 +151,13 @@ fn frame_bit(handle: u32) -> u64 {
 /// und in Handlern die des Fensters, um das es gerade geht.
 pub fn window_metrics() -> WindowMetrics {
     WINDOW_METRICS.with(|m| m.get())
+}
+
+/// Gerade gehaltene Modifier-Tasten (⌘, ⇧, ⌥, Strg) – reaktiv: was das im Build liest, baut sich
+/// beim Drücken und Loslassen neu. Für Hinweise, die nur bei gehaltener Taste erscheinen, etwa
+/// Ziffern an Listenzeilen, solange ⌘ gedrückt ist.
+pub fn held_modifiers() -> Modifiers {
+    HELD.with(|h| h.get())
 }
 
 /// Für [`window::Scope`]: Metriken des betretenen Fensters setzen; liefert die vorigen, falls sie
@@ -337,6 +348,13 @@ pub fn request_frame() {
 pub fn focus(test_id: &str) {
     FOCUS_REQUEST.with(|f| *f.borrow_mut() = Some(test_id.to_string()));
     request_frame();
+}
+
+/// Wie [`focus`], setzt bei einem Textfeld aber zusätzlich die Schreibmarke ans Ende – auch wenn
+/// es den Fokus schon hat. Für Text, den die App selbst einsetzt (Vervollständigen, Vorlagen).
+pub fn focus_end(test_id: &str) {
+    FOCUS_END.with(|f| f.set(true));
+    focus(test_id);
 }
 
 /// Baut eine Ebene über der App (`add_root_layer`).
@@ -556,8 +574,16 @@ pub struct Ui {
     focused: Option<u64>,
     /// Textfeld mit `on_blur`, das zuletzt den Fokus hatte (für `on_blur` beim Verlassen).
     blur_watch: Option<(u64, crate::element::SubmitFn, velt_core::Signal<String>)>,
+    /// Zuletzt an `on_focus` gemeldeter Fokus – mit dem Handler, der das `false` bekommt.
+    focus_seen: Option<(u64, Option<crate::element::HoverFn>)>,
     /// Scrollbereich der laufenden Trackpad-Geste.
     scroll_latch: Option<ScrollTarget>,
+    /// Wann die Finger zuletzt eine Trackpad-Geste beendet haben (für die Schwung-Erkennung).
+    scroll_lifted: Option<Instant>,
+    /// Das System liefert gerade Schwung nach (Finger sind weg).
+    scroll_momentum: bool,
+    /// Die laufende Fingergeste hat bewegt (nur dann kann Schwung folgen).
+    scroll_moved: bool,
     /// Gezogener Daumen einer Scrollleiste: Bereich und Griffpunkt im Daumen (pt entlang der Achse).
     scroll_drag: Option<(ScrollTarget, f32)>,
     /// Scrollbereich, über dessen Leiste der Zeiger steht.
@@ -628,8 +654,12 @@ impl Ui {
             pressed: None,
             focused: None,
             blur_watch: None,
+            focus_seen: None,
             sweep_due: false,
             scroll_latch: None,
+            scroll_lifted: None,
+            scroll_momentum: false,
+            scroll_moved: false,
             scroll_drag: None,
             bar_hover: None,
             autofocus_now: Vec::new(),
@@ -843,6 +873,7 @@ impl Ui {
         }
         self.pump(now);
         self.fire_blur();
+        self.notify_focus();
 
         let theme_wake = theme::poll_theme_file(now);
         let theme_anim = theme::step_theme(dt, self.handle.index(), now);
@@ -1333,6 +1364,27 @@ impl Ui {
         self.needs_paint = true;
     }
 
+    /// `on_focus`-Handler über einen Fokuswechsel seit dem letzten Frame informieren – vor dem
+    /// Neuaufbau, damit er ihn schon sieht.
+    fn notify_focus(&mut self) {
+        let now = self.focused;
+        if self.focus_seen.as_ref().map(|f| f.0) == now {
+            return;
+        }
+        let handler = now.and_then(|id| self.region_by_id(id)).and_then(|r| r.handlers.focus.clone());
+        let old = std::mem::replace(&mut self.focus_seen, now.map(|id| (id, handler.clone())));
+        // Das `false` bekommt der neueste Handler des alten Elements – ist es verschwunden, der
+        // gemerkte.
+        if let Some((id, kept)) = old
+            && let Some(f) = self.region_by_id(id).and_then(|r| r.handlers.focus.clone()).or(kept)
+        {
+            guard("Fokus-Handler", || f(false));
+        }
+        if let Some(f) = handler {
+            guard("Fokus-Handler", || f(true));
+        }
+    }
+
     /// `.autofocus()` (neu erschienene Elemente) und `focus(test_id)` anwenden – nach dem Zeichnen,
     /// wenn die Regionen feststehen.
     fn apply_focus_requests(&mut self) {
@@ -1344,8 +1396,20 @@ impl Ui {
         }
         self.autofocus_prev.clear();
         self.autofocus_prev.extend(self.autofocus_now.iter().map(|&(id, _)| id));
+        let to_end = FOCUS_END.with(|f| f.replace(false));
         if let Some(tid) = FOCUS_REQUEST.with(|f| f.borrow_mut().take()) {
             target = self.focus_target(&tid);
+            if to_end
+                && let Some(t) = target
+                && let Some(len) =
+                    self.region_by_id(t).and_then(|r| r.input.as_ref()).map(|i| i.value.with(|v| v.len()))
+            {
+                let st = self.store.input(t);
+                st.anchor = len;
+                st.cursor = len;
+                st.blink_start = velt_core::clock::now();
+                self.needs_paint = true;
+            }
             if target.is_none() {
                 crate::devtools::log::log_with(
                     crate::devtools::Level::Warn,
@@ -1436,7 +1500,9 @@ impl Ui {
             Some(p) => self.chain(self.hit(p)),
             None => Vec::new(),
         };
-        let ids: Vec<u64> = chain.iter().map(|&i| self.regions[i].id).collect();
+        let mut ids: Vec<u64> = chain.iter().map(|&i| self.regions[i].id).collect();
+        // Hover-Gruppen (`.hover_group(..)`) hinten anhängen: die erste ID bleibt das Element unter dem Zeiger.
+        ids.extend(chain.iter().filter_map(|&i| self.regions[i].hover_group));
         self.cursor = chain.iter().find_map(|&i| self.regions[i].cursor).unwrap_or(Cursor::Default);
         // Über der Scrollleiste der normale Pfeil, auch über Textfeldern und Links darunter.
         if self.bar_hover.is_some() || self.scroll_drag.is_some() {
@@ -1528,6 +1594,12 @@ impl Ui {
 
     pub fn modifiers_changed(&mut self, m: Modifiers) {
         self.modifiers = m;
+        let _scope = self.scope();
+        HELD.with(|h| {
+            if h.get() != m {
+                h.set(m);
+            }
+        });
     }
 
     pub fn pointer_move(&mut self, p: Point) {
@@ -1620,7 +1692,7 @@ impl Ui {
         let mut target = None;
         for &i in &chain {
             let r = &self.regions[i];
-            if r.clickable() {
+            if r.clickable() || r.handlers.raw_key.is_some() {
                 target = Some(i);
                 break;
             }
@@ -1628,7 +1700,10 @@ impl Ui {
                 break;
             }
         }
-        let new_focus = target.and_then(|i| self.regions[i].input.as_ref().map(|_| self.regions[i].id));
+        // Textfelder und eigene Editoren (`on_raw_key`) nehmen den Fokus beim Klick.
+        let new_focus = target
+            .filter(|&i| self.regions[i].input.is_some() || self.regions[i].handlers.raw_key.is_some())
+            .map(|i| self.regions[i].id);
         if new_focus != self.focused {
             self.focused = new_focus;
         }
@@ -1713,6 +1788,7 @@ impl Ui {
     pub fn scroll(&mut self, delta: Point, precise: bool, phase: ScrollPhase) {
         let _scope = self.scope();
         let now = velt_core::clock::now();
+        let phase = if precise { self.momentum_phase(phase, delta, now) } else { phase };
         // Gemerkt nach einem `Started` ohne Bewegung: welcher Bereich die Geste bekommt (Achse),
         // entscheidet erst das erste Delta.
         let mut provisional = None;
@@ -1729,16 +1805,33 @@ impl Ui {
                     self.send_scroll(target, d, true, phase, now);
                     return;
                 }
-                ScrollPhase::Moved if !target.provisional || delta == Point::ZERO => {
+                ScrollPhase::Moved | ScrollPhase::Momentum if !target.provisional || delta == Point::ZERO => {
                     self.send_scroll(target, d, true, phase, now);
                     return;
                 }
-                ScrollPhase::Moved => {
+                ScrollPhase::Moved | ScrollPhase::Momentum => {
                     self.scroll_latch = None;
                     provisional = Some(target);
                 }
                 ScrollPhase::None => {}
             }
+        }
+        // Eigene Mausrad-Behandlung (`on_wheel`, z. B. ein Terminal) unter dem Zeiger.
+        if let Some(p) = self.pointer
+            && let Some(i) = self.wheel_region(p)
+        {
+            if let Some(old) = provisional {
+                self.send_scroll(old, 0.0, true, ScrollPhase::Ended, now);
+            }
+            let r = self.regions[i].clone();
+            if delta != Point::ZERO
+                && let Some(f) = r.handlers.wheel.clone()
+            {
+                let ev = self.event(&r, p, delta, Point::ZERO, DragPhase::Move, 1);
+                guard("Mausrad-Handler", || f(&ev));
+            }
+            self.needs_paint = true;
+            return;
         }
         // Shift+Mausrad scrollt waagerecht (macOS liefert das schon so, Windows/Linux nicht).
         let delta = if self.modifiers.shift && !precise && delta.x == 0.0 { Point::new(delta.y, 0.0) } else { delta };
@@ -1754,16 +1847,54 @@ impl Ui {
             self.send_scroll(old, 0.0, true, ScrollPhase::Ended, now);
         }
         let Some((target, d)) = found else { return };
-        if precise && matches!(phase, ScrollPhase::Started | ScrollPhase::Moved) {
+        if precise && matches!(phase, ScrollPhase::Started | ScrollPhase::Moved | ScrollPhase::Momentum) {
             self.scroll_latch = Some(ScrollTarget { provisional: delta == Point::ZERO, ..target });
         }
         self.send_scroll(target, d, precise, phase, now);
+    }
+
+    /// Schwung erkennen: macOS liefert nach dem Loslassen eine zweite Folge `Started` … `Ended`
+    /// (winit verschweigt, dass es Schwung ist). Sie beginnt sofort nach dem `Ended` der Finger;
+    /// eine neue Berührung kommt frühestens deutlich später – oder mitten im Schwung, der dann
+    /// nie ein zweites `Started` hat. Und nur eine Geste, die bewegt hat, hat Schwung (Auflegen
+    /// und Abheben ohne Bewegung nicht). Ohne diese Unterscheidung hielte der Schwung das
+    /// Überdehnen am Ende fest, als lägen die Finger noch auf dem Trackpad.
+    fn momentum_phase(&mut self, phase: ScrollPhase, delta: Point, now: Instant) -> ScrollPhase {
+        const MOMENTUM_GAP: Duration = Duration::from_millis(80);
+        let phase = match phase {
+            ScrollPhase::Started => {
+                let lifted = self.scroll_lifted.take().is_some_and(|t| now.duration_since(t) <= MOMENTUM_GAP);
+                if lifted && !self.scroll_momentum {
+                    self.scroll_momentum = true;
+                    ScrollPhase::Momentum
+                } else {
+                    self.scroll_momentum = false;
+                    ScrollPhase::Started
+                }
+            }
+            ScrollPhase::Moved if self.scroll_momentum => ScrollPhase::Momentum,
+            ScrollPhase::Ended => {
+                let moved = std::mem::take(&mut self.scroll_moved);
+                if std::mem::take(&mut self.scroll_momentum) || !moved {
+                    self.scroll_lifted = None;
+                } else {
+                    self.scroll_lifted = Some(now);
+                }
+                ScrollPhase::Ended
+            }
+            p => p,
+        };
+        if matches!(phase, ScrollPhase::Started | ScrollPhase::Moved) && delta != Point::ZERO {
+            self.scroll_moved = true;
+        }
+        phase
     }
 
     /// Eine laufende Trackpad-Geste beenden – z. B. wenn das Fenster den Fokus verliert und ihr
     /// Ende evtl. nicht mehr bekommt.
     pub fn end_scroll_gesture(&mut self) {
         let _scope = self.scope();
+        (self.scroll_lifted, self.scroll_momentum, self.scroll_moved) = (None, false, false);
         if let Some(target) = self.scroll_latch.take() {
             self.send_scroll(target, 0.0, true, ScrollPhase::Ended, velt_core::clock::now());
         }
@@ -1794,6 +1925,20 @@ impl Ui {
                 }
             }
             if r.opaque {
+                return None;
+            }
+        }
+        None
+    }
+
+    /// Region mit `on_wheel` unter `p` – außer ein Scrollbereich in ihr liegt näher am Zeiger.
+    fn wheel_region(&self, p: Point) -> Option<usize> {
+        for i in self.chain(self.hit(p)) {
+            let r = &self.regions[i];
+            if r.handlers.wheel.is_some() {
+                return Some(i);
+            }
+            if r.scroll || r.opaque {
                 return None;
             }
         }
@@ -1936,6 +2081,24 @@ impl Ui {
         {
             self.focused = None;
         }
+        // Eigene Editoren und Terminals (`on_raw_key`) bekommen jede Taste zuerst, auch Tab und Enter.
+        if let Some(h) = self.focused.and_then(|f| self.region_by_id(f)).and_then(|r| r.handlers.raw_key.clone())
+            && guard("Tasten-Handler", || h(&ev)).unwrap_or(false)
+        {
+            self.needs_paint = true;
+            return true;
+        }
+        // Das eigene `on_key` des fokussierten Feldes kommt vor dessen eingebautem Bearbeiten (wie
+        // `keydown` im DOM vor der Standardaktion): ↑/↓ für Listen, Enter/⇧Enter für Weiter/Zurück.
+        let own = self
+            .focused
+            .and_then(|fid| self.region_by_id(fid).filter(|r| r.input.is_some()).and_then(|r| r.handlers.key.clone()));
+        if let Some(h) = &own
+            && guard("Tasten-Handler", || h(&ev)).unwrap_or(false)
+        {
+            self.needs_paint = true;
+            return true;
+        }
         if let Some(fid) = self.focused
             && self.edit_input(fid, &ev)
         {
@@ -1977,6 +2140,10 @@ impl Ui {
         }
         let handlers = self.key_handlers.clone();
         for h in handlers.iter().rev() {
+            // Das eigene `on_key` des Feldes hatte seine Chance schon.
+            if own.as_ref().is_some_and(|o| std::rc::Rc::ptr_eq(o, h)) {
+                continue;
+            }
             if guard("Key handler", || h(&ev)).unwrap_or(false) {
                 self.needs_paint = true;
                 return true;
@@ -2155,6 +2322,8 @@ impl Ui {
                         anc = cur;
                     }
                 }
+                // ⌥⌘↑/↓ (Strg+Alt): keine Textbewegung – gehört der App (z. B. vorheriger/nächster Eintrag).
+                Key::Up | Key::Down if m.alt && m.primary() => handled = false,
                 Key::Up | Key::Down if ml && !m.primary() => {
                     // Sichtbare Zeile hoch/runter, Spalte (x) bleibt erhalten.
                     let lay = &info.layout;
@@ -2210,7 +2379,9 @@ impl Ui {
                         }
                     }
                     "v" => {
-                        if let Some(p) = clipboard::get() {
+                        // Erst die App fragen (Dateien/Bild anhängen), sonst Text einfügen.
+                        let taken = info.on_paste.as_ref().is_some_and(|f| guard("on_paste", || f()).unwrap_or(false));
+                        if !taken && let Some(p) = clipboard::get() {
                             let p = if ml {
                                 p.replace("\r\n", "\n").replace('\r', "\n")
                             } else {
@@ -2268,9 +2439,12 @@ impl Ui {
         handled
     }
 
-    /// Wird ein Textfeld bearbeitet? (Shell aktiviert dann IME.)
+    /// Wird ein Textfeld (oder ein eigener Editor mit `on_raw_key`) bearbeitet? (Shell aktiviert
+    /// dann IME.)
     pub fn has_focus(&self) -> bool {
-        self.focused.and_then(|f| self.region_by_id(f)).is_some_and(|r| r.input.is_some())
+        self.focused
+            .and_then(|f| self.region_by_id(f))
+            .is_some_and(|r| r.input.is_some() || r.handlers.raw_key.is_some())
     }
 
     /// IME-Vorschau (z. B. Japanisch/Chinesisch, noch nicht bestätigt) am Cursor zeigen.
@@ -2287,7 +2461,12 @@ impl Ui {
     /// Wo das IME-Kandidatenfenster erscheinen soll (Cursor-Rechteck des fokussierten Feldes, pt).
     pub fn ime_cursor_area(&mut self) -> Option<Rect> {
         let id = self.focused?;
-        let info = self.region_by_id(id)?.input.clone()?;
+        let region = self.region_by_id(id)?;
+        if region.input.is_none() && region.handlers.raw_key.is_some() {
+            // Eigener Editor: seine Fläche (den Cursor darin kennt nur er).
+            return Some(region.rect);
+        }
+        let info = region.input.clone()?;
         let st = self.store.input(id);
         let cur = st.cursor.min(info.value.with(|v| v.len()));
         let (x, top, h) = if info.empty {
@@ -2306,9 +2485,14 @@ impl Ui {
     pub fn ime_commit(&mut self, s: &str) {
         let _scope = self.scope();
         if let Some(id) = self.focused {
-            self.store.input(id).preedit.clear();
             let ev =
                 KeyEvent { key: Key::Other, text: Some(s.to_string()), modifiers: Modifiers::default(), repeat: false };
+            if let Some(h) = self.region_by_id(id).and_then(|r| r.handlers.raw_key.clone()) {
+                guard("Tasten-Handler", || h(&ev));
+                self.needs_paint = true;
+                return;
+            }
+            self.store.input(id).preedit.clear();
             self.edit_input(id, &ev);
         }
     }
@@ -3183,6 +3367,56 @@ mod tests {
         );
     }
 
+    /// `on_paste` kommt vor dem Text: übernimmt es (`true`), fügt das Feld nichts ein, sonst den
+    /// Text wie immer – mit ⌘V wie mit Strg+V, auch am Wrapper (`textarea`).
+    #[test]
+    fn on_paste_kann_das_einfuegen_uebernehmen() {
+        use std::path::PathBuf;
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        clipboard::test_board::enable();
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 20.0);
+        ui.set_viewport(Size::new(600.0, 400.0), 1.0);
+        let (mut scene, mut atlas) = (Scene::new(), GlyphAtlas::new());
+        let draft = Signal::new(String::new());
+        let attached = Signal::new(Vec::<PathBuf>::new());
+        let mut view = move |_cx: &mut Cx| {
+            col().full().p(20.0).child(crate::widgets::textarea(draft, "Nachricht").test_id("draft").on_paste(
+                move || {
+                    let files = clipboard::files();
+                    if files.is_empty() {
+                        return false;
+                    }
+                    attached.update(|a| a.extend(files));
+                    true
+                },
+            ))
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        focus("draft");
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let none = Modifiers::default();
+        for (scheme, primary) in
+            [(KeyScheme::Mac, Modifiers { cmd: true, ..none }), (KeyScheme::Pc, Modifiers { ctrl: true, ..none })]
+        {
+            let _keys = KeySchemeGuard::set(scheme);
+            draft.set(String::new());
+            attached.set(Vec::new());
+            clipboard::set_files(&[PathBuf::from("/tmp/bericht.pdf")]);
+            assert!(press(&mut ui, Key::Char("v".into()), primary));
+            assert_eq!(draft.get(), "", "{scheme:?}: Dateien statt ihres Namens");
+            assert_eq!(attached.get(), vec![PathBuf::from("/tmp/bericht.pdf")], "{scheme:?}");
+            clipboard::set("Hallo");
+            assert!(press(&mut ui, Key::Char("v".into()), primary));
+            assert_eq!(draft.get(), "Hallo", "{scheme:?}: Text wie immer");
+            assert_eq!(attached.get().len(), 1, "{scheme:?}: nichts Neues angehängt");
+        }
+        let entries = |since| crate::devtools::log::entries_since(since, 500, crate::devtools::Level::Warn).0;
+        let (_, before, _) = crate::devtools::log::entries_since(u64::MAX, 0, crate::devtools::Level::Warn);
+        let _ = div().on_paste(|| true);
+        assert!(entries(before).iter().any(|e| e.msg.contains(".on_paste(..)")), "ohne Textfeld: Warnung");
+    }
+
     /// `.autofocus()` greift beim Erscheinen, danach nicht mehr; `focus(test_id)` setzt den Fokus
     /// aus Code, auch in das Feld eines Wrappers (`search_input`).
     #[test]
@@ -3243,6 +3477,16 @@ mod tests {
         frames(&mut ui, 2);
         typ(&mut ui, "!");
         assert_eq!(name.get(), "Ada!");
+
+        // Text von der App eingesetzt: `focus_end` stellt die Schreibmarke ans Ende, auch wenn das
+        // Feld den Fokus schon hat (`focus` allein ließe sie mitten im neuen Text stehen).
+        focus("mail");
+        frames(&mut ui, 1);
+        mail.set("/review ".into());
+        focus_end("mail");
+        frames(&mut ui, 1);
+        typ(&mut ui, "x");
+        assert_eq!(mail.get(), "/review x");
     }
 
     /// `popover`: der Auslöser schaltet selbst um (auch wenn er es schon selbst tut – dann nur
@@ -3523,6 +3767,123 @@ mod tests {
         let scroll = ui.store.scroll(id);
         assert_eq!(scroll.offset, 0.0);
         assert_eq!(scroll.bar.target(), 0.0);
+        velt_core::clock::unfreeze();
+    }
+
+    /// Links in `markdown()`: Hand-Cursor, alle Wörter eines Links hovern zusammen, Klick gibt
+    /// das Ziel an den Link-Handler (nackte URL ohne Satzzeichen), Ziehen öffnet nichts.
+    #[test]
+    fn markdown_links_hover_together_and_open_on_click() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 60.0);
+        ui.set_viewport(Size::new(600.0, 300.0), 1.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let opened = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let seen = opened.clone();
+        crate::link::set_link_handler(move |u| {
+            seen.borrow_mut().push(u.to_string());
+            true
+        });
+        let mut view = |_: &mut Cx| {
+            col().w(560.0).child(crate::widgets::markdown(
+                "Siehe [die ganze Doku](https://velt.dev/doku) oder https://velt.dev/x. Und `code`.",
+            ))
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let links: Vec<(u64, Rect)> = ui.regions.iter().filter_map(|r| r.hover_group.map(|g| (g, r.rect))).collect();
+        assert_eq!(links.len(), 4, "drei Wörter + eine nackte URL: {links:?}");
+        let (doc, first) = links[0];
+        assert!(links[..3].iter().all(|(g, _)| *g == doc), "ein Link, eine Hover-Gruppe");
+        assert_ne!(links[3].0, doc);
+
+        // Hover über dem ersten Wort: Hand, die ganze Gruppe gilt als gehovert.
+        ui.pointer_move(first.center());
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(ui.cursor, Cursor::Pointer);
+        assert!(ui.hovered.contains(&doc));
+        let third = ui.regions.iter().find(|r| r.hover_group == Some(doc) && r.rect.x > first.x + 40.0).unwrap();
+        assert!(!ui.hovered.contains(&third.id), "das dritte Wort selbst liegt nicht unter dem Zeiger");
+
+        // Klick öffnet, Ziehen nicht.
+        ui.pointer_down(MouseButton::Left);
+        ui.pointer_up(MouseButton::Left);
+        assert_eq!(*opened.borrow(), ["https://velt.dev/doku"]);
+        ui.pointer_down(MouseButton::Left);
+        ui.pointer_move(first.center() + Point::new(6.0, 0.0));
+        assert!(first.contains(first.center() + Point::new(6.0, 0.0)));
+        ui.pointer_up(MouseButton::Left);
+        assert_eq!(opened.borrow().len(), 1, "gezogen: nicht geöffnet");
+
+        ui.pointer_move(links[3].1.center());
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        ui.pointer_down(MouseButton::Left);
+        ui.pointer_up(MouseButton::Left);
+        assert_eq!(opened.borrow().last().map(String::as_str), Some("https://velt.dev/x"));
+        crate::link::clear_link_handler();
+    }
+
+    /// Echte macOS-Folge über winit: Geste über das Ende, `Ended`, sofort danach der Schwung als
+    /// zweite `Started` … `Moved` … `Ended`-Folge. Der Schwung hält das Überdehnen nicht fest: es
+    /// federt ab dem Loslassen gleichmäßig zurück und ist nach spätestens 350 ms an der Grenze.
+    #[test]
+    fn momentum_after_lift_does_not_hold_the_overscroll() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        velt_core::clock::freeze();
+        let frame = Duration::from_micros(8333);
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(frame.as_secs_f32());
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let mut view = |_: &mut Cx| {
+            col().child(crate::element::scroll().size(200.0, 100.0).test_id("liste").child(div().h(300.0)))
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        ui.pointer_move(ui.find_by_test_id("liste").unwrap().center());
+        let mut tick = |ui: &mut Ui| {
+            velt_core::clock::advance(frame);
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        };
+        // Finger: bis ans Ende und darüber hinaus.
+        ui.scroll(Point::ZERO, true, ScrollPhase::Started);
+        for _ in 0..12 {
+            ui.scroll(Point::new(0.0, -30.0), true, ScrollPhase::Moved);
+            tick(&mut ui);
+        }
+        let id = ui.scroll_latch.expect("Geste gehört der Liste").id;
+        let max = ui.store.scroll(id).max;
+        assert!(ui.store.scroll(id).offset > max + 10.0, "überdehnt");
+        ui.scroll(Point::ZERO, true, ScrollPhase::Ended);
+        // Schwung (winit: Started, Moved …, Ended), ~0,7 s.
+        let mut prev = ui.store.scroll(id).offset;
+        let mut back = None;
+        let mut d = -40.0_f32;
+        for i in 0..90 {
+            let phase = if i == 0 { ScrollPhase::Started } else { ScrollPhase::Moved };
+            ui.scroll(Point::new(0.0, d), true, phase);
+            d *= 0.95;
+            tick(&mut ui);
+            let s = ui.store.scroll(id);
+            assert!(!s.gesture, "Schwung ist keine Fingergeste");
+            assert!(s.offset <= prev + 1e-6, "keine Haltephase: {prev} → {}", s.offset);
+            prev = s.offset;
+            if back.is_none() && s.offset - max < 0.5 {
+                back = Some(i + 1);
+            }
+        }
+        ui.scroll(Point::ZERO, true, ScrollPhase::Ended);
+        let back = back.expect("zurück an der Grenze");
+        assert!(back <= 42, "zurückgefedert nach {back} Frames");
+        assert_eq!(ui.store.scroll(id).offset, max);
+
+        // Neue Berührung später: wieder eine Fingergeste mit Gummiband.
+        velt_core::clock::advance(Duration::from_millis(300));
+        ui.scroll(Point::ZERO, true, ScrollPhase::Started);
+        ui.scroll(Point::new(0.0, -30.0), true, ScrollPhase::Moved);
+        let s = ui.store.scroll(id);
+        assert!(s.gesture && s.offset > max, "Finger überdehnen wieder");
+        ui.scroll(Point::ZERO, true, ScrollPhase::Ended);
         velt_core::clock::unfreeze();
     }
 
@@ -4236,5 +4597,194 @@ mod tests {
             let fresh = shot(&mut fresh_ui(), &mut atlas, &mut view);
             assert_eq!(after_rebuild, fresh, "Rebuild mit Übernahme zeichnet anders (Titel lang: {l}, Hinweis: {h})");
         }
+    }
+
+    #[test]
+    fn own_key_handler_of_a_field_runs_before_editing() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _keys = KeySchemeGuard::set(KeyScheme::Mac);
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.set_viewport(Size::new(500.0, 300.0), 2.0);
+        let (mut scene, mut atlas) = (Scene::new(), GlyphAtlas::new());
+        let query = Signal::new(String::new());
+        let note = Signal::new(String::new());
+        let picked = Signal::new(0i32);
+        let app_keys = Signal::new(0i32);
+        let mut view = move |_cx: &mut Cx| {
+            col()
+                .full()
+                .on_key(move |k| {
+                    let nav = k.key == Key::Up && k.modifiers.alt && k.modifiers.cmd;
+                    if nav {
+                        app_keys.update(|n| *n += 1);
+                    }
+                    nav
+                })
+                .child(
+                    crate::element::raw_input(query, "Suche".into())
+                        .on_key(move |k| match k.key {
+                            Key::Down => {
+                                picked.update(|n| *n += 1);
+                                true
+                            }
+                            _ => false,
+                        })
+                        .w(200.0)
+                        .h(30.0)
+                        .test_id("q"),
+                )
+                .child(crate::widgets::textarea(note, "Notiz").test_id("note"))
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let r = ui.find_by_test_id("q").unwrap();
+        ui.pointer_move(r.center());
+        ui.pointer_down(MouseButton::Left);
+        ui.pointer_up(MouseButton::Left);
+        typ(&mut ui, "abc");
+        assert_eq!(query.get(), "abc");
+        // ↓ gehört dem eigenen Handler (Liste), nicht dem Feld (Cursor ans Ende).
+        let id = ui.focused.unwrap();
+        ui.store.input(id).cursor = 1;
+        ui.store.input(id).anchor = 1;
+        assert!(press(&mut ui, Key::Down, Modifiers::default()));
+        assert_eq!(picked.get(), 1, "eigener Handler zuerst");
+        assert_eq!(ui.store.input(id).cursor, 1, "das Feld hat ↓ nicht mehr bekommen");
+        // Was der eigene Handler nicht nimmt, bearbeitet das Feld wie immer – und nur einmal.
+        assert!(press(&mut ui, Key::Up, Modifiers::default()));
+        assert_eq!(ui.store.input(id).cursor, 0);
+        typ(&mut ui, "x");
+        assert_eq!(query.get(), "xabc");
+        assert_eq!(picked.get(), 1);
+        // ⌥⌘↑ im mehrzeiligen Feld ist keine Textbewegung: die App bekommt sie.
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let r = ui.find_by_test_id("note").unwrap();
+        ui.pointer_move(r.center());
+        ui.pointer_down(MouseButton::Left);
+        ui.pointer_up(MouseButton::Left);
+        typ(&mut ui, "eins");
+        assert!(press(&mut ui, Key::Up, Modifiers { alt: true, cmd: true, ..Default::default() }));
+        assert_eq!(app_keys.get(), 1);
+        assert_eq!(note.get(), "eins");
+    }
+
+    #[test]
+    fn find_counts_marks_and_reveals_matches_in_a_scroll() {
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.set_viewport(Size::new(400.0, 300.0), 2.0);
+        let (mut scene, mut atlas) = (Scene::new(), GlyphAtlas::new());
+        let find = crate::find::FindHandle::new();
+        let list = crate::scroll_handle::ScrollHandle::new();
+        let mut view = move |_cx: &mut Cx| {
+            scroll().full().scroll_handle(list).find(find).child(col().w_full().gap(10.0).children((0..60).map(|i| {
+                // Jede zehnte Zeile trägt das Wort; Zeile 42 steckt in einem Memo.
+                let line = if i % 10 == 2 { format!("Zeile {i}: Schatten") } else { format!("Zeile {i}") };
+                if i == 42 {
+                    memo(i, move || text(line.clone()).h(20.0).test_id("z42"))
+                } else {
+                    text(line).h(20.0).test_id(format!("z{i}"))
+                }
+            })))
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(find.count(), 0);
+        find.set_query("SCHATTEN");
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(find.count(), 6, "Zeilen 2, 12, 22, 32, 42 (Memo), 52");
+        assert_eq!(find.current(), Some(0), "erster Treffer ab der sichtbaren Stelle");
+        assert_eq!(list.offset(), 0.0, "schon sichtbar: kein Sprung");
+        // Weiter bis Zeile 42 (vierter Sprung): liegt tief unten, die Fläche scrollt hin.
+        for _ in 0..4 {
+            find.next();
+        }
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(find.current(), Some(4));
+        let y42 = 42.0 * 30.0;
+        assert!(list.offset() > y42 - 300.0 && list.offset() < y42, "Treffer im Bild (offset {})", list.offset());
+        // Zurück über den Anfang: der letzte.
+        for _ in 0..5 {
+            find.prev();
+        }
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(find.current(), Some(5));
+        // Aus: keine Treffer mehr.
+        find.clear();
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!((find.count(), find.current()), (0, None));
+        // Zu einem Element springen: Zeile 30 an den oberen Rand, 8 pt darunter.
+        list.scroll_to_id("z30", 8.0);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert!((list.offset() - (30.0 * 30.0 - 8.0)).abs() < 0.5, "offset {}", list.offset());
+        // Unbekannte Id: bleibt stehen.
+        list.scroll_to_id("gibt-es-nicht", 0.0);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert!((list.offset() - (30.0 * 30.0 - 8.0)).abs() < 0.5);
+    }
+
+    /// Eigene Editoren und Terminals: Ein Klick fokussiert ein Element mit `on_raw_key`; Tab,
+    /// Enter und IME-Text kommen dann zuerst bei ihm an. `on_focus` meldet Kommen und Gehen (vor
+    /// dem Neuaufbau), `on_wheel` bekommt das Mausrad statt des Scrollbereichs drumherum.
+    #[test]
+    fn rohe_tasten_fokus_und_mausrad_fuer_eigene_editoren() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 20.0);
+        ui.set_viewport(Size::new(300.0, 300.0), 1.0);
+        let keys = Signal::new(Vec::<String>::new());
+        let focus_log = Signal::new(Vec::<bool>::new());
+        let wheel = Signal::new(0.0_f32);
+        let name = Signal::new(String::new());
+        let mut view = move |_cx: &mut Cx| {
+            let editor = div()
+                .size(200.0, 100.0)
+                .on_raw_key(move |k| {
+                    let label = format!("{:?}:{}", k.key, k.text.clone().unwrap_or_default());
+                    keys.update(|v| v.push(label));
+                    !k.modifiers.cmd
+                })
+                .on_focus(move |on| focus_log.update(|v| v.push(on)))
+                .on_wheel(move |e| wheel.update(|w| *w += e.delta.y));
+            col()
+                .full()
+                .child(scroll().h(150.0).child(col().child(editor).child(div().h(400.0).w(10.0).test_id("filler"))))
+                .child(crate::element::raw_input(name, String::new()).w(200.0).h(30.0))
+        };
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        click_at(&mut ui, &mut view, Point::new(50.0, 50.0));
+        assert!(ui.has_focus(), "Klick fokussiert den Editor (IME an)");
+        assert_eq!(focus_log.get(), vec![true]);
+
+        key(&mut ui, Key::Tab, false);
+        key(&mut ui, Key::Enter, false);
+        key(&mut ui, Key::Char("a".into()), false);
+        ui.ime_commit("é");
+        assert_eq!(keys.get(), vec!["Tab:", "Enter:", "Char(\"a\"):a", "Other:é"]);
+        // Nicht verbraucht (⌘): geht seinen gewohnten Weg.
+        let handled = press(&mut ui, Key::Char("x".into()), Modifiers { cmd: true, ..Default::default() });
+        assert!(!handled);
+
+        // Mausrad über dem Editor: an ihn, der Scrollbereich bleibt stehen.
+        ui.pointer_move(Point::new(50.0, 50.0));
+        ui.scroll(Point::new(0.0, -48.0), false, ScrollPhase::None);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(wheel.get(), -48.0);
+        assert_eq!(ui.find_by_test_id("filler").map(|r| r.y), Some(100.0), "Bereich bleibt stehen");
+        // Neben dem Editor scrollt der Bereich wie immer.
+        ui.pointer_move(Point::new(150.0, 120.0));
+        ui.scroll(Point::new(0.0, -48.0), false, ScrollPhase::None);
+        for _ in 0..20 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        let filler = ui.find_by_test_id("filler").expect("Füllfläche");
+        assert!(filler.y < 100.0 - 20.0, "Bereich scrollt neben dem Editor: {filler:?}");
+        assert_eq!(wheel.get(), -48.0);
+
+        // Klick ins Textfeld: Fokus geht, `on_focus(false)` kommt im nächsten Frame.
+        click_at(&mut ui, &mut view, Point::new(100.0, 165.0));
+        assert_eq!(focus_log.get(), vec![true, false]);
+        typ(&mut ui, "hi");
+        assert_eq!(name.get(), "hi");
+        assert_eq!(keys.get().len(), 5, "Tasten fürs Textfeld gehen nicht an den Editor");
     }
 }

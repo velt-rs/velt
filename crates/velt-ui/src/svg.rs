@@ -280,8 +280,22 @@ fn icon_doc(icon: &SvgIcon, stroke: f32) -> Parsed {
 
 /// Schritte einer Umdrehung bei `.spin()`: 6° – flüssig und trotzdem gecacht.
 const SPIN_STEPS: f32 = 60.0;
+/// Dauer eines Dreh-Schritts (s) – so oft muss ein drehendes Icon neu gezeichnet werden.
+pub(crate) const SPIN_STEP: f32 = 1.0 / SPIN_STEPS;
 
-/// SVG-Icon zeichnen: quadratisch, mittig in `rect` (physische Pixel), auf ganze Pixel gelegt.
+/// Raster für `.rotate(..)`: so fein werden gedrehte Icons gerastert (und gecacht).
+const ROTATE_STEP: f32 = 3.0;
+
+/// Gerasterter Drehwinkel eines SVG-Icons (0..360°): `.spin()` eine Umdrehung pro Sekunde wie
+/// Tailwinds `animate-spin`, dazu `.rotate(..)` auf `ROTATE_STEP` gerundet.
+fn icon_angle(time: f32, spin: bool, rotate: f32) -> f32 {
+    let spun = if spin { (time.rem_euclid(1.0) * SPIN_STEPS).floor() * (360.0 / SPIN_STEPS) } else { 0.0 };
+    (spun + (rotate / ROTATE_STEP).round() * ROTATE_STEP).rem_euclid(360.0)
+}
+
+/// SVG-Icon zeichnen: quadratisch, mittig in `rect` (physische Pixel), auf ganze Pixel gelegt,
+/// um `rotate` Grad gedreht.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_icon(
     cx: &mut PaintCx,
     icon: &SvgIcon,
@@ -289,6 +303,7 @@ pub(crate) fn paint_icon(
     rect: Rect,
     color: Color,
     spin: bool,
+    rotate: f32,
     clip: Clip,
 ) {
     if color.a <= 0.002 || rect.w < 1.0 || rect.h < 1.0 {
@@ -307,8 +322,7 @@ pub(crate) fn paint_icon(
     };
     let x = (rect.x + (rect.w - side) * 0.5).round();
     let y = (rect.y + (rect.h - side) * 0.5).round();
-    // Eine Umdrehung pro Sekunde wie Tailwinds `animate-spin`.
-    let deg = if spin { (cx.time.rem_euclid(1.0) * SPIN_STEPS).floor() * (360.0 / SPIN_STEPS) } else { 0.0 };
+    let deg = icon_angle(cx.time, spin, rotate);
     let mask = doc.mono;
     let rgb = if !mask && doc.current { rgb_of(color) } else { [0; 3] };
     let key = hash_of(&(TAG_ICON, doc.key, n, deg.to_bits(), rgb));
@@ -393,6 +407,20 @@ mod tests {
         let px = rasterize(&a.tree, 24, 24, 0.0, true).unwrap();
         assert!(px[12 * 24 + 12] > 200, "Kreuzungspunkt gezeichnet");
         assert_eq!(px[12], 0, "oben mittig frei");
+    }
+
+    #[test]
+    fn rotate_rasters_in_steps_and_turns_the_bitmap() {
+        assert_eq!(icon_angle(0.3, false, 90.0), 90.0);
+        assert_eq!(icon_angle(0.3, false, 44.0), 45.0, "auf 3° gerastert");
+        assert_eq!(icon_angle(0.0, false, -90.0), 270.0);
+        assert_eq!(icon_angle(0.5, true, 90.0), 270.0, "Drehen und Rotation addieren sich");
+        let i = SvgIcon::lucide("bar", r#"<path d="M4 12h16"/>"#);
+        let d = icon_doc(&i, 2.0).unwrap();
+        let flat = rasterize(&d.tree, 24, 24, 0.0, true).unwrap();
+        let up = rasterize(&d.tree, 24, 24, icon_angle(0.0, false, 90.0), true).unwrap();
+        assert!(flat[12 * 24 + 6] > 200 && flat[6 * 24 + 12] == 0, "waagerecht");
+        assert!(up[6 * 24 + 12] > 200 && up[12 * 24 + 6] == 0, "um 90° senkrecht");
     }
 
     #[cfg(feature = "icons")]
