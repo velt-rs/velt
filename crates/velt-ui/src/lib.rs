@@ -34,6 +34,8 @@ mod layout;
 mod link;
 #[macro_use]
 mod macros;
+#[cfg(feature = "svg")]
+mod icon_hint;
 mod overlay;
 mod paint;
 mod resource;

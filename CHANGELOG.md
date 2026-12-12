@@ -69,6 +69,12 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 
 ### Changed
 
+- **Sharp icons on screens without Retina** (Windows at 100 %, 1x monitors): below a display scale of
+  1.75, stroked SVG icons snap their points to pixel centres and draw their strokes exactly 1 px
+  wide, like icon fonts do. A Lucide stroke at 16 px used to straddle two pixels and read as two
+  grey half-lines; now it is one crisp line. Curves move with their anchors, so circles stay round;
+  filled icons and logos, dashed, rotated or thicker strokes and every Retina screen render exactly
+  as before (resvg).
 - **Hidden apps release the GPU on Windows.** Once every window has been hidden for 5 s (a tray app
   after "close", `start_hidden`, `os::hide_window()`), Velt drops swapchains, renderer, device and
   instance; UI state stays. Measured with a tray app on a Ryzen iGPU (Vulkan): private working set
