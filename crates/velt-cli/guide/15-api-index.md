@@ -70,8 +70,10 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `scroll()` | vertical scroll area with momentum |
 | `scroll_x()` | horizontal scroll area (children in a row) |
 | `virtual_list(count, row_h, build)` | scroll list that builds only visible rows |
-| `ScrollHandle` | scroll a `scroll()`, `scroll_x()` or `virtual_list` from code (`.scroll_handle(h)`): `scroll_to`, `scroll_to_bottom`, `reveal`, `reveal_row`, `offset` … |
+| `ScrollHandle` | scroll a `scroll()`, `scroll_x()` or `virtual_list` from code (`.scroll_handle(h)`): `scroll_to`, `scroll_to_bottom`, `scroll_to_id(test_id, margin)`, `reveal`, `reveal_row`, `offset` … |
 | `use_scroll_handle()` | component-local `ScrollHandle` |
+| `FindHandle` | find in the text of a `scroll()` like ⌘F in a browser (`.find(h)`): `set_query`, `next`, `prev`, `count`, `current`, `clear`; all matches highlighted, the current one scrolled into view |
+| `use_find()` | component-local `FindHandle` |
 | `spacer()` | flexible empty space |
 | `vstack![..]`, `hstack![..]`, `zstack![..]` | `col()`, `row()`, `stack()` with children |
 | `card_box![..]` | `card()` with children |
@@ -417,7 +419,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 |---|---|
 | `EventCx` | pointer event data: `pos`, `local`, `rect`, `delta`, `total`, `phase`, `modifiers`, `click_count` |
 | `DragPhase` | `Start`, `Move`, `End` |
-| `KeyEvent` | key press: `key`, `text`, `modifiers`, `repeat`, `is_char(..)` |
+| `KeyEvent` | key press: `key`, `text`, `modifiers`, `repeat`, `is_char(..)`; a focused text field's own `.on_key(..)` runs before its built-in editing (return `true` to take ↑/↓/Enter for a list) |
 | `Key` | `Char(String)`, `Enter`, `Escape`, arrows, `Tab`, `F(n)` … |
 | `Modifiers` | `shift`, `ctrl`, `alt`, `cmd`; `primary()` = ⌘ on macOS, Ctrl elsewhere; `word()`, `types_text()` |
 | `KeyScheme` | `Mac` / `Pc` keyboard conventions: `current()`, `shortcut_label(shift, key)`, `set_for_thread(..)` |

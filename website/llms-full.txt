@@ -1923,8 +1923,36 @@ handle.scroll_to_bottom(); // applied on the next layout
 Attach a `ScrollHandle` (part of the core, no `kit` needed) to `scroll()` or `virtual_list(..)`
 with `.scroll_handle(h)`; it is `Copy`, so handlers can capture it. `scroll_to(pt)`, `scroll_to_top()`, `scroll_to_bottom()`,
 `reveal(top, height)` and `reveal_row(index)` (virtual lists; both scroll as little as needed)
-take effect on the next frame; `offset()`, `viewport_height()` and `content_height()` report the
-last layout.
+take effect on the next frame; `scroll_to_id("msg-12", 8.0)` brings the element with that
+`.test_id(..)` to the top (8 pt below the edge), e.g. for a "jump to message" list.
+`offset()`, `viewport_height()` and `content_height()` report the last layout.
+
+### Find in text
+
+```rust
+use velt::prelude::*;
+
+let find = FindHandle::new(); // in a component: use_find()
+let query = Signal::new(String::new());
+let page = scroll().h(400.0).find(find).children((0..200).map(|i| text(format!("Line {i}"))));
+let bar = row()
+    .gap(8.0)
+    .child(input(query, "Find").on_change(move |q| find.set_query(&q)).on_key(move |k| {
+        if k.key == Key::Enter {
+            if k.modifiers.shift { find.prev() } else { find.next() }
+            return true;
+        }
+        false
+    }))
+    .child(text(format!("{}/{}", find.current().map_or(0, |i| i + 1), find.count())));
+```
+
+`.find(h)` on a `scroll()` searches its laid-out text (also inside `markdown(..)` and `memo`),
+case-insensitively, like ⌘F in a browser: every match gets a soft highlight, the current one a
+strong one, and the area scrolls it into view. A new query starts at the first match from the
+visible top; `next()`/`prev()` wrap around; `count()`/`current()` report the last layout and the
+view is rebuilt when they change. A match does not span two text elements. While the query is
+empty nothing is searched.
 
 ## Toolbar, status bar and property grid *kit*
 
@@ -3151,7 +3179,9 @@ let toolbar = row()
 `.on_key(|k: &KeyEvent| -> bool)` handlers are global: on every key press, all handlers of
 the current frame are asked from topmost to bottom until one returns `true` (consumed). A
 focused text field sees the key first, but it lets ⌘/Ctrl combinations it does not use pass
-through.
+through (and ⌥⌘↑/↓, which is no text motion). Its *own* `.on_key(..)` runs even before its
+built-in editing, like `keydown` before the default action in a browser: return `true` to take
+↑/↓ for a result list or Enter/⇧Enter for next/previous, `false` to let the field edit as usual.
 
 ```rust
 use velt::prelude::*;
@@ -5922,8 +5952,10 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `scroll()` | vertical scroll area with momentum |
 | `scroll_x()` | horizontal scroll area (children in a row) |
 | `virtual_list(count, row_h, build)` | scroll list that builds only visible rows |
-| `ScrollHandle` | scroll a `scroll()`, `scroll_x()` or `virtual_list` from code (`.scroll_handle(h)`): `scroll_to`, `scroll_to_bottom`, `reveal`, `reveal_row`, `offset` … |
+| `ScrollHandle` | scroll a `scroll()`, `scroll_x()` or `virtual_list` from code (`.scroll_handle(h)`): `scroll_to`, `scroll_to_bottom`, `scroll_to_id(test_id, margin)`, `reveal`, `reveal_row`, `offset` … |
 | `use_scroll_handle()` | component-local `ScrollHandle` |
+| `FindHandle` | find in the text of a `scroll()` like ⌘F in a browser (`.find(h)`): `set_query`, `next`, `prev`, `count`, `current`, `clear`; all matches highlighted, the current one scrolled into view |
+| `use_find()` | component-local `FindHandle` |
 | `spacer()` | flexible empty space |
 | `vstack![..]`, `hstack![..]`, `zstack![..]` | `col()`, `row()`, `stack()` with children |
 | `card_box![..]` | `card()` with children |
@@ -6269,11 +6301,12 @@ item pages of the API reference; the chapters linked per group explain how the p
 |---|---|
 | `EventCx` | pointer event data: `pos`, `local`, `rect`, `delta`, `total`, `phase`, `modifiers`, `click_count` |
 | `DragPhase` | `Start`, `Move`, `End` |
-| `KeyEvent` | key press: `key`, `text`, `modifiers`, `repeat`, `is_char(..)` |
+| `KeyEvent` | key press: `key`, `text`, `modifiers`, `repeat`, `is_char(..)`; a focused text field's own `.on_key(..)` runs before its built-in editing (return `true` to take ↑/↓/Enter for a list) |
 | `Key` | `Char(String)`, `Enter`, `Escape`, arrows, `Tab`, `F(n)` … |
 | `Modifiers` | `shift`, `ctrl`, `alt`, `cmd`; `primary()` = ⌘ on macOS, Ctrl elsewhere; `word()`, `types_text()` |
 | `KeyScheme` | `Mac` / `Pc` keyboard conventions: `current()`, `shortcut_label(shift, key)`, `set_for_thread(..)` |
 | `focus(test_id)` | move keyboard focus to the element with that `.test_id(..)` (or the first focusable one inside it) on the next frame; `.autofocus()` focuses an element when it appears |
+| `focus_end(test_id)` | like `focus(..)`, and puts a text field's cursor at the end (also when it already has focus) – after the app inserts text, e.g. completing a `/command` |
 
 ## Accessibility
 
