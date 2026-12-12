@@ -59,6 +59,13 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 - Guide: recipes "Settings that save" and "Timer and virtual time", `velt::core::clock::now()` for
   your own time logic, one consistent rule for side effects (in handlers and `.on_change`, never in
   the view), and that queries only see painted elements.
+- **Own title bar on Windows**: `App::custom_titlebar(true)` (or `Window::custom_titlebar`) drops
+  the system title bar. The window keeps its shadow, the rounded corners of Windows 11 and resizing
+  at its edges – Windows still does the cursor, snapping and double-clicking an edge, because the
+  outer 6 pt of the content report themselves as border (`WM_NCHITTEST`). The app draws the bar:
+  `drag_window()` areas to move the window (double-click maximizes), `window_action(Minimize |
+  ToggleMaximize | Close)` for its buttons, `WindowMetrics::maximized` for the restore glyph. macOS
+  and Linux are unchanged.
 
 ### Changed
 
