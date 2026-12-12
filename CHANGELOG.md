@@ -59,6 +59,28 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 - Guide: recipes "Settings that save" and "Timer and virtual time", `velt::core::clock::now()` for
   your own time logic, one consistent rule for side effects (in handlers and `.on_change`, never in
   the view), and that queries only see painted elements.
+- **Find in scroll areas**, like ⌘F in a browser: `scroll().find(use_find())` marks every match
+  in the text of the area and brings the current one into view. The `FindHandle` sets the query
+  and steps through the matches (`set_query`, `next`, `prev`, `count`, `current`, `reveal`,
+  `clear`).
+- **Own link handling**: `set_link_handler(f)` gets every link target first (for example file paths
+  in chat text). Everything it leaves goes to `open_link`, which opens only `http(s)://` and
+  `mailto:` in the system (`is_web_link`).
+- **Copied files and images**: `clipboard::files`/`set_files` for files copied in Finder or
+  Explorer, `clipboard::image`/`set_image` with `ClipImage` (RGBA8, `to_png`, `is_opaque`; feature
+  `clipboard-image`). `Element::on_paste` runs before ⌘V/Ctrl+V inserts text, so an app can attach
+  the files or the image instead.
+- **Motion building blocks**: `use_spring(target, spring)` for values that change the layout or
+  show up as text, `widgets::collapse` (folds open and closed with a spring), `tick_text` (a value
+  that rolls in when it changes), `Element::shimmer()` (a gloss band over text for "running"),
+  `Element::rotate(deg)` for icons (springs with `.transition`), `Element::enter_delay(d)` for
+  staggered lists, `Element::hover_group(key)` (siblings hover together) and `image_frames(..)`
+  for animations from self-computed frames.
+- **Events and focus**: `Element::on_raw_key` (every key first, for own editors and terminals),
+  `on_focus(bool)`, `on_wheel`, `held_modifiers()` (reactive, for hints while ⌘ is held),
+  `focus_end(test_id)` (focus and caret at the end) and `ScrollHandle::scroll_to_id`.
+- **`os::on_exit(f)`**: cleanup when the app ends – also on ⌘Q through the app menu and before the
+  updater restarts – for example to stop child processes.
 - **Own title bar on Windows**: `App::custom_titlebar(true)` (or `Window::custom_titlebar`) drops
   the system title bar. The window keeps its shadow, the rounded corners of Windows 11 and resizing
   at its edges – Windows still does the cursor, snapping and double-clicking an edge, because the
@@ -121,6 +143,11 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 
 ### Fixed
 
+- **macOS: zooming the window** (double-click on the title bar, green button) presents every frame
+  with the window transaction, like a live resize: frame and content no longer jitter against each
+  other.
+- **Trackpad momentum** after the fingers leave (`ScrollPhase::Momentum`) moves within the limits
+  and stops at the edge instead of stretching the rubber band again.
 - `separator()` and other lines thinner than a pixel no longer vanish at 100 % scaling: every
   painted box that is wider or taller than zero covers at least one device pixel.
 - `velt devtools` no longer reports "the UI is still animating" when the target window is hidden

@@ -124,7 +124,9 @@ let toolbar = row()
 `.on_key(|k: &KeyEvent| -> bool)` handlers are global: on every key press, all handlers of
 the current frame are asked from topmost to bottom until one returns `true` (consumed). A
 focused text field sees the key first, but it lets ⌘/Ctrl combinations it does not use pass
-through.
+through (and ⌥⌘↑/↓, which is no text motion). Its *own* `.on_key(..)` runs even before its
+built-in editing, like `keydown` before the default action in a browser: return `true` to take
+↑/↓ for a result list or Enter/⇧Enter for next/previous, `false` to let the field edit as usual.
 
 ```rust
 use velt::prelude::*;
