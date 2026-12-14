@@ -1602,8 +1602,33 @@ impl Runner {
         {
             s.window.request_redraw();
         }
+        // Während einer Größenänderung ausgefallene Bilder im Bildtakt nachholen – nicht erst nach
+        // `RESIZE_SETTLE` oder wenn macOS `Occluded(false)` schickt (kommt beim Zoomen nicht immer).
+        let mut retry = None;
+        for s in &mut self.windows {
+            if !(s.last_live_resize && s.missed_frame) {
+                s.retry_frame_at = None;
+                continue;
+            }
+            match s.retry_frame_at {
+                Some(t) if t > now => retry = Some(retry.map_or(t, |r: Instant| r.min(t))),
+                Some(_) => {
+                    s.retry_frame_at = None;
+                    s.window.request_redraw();
+                }
+                None => {
+                    let t = now + windows::RESIZE_RETRY;
+                    s.retry_frame_at = Some(t);
+                    retry = Some(retry.map_or(t, |r: Instant| r.min(t)));
+                }
+            }
+        }
         // Nach einer Zoom-Animation die Metal-Ebene wieder auf normales Zeigen stellen.
         let settle = self.windows.iter().filter(|s| s.last_live_resize).filter_map(|s| s.resize_settles_at()).min();
+        let settle = match (settle, retry) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
         let wake = match (wake, settle) {
             (Some(w), Some(t)) => Some(w.min(t)),
             (w, t) => w.or(t),

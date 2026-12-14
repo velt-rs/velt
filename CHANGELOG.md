@@ -170,6 +170,13 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 
 ### Fixed
 
+- **macOS: no stretched window content after zooming or tiling.** Double-clicking the title bar,
+  the green button or dragging a window to a screen edge animates with a scaled snapshot; when
+  macOS reported the window as covered in between, the frame was only redrawn after the 250 ms
+  settle time, or not at all if no frame had failed – the stretched snapshot stayed visible.
+  Missed frames during a resize are now retried every 16 ms, the resize counts as over after
+  100 ms without a step, and its end always presents a fresh frame without the transaction.
+
 - **A layout no longer cuts a bounce past the end.** Any rebuild while the content sprang back from
   beyond its end (a streaming chat rebuilds many times a second) snapped it to the end; now the
   distance to the end is kept and the spring finishes, also when the content shrinks meanwhile.
