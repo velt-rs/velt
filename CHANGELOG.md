@@ -89,8 +89,26 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
   ToggleMaximize | Close)` for its buttons, `WindowMetrics::maximized` for the restore glyph. macOS
   and Linux are unchanged.
 
+- **`stick_to_end()`** on `scroll()` and `virtual_list`: the area starts at the end and stays there
+  while content grows – chats, logs, terminals. It follows inside the layout itself, so there is no
+  frame of lag, and a running rubber band, bounce or wheel spring keeps going. Scrolling back even a
+  point detaches it; scrolling to the end (or `ScrollHandle::scroll_to_bottom`) attaches it again.
+  `ScrollHandle::stuck_to_end()` reads the state.
+- **`ScrollHandle::on_scroll(f)`**: called once per frame, before the build, whenever the position,
+  the content height or the end state changes – for a "jump to the end" button or reading progress
+  that appear the moment you scroll, not at the next rebuild.
+- **`ScrollHandle::smooth_scroll_to(offset)` / `smooth_scroll_to_bottom()`**: glide with the wheel
+  spring instead of jumping; content that arrives on the way extends the glide to the new end.
+
 ### Changed
 
+- **Softer rubber band, like macOS**: dragging past an edge follows the curve
+  `b = (1 − 1 / (x·0.55/d + 1))·d` with `d` the visible length (100 pt of finger travel stretch a
+  700 pt view by ~50 pt instead of ~15 pt), and pulling back retraces the same curve – the content
+  only moves again once the band is back at the edge. The stretch scales with the area instead of
+  stopping at 44 pt.
+- **`ScrollHandle` values are live**: `offset()`, `stuck_to_end()` follow every scroll event and
+  every frame of momentum or bounce instead of the last layout.
 - **Sharp icons on screens without Retina** (Windows at 100 %, 1x monitors): below a display scale of
   1.75, stroked SVG icons snap their points to pixel centres and draw their strokes exactly 1 px
   wide, like icon fonts do. A Lucide stroke at 16 px used to straddle two pixels and read as two
@@ -143,6 +161,10 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 
 ### Fixed
 
+- **A layout no longer cuts a bounce past the end.** Any rebuild while the content sprang back from
+  beyond its end (a streaming chat rebuilds many times a second) snapped it to the end; now the
+  distance to the end is kept and the spring finishes, also when the content shrinks meanwhile.
+  `scroll_to_bottom()` during that bounce lets it finish too.
 - **macOS: zooming the window** (double-click on the title bar, green button) presents every frame
   with the window transaction, like a live resize: frame and content no longer jitter against each
   other.

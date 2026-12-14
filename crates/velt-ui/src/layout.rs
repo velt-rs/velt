@@ -827,6 +827,48 @@ fn arrange_grid(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
 
 // ------------------------------------------------------------------ Scroll & Listen
 
+/// Neue Maße einer Scroll-Fläche übernehmen. Was gerade läuft, bleibt dabei stehen: am Ende
+/// festgehalten (`stick_to_end`) wandert die Position samt Gummiband, Abprall und Mausrad-Feder
+/// mit dem Ende; ein Zurückfedern über das Ende hinaus behält seinen Abstand zum Ende, auch wenn
+/// der Inhalt schrumpft. Nur ohne beides springt eine Position hinter dem Ende auf das Ende.
+fn settle_scroll(
+    st: &mut crate::state::ScrollState,
+    max: f64,
+    viewport: f32,
+    content: f32,
+    stick: bool,
+    handle: Option<crate::scroll_handle::ScrollHandle>,
+) {
+    let old = st.max;
+    st.max = max;
+    st.viewport = viewport;
+    st.content = content;
+    st.handle = handle;
+    if st.max <= 0.5 {
+        st.offset = 0.0;
+        st.target = None;
+        st.velocity = 0.0;
+        // Passt alles hinein, steht man am Ende: wächst der Inhalt, geht es mit.
+        st.stuck = true;
+        return;
+    }
+    if stick && st.stuck {
+        let shift = st.max - if old > 0.5 { old } else { 0.0 };
+        st.offset += shift;
+        if let Some(t) = st.target.as_mut() {
+            *t += shift;
+        }
+    } else if st.offset > st.max {
+        let over = if old > 0.5 { (st.offset - old).max(0.0) } else { 0.0 };
+        st.offset = st.max + over;
+    }
+    let limit = st.band_limit();
+    st.offset = st.offset.clamp(-limit, st.max + limit);
+    if let Some(t) = st.target.as_mut() {
+        *t = t.clamp(0.0, st.max);
+    }
+}
+
 /// `horizontal`: Inhalt darf breiter sein als der Bereich (statt höher).
 fn arrange_scroll(el: &mut Element, inner: Rect, horizontal: bool, cx: &mut LayoutCx) {
     let (content, area) = if horizontal {
@@ -850,26 +892,11 @@ fn arrange_scroll(el: &mut Element, inner: Rect, horizontal: bool, cx: &mut Layo
     }
     el.layout.direction = dir;
     let handle = el.extra.as_ref().and_then(|e| e.scroll_handle);
+    let stick = el.extra.as_ref().is_some_and(|e| e.stick_end);
     let st = cx.store.scroll(el.id);
     st.is_virtual = false;
     let (content, viewport) = if horizontal { (content.w, inner.w) } else { (content.h, inner.h) };
-    st.max = (content - viewport).max(0.0) as f64;
-    st.viewport = viewport;
-    st.content = content;
-    if st.max <= 0.5 {
-        st.offset = 0.0;
-        st.target = None;
-        st.velocity = 0.0;
-    } else {
-        let over = crate::state::MAX_OVERSCROLL;
-        st.offset = st.offset.clamp(-over, st.max + over);
-        if !st.gesture && st.target.is_none() && st.offset > st.max {
-            st.offset = st.max;
-        }
-        if let Some(t) = st.target.as_mut() {
-            *t = t.clamp(0.0, st.max);
-        }
-    }
+    settle_scroll(st, (content - viewport).max(0.0) as f64, viewport, content, stick, handle);
     // Suche im Text und „zu Element mit test_id scrollen“ brauchen die fertigen Rechtecke.
     let top = if horizontal { area.x } else { area.y };
     if let Some(f) = el.extra.as_ref().and_then(|e| e.find) {
@@ -882,7 +909,7 @@ fn arrange_scroll(el: &mut Element, inner: Rect, horizontal: bool, cx: &mut Layo
                 crate::scroll_handle::set_offset_request(h, (y - margin).max(0.0));
             }
         }
-        crate::scroll_handle::sync(h, st, None);
+        crate::scroll_handle::sync(h, el.id, st, None);
     }
 }
 
@@ -893,27 +920,12 @@ fn arrange_virtual(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
     };
     let total = count as f64 * row_h as f64;
     let handle = el.extra.as_ref().and_then(|e| e.scroll_handle);
+    let stick = el.extra.as_ref().is_some_and(|e| e.stick_end);
     let st = cx.store.scroll(el.id);
     st.is_virtual = true;
-    st.max = (total - inner.h as f64).max(0.0);
-    st.viewport = inner.h;
-    st.content = total as f32;
-    if st.max <= 0.5 {
-        st.offset = 0.0;
-        st.target = None;
-        st.velocity = 0.0;
-    } else {
-        let over = crate::state::MAX_OVERSCROLL;
-        st.offset = st.offset.clamp(-over, st.max + over);
-        if !st.gesture && st.target.is_none() && st.offset > st.max {
-            st.offset = st.max;
-        }
-        if let Some(t) = st.target.as_mut() {
-            *t = t.clamp(0.0, st.max);
-        }
-    }
+    settle_scroll(st, (total - inner.h as f64).max(0.0), inner.h, total as f32, stick, handle);
     if let Some(h) = handle {
-        crate::scroll_handle::sync(h, st, Some(row_h));
+        crate::scroll_handle::sync(h, el.id, st, Some(row_h));
     }
     let offset = st.offset;
     let first = ((offset / row_h as f64).floor() as i64 - 2).max(0) as usize;
