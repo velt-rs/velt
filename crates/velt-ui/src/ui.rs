@@ -3553,7 +3553,6 @@ mod tests {
         let x = |ui: &Ui, i: usize| info(ui).layout.caret(i).0;
         ui.frame(&mut view, &mut scene, &mut atlas);
         let plain_slot = x(&ui, start + 1) - x(&ui, start);
-        let plain_name = x(&ui, end - 1) - x(&ui, start + 1);
         assert!(hidden(&ui).is_empty(), "schlicht: alle Zeichen sichtbar");
 
         chip.set(true);
@@ -3563,7 +3562,10 @@ mod tests {
             x(&ui, start + 1) - x(&ui, start) >= plain_slot + 11.0 * MARK_ICON_EM,
             "Platz für das Symbol hinter „[“"
         );
-        assert!(x(&ui, end - 1) - x(&ui, start + 1) > plain_name + 1.0, "Name halbfett, also breiter");
+        // Halbfett gesetzt (wie breit das wird, hängt an der Schrift: nicht jede hat 600).
+        let l = info(&ui).layout;
+        let weight = |i: usize| l.glyphs.iter().find(|g| g.glyph.start == i).map(|g| g.glyph.font_weight.0);
+        assert_eq!((weight(start + 1), weight(end - 2), weight(end + 1)), (Some(600), Some(600), Some(400)));
         assert_eq!(hidden(&ui), vec![start, end - 1], "„[“ und „]“ werden nicht gezeichnet");
 
         let mark = info(&ui).marks[0].1;

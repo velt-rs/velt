@@ -941,8 +941,13 @@ mod tests {
         let chip = ts.layout_spans(text, &style, None, &spans);
         let slot = |l: &TextLayout| l.caret_x(a + 1) - l.caret_x(a);
         assert!(slot(&chip) >= slot(&plain) + 13.0, "1 em Platz hinter „[“");
-        let name = |l: &TextLayout| l.caret_x(b - 1) - l.caret_x(a + 1);
-        assert!(name(&chip) > name(&plain), "halbfett ist breiter");
+        // Halbfett gesetzt (wie breit das wird, hängt an der Schrift).
+        let weight =
+            |l: &TextLayout, i: usize| l.glyphs.iter().find(|g| g.glyph.start == i).map(|g| g.glyph.font_weight.0);
+        assert_eq!(
+            (weight(&chip, a + 1), weight(&chip, b + 1), weight(&plain, a + 1)),
+            (Some(600), Some(400), Some(400))
+        );
         let hidden: Vec<usize> = (0..chip.glyphs.len()).filter(|&i| chip.is_hidden(i)).collect();
         assert_eq!(hidden.iter().map(|&i| chip.glyphs[i].glyph.start).collect::<Vec<_>>(), vec![a, b - 1]);
         assert!((0..plain.glyphs.len()).all(|i| !plain.is_hidden(i)));
