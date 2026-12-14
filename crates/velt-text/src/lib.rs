@@ -53,6 +53,21 @@ pub enum TextAlign {
     End,
 }
 
+/// Ein anders gesetzter Teil des Textes ([`TextSystem::layout_spans`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TextSpan {
+    /// Byte-Bereich im Text.
+    pub range: std::ops::Range<usize>,
+    /// Schriftgewicht (400 normal, 600 halbfett); `None` = wie der übrige Text.
+    pub weight: Option<u16>,
+    /// Zusätzlicher Vorschub hinter jedem Zeichen des Bereichs, in em – Platz, etwa für ein
+    /// Symbol, das die App dort zeichnet.
+    pub spacing: f32,
+    /// Die Zeichen nehmen ihren Platz ein, werden aber nicht gezeichnet (etwa die Klammern um
+    /// einen Platzhalter, den die App als Symbol zeigt).
+    pub hidden: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextStyle {
     pub size: f32,
@@ -136,6 +151,8 @@ pub struct TextLayout {
     pub glyphs: Vec<ShapedGlyph>,
     pub lines: Vec<LineInfo>,
     pub text_len: usize,
+    /// Je Glyphe: nicht zeichnen ([`TextSpan::hidden`]); leer, wenn alle sichtbar sind.
+    hidden: Vec<bool>,
     /// Aufgelöste Atlas-Einträge vom letzten Zeichnen (`draw_glyphs`); ändert den Text nicht.
     glyph_cache: Mutex<GlyphCache>,
 }
@@ -207,7 +224,13 @@ impl GlyphCache {
 
 impl TextLayout {
     fn new(size: Size, glyphs: Vec<ShapedGlyph>, lines: Vec<LineInfo>, text_len: usize) -> Self {
-        Self { size, glyphs, lines, text_len, glyph_cache: Mutex::default() }
+        Self { size, glyphs, lines, text_len, hidden: Vec::new(), glyph_cache: Mutex::default() }
+    }
+
+    /// Glyphe `i` wird nicht gezeichnet ([`TextSpan::hidden`]).
+    #[inline]
+    pub fn is_hidden(&self, i: usize) -> bool {
+        self.hidden.get(i).copied().unwrap_or(false)
     }
 
     /// Zeichnet die Glyphen: `draw(x, y, eintrag)` mit der linken oberen Ecke der Bitmap in
@@ -242,7 +265,10 @@ impl TextLayout {
             }
             Err(TryLockError::WouldBlock) => {
                 // Zeichnet ein anderer Thread gerade dasselbe Layout: ohne Cache.
-                for g in &self.glyphs {
+                for (i, g) in self.glyphs.iter().enumerate() {
+                    if self.is_hidden(i) {
+                        continue;
+                    }
                     let (key, x, y) = g.physical(origin_px, scale);
                     if let Some(s) = resolve(key) {
                         draw(x + s.left, y - s.top, &s);
@@ -257,8 +283,10 @@ impl TextLayout {
             && cache.glyphs.len() == self.glyphs.len();
         if valid {
             if let Some(dy) = cache.shift(origin_px, scale) {
-                for p in &cache.glyphs {
-                    if let Some(s) = &p.sprite {
+                for (i, p) in cache.glyphs.iter().enumerate() {
+                    if let Some(s) = &p.sprite
+                        && !self.is_hidden(i)
+                    {
                         draw(p.x, p.y + dy, s);
                     }
                 }
@@ -271,7 +299,7 @@ impl TextLayout {
         // Bis zum Ende des Durchlaufs ungültig: bricht er ab, bleibt kein halber Stand stehen.
         cache.generation = 0;
         let mut y_free = true;
-        for (g, p) in self.glyphs.iter().zip(cache.glyphs.iter_mut()) {
+        for (i, (g, p)) in self.glyphs.iter().zip(cache.glyphs.iter_mut()).enumerate() {
             let (key, x, y) = g.physical(origin_px, scale);
             let bins = key.x_bin as u8 | (key.y_bin as u8) << 2;
             if p.bins != bins {
@@ -282,7 +310,9 @@ impl TextLayout {
             y_free &= g.glyph.y - g.glyph.font_size * g.glyph.y_offset == 0.0;
             if let Some(s) = &p.sprite {
                 (p.x, p.y) = (x + s.left, y - s.top);
-                draw(p.x, p.y, s);
+                if !self.is_hidden(i) {
+                    draw(p.x, p.y, s);
+                }
             }
         }
         cache.generation = atlas_generation;
@@ -562,11 +592,35 @@ impl TextSystem {
 
     /// Setzt Text (gecacht). `max_width` = Umbruchbreite in pt.
     pub fn layout(&mut self, text: &str, style: &TextStyle, max_width: Option<f32>) -> Arc<TextLayout> {
+        self.layout_spans(text, style, max_width, &[])
+    }
+
+    /// Wie [`layout`](Self::layout), aber Teile des Textes anders gesetzt (`spans`: fetter,
+    /// mit Platz dahinter, unsichtbar). Bereiche außerhalb des Textes oder mitten in einem Zeichen zählen nicht.
+    pub fn layout_spans(
+        &mut self,
+        text: &str,
+        style: &TextStyle,
+        max_width: Option<f32>,
+        spans: &[TextSpan],
+    ) -> Arc<TextLayout> {
+        let spans: Vec<&TextSpan> = spans
+            .iter()
+            .filter(|s| {
+                s.range.start < s.range.end
+                    && s.range.end <= text.len()
+                    && text.is_char_boundary(s.range.start)
+                    && text.is_char_boundary(s.range.end)
+            })
+            .collect();
         let key = {
             let mut h = FxHasher::default();
             text.hash(&mut h);
             style.hash_into(&mut h);
             max_width.map(f32::to_bits).hash(&mut h);
+            for s in &spans {
+                (s.range.start, s.range.end, s.weight, s.spacing.to_bits(), s.hidden).hash(&mut h);
+            }
             h.finish()
         };
         if let Some(e) = self.cache.get_mut(&key) {
@@ -606,29 +660,44 @@ impl TextSystem {
             TextAlign::Center => Some(Align::Center),
             TextAlign::End => Some(Align::End),
         };
-        let emoji_runs = emoji::emoji_runs(text);
-        match &self.families.emoji {
-            Some((family, weight)) if !emoji_runs.is_empty() => {
-                // Emoji ausdrücklich mit der Farbschrift setzen, im Gewicht der Schrift (sonst gilt
-                // sie bei Fett nicht als Treffer) und aufrecht – sonst gewinnt eine Textschrift mit
-                // einfarbiger Glyphe (Linux: DejaVu Sans für `⚡`).
-                let emoji_attrs =
-                    attrs.clone().family(Family::Name(family)).weight(Weight(*weight)).style(Style::Normal);
-                let mut spans = Vec::with_capacity(emoji_runs.len() * 2 + 1);
-                let mut at = 0;
-                for run in emoji_runs {
-                    if run.start > at {
-                        spans.push((&text[at..run.start], attrs.clone()));
+        let emoji_runs = if self.families.emoji.is_some() { emoji::emoji_runs(text) } else { Vec::new() };
+        // Nur Bereiche, die anders gesetzt werden, teilen den Text (`hidden` ändert nur das Zeichnen).
+        let styled: Vec<&TextSpan> = spans.iter().copied().filter(|s| s.weight.is_some() || s.spacing != 0.0).collect();
+        if emoji_runs.is_empty() && styled.is_empty() {
+            buffer.set_text(text, &attrs, Shaping::Advanced, align);
+        } else {
+            // Abschnitte zwischen allen Grenzen (Emoji, `spans`), jeder mit seinen Attributen.
+            let mut cuts: Vec<usize> = vec![0, text.len()];
+            cuts.extend(emoji_runs.iter().flat_map(|r| [r.start, r.end]));
+            cuts.extend(styled.iter().flat_map(|s| [s.range.start, s.range.end]));
+            cuts.sort_unstable();
+            cuts.dedup();
+            let mut parts = Vec::with_capacity(cuts.len());
+            for w in cuts.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                let mut at = attrs.clone();
+                // Alle Bereiche über dem Abschnitt zählen (fett und mit Platz dahinter geht zusammen).
+                let mut spacing = 0.0;
+                for s in styled.iter().filter(|s| s.range.start <= a && b <= s.range.end) {
+                    if let Some(wt) = s.weight {
+                        at = at.weight(Weight(wt));
                     }
-                    at = run.end;
-                    spans.push((&text[run], emoji_attrs.clone()));
+                    spacing += s.spacing;
                 }
-                if at < text.len() {
-                    spans.push((&text[at..], attrs.clone()));
+                if spacing != 0.0 {
+                    at = at.letter_spacing(style.tracking + spacing);
                 }
-                buffer.set_rich_text(spans, &attrs, Shaping::Advanced, align);
+                if let Some((family, weight)) = &self.families.emoji
+                    && emoji_runs.iter().any(|r| r.start <= a && b <= r.end)
+                {
+                    // Emoji ausdrücklich mit der Farbschrift setzen, im Gewicht der Schrift (sonst
+                    // gilt sie bei Fett nicht als Treffer) und aufrecht – sonst gewinnt eine
+                    // Textschrift mit einfarbiger Glyphe (Linux: DejaVu Sans für `⚡`).
+                    at = at.family(Family::Name(family)).weight(Weight(*weight)).style(Style::Normal);
+                }
+                parts.push((&text[a..b], at));
             }
-            _ => buffer.set_text(text, &attrs, Shaping::Advanced, align),
+            buffer.set_rich_text(parts, &attrs, Shaping::Advanced, align);
         }
         buffer.shape_until_scroll(&mut self.fonts, false);
 
@@ -641,12 +710,17 @@ impl TextSystem {
         }
         let para_end = |li: usize| para_starts.get(li + 1).map(|n| n - 1).unwrap_or(text.len());
         let mut glyphs = Vec::new();
+        let mut hidden = Vec::new();
+        let hide: Vec<&std::ops::Range<usize>> = spans.iter().filter(|s| s.hidden).map(|s| &s.range).collect();
         let mut lines: Vec<LineInfo> = Vec::new();
         let (mut w, mut h) = (0.0f32, 0.0f32);
         for run in buffer.layout_runs() {
             let start = glyphs.len();
             glyphs.extend(run.glyphs.iter().map(|g| ShapedGlyph { glyph: g.clone(), line_y: run.line_y }));
             let ps = para_starts.get(run.line_i).copied().unwrap_or(0);
+            if !hide.is_empty() {
+                hidden.extend(run.glyphs.iter().map(|g| hide.iter().any(|r| r.contains(&(ps + g.start)))));
+            }
             let (ls, le) = if run.glyphs.is_empty() {
                 (ps, ps)
             } else {
@@ -682,7 +756,9 @@ impl TextSystem {
         if lines.is_empty() {
             h = line_h;
         }
-        let layout = Arc::new(TextLayout::new(Size::new(w.ceil(), h.ceil()), glyphs, lines, text.len()));
+        let mut layout = TextLayout::new(Size::new(w.ceil(), h.ceil()), glyphs, lines, text.len());
+        layout.hidden = hidden;
+        let layout = Arc::new(layout);
         self.stats.shape_us += t.elapsed().as_micros() as u64;
         self.cache.insert(key, (layout.clone(), self.frame));
         layout
@@ -846,6 +922,40 @@ mod tests {
             height: 1 + ((h >> 36) % 30) as u32,
             color: (h >> 42).is_multiple_of(2),
         })
+    }
+
+    /// `layout_spans`: fett verbreitert, `spacing` schafft Platz hinter dem Zeichen, `hidden`
+    /// behält den Platz, zeichnet aber nicht – auch nicht aus dem Cache.
+    #[test]
+    fn spans_set_bold_spacing_and_hidden() {
+        let mut ts = TextSystem::new_fast();
+        let style = TextStyle { size: 14.0, ..Default::default() };
+        let text = "an [bild.png] weiter";
+        let (a, b) = (text.find('[').unwrap(), text.find(']').unwrap() + 1);
+        let plain = ts.layout(text, &style, None);
+        let spans = [
+            TextSpan { range: a..b, weight: Some(600), ..TextSpan::default() },
+            TextSpan { range: a..a + 1, spacing: 1.0, hidden: true, ..TextSpan::default() },
+            TextSpan { range: b - 1..b, hidden: true, ..TextSpan::default() },
+        ];
+        let chip = ts.layout_spans(text, &style, None, &spans);
+        let slot = |l: &TextLayout| l.caret_x(a + 1) - l.caret_x(a);
+        assert!(slot(&chip) >= slot(&plain) + 13.0, "1 em Platz hinter „[“");
+        let name = |l: &TextLayout| l.caret_x(b - 1) - l.caret_x(a + 1);
+        assert!(name(&chip) > name(&plain), "halbfett ist breiter");
+        let hidden: Vec<usize> = (0..chip.glyphs.len()).filter(|&i| chip.is_hidden(i)).collect();
+        assert_eq!(hidden.iter().map(|&i| chip.glyphs[i].glyph.start).collect::<Vec<_>>(), vec![a, b - 1]);
+        assert!((0..plain.glyphs.len()).all(|i| !plain.is_hidden(i)));
+        // Gezeichnet wird alles außer den beiden – beim ersten Mal und aus dem Cache.
+        for _ in 0..2 {
+            let (drawn, _) = cached(&chip, (0.0, 0.0), 2.0, 7, 1);
+            let visible = (0..chip.glyphs.len()).filter(|&i| {
+                !chip.is_hidden(i) && fake_sprite(chip.glyphs[i].physical((0.0, 0.0), 2.0).0, 1).is_some()
+            });
+            assert_eq!(drawn.len(), visible.count());
+        }
+        // Ohne Bereiche dasselbe Layout wie `layout` (gleicher Cache-Eintrag).
+        assert!(Arc::ptr_eq(&ts.layout_spans(text, &style, None, &[]), &plain));
     }
 
     type Drawn = Vec<(i32, i32, GlyphSprite)>;

@@ -15,7 +15,7 @@ use std::panic::Location;
 use std::rc::Rc;
 use std::sync::Arc;
 use velt_core::{Color, Corners, Edges, Point, Rect, Signal, Size, Spring, hash_of, hot};
-use velt_text::{FontFamily, TextAlign, TextLayout, TextStyle};
+use velt_text::{FontFamily, TextAlign, TextLayout, TextSpan, TextStyle};
 
 use crate::input::{EventCx, KeyEvent};
 use crate::overlay::PortalSpec;
@@ -31,6 +31,59 @@ pub type SubmitFn = Rc<dyn Fn(&str)>;
 pub type PasteFn = Rc<dyn Fn() -> bool>;
 /// Klick auf eine Markierung im Textfeld (`Element::on_mark_click`): Index in `marks`.
 pub type MarkFn = Rc<dyn Fn(usize)>;
+
+/// Ein hervorgehobener Bereich im Text eines Eingabefelds ([`Element::marks`]) – Platzhalter für
+/// Anhänge, Erwähnungen: eine getönte Fläche hinter dem Text, auf Wunsch fett und mit Symbol.
+///
+/// ```ignore
+/// // „[bild.png]“ als Chip: Symbol statt „[“, Name fett, „]“ unsichtbar.
+/// Mark::new(range, fill).bold().icon(Icon::Image).hide_end()
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mark {
+    /// Byte-Bereich im Wert.
+    pub range: std::ops::Range<usize>,
+    pub fill: Color,
+    /// Text des Bereichs halbfett.
+    pub bold: bool,
+    /// Symbol an Stelle des ersten Zeichens (etwa `[` oder `@`): das Zeichen wird nicht
+    /// gezeichnet, an seinem Platz steht das Symbol in Schriftgröße.
+    pub icon: Option<crate::icons::Icon>,
+    /// Das letzte Zeichen nicht zeichnen (etwa `]`); es behält seinen Platz.
+    pub hide_end: bool,
+}
+
+impl Mark {
+    pub fn new(range: std::ops::Range<usize>, fill: Color) -> Self {
+        Mark { range, fill, bold: false, icon: None, hide_end: false }
+    }
+
+    pub fn bold(mut self) -> Self {
+        self.bold = true;
+        self
+    }
+
+    pub fn icon(mut self, icon: crate::icons::Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    pub fn hide_end(mut self) -> Self {
+        self.hide_end = true;
+        self
+    }
+}
+
+impl From<(std::ops::Range<usize>, Color)> for Mark {
+    fn from((range, fill): (std::ops::Range<usize>, Color)) -> Self {
+        Mark::new(range, fill)
+    }
+}
+
+/// Platz für das Symbol einer [`Mark`] hinter ihrem ersten Zeichen, in em.
+pub(crate) const MARK_ICON_EM: f32 = 1.15;
+/// Größe des Symbols einer [`Mark`] relativ zur Schrift.
+pub(crate) const MARK_ICON_SCALE: f32 = 0.92;
 
 /// Verbindet `.on_change(..)` am fertigen Auswahl-Widget mit den Handlern darin. So bauen
 /// `switch`, `select`, `tabs` & Co. ihr `on_change` – und eigene Widgets genauso:
@@ -228,9 +281,44 @@ pub(crate) struct InputSpec {
     pub submit_on_enter: bool,
     /// ↑/↓/Bild↑/Bild↓ gehen an die `on_key`-Handler statt an den Cursor (`pass_arrow_keys`).
     pub pass_arrows: bool,
-    /// Hervorgehobene Bereiche (Byte-Bereiche im Wert) mit ihrer Farbe (`Element::marks`).
-    pub marks: Vec<(std::ops::Range<usize>, Color)>,
+    /// Hervorgehobene Bereiche im Wert (`Element::marks`).
+    pub marks: Vec<Mark>,
     pub on_mark_click: Option<MarkFn>,
+}
+
+impl InputSpec {
+    /// Wie `value` gesetzt wird: fette, ausgeblendete und verbreiterte Teile aus den [`Mark`]s.
+    /// Leer bei Passwortfeldern (die Maske zeigt keine Markierungen).
+    pub(crate) fn spans(&self, value: &str) -> Vec<TextSpan> {
+        if self.secure {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for m in &self.marks {
+            self.mark_spans(m, value, &mut out);
+        }
+        out
+    }
+
+    /// Die Bereiche einer [`Mark`] (siehe [`spans`](Self::spans)).
+    pub(crate) fn mark_spans(&self, m: &Mark, value: &str, out: &mut Vec<TextSpan>) {
+        let (a, b) = (m.range.start, m.range.end);
+        if a >= b || b > value.len() || !value.is_char_boundary(a) || !value.is_char_boundary(b) {
+            return;
+        }
+        if m.bold {
+            let weight = if self.style.weight >= 600 { 700 } else { 600 };
+            out.push(TextSpan { range: a..b, weight: Some(weight), ..TextSpan::default() });
+        }
+        if m.icon.is_some() {
+            let first = value[a..b].chars().next().map_or(0, char::len_utf8);
+            out.push(TextSpan { range: a..a + first, spacing: MARK_ICON_EM, hidden: true, ..TextSpan::default() });
+        }
+        if m.hide_end {
+            let last = value[a..b].chars().next_back().map_or(0, char::len_utf8);
+            out.push(TextSpan { range: b - last..b, hidden: true, ..TextSpan::default() });
+        }
+    }
 }
 
 pub(crate) enum Kind {
@@ -1676,11 +1764,13 @@ impl Element {
     }
 
     /// Bereiche im Text eines Eingabefelds hervorheben – Platzhalter für Anhänge, Erwähnungen:
-    /// eine getönte, abgerundete Fläche hinter dem Text. Bereiche sind Byte-Bereiche im Wert; was
-    /// nicht (mehr) in den Text passt, fällt weg, die App berechnet sie also bei jedem Aufbau aus
-    /// dem Text. Wie `on_submit` auch auf Elementen, die ein Textfeld enthalten.
+    /// eine getönte, abgerundete Fläche hinter dem Text, auf Wunsch fett und mit Symbol
+    /// ([`Mark`]; `(bereich, farbe)` geht auch). Bereiche sind Byte-Bereiche im Wert; was nicht
+    /// (mehr) in den Text passt, fällt weg, die App berechnet sie also bei jedem Aufbau aus dem
+    /// Text. Wie `on_submit` auch auf Elementen, die ein Textfeld enthalten.
     #[track_caller]
-    pub fn marks(mut self, marks: Vec<(std::ops::Range<usize>, Color)>) -> Self {
+    pub fn marks<M: Into<Mark>>(mut self, marks: impl IntoIterator<Item = M>) -> Self {
+        let marks = marks.into_iter().map(Into::into).collect();
         match self.field_spec() {
             Some(s) => s.marks = marks,
             None => warn_no_field("marks", Location::caller()),
