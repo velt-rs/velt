@@ -49,6 +49,8 @@ pub(crate) struct Slot {
     /// keine Zeichenfläche). Wird das Fenster wieder sichtbar, zeichnet es neu, sonst bliebe der
     /// alte Inhalt stehen, bis sich zufällig etwas ändert.
     pub(crate) missed_frame: bool,
+    /// Nächster Versuch für ein während einer Größenänderung ausgefallenes Bild.
+    pub(crate) retry_frame_at: Option<std::time::Instant>,
     #[cfg(target_os = "macos")]
     last_appearance: Option<(bool, velt_core::Color)>,
     /// IME (Chinesisch/Japanisch/Koreanisch …) ist nur aktiv, solange ein Textfeld Fokus hat.
@@ -57,8 +59,14 @@ pub(crate) struct Slot {
     pub(crate) a11y: Option<crate::a11y::A11y>,
 }
 
-/// So lange nach dem letzten `Resized` gilt eine Zoom-Animation noch als laufend.
-const RESIZE_SETTLE: Duration = Duration::from_millis(250);
+/// So lange nach dem letzten `Resized` gilt eine Zoom-Animation noch als laufend. Die Schritte
+/// einer Zoom- oder Kachel-Animation kommen alle 8–16 ms; 100 ms Ruhe heißt: sie ist vorbei.
+/// Länger zu warten kostet sichtbar – bis dahin kann das gestreckte Bild von macOS stehen.
+const RESIZE_SETTLE: Duration = Duration::from_millis(100);
+
+/// Im Takt eines Bildes nachfassen, wenn macOS während einer Größenänderung keine Zeichenfläche
+/// gab (Fenster kurz als verdeckt gemeldet).
+pub(crate) const RESIZE_RETRY: Duration = Duration::from_millis(16);
 
 impl Slot {
     #[allow(clippy::too_many_arguments)]
@@ -89,6 +97,7 @@ impl Slot {
             last_live_resize: false,
             last_resize_at: None,
             missed_frame: false,
+            retry_frame_at: None,
             #[cfg(target_os = "macos")]
             last_appearance: None,
             ime_allowed: false,
@@ -144,12 +153,12 @@ impl Slot {
                 crate::macos::sync_metal_layer_resize(&self.window, live);
                 self.last_live_resize = live;
                 if !live {
-                    // Während der Zoom-Animation meldet macOS das Fenster zeitweise als verdeckt; ein
-                    // dabei ausgefallenes Bild käme sonst erst beim nächsten Anlass – bis dahin
-                    // stünde das alte, verzerrte Bild da.
-                    if self.missed_frame {
-                        self.window.request_redraw();
-                    }
+                    // Immer ein frisches Bild ohne Transaktion zeigen: Während einer Zoom- oder
+                    // Kachel-Animation (Fenster an den Bildschirmrand gezogen) zeigt macOS einen
+                    // gestreckten Schnappschuss und verwirft mit der Transaktion gezeigte Bilder
+                    // teils oder meldet das Fenster als verdeckt. Nur bei `missed_frame` neu zu
+                    // zeichnen ließ das gestreckte Bild stehen, bis zufällig etwas anderes zeichnete.
+                    self.window.request_redraw();
                     self.sync_metrics(system_dark);
                 }
             }
