@@ -1371,7 +1371,9 @@ let status = col()
 | `alert(Icon, title, description)` / `alert_destructive(title, description)` | callout card |
 | `progress(f32)` | progress bar, `0.0..=1.0` |
 | `spinner(size)` | loading indicator, animated on the GPU (no rebuilds) |
-| `skeleton(w, h)` | pulsing placeholder |
+| `skeleton(w, h)` | pulsing placeholder, fades in after 150 ms |
+| `skeleton_text(max_w, size)` | placeholder for one line of text |
+| `skeleton_base()` | placeholder look for your own shape |
 | `avatar(initials, hue, size)` | round avatar; `hue` in OKLCH degrees |
 | `kbd(keys)` | keyboard shortcut cap |
 | `empty_state(Icon, title, description)` *kit* | empty list / no results |
@@ -5087,8 +5089,12 @@ Load on demand instead of on appearance: build the component only after a click
 `use_resource(query.clone(), move || search(&query))` reloads when the query changes and drops
 answers to outdated queries.
 
-Placeholders instead of a spinner: `skeleton(width, height)` for each line of the expected
-content.
+Placeholders instead of a spinner, shaped like the content that comes: `skeleton_text(max_w,
+font_size)` for a line of text, `skeleton(w, h)` for a fixed box, `skeleton_base()` for your own
+shape (`skeleton_base().square(32.0).rounded_full()` for an avatar). Keep the real layout – same
+rows, same heights, same columns – so nothing jumps when the data arrives. Placeholders wait
+`SKELETON_DELAY` (150 ms) before they fade in, so fast loads show none, and pulse slowly (2.4 s).
+Let the loaded content arrive with `.enter(Enter::RISE).transition(Spring::REVEAL)`.
 
 ## 11. Keyboard shortcuts with a help dialog
 
@@ -6125,7 +6131,9 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `alert_destructive(title, description)` | red callout card |
 | `progress(value)` | progress bar (0.0–1.0) |
 | `spinner(size)` | loading spinner (runs without rebuilds) |
-| `skeleton(w, h)` | pulsing placeholder |
+| `skeleton(w, h)` | pulsing placeholder, fades in after 150 ms |
+| `skeleton_text(max_w, size)` | placeholder for one line of text |
+| `skeleton_base()` | placeholder look for your own shape |
 | `avatar(initials, hue, size)` | round avatar with initials |
 | `empty_state(icon, title, description)` | *kit* placeholder for empty lists and results |
 | `progress_circle(value, size)` | *kit* circular progress (0.0–1.0) with percentage |
