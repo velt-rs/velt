@@ -11,6 +11,12 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 
 ### Added
 
+- **Toasts at the top right, as frosted glass** (desktop apps such as T3 Code and Linear):
+  `set_toaster_style(ToasterStyle::FLOATING)` once at start puts the stack 84 pt down and
+  32 pt in from the right. Cards slide in from the right edge without overshoot, older ones
+  peek out below, and the surface is the popover color at 84 % over a blur with a two-layer
+  shadow. `ToasterStyle { placement, inset, glass }` sets each part on its own. The default
+  stays Sonner's solid stack at the bottom right.
 - **Updates in three commands, with GitHub Releases as the feed** (like electron-builder's
   `publish` with electron-updater's GitHub provider): `velt updates init --github owner/repo`,
   add the secret `VELT_SIGNING_KEY`, push a tag `v<version>`.

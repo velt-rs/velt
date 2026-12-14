@@ -102,8 +102,8 @@ pub use time::{Time, TimePicker, time_picker};
 #[allow(deprecated)]
 pub use toast::toaster;
 pub use toast::{
-    Toast, ToastId, ToastKind, dismiss_all_toasts, dismiss_toast, toast, toast_error, toast_info, toast_loading,
-    toast_success, toast_warning, update_toast,
+    Toast, ToastId, ToastKind, ToastPlacement, ToasterStyle, dismiss_all_toasts, dismiss_toast, set_toaster_style,
+    toast, toast_error, toast_info, toast_loading, toast_success, toast_warning, toaster_style, update_toast,
 };
 
 /// Rückruf ohne Argumente (Menüpunkt, Toast-Aktion …).
