@@ -466,8 +466,12 @@ Load on demand instead of on appearance: build the component only after a click
 `use_resource(query.clone(), move || search(&query))` reloads when the query changes and drops
 answers to outdated queries.
 
-Placeholders instead of a spinner: `skeleton(width, height)` for each line of the expected
-content.
+Placeholders instead of a spinner, shaped like the content that comes: `skeleton_text(max_w,
+font_size)` for a line of text, `skeleton(w, h)` for a fixed box, `skeleton_base()` for your own
+shape (`skeleton_base().square(32.0).rounded_full()` for an avatar). Keep the real layout – same
+rows, same heights, same columns – so nothing jumps when the data arrives. Placeholders wait
+`SKELETON_DELAY` (150 ms) before they fade in, so fast loads show none, and pulse slowly (2.4 s).
+Let the loaded content arrive with `.enter(Enter::RISE).transition(Spring::REVEAL)`.
 
 ## 11. Keyboard shortcuts with a help dialog
 

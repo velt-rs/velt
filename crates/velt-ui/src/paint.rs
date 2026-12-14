@@ -306,10 +306,9 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
     }
     // Dauer-Effekte halten die App erst im Zeichnen, wenn das Element wirklich sichtbar ist (nach
     // dem Culling unten) – ein Lade-Symbol außerhalb des Bildes zeichnet nicht im Dauerlauf.
-    let pulse = matches!(rare.effect, Some(Effect::Pulse));
+    let pulse = matches!(rare.effect, Some(Effect::Pulse)) && !crate::ui::window_metrics().reduce_motion;
     if pulse {
-        let wave = 0.55 + 0.45 * (cx.time * 3.2).sin().abs();
-        v.opacity *= wave;
+        v.opacity *= pulse_wave(cx.time);
     }
 
     // --- Federn & Layout-Animation --------------------------------------------
@@ -1026,5 +1025,34 @@ fn paint_input_value(
             marks: mark_rects,
             on_mark_click: spec.on_mark_click.clone(),
         });
+    }
+}
+
+/// Deckkraft eines pulsierenden Lade-Platzhalters zur Zeit `t` (s): eine weiche Welle zwischen
+/// 100 % und 55 % in 2,4 s, wie T3 Code. Der Betrag eines Sinus (vorher, ~1 s) hatte am Tiefpunkt
+/// einen Knick und wirkte hektisch. Alle Platzhalter teilen die Uhr, also pulsieren sie gemeinsam.
+pub(crate) fn pulse_wave(t: f32) -> f32 {
+    const PERIOD: f32 = 2.4;
+    const LOW: f32 = 0.55;
+    let phase = (t / PERIOD).fract() * std::f32::consts::TAU;
+    LOW + (1.0 - LOW) * (0.5 + 0.5 * phase.cos())
+}
+
+#[cfg(test)]
+mod pulse_tests {
+    use super::pulse_wave;
+
+    #[test]
+    fn pulse_is_a_slow_soft_wave() {
+        assert!((pulse_wave(0.0) - 1.0).abs() < 1e-5, "starts full");
+        assert!((pulse_wave(1.2) - 0.55).abs() < 1e-4, "lowest at half the period");
+        assert!((pulse_wave(2.4) - 1.0).abs() < 1e-4, "back after 2.4 s");
+        // No kink: the change between neighbouring frames stays small everywhere.
+        let mut prev = pulse_wave(0.0);
+        for i in 1..=240 {
+            let v = pulse_wave(i as f32 / 100.0);
+            assert!((v - prev).abs() < 0.02, "jump at {i}");
+            prev = v;
+        }
     }
 }

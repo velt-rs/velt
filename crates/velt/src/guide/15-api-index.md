@@ -243,7 +243,9 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `alert_destructive(title, description)` | red callout card |
 | `progress(value)` | progress bar (0.0–1.0) |
 | `spinner(size)` | loading spinner (runs without rebuilds) |
-| `skeleton(w, h)` | pulsing placeholder |
+| `skeleton(w, h)` | pulsing placeholder, fades in after 150 ms |
+| `skeleton_text(max_w, size)` | placeholder for one line of text |
+| `skeleton_base()` | placeholder look for your own shape |
 | `avatar(initials, hue, size)` | round avatar with initials |
 | `empty_state(icon, title, description)` | *kit* placeholder for empty lists and results |
 | `progress_circle(value, size)` | *kit* circular progress (0.0–1.0) with percentage |
