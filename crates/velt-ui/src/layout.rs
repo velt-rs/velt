@@ -185,7 +185,9 @@ fn measure_content(el: &mut Element, avail: Size, fills: bool, cx: &mut LayoutCx
                 let v = spec.value.get();
                 let shown = if v.is_empty() { spec.placeholder.as_str() } else { v.as_str() };
                 let wrap = if fills && avail.w.is_finite() { avail.w } else { w };
-                let t = cx.text.layout(shown, &spec.style, Some((wrap - 2.0).max(1.0)));
+                // Gesetzt wie beim Zeichnen: fette und verbreiterte Markierungen brechen anders um.
+                let spans = if v.is_empty() { Vec::new() } else { spec.spans(&v) };
+                let t = cx.text.layout_spans(shown, &spec.style, Some((wrap - 2.0).max(1.0)), &spans);
                 let min_h = lh * spec.rows as f32;
                 Size::new(
                     w,

@@ -3519,6 +3519,62 @@ mod tests {
         assert_eq!(ui.cursor(), Cursor::Text);
     }
 
+    /// Eine Markierung als Chip: Symbol statt „[“, Name halbfett, „]“ unsichtbar. Das Feld setzt den
+    /// Text mit Platz für das Symbol, zeichnet die Klammern nicht, und Klicks treffen weiter.
+    #[test]
+    fn markierung_als_chip_mit_symbol_und_fettem_namen() {
+        use crate::element::{MARK_ICON_EM, Mark};
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 20.0);
+        ui.set_viewport(Size::new(600.0, 400.0), 1.0);
+        let (mut scene, mut atlas) = (Scene::new(), GlyphAtlas::new());
+        let text = "Schau mal [Bild 1.png] und sag was";
+        let draft = Signal::new(text.to_string());
+        let chip = Signal::new(false);
+        let clicked = Signal::new(Vec::<usize>::new());
+        let start = text.find('[').unwrap();
+        let end = text.find(']').unwrap() + 1;
+        let mut view = move |_cx: &mut Cx| {
+            let m = Mark::new(start..end, velt_core::Color::hex(0x3366e6));
+            let m = if chip.get() { m.bold().icon(crate::icons::Icon::Layers).hide_end() } else { m };
+            col().full().p(20.0).child(
+                crate::widgets::textarea(draft, "Nachricht")
+                    .test_id("draft")
+                    .marks([m])
+                    .on_mark_click(move |i| clicked.update(|c| c.push(i))),
+            )
+        };
+        let info = |ui: &Ui| ui.regions.iter().rev().find_map(|r| r.input.clone()).expect("Feld gezeichnet");
+        let hidden = |ui: &Ui| {
+            let l = info(ui).layout;
+            (0..l.glyphs.len()).filter(|&i| l.is_hidden(i)).map(|i| l.glyphs[i].glyph.start).collect::<Vec<_>>()
+        };
+        let x = |ui: &Ui, i: usize| info(ui).layout.caret(i).0;
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let plain_slot = x(&ui, start + 1) - x(&ui, start);
+        let plain_name = x(&ui, end - 1) - x(&ui, start + 1);
+        assert!(hidden(&ui).is_empty(), "schlicht: alle Zeichen sichtbar");
+
+        chip.set(true);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        // Schrift des Feldes: mindestens 11 pt, also mindestens 11 · MARK_ICON_EM mehr Platz.
+        assert!(
+            x(&ui, start + 1) - x(&ui, start) >= plain_slot + 11.0 * MARK_ICON_EM,
+            "Platz für das Symbol hinter „[“"
+        );
+        assert!(x(&ui, end - 1) - x(&ui, start + 1) > plain_name + 1.0, "Name halbfett, also breiter");
+        assert_eq!(hidden(&ui), vec![start, end - 1], "„[“ und „]“ werden nicht gezeichnet");
+
+        let mark = info(&ui).marks[0].1;
+        assert!(mark.x < x(&ui, start) + info(&ui).text_origin_x, "Fläche beginnt vor dem Symbol");
+        ui.pointer_move(mark.center());
+        ui.pointer_down(MouseButton::Left);
+        ui.pointer_up(MouseButton::Left);
+        ui.frame(&mut view, &mut Scene::new(), &mut GlyphAtlas::new());
+        assert_eq!(clicked.get(), vec![0]);
+    }
+
     #[test]
     fn on_paste_kann_das_einfuegen_uebernehmen() {
         use std::path::PathBuf;

@@ -99,6 +99,15 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
   that appear the moment you scroll, not at the next rebuild.
 - **`ScrollHandle::smooth_scroll_to(offset)` / `smooth_scroll_to_bottom()`**: glide with the wheel
   spring instead of jumping; content that arrives on the way extends the glide to the new end.
+- **Marks and chips in text fields**: `.marks([..])` highlights ranges of a field's value (a tinted
+  pill behind the text) – placeholders for attachments or mentions. A `Mark` can also be bold,
+  show an icon in place of its first character and hide its last one:
+  `Mark::new(range, fill).bold().icon(icon).hide_end()` turns `[shot.png]` into a chip with an
+  image icon while the value keeps the plain text. `.on_mark_click(f)` reports clicks on a mark
+  (the pointer shows a hand over it); `paste_instead(text)` inside `on_paste` inserts `text` at the
+  caret instead of the clipboard, with undo.
+- **`TextSystem::layout_spans`**: lay out text with ranges in another weight, with extra advance
+  (room for an icon) or not drawn at all (`TextSpan { weight, spacing, hidden }`).
 
 ### Changed
 

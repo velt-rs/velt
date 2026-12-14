@@ -67,7 +67,7 @@ pub use component::{
     Timer, memo, state_count, use_id, use_id_at, use_memo, use_spring, use_state, use_timer, with_key,
 };
 pub use element::{
-    ChangeSlot, Element, Enter, Handlers, IntoText, canvas, check_handler_return, col, div, grid, raw_input, row,
+    ChangeSlot, Element, Enter, Handlers, IntoText, Mark, canvas, check_handler_return, col, div, grid, raw_input, row,
     scroll, scroll_x, spacer, stack, text, virtual_list,
 };
 pub use find::{FindHandle, use_find};

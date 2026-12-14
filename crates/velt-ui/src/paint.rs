@@ -9,7 +9,7 @@ use velt_render::{Clip, Fill, GlyphAtlas, GlyphBitmap, Scene};
 use velt_text::cosmic_text::CacheKey;
 use velt_text::{GlyphSprite, TextLayout, TextSystem};
 
-use crate::element::{Element, InputSpec, Kind};
+use crate::element::{Element, InputSpec, Kind, Mark};
 use crate::input::{HitRegion, InputInfo};
 use crate::state::{StateStore, TransitionState};
 use crate::style::{Background, Effect, HAIRLINE, Shimmer, Visual, sides};
@@ -821,9 +821,21 @@ fn paint_input_value(
     };
     let ml = spec.multiline;
     let wrap = if ml { Some((inner.w - 2.0).max(1.0)) } else { None };
-    let layout: Arc<TextLayout> = cx.text.layout(shown, &spec.style, wrap);
     // Bei Passwortfeldern zeigt das Layout die Maske: Klartext-Indizes umrechnen.
     let shift = |i: usize| if !preedit.is_empty() && i >= cursor0 { i + preedit.len() } else { i };
+    // Markierungen fett, mit Symbol: dieselben Bereiche wie beim Messen (`InputSpec::spans`), um die
+    // IME-Vorschau verschoben; eine, in der gerade komponiert wird, bleibt schlicht.
+    let composing_in = |m: &Mark| !preedit.is_empty() && m.range.start < cursor0 && cursor0 < m.range.end;
+    let mut spans: Vec<velt_text::TextSpan> = Vec::new();
+    if !empty && !spec.secure {
+        for m in spec.marks.iter().filter(|m| !composing_in(m)) {
+            spec.mark_spans(m, value, &mut spans);
+        }
+        for t in &mut spans {
+            t.range = shift(t.range.start)..shift(t.range.end);
+        }
+    }
+    let layout: Arc<TextLayout> = cx.text.layout_spans(shown, &spec.style, wrap, &spans);
     let to_shown = |i: usize| {
         let i = shift(i);
         if spec.secure { crate::input::value_to_mask(base, i) } else { i }
@@ -879,31 +891,52 @@ fn paint_input_value(
     let text_clip = Clip { rect: xf.apply_rect(&inner.outset(1.0)).scale(s).intersect(&clip.rect), radius: 0.0 };
     let sel_color = cx.theme.primary.fade(0.32 * opacity);
 
-    // Markierungen (`marks`) hinter dem Text; ihre Flächen merkt sich die Region für Klicks.
+    // Markierungen (`marks`) hinter dem Text; ihre Flächen merkt sich die Region für Klicks, ihre
+    // Symbole kommen nach dem Text.
     let mut mark_rects = Vec::new();
+    let mut mark_icons: Vec<(crate::icons::Icon, Rect)> = Vec::new();
     if !empty && !spec.secure {
-        for (i, (range, color)) in spec.marks.iter().enumerate() {
-            let (a, b) = (range.start, range.end.min(value.len()));
-            if a >= b || !value.is_char_boundary(a) || !value.is_char_boundary(b) {
+        let icon_size = (spec.style.size * crate::element::MARK_ICON_SCALE).round();
+        for (i, mark) in spec.marks.iter().enumerate() {
+            let color = mark.fill;
+            let (a0, b0) = (mark.range.start, mark.range.end.min(value.len()));
+            if a0 >= b0 || !value.is_char_boundary(a0) || !value.is_char_boundary(b0) {
                 continue;
             }
-            let (a, b) = (to_shown(a), to_shown(b));
-            let mut pill = |x0: f32, x1: f32, top: f32, h: f32| {
+            let plain = composing_in(mark);
+            let icon = mark.icon.filter(|_| !plain);
+            let last = value[a0..b0].chars().next_back().map_or(0, char::len_utf8);
+            // Ohne gezeichnetes letztes Zeichen endet die Fläche kurz hinter dessen Anfang.
+            let end_at = (mark.hide_end && !plain).then(|| to_shown(b0 - last));
+            let (a, b) = (to_shown(a0), to_shown(b0));
+            let mut pill = |x0: f32, x1: f32, top: f32, h: f32, first: bool| {
                 let inset = ((h - spec.style.size * 1.35) * 0.5).clamp(0.0, 4.0);
-                let r = Rect::new(origin.x + x0 - 3.0, origin.y + top + inset, x1 - x0 + 6.0, h - 2.0 * inset);
+                // Mit Symbol beginnt die Fläche am Zeichen selbst (der Platz dafür liegt dahinter) –
+                // sonst rückte sie dem Wort davor zu nahe.
+                let left = if first && icon.is_some() { 1.0 } else { 3.0 };
+                let r = Rect::new(origin.x + x0 - left, origin.y + top + inset, x1 - x0 + left + 3.0, h - 2.0 * inset);
                 let screen = xf.apply_rect(&r);
                 cx.scene.rect(screen.scale(s), 4.0 * s, color.fade(opacity), text_clip);
                 mark_rects.push((i, screen));
+                if first && let Some(ic) = icon {
+                    let y = origin.y + top + (h - icon_size) * 0.5;
+                    mark_icons.push((ic, Rect::new(origin.x + x0 + 3.0, y, icon_size, icon_size)));
+                }
             };
             if ml {
                 for (li, l) in layout.lines.iter().enumerate() {
                     let (sa, sb) = (a.max(l.start), b.min(l.end));
                     if sa < sb {
-                        pill(layout.x_in_line(li, sa), layout.x_in_line(li, sb), l.top, l.height);
+                        let x1 = match end_at {
+                            Some(e) if sb == b && e >= sa => layout.x_in_line(li, e) + 1.0,
+                            _ => layout.x_in_line(li, sb),
+                        };
+                        pill(layout.x_in_line(li, sa), x1, l.top, l.height, sa == a);
                     }
                 }
             } else {
-                pill(layout.caret_x(a), layout.caret_x(b), 0.0, layout.size.h);
+                let x1 = end_at.map_or_else(|| layout.caret_x(b), |e| layout.caret_x(e) + 1.0);
+                pill(layout.caret_x(a), x1, 0.0, layout.size.h, true);
             }
         }
     }
@@ -931,6 +964,16 @@ fn paint_input_value(
     }
     let color = if empty { cx.theme.muted_foreground } else { text_color };
     draw_text(cx, &layout, origin, xf, color.fade(opacity), text_clip);
+    for (ic, r) in mark_icons {
+        let spec = crate::icons::IconSpec { icon: ic, size: r.w, stroke: 1.75, color: None };
+        let r = xf.apply_rect(&r).scale(s);
+        let c = text_color.fade(opacity);
+        match &ic {
+            #[cfg(feature = "svg")]
+            crate::icons::Icon::Svg(svg) => crate::svg::paint_icon(cx, svg, &spec, r, c, false, 0.0, text_clip),
+            _ => crate::icons::paint_icon(cx.scene, &spec, r, c, cx.time, false, 0.0, text_clip),
+        }
+    }
 
     // IME-Vorschau unterstreichen.
     if !preedit.is_empty() && !spec.secure {
