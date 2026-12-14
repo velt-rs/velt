@@ -29,6 +29,8 @@ pub type KeyFn = Rc<dyn Fn(&KeyEvent) -> bool>;
 pub type SubmitFn = Rc<dyn Fn(&str)>;
 /// `Element::on_paste`: `true` = Einfügen übernommen, das Feld fügt keinen Text ein.
 pub type PasteFn = Rc<dyn Fn() -> bool>;
+/// Klick auf eine Markierung im Textfeld (`Element::on_mark_click`): Index in `marks`.
+pub type MarkFn = Rc<dyn Fn(usize)>;
 
 /// Verbindet `.on_change(..)` am fertigen Auswahl-Widget mit den Handlern darin. So bauen
 /// `switch`, `select`, `tabs` & Co. ihr `on_change` – und eigene Widgets genauso:
@@ -226,6 +228,9 @@ pub(crate) struct InputSpec {
     pub submit_on_enter: bool,
     /// ↑/↓/Bild↑/Bild↓ gehen an die `on_key`-Handler statt an den Cursor (`pass_arrow_keys`).
     pub pass_arrows: bool,
+    /// Hervorgehobene Bereiche (Byte-Bereiche im Wert) mit ihrer Farbe (`Element::marks`).
+    pub marks: Vec<(std::ops::Range<usize>, Color)>,
+    pub on_mark_click: Option<MarkFn>,
 }
 
 pub(crate) enum Kind {
@@ -649,6 +654,8 @@ pub fn raw_input(value: Signal<String>, placeholder: String) -> Element {
         rows: 1,
         submit_on_enter: false,
         pass_arrows: false,
+        marks: Vec::new(),
+        on_mark_click: None,
     })));
     e.cursor = Some(Cursor::Text);
     e.focusable = true;
@@ -1664,6 +1671,31 @@ impl Element {
         match self.field_spec() {
             Some(s) => s.on_paste = Some(Rc::new(f)),
             None => warn_no_field("on_paste", Location::caller()),
+        }
+        self
+    }
+
+    /// Bereiche im Text eines Eingabefelds hervorheben – Platzhalter für Anhänge, Erwähnungen:
+    /// eine getönte, abgerundete Fläche hinter dem Text. Bereiche sind Byte-Bereiche im Wert; was
+    /// nicht (mehr) in den Text passt, fällt weg, die App berechnet sie also bei jedem Aufbau aus
+    /// dem Text. Wie `on_submit` auch auf Elementen, die ein Textfeld enthalten.
+    #[track_caller]
+    pub fn marks(mut self, marks: Vec<(std::ops::Range<usize>, Color)>) -> Self {
+        match self.field_spec() {
+            Some(s) => s.marks = marks,
+            None => warn_no_field("marks", Location::caller()),
+        }
+        self
+    }
+
+    /// Klick auf einen Bereich aus [`marks`](Self::marks): `f` bekommt seinen Index (etwa: Vorschau
+    /// des Anhangs öffnen). Die Schreibmarke setzt der Klick trotzdem; über den Bereichen zeigt der
+    /// Zeiger eine Hand. Wie `on_submit` auch auf Elementen, die ein Textfeld enthalten.
+    #[track_caller]
+    pub fn on_mark_click(mut self, f: impl Fn(usize) + 'static) -> Self {
+        match self.field_spec() {
+            Some(s) => s.on_mark_click = Some(Rc::new(f)),
+            None => warn_no_field("on_mark_click", Location::caller()),
         }
         self
     }

@@ -138,6 +138,8 @@ thread_local! {
     static FOCUS_REQUEST: RefCell<Option<String>> = const { RefCell::new(None) };
     /// `focus_end`: Schreibmarke ans Ende des Textfelds setzen.
     static FOCUS_END: Cell<bool> = const { Cell::new(false) };
+    /// Aus `on_paste` gesetzt (`paste_instead`): diesen Text statt der Zwischenablage einfügen.
+    static PASTE_INSTEAD: RefCell<Option<String>> = const { RefCell::new(None) };
     /// Ebenen über jeder App (`add_root_layer`).
     static ROOT_LAYERS: RefCell<Vec<(&'static str, LayerFn)>> = const { RefCell::new(Vec::new()) };
 }
@@ -355,6 +357,14 @@ pub fn focus(test_id: &str) {
 pub fn focus_end(test_id: &str) {
     FOCUS_END.with(|f| f.set(true));
     focus(test_id);
+}
+
+/// Aus einem `on_paste`-Handler heraus: statt der Zwischenablage `text` einfügen – an der
+/// Schreibmarke, eine Auswahl ersetzend, mit Rückgängig, wie getippt. Etwa einen Platzhalter
+/// „[Bild 1.png]“ für ein Bild, das die App selbst anhängt. Gilt nur, wenn der Handler `true`
+/// zurückgibt; außerhalb von `on_paste` bewirkt es nichts.
+pub fn paste_instead(text: &str) {
+    PASTE_INSTEAD.with(|p| *p.borrow_mut() = Some(text.to_string()));
 }
 
 /// Baut eine Ebene über der App (`add_root_layer`).
@@ -1510,6 +1520,14 @@ impl Ui {
         // Hover-Gruppen (`.hover_group(..)`) hinten anhängen: die erste ID bleibt das Element unter dem Zeiger.
         ids.extend(chain.iter().filter_map(|&i| self.regions[i].hover_group));
         self.cursor = chain.iter().find_map(|&i| self.regions[i].cursor).unwrap_or(Cursor::Default);
+        // Über einer klickbaren Markierung im Textfeld die Hand statt des Textcursors.
+        if let (Some(p), Some(&top)) = (self.pointer, chain.first())
+            && let Some(info) = self.regions[top].input.as_ref()
+            && info.on_mark_click.is_some()
+            && info.marks.iter().any(|(_, r)| r.contains(p))
+        {
+            self.cursor = Cursor::Pointer;
+        }
         // Über der Scrollleiste der normale Pfeil, auch über Textfeldern und Links darunter.
         if self.bar_hover.is_some() || self.scroll_drag.is_some() {
             self.cursor = Cursor::Default;
@@ -1777,6 +1795,16 @@ impl Ui {
         let inside = self.region_by_id(pr.id).is_some_and(|r| r.rect.contains(p) && r.clip.contains(p));
         if inside && let Some(f) = pr.region.handlers.click.clone() {
             guard("Click handler", || f(&ev));
+        }
+        // Klick (ohne Ziehen) auf eine Markierung im Textfeld.
+        let still = (p.x - pr.start.x).hypot(p.y - pr.start.y) < 4.0;
+        if inside
+            && still
+            && let Some(info) = pr.region.input.as_ref()
+            && let Some(f) = info.on_mark_click.clone()
+            && let Some(&(i, _)) = info.marks.iter().find(|(_, r)| r.contains(p) && r.contains(pr.start))
+        {
+            guard("Markierungs-Handler", || f(i));
         }
         drop(pr);
         // Die Handler des alten Baums sind gelaufen: jetzt darf sein Zustand gehen.
@@ -2419,8 +2447,11 @@ impl Ui {
                     }
                     "v" => {
                         // Erst die App fragen (Dateien/Bild anhängen), sonst Text einfügen.
+                        PASTE_INSTEAD.with(|p| p.borrow_mut().take());
                         let taken = info.on_paste.as_ref().is_some_and(|f| guard("on_paste", || f()).unwrap_or(false));
-                        if !taken && let Some(p) = clipboard::get() {
+                        let instead = PASTE_INSTEAD.with(|p| p.borrow_mut().take());
+                        let pasted = if taken { instead } else { clipboard::get() };
+                        if let Some(p) = pasted {
                             let p = if ml {
                                 p.replace("\r\n", "\n").replace('\r', "\n")
                             } else {
@@ -3408,6 +3439,86 @@ mod tests {
 
     /// `on_paste` kommt vor dem Text: übernimmt es (`true`), fügt das Feld nichts ein, sonst den
     /// Text wie immer – mit ⌘V wie mit Strg+V, auch am Wrapper (`textarea`).
+    /// `paste_instead` aus `on_paste`: der Platzhalter landet an der Schreibmarke (ersetzt die
+    /// Auswahl), der Text der Zwischenablage nicht.
+    #[test]
+    fn paste_instead_fuegt_den_platzhalter_an_der_schreibmarke_ein() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        clipboard::test_board::enable();
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 20.0);
+        ui.set_viewport(Size::new(600.0, 400.0), 1.0);
+        let (mut scene, mut atlas) = (Scene::new(), GlyphAtlas::new());
+        let draft = Signal::new("Vorher  nachher".to_string());
+        let mut view = move |_cx: &mut Cx| {
+            col().full().p(20.0).child(crate::widgets::textarea(draft, "Nachricht").test_id("draft").on_paste(|| {
+                paste_instead("[Bild 1.png]");
+                true
+            }))
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        focus("draft");
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let id = ui.focused.expect("Feld fokussiert");
+        let st = ui.store.input(id);
+        (st.cursor, st.anchor) = (7, 7);
+        clipboard::set("Text aus der Zwischenablage");
+        let primary = Modifiers { cmd: true, ..Modifiers::default() };
+        let _keys = KeySchemeGuard::set(KeyScheme::Mac);
+        assert!(press(&mut ui, Key::Char("v".into()), primary));
+        assert_eq!(draft.get(), "Vorher [Bild 1.png] nachher");
+        assert_eq!(ui.store.input(id).cursor, 7 + "[Bild 1.png]".len(), "Schreibmarke hinter dem Platzhalter");
+        // Rückgängig nimmt ihn wie getippten Text wieder heraus.
+        assert!(press(&mut ui, Key::Char("z".into()), primary));
+        assert_eq!(draft.get(), "Vorher  nachher");
+    }
+
+    /// Markierungen im Textfeld: gezeichnet hinter dem Text, ein Klick darauf meldet ihren Index,
+    /// darüber zeigt der Zeiger eine Hand; ein Klick daneben meldet nichts.
+    #[test]
+    fn markierung_im_textfeld_ist_klickbar() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 20.0);
+        ui.set_viewport(Size::new(600.0, 400.0), 1.0);
+        let (mut scene, mut atlas) = (Scene::new(), GlyphAtlas::new());
+        let text = "Schau mal [Bild 1.png] und sag was";
+        let draft = Signal::new(text.to_string());
+        let clicked = Signal::new(Vec::<usize>::new());
+        let start = text.find('[').unwrap();
+        let end = text.find(']').unwrap() + 1;
+        let mut view = move |_cx: &mut Cx| {
+            col().full().p(20.0).child(
+                crate::widgets::textarea(draft, "Nachricht")
+                    .test_id("draft")
+                    .marks(vec![
+                        (start..end, velt_core::Color::hex(0x3366e6)),
+                        (500..600, velt_core::Color::hex(0xff0000)),
+                    ])
+                    .on_mark_click(move |i| clicked.update(|c| c.push(i))),
+            )
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let field = ui.find_by_test_id("draft").unwrap();
+        let info = ui.regions.iter().rev().find_map(|r| r.input.as_ref()).expect("Feld gezeichnet");
+        assert_eq!(info.marks.len(), 1, "ein Bereich außerhalb des Textes fällt weg");
+        let mark = info.marks[0].1;
+        assert!(mark.w > 20.0 && field.contains(mark.center()), "Markierung im Feld: {mark:?}");
+        let click = |ui: &mut Ui, view: &mut dyn FnMut(&mut Cx) -> Element, p: Point| {
+            ui.pointer_move(p);
+            ui.pointer_down(MouseButton::Left);
+            ui.pointer_up(MouseButton::Left);
+            ui.frame(view, &mut Scene::new(), &mut GlyphAtlas::new());
+        };
+        ui.pointer_move(mark.center());
+        assert_eq!(ui.cursor(), Cursor::Pointer, "Hand über der Markierung");
+        click(&mut ui, &mut view, mark.center());
+        assert_eq!(clicked.get(), vec![0]);
+        click(&mut ui, &mut view, Point::new(mark.right() + 60.0, mark.center().y));
+        assert_eq!(clicked.get(), vec![0], "daneben: kein Klick auf die Markierung");
+        assert_eq!(ui.cursor(), Cursor::Text);
+    }
+
     #[test]
     fn on_paste_kann_das_einfuegen_uebernehmen() {
         use std::path::PathBuf;

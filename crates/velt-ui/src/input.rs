@@ -314,6 +314,9 @@ pub(crate) struct InputInfo {
     pub on_paste: Option<crate::element::PasteFn>,
     /// Passwortfeld: Layout zeigt Maskenzeichen, Cursor-Indizes zeigen in den Klartext.
     pub secure: bool,
+    /// Gezeichnete Markierungen (Index in `marks`, Fläche in Fensterkoordinaten) – für Klicks.
+    pub marks: Vec<(usize, Rect)>,
+    pub on_mark_click: Option<crate::element::MarkFn>,
 }
 
 /// Maskenzeichen für `.secure()`-Felder.
