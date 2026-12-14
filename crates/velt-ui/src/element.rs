@@ -121,6 +121,8 @@ pub(crate) struct ElementExtra {
     pub scroll_handle: Option<crate::scroll_handle::ScrollHandle>,
     /// Suche im Text (`.find(..)` an `scroll()`).
     pub find: Option<crate::find::FindHandle>,
+    /// `.stick_to_end()` an `scroll()`/`virtual_list`: am Ende bleiben, wenn Inhalt dazukommt.
+    pub stick_end: bool,
     /// `.autofocus()`: Fokus, sobald das Element erscheint.
     pub autofocus: bool,
     /// Auswahl-Widget: hier landet `.on_change(..)` (siehe [`ChangeSlot`]).
@@ -1405,6 +1407,14 @@ impl Element {
     /// Griff zum programmgesteuerten Scrollen (wirkt an `scroll()` und `virtual_list(..)`).
     pub fn scroll_handle(mut self, h: crate::scroll_handle::ScrollHandle) -> Self {
         self.extra_mut().scroll_handle = Some(h);
+        self
+    }
+    /// Am Ende bleiben, wenn Inhalt dazukommt – für Chats, Protokolle, Terminals. Die Fläche
+    /// beginnt am Ende; scrollt der Mensch auch nur ein Stück zurück, bleibt sie, wo sie ist, bis er
+    /// wieder ans Ende scrollt (oder `ScrollHandle::scroll_to_bottom`). Das Mitwandern passiert im
+    /// Layout selbst: kein Frame Verzug, und Gummiband, Abprall und Mausrad-Feder laufen weiter.
+    pub fn stick_to_end(mut self) -> Self {
+        self.extra_mut().stick_end = true;
         self
     }
     /// Suche im Text dieser Scroll-Fläche (wie ⌘F im Browser): Treffer markieren, den aktuellen ins

@@ -878,6 +878,8 @@ impl Ui {
         let theme_wake = theme::poll_theme_file(now);
         let theme_anim = theme::step_theme(dt, self.handle.index(), now);
         let (scroll_anim, virtual_scroll_anim, scroll_wake) = self.store.step_scrolls(dt, now);
+        // Wer auf die Position hört (`on_scroll`), setzt seine Signale vor dem Aufbau dieses Frames.
+        crate::scroll_handle::notify();
         let time = now.duration_since(self.start).as_secs_f32();
 
         // 1) Build – nur wenn sich Zustand, Theme oder Live-Hot-Patch geändert hat.
@@ -951,6 +953,10 @@ impl Ui {
             }
             self.portals = std::mem::take(&mut lcx.portals);
             self.stats.elements = lcx.count as u32;
+        }
+        // Neue Inhaltshöhen: `on_scroll` hört davon (seine Signale bauen den nächsten Frame).
+        if run_layout {
+            crate::scroll_handle::notify();
         }
         self.overlay = if self.inspector {
             let mut o = inspector::view(&self.stats, &self.history, self.window);
@@ -1961,6 +1967,7 @@ impl Ui {
         } else {
             let page = (st.viewport * 0.9).max(1.0);
             st.input(if at < from { -page } else { page }, false, ScrollPhase::None, now);
+            self.store.publish_scroll(target.id);
         }
         self.needs_layout |= target.virtual_list;
         self.needs_paint = true;
@@ -1971,6 +1978,7 @@ impl Ui {
         let Some(rect) = self.region_by_id(target.id).map(|r| r.rect) else { return };
         let start = if target.horizontal { p.x } else { p.y } - grab;
         self.store.scroll(target.id).drag_thumb_to(start, rect, target.horizontal, velt_core::clock::now());
+        self.store.publish_scroll(target.id);
         self.needs_layout |= target.virtual_list;
         self.needs_paint = true;
     }
@@ -2057,6 +2065,7 @@ impl Ui {
 
     fn send_scroll(&mut self, target: ScrollTarget, delta: f32, precise: bool, phase: ScrollPhase, now: Instant) {
         self.store.scroll(target.id).input(-delta, precise, phase, now);
+        self.store.publish_scroll(target.id);
         self.needs_layout |= target.virtual_list;
         self.needs_paint = true;
     }
@@ -3822,6 +3831,105 @@ mod tests {
         ui.pointer_up(MouseButton::Left);
         assert_eq!(opened.borrow().last().map(String::as_str), Some("https://velt.dev/x"));
         crate::link::clear_link_handler();
+    }
+
+    /// `stick_to_end`: beginnt am Ende, wandert mit wachsendem Inhalt im selben Layout mit;
+    /// ein Stück zurückgescrollt bleibt die Stelle stehen, ganz unten hängt sie wieder fest.
+    #[test]
+    fn stick_to_end_follows_new_content_until_you_scroll_up() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        velt_core::clock::freeze();
+        let frame = Duration::from_micros(8333);
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(frame.as_secs_f32());
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let h = crate::scroll_handle::ScrollHandle::new();
+        let rows = Signal::new(3usize);
+        let mut view = move |_: &mut Cx| {
+            col().child(
+                crate::element::scroll()
+                    .size(200.0, 100.0)
+                    .stick_to_end()
+                    .scroll_handle(h)
+                    .test_id("chat")
+                    .children((0..rows.get()).map(|_| div().h(50.0))),
+            )
+        };
+        let mut tick = |ui: &mut Ui| {
+            velt_core::clock::advance(frame);
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        };
+        tick(&mut ui);
+        assert_eq!(h.offset(), 50.0, "beginnt am Ende");
+        rows.set(5);
+        tick(&mut ui);
+        assert_eq!(h.offset(), 150.0, "wandert im selben Frame mit");
+        assert!(h.stuck_to_end());
+        // Mausrad ein Stück hoch: losgelöst, sofort (auch ohne neues Layout).
+        ui.pointer_move(ui.find_by_test_id("chat").unwrap().center());
+        ui.scroll(Point::new(0.0, 20.0), false, ScrollPhase::None);
+        assert!(!h.stuck_to_end());
+        for _ in 0..60 {
+            tick(&mut ui);
+        }
+        assert_eq!(h.offset(), 130.0, "Stand live, ohne Layout");
+        rows.set(8);
+        tick(&mut ui);
+        assert_eq!(h.offset(), 130.0, "bleibt, wo du liest");
+        // Wieder ganz nach unten: hängt fest.
+        ui.scroll(Point::new(0.0, -500.0), false, ScrollPhase::None);
+        for _ in 0..60 {
+            tick(&mut ui);
+        }
+        assert_eq!(h.offset(), 300.0);
+        rows.set(9);
+        tick(&mut ui);
+        assert_eq!(h.offset(), 350.0);
+    }
+
+    /// Ein Layout mitten im Zurückfedern über das Ende (etwa weil ein Agent schreibt) schneidet es
+    /// nicht ab: der Abstand zum Ende bleibt, die Feder läuft weiter.
+    #[test]
+    fn layout_does_not_cut_a_running_bounce() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        velt_core::clock::freeze();
+        let frame = Duration::from_micros(8333);
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(frame.as_secs_f32());
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let tall = Signal::new(300.0f32);
+        let mut view = move |_: &mut Cx| {
+            col().child(crate::element::scroll().size(200.0, 100.0).test_id("liste").child(div().h(tall.get())))
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        ui.pointer_move(ui.find_by_test_id("liste").unwrap().center());
+        let mut tick = |ui: &mut Ui| {
+            velt_core::clock::advance(frame);
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        };
+        ui.scroll(Point::ZERO, true, ScrollPhase::Started);
+        for _ in 0..12 {
+            ui.scroll(Point::new(0.0, -30.0), true, ScrollPhase::Moved);
+            tick(&mut ui);
+        }
+        let id = ui.scroll_latch.expect("Geste gehört der Liste").id;
+        ui.scroll(Point::ZERO, true, ScrollPhase::Ended);
+        tick(&mut ui);
+        let over = ui.store.scroll(id).offset - 200.0;
+        assert!(over > 5.0, "federt noch: {over}");
+        // Neues Layout, Inhalt schrumpft um 20 pt: gleicher Abstand zum neuen Ende, weiter federnd.
+        tall.set(280.0);
+        tick(&mut ui);
+        let s = ui.store.scroll(id);
+        let now = s.offset - s.max;
+        assert!(now > 0.5 && now < over, "nicht abgeschnitten, federt weiter: {over} → {now}");
+        for _ in 0..60 {
+            tick(&mut ui);
+        }
+        let s = ui.store.scroll(id);
+        assert_eq!(s.offset, s.max);
     }
 
     /// Echte macOS-Folge über winit: Geste über das Ende, `Ended`, sofort danach der Schwung als

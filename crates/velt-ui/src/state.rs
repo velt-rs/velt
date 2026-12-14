@@ -141,6 +141,11 @@ pub(crate) struct ScrollState {
     pub bar_hover: bool,
     /// Der Daumen der Leiste wird gezogen.
     pub bar_drag: bool,
+    /// Steht am Ende (oder passt ganz hinein) – mit `.stick_to_end()` wandert die Position dann mit
+    /// dem Ende. Nur Bewegung des Menschen oder ein Scroll-Wunsch lösen es, nie das Layout.
+    pub stuck: bool,
+    /// Griff, mit dem das Layout diese Fläche zuletzt verbunden hat (Werte live melden).
+    pub handle: Option<crate::scroll_handle::ScrollHandle>,
     /// Zeiger bewegte sich über dem Bereich (Windows/Linux zeigen die Leiste dann kurz).
     pub peek: Option<Instant>,
     /// 0 = schmale Leiste, 1 = breite (beim Überfahren und Ziehen).
@@ -149,7 +154,14 @@ pub(crate) struct ScrollState {
 
 const SCROLL_IDLE: Duration = Duration::from_millis(32);
 pub(crate) const SCROLLBAR_LINGER: Duration = Duration::from_millis(900);
+/// Maßstab für den Abprall des Schwungs (pt): er schießt höchstens etwa ¾ davon über die Grenze.
 pub(crate) const MAX_OVERSCROLL: f64 = 44.0;
+/// Gummiband wie unter macOS/iOS: `b = (1 − 1 / (x·c/d + 1))·d` – `x` Fingerweg über die Grenze,
+/// `d` Ausdehnung (≈ sichtbare Höhe), `c` die Nachgiebigkeit. 100 pt Fingerweg dehnen ein
+/// 700-pt-Fenster um ~50 pt; der erste Punkt folgt dem Finger zu gut der Hälfte.
+const RUBBER: f64 = 0.55;
+/// Ab hier gilt die Fläche als „am Ende“ (pt) – auch für das Mitwandern mit `stick_to_end`.
+pub(crate) const END_SLACK: f64 = 1.0;
 /// Scrollleiste: Abstand zum Rand, Dicke schmal und breit, Greifzone am Rand (alles pt).
 const BAR_EDGE: f32 = 2.5;
 const BAR_THIN: f32 = 5.0;
@@ -179,6 +191,8 @@ impl ScrollState {
             bar: Animated::new(0.0, Spring::new(0.3, 1.0)),
             bar_hover: false,
             bar_drag: false,
+            stuck: true,
+            handle: None,
             peek: None,
             wide: Animated::new(0.0, Spring::new(0.18, 1.0)),
         }
@@ -228,6 +242,24 @@ impl ScrollState {
         self.velocity = 0.0;
         self.snap_now = false;
         self.last_input = Some(now);
+        self.note_move();
+    }
+
+    /// Ausdehnung `d` des Gummibands (pt): die sichtbare Länge, in vernünftigen Grenzen.
+    pub fn band_extent(&self) -> f64 {
+        (self.viewport as f64).clamp(120.0, 1000.0)
+    }
+
+    /// Weiter als so (pt) dehnt nichts über eine Grenze.
+    pub fn band_limit(&self) -> f64 {
+        self.band_extent() * 0.5
+    }
+
+    /// Der Mensch hat bewegt: steht die Fläche danach (oder ihr Ziel) am Ende, wandert sie mit
+    /// neuem Inhalt mit; schon ein Punkt Richtung Anfang löst sie.
+    fn note_move(&mut self) {
+        let at = self.target.unwrap_or(self.offset);
+        self.stuck = at >= self.max - END_SLACK;
     }
 
     /// `dy` > 0 = weiter nach unten scrollen.
@@ -270,41 +302,15 @@ impl ScrollState {
             }
             // Die Finger halten den Inhalt: ein laufendes Zurückfedern hört auf.
             self.velocity = 0.0;
-            let rubber = |offset: f64, d: f64, max: f64| -> f64 {
-                let over = if offset <= 0.0 { -offset } else { (offset - max).max(0.0) };
-                let remain = (1.0 - over.clamp(0.0, MAX_OVERSCROLL) / MAX_OVERSCROLL).clamp(0.0, 1.0);
-                let factor = 0.22 * remain * remain;
-                d * factor
-            };
-            if delta < 0.0 {
-                if self.offset > 0.0 {
-                    let next = self.offset + delta;
-                    if next >= 0.0 {
-                        self.offset = next;
-                    } else {
-                        // Grenze sauber aufteilen: erst auf 0.0, Rest nur gedämpft als Gummiband.
-                        self.offset = 0.0;
-                        self.offset += rubber(0.0, next, self.max);
-                    }
-                } else {
-                    self.offset += rubber(self.offset, delta, self.max);
-                }
-            } else if self.offset < self.max {
-                let next = self.offset + delta;
-                if next <= self.max {
-                    self.offset = next;
-                } else {
-                    let excess = next - self.max;
-                    self.offset = self.max;
-                    self.offset += rubber(self.max, excess, self.max);
-                }
-            } else {
-                self.offset += rubber(self.offset, delta, self.max);
-            }
-            self.offset = self.offset.clamp(-MAX_OVERSCROLL, self.max + MAX_OVERSCROLL);
+            let limit = self.band_limit();
+            self.offset = drag(self.offset, delta, self.max, self.band_extent()).clamp(-limit, self.max + limit);
+            self.note_move();
         } else {
             let base = self.target.unwrap_or_else(|| self.offset.clamp(0.0, self.max));
             self.target = Some((base + dy as f64).clamp(0.0, self.max));
+            if dy != 0.0 {
+                self.note_move();
+            }
         }
     }
 
@@ -323,6 +329,7 @@ impl ScrollState {
         if (0.0..=self.max).contains(&next) {
             self.offset = next;
             self.velocity = 0.0;
+            self.note_move();
             return;
         }
         // Abprall: Geschwindigkeit aus diesem Delta (Events kommen etwa im Bildtakt).
@@ -331,6 +338,7 @@ impl ScrollState {
         self.offset = next.clamp(0.0, self.max);
         self.velocity = v;
         self.momentum_spent = true;
+        self.note_move();
     }
 
     /// Ein Frame Physik. Rückgabe: läuft noch eine Animation?
@@ -360,7 +368,8 @@ impl ScrollState {
                 && ((self.velocity > 0.0 && self.offset >= max) || (self.velocity < 0.0 && self.offset <= 0.0));
             if x.abs() > 0.05 || launch {
                 let (nx, nv) = BOUNCE.step(x, self.velocity, dt);
-                self.offset = (bound + nx as f64).clamp(-MAX_OVERSCROLL, max + MAX_OVERSCROLL);
+                let limit = self.band_limit();
+                self.offset = (bound + nx as f64).clamp(-limit, max + limit);
                 self.velocity = nv;
                 anim = true;
             } else {
@@ -377,6 +386,39 @@ impl ScrollState {
         anim |= self.bar.step(dt);
         anim |= self.wide.step(dt);
         anim
+    }
+}
+
+/// Fingerweg `x` (pt über die Grenze hinaus) → Dehnung des Gummibands.
+fn band(x: f64, d: f64) -> f64 {
+    d * (1.0 - 1.0 / (x.max(0.0) * RUBBER / d + 1.0))
+}
+
+/// Dehnung → Fingerweg: Umkehrung von [`band`].
+fn unband(b: f64, d: f64) -> f64 {
+    let b = b.clamp(0.0, d * 0.999);
+    d / RUBBER * b / (d - b)
+}
+
+/// Finger bewegt `delta` (> 0 Richtung Ende) ab `offset`: innerhalb der Grenzen 1:1, darüber hinaus
+/// auf der Kurve des Gummibands – in beide Richtungen. Zurück zur Grenze braucht derselbe Weg wie
+/// hinaus; erst dann folgt der Inhalt wieder dem Finger.
+fn drag(offset: f64, delta: f64, max: f64, d: f64) -> f64 {
+    if offset < 0.0 || (offset <= 0.0 && delta < 0.0) {
+        let x = unband(-offset, d) - delta;
+        if x >= 0.0 { -band(x, d) } else { drag(0.0, -x, max, d) }
+    } else if offset > max || (offset >= max && delta > 0.0) {
+        let x = unband(offset - max, d) + delta;
+        if x >= 0.0 { max + band(x, d) } else { drag(max, x, max, d) }
+    } else {
+        let next = offset + delta;
+        if next < 0.0 {
+            drag(0.0, next, max, d)
+        } else if next > max {
+            drag(max, next - max, max, d)
+        } else {
+            next
+        }
     }
 }
 
@@ -455,17 +497,29 @@ impl StateStore {
         })
     }
 
+    /// Stand der Fläche `id` an ihren Griff melden (nach einer Eingabe).
+    pub fn publish_scroll(&self, id: u64) {
+        if let Some(st) = self.map.get(&id).and_then(|e| e.scroll.as_ref())
+            && let Some(h) = st.handle
+        {
+            crate::scroll_handle::publish(h, id, st);
+        }
+    }
+
     /// Scroll-Physik aller Scroll-Container.
     /// Rückgabe: `(any_anim, virtual_anim, next_wake)`.
     pub fn step_scrolls(&mut self, dt: f32, now: Instant) -> (bool, bool, Option<Instant>) {
         let mut anim = false;
         let mut virtual_anim = false;
         let mut wake: Option<Instant> = None;
-        for e in self.map.values_mut() {
+        for (id, e) in self.map.iter_mut() {
             if let Some(s) = &mut e.scroll {
                 let prev = s.offset;
                 let a = s.step(dt, now);
                 anim |= a;
+                if let Some(h) = s.handle {
+                    crate::scroll_handle::publish(h, *id, s);
+                }
                 if s.is_virtual && (a || (s.offset - prev).abs() > 1e-4) {
                     virtual_anim = true;
                 }
@@ -556,7 +610,7 @@ mod tests {
         let now = Instant::now();
         for _ in 0..15 {
             st.input(-200.0, true, ScrollPhase::Moved, now);
-            assert!(st.offset >= -MAX_OVERSCROLL, "offset={}", st.offset);
+            assert!(st.offset >= -st.band_limit(), "offset={}", st.offset);
         }
         st.input(0.0, true, ScrollPhase::Ended, now);
         assert!(st.snap_now);
@@ -578,7 +632,7 @@ mod tests {
             st.step(FRAME.as_secs_f32(), t);
         }
         assert!(st.offset > st.max + 10.0, "Geste überdehnt: {}", st.offset);
-        assert!(st.offset <= st.max + MAX_OVERSCROLL);
+        assert!(st.offset <= st.max + st.band_limit());
         t += FRAME;
         st.input(0.0, true, ScrollPhase::Ended, t);
         t
@@ -686,5 +740,29 @@ mod tests {
             assert!(st.offset >= -1e-6, "überdehnt nach oben: {}", st.offset);
         }
         assert_eq!(st.offset, 0.0);
+    }
+
+    /// Gummiband wie unter macOS: am Anfang folgt es dem Finger gut zur Hälfte, dann immer zäher;
+    /// derselbe Weg zurück bringt es genau an die Grenze – erst danach bewegt sich der Inhalt.
+    #[test]
+    fn rubber_band_is_soft_and_reversible() {
+        let d = 700.0;
+        let first = drag(1000.0, 1.0, 1000.0, d) - 1000.0;
+        assert!(first > 0.5 && first < 0.56, "erster Punkt: {first}");
+        let hundred = drag(1000.0, 100.0, 1000.0, d) - 1000.0;
+        assert!(hundred > 40.0 && hundred < 60.0, "100 pt Fingerweg: {hundred}");
+        let back = drag(1000.0 + hundred, -100.0, 1000.0, d);
+        assert!((back - 1000.0).abs() < 1e-6, "zurück an der Grenze: {back}");
+        // Über die Grenze zurück: der Rest bewegt den Inhalt 1:1.
+        let past = drag(1000.0 + hundred, -130.0, 1000.0, d);
+        assert!((past - 970.0).abs() < 1e-6, "{past}");
+        // In kleinen Schritten wie in einem großen.
+        let mut o = 990.0;
+        for _ in 0..50 {
+            o = drag(o, 2.0, 1000.0, d);
+        }
+        assert!((o - drag(990.0, 100.0, 1000.0, d)).abs() < 1e-6);
+        // Oben genauso.
+        assert!((drag(0.0, -100.0, 1000.0, d) + hundred).abs() < 1e-6);
     }
 }
