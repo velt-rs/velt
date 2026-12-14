@@ -1839,6 +1839,19 @@ impl Ui {
             self.needs_paint = true;
             return;
         }
+        // Mehrzeiliges Feld mit mehr Text, als hineinpasst: das Mausrad verschiebt den Text. Steht
+        // er schon am Anfang bzw. Ende, geht es an den Bereich dahinter weiter.
+        if let Some(p) = self.pointer
+            && let Some(id) = self.text_scroll_at(p, delta.y)
+        {
+            if let Some(old) = provisional {
+                self.send_scroll(old, 0.0, true, ScrollPhase::Ended, now);
+            }
+            let st = self.store.input(id);
+            st.scroll_y = (st.scroll_y - delta.y).clamp(0.0, st.scroll_max);
+            self.needs_paint = true;
+            return;
+        }
         // Shift+Mausrad scrollt waagerecht (macOS liefert das schon so, Windows/Linux nicht).
         let delta = if self.modifiers.shift && !precise && delta.x == 0.0 { Point::new(delta.y, 0.0) } else { delta };
         let found = match self.pointer {
@@ -1931,6 +1944,23 @@ impl Ui {
                 }
             }
             if r.opaque {
+                return None;
+            }
+        }
+        None
+    }
+
+    /// Mehrzeiliges Feld unter `p`, dessen Text sich um `dy` verschieben lässt (`dy` > 0: nach
+    /// oben, zum Anfang). Ein Scrollbereich oder Dialog näher am Zeiger hat Vorrang.
+    fn text_scroll_at(&self, p: Point, dy: f32) -> Option<u64> {
+        for i in self.chain(self.hit(p)) {
+            let r = &self.regions[i];
+            if r.input.as_ref().is_some_and(|f| f.multiline) {
+                let st = self.store.peek(r.id)?.input.as_ref()?;
+                let room = if dy > 0.0 { st.scroll_y } else { st.scroll_max - st.scroll_y };
+                return (dy != 0.0 && room > 0.5).then_some(r.id);
+            }
+            if r.scroll || r.opaque {
                 return None;
             }
         }
@@ -3625,6 +3655,57 @@ mod tests {
         for (i, _) in v.char_indices() {
             assert_eq!(crate::input::mask_to_value(v, crate::input::value_to_mask(v, i)), i);
         }
+    }
+
+    #[test]
+    fn wheel_scrolls_a_full_multiline_field_and_typing_brings_the_caret_back() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 60.0);
+        ui.set_viewport(Size::new(500.0, 400.0), 2.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let lines: Vec<String> = (0..12).map(|i| format!("Zeile {i}")).collect();
+        let value = Signal::new(lines.join("\n"));
+        let mut view = move |_cx: &mut Cx| {
+            col()
+                .full()
+                .child(crate::element::raw_input(value, String::new()).multiline(1).w(300.0).h(80.0).test_id("feld"))
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let field = ui.find_by_test_id("feld").unwrap();
+        focus_end("feld");
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        ui.pointer_move(field.center());
+        let id = ui.focused.expect("Feld fokussiert");
+        let st = |ui: &mut Ui| {
+            let s = ui.store.input(id);
+            (s.scroll_y, s.scroll_max)
+        };
+        // Cursor am Ende: ganz unten.
+        let (y, max) = st(&mut ui);
+        assert!(max > 100.0, "Text muss höher als das Feld sein: {max}");
+        assert_eq!(y, max);
+        // Mausrad nach oben verschiebt den Text – und das nächste Bild schiebt nicht zurück.
+        ui.scroll(Point::new(0.0, 40.0), true, ScrollPhase::Moved);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(st(&mut ui).0, max - 40.0);
+        // Ganz nach oben, nicht darüber hinaus.
+        ui.scroll(Point::new(0.0, 4000.0), true, ScrollPhase::Moved);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(st(&mut ui).0, 0.0);
+        // Tippen holt den Cursor wieder ins Bild.
+        ui.key(KeyEvent {
+            key: Key::Char("x".into()),
+            text: Some("x".into()),
+            modifiers: Modifiers::default(),
+            repeat: false,
+        });
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let (y, max) = st(&mut ui);
+        assert_eq!(y, max, "nach dem Tippen steht der Cursor (am Ende) wieder im Bild");
     }
 
     #[test]

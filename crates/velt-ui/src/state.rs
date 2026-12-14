@@ -429,6 +429,12 @@ pub(crate) struct InputState {
     pub scroll_x: f32,
     /// Mehrzeilig: vertikaler Versatz, damit der Cursor sichtbar bleibt.
     pub scroll_y: f32,
+    /// Mehrzeilig: für welchen Stand (Cursor, Textlänge) die Ansicht zuletzt dem Cursor gefolgt
+    /// ist. Nur wenn er sich ändert, folgt sie wieder – sonst bleibt, wohin das Mausrad sie schob.
+    pub followed: (usize, usize),
+    /// Mehrzeilig: wie weit sich der Text verschieben lässt (Texthöhe minus Sichthöhe), Stand des
+    /// letzten Zeichnens.
+    pub scroll_max: f32,
     /// Rückgängig/Wiederholen: (Text, Cursor) vor jeder Änderung.
     pub undo: Vec<(String, usize)>,
     pub redo: Vec<(String, usize)>,
@@ -489,6 +495,8 @@ impl StateStore {
             blink_start: velt_core::clock::now(),
             scroll_x: 0.0,
             scroll_y: 0.0,
+            followed: (usize::MAX, usize::MAX),
+            scroll_max: 0.0,
             undo: Vec::new(),
             redo: Vec::new(),
             last_edit: None,

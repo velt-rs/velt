@@ -25,12 +25,16 @@ pub(crate) struct LayoutCx<'a> {
     pub count: usize,
     pub path: Vec<u32>,
     pub portals: Vec<PortalRef>,
+    /// Das nächste gemessene Element wird so breit wie der Platz, den es bekommt (Stretch in
+    /// Spalte oder Stapel, wachsend in einer Zeile) – auch ohne eigene Breite. `measure` nimmt
+    /// den Wert gleich am Anfang zurück, er gilt also nur für genau dieses Element.
+    pub fills_w: bool,
 }
 
 impl<'a> LayoutCx<'a> {
     pub fn new(text: &'a mut TextSystem, store: &'a mut StateStore) -> Self {
         // Ohne Vorab-Kapazität: der Frame legt den Kontext auch an, wenn gar nicht gelayoutet wird.
-        Self { text, store, count: 0, path: Vec::new(), portals: Vec::new() }
+        Self { text, store, count: 0, path: Vec::new(), portals: Vec::new(), fills_w: false }
     }
 }
 
@@ -108,18 +112,19 @@ fn assign_ids(el: &mut Element) {
 
 /// Gewünschte Größe bei verfügbarem Platz `avail` (kann unendlich sein). Ohne Margins.
 pub(crate) fn measure(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
+    let fills = std::mem::take(&mut cx.fills_w);
     if el.layout.hidden || el.is_portal() {
         return Size::ZERO;
     }
     // `reveal`: natürliche Höhe (ohne Höhenbeschränkung gemessen), davon nur der Anteil.
     if let Some(f) = el.layout.rare().reveal {
-        let s = measure_inner(el, Size::new(avail.w, f32::INFINITY), cx);
+        let s = measure_inner(el, Size::new(avail.w, f32::INFINITY), fills, cx);
         return Size::new(s.w, s.h * f);
     }
-    measure_inner(el, avail, cx)
+    measure_inner(el, avail, fills, cx)
 }
 
-fn measure_inner(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
+fn measure_inner(el: &mut Element, avail: Size, fills: bool, cx: &mut LayoutCx) -> Size {
     let l = &el.layout;
     let (padding, aspect, max_w, max_h) = (l.padding, l.rare().aspect, l.rare().max_w, l.rare().max_h);
     let mut fw = resolve(l.width, avail.w);
@@ -147,7 +152,8 @@ fn measure_inner(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
             (fw.unwrap_or(avail.w).min(max_w) - padding.horizontal()).max(0.0),
             (fh.unwrap_or(avail.h).min(max_h) - padding.vertical()).max(0.0),
         );
-        let c = measure_content(el, inner, cx);
+        // Steht die Breite fest, misst ein mehrzeiliges Feld seine Höhe mit genau dieser Breite.
+        let c = measure_content(el, inner, fw.is_some() || fills, cx);
         let w = fw.unwrap_or(c.w + padding.horizontal());
         let h = fh.unwrap_or_else(|| match aspect {
             Some(a) if a > 0.0 => w / a,
@@ -160,7 +166,9 @@ fn measure_inner(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
     size
 }
 
-fn measure_content(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
+/// `fills`: das Element wird so breit wie `avail` (eigene Breite oder Stretch), nicht nur so
+/// breit, wie es von selbst wäre.
+fn measure_content(el: &mut Element, avail: Size, fills: bool, cx: &mut LayoutCx) -> Size {
     match &el.kind {
         Kind::Text(spec) => {
             let t = text_layout(spec, avail.w, cx);
@@ -172,10 +180,12 @@ fn measure_content(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
             let lh = (spec.style.size * spec.style.line_height).round();
             let w = if avail.w.is_finite() { avail.w.min(if spec.multiline { 480.0 } else { 260.0 }) } else { 260.0 };
             if spec.multiline {
-                // Wächst mit dem umbrochenen Text, mindestens `rows` Zeilen.
+                // Wächst mit dem umbrochenen Text, mindestens `rows` Zeilen. Umbrochen wird bei der
+                // Breite, die das Feld wirklich bekommt – sonst wäre ein breites Feld zu hoch.
                 let v = spec.value.get();
                 let shown = if v.is_empty() { spec.placeholder.as_str() } else { v.as_str() };
-                let t = cx.text.layout(shown, &spec.style, Some((w - 2.0).max(1.0)));
+                let wrap = if fills && avail.w.is_finite() { avail.w } else { w };
+                let t = cx.text.layout(shown, &spec.style, Some((wrap - 2.0).max(1.0)));
                 let min_h = lh * spec.rows as f32;
                 Size::new(
                     w,
@@ -211,6 +221,7 @@ fn measure_content(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
             if c.last_avail == Some(avail) && !c.has_virtual {
                 return c.last_measured;
             }
+            cx.fills_w = fills;
             let m = measure(&mut c.child, avail, cx);
             c.last_avail = Some(avail);
             c.last_measured = m;
@@ -234,6 +245,13 @@ fn margins(c: &Element, row: bool) -> (f32, f32, f32, f32) {
     if row { (m.left, m.right, m.top, m.bottom) } else { (m.top, m.bottom, m.left, m.right) }
 }
 
+/// Zieht der Elternteil das Kind auf seine ganze Breite bzw. Höhe (`len` = Länge des Kindes auf
+/// dieser Achse)? Dann steht dessen Größe dort fest, auch wenn es selbst keine angibt.
+fn stretches(c: &Element, parent_align: Align, len: Length) -> bool {
+    let align = if c.layout.align_self == Align::Auto { parent_align } else { c.layout.align_self };
+    len == Length::Fill || (align == Align::Stretch && len == Length::Auto)
+}
+
 fn auto_main(c: &Element, row: bool) -> (bool, bool) {
     let a = c.layout.rare().margin_auto;
     if row { (a & sides::LEFT != 0, a & sides::RIGHT != 0) } else { (a & sides::TOP != 0, a & sides::BOTTOM != 0) }
@@ -249,6 +267,7 @@ fn auto_cross(c: &Element, row: bool) -> (bool, bool) {
 /// ihrer endgültigen Breite neu gemessen, damit ihre Höhe stimmt.
 fn flex_sizes(el: &mut Element, inner: Size, cx: &mut LayoutCx) -> (Vec<FlexItem>, usize, bool) {
     let row = el.layout.direction == Direction::Row;
+    let parent_align = el.layout.align.resolve(el.layout.direction);
     let inner_main = if row { inner.w } else { inner.h };
     let gap = el.layout.gap;
     let mut items = Vec::with_capacity(el.children.len());
@@ -268,6 +287,13 @@ fn flex_sizes(el: &mut Element, inner: Size, cx: &mut LayoutCx) -> (Vec<FlexItem
             Size::new((inner.w - cb - ca).max(0.0), (inner.h - mb - ma).max(0.0))
         };
         let g = effective_grow(c, row);
+        // Breite steht fest, wenn das Kind in der Zeile wächst oder in der Spalte gestreckt wird.
+        cx.fills_w = if row {
+            g > 0.0
+        } else {
+            let (cauto_b, cauto_a) = auto_cross(c, false);
+            !cauto_b && !cauto_a && stretches(c, parent_align, c.layout.width)
+        };
         let m = measure(c, avail, cx);
         let (mm, mc) = if row { (m.w, m.h) } else { (m.h, m.w) };
         if g > 0.0 {
@@ -296,6 +322,10 @@ fn flex_sizes(el: &mut Element, inner: Size, cx: &mut LayoutCx) -> (Vec<FlexItem
             } else {
                 Size::new((inner.w - cb - ca).max(0.0), main)
             };
+            cx.fills_w = row || {
+                let (cauto_b, cauto_a) = auto_cross(c, false);
+                !cauto_b && !cauto_a && stretches(c, parent_align, c.layout.width)
+            };
             let m = measure(c, a, cx);
             items[i] = FlexItem { main: main + mb + ma, cross: (if row { m.h } else { m.w }) + cb + ca };
         }
@@ -307,11 +337,13 @@ fn measure_stack(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
     match el.layout.direction {
         Direction::Stack => {
             let (mut w, mut h) = (0.0f32, 0.0f32);
+            let parent_align = el.layout.align.resolve(Direction::Stack);
             for c in el.children.iter_mut() {
                 if c.out_of_flow() {
                     continue;
                 }
                 let m = c.layout.rare().margin;
+                cx.fills_w = stretches(c, parent_align, c.layout.width);
                 let s =
                     measure(c, Size::new((avail.w - m.horizontal()).max(0.0), (avail.h - m.vertical()).max(0.0)), cx);
                 w = w.max(s.w + m.horizontal());
@@ -364,7 +396,7 @@ pub(crate) fn arrange(el: &mut Element, rect: Rect, cx: &mut LayoutCx) {
     let mut inner = rect.inset(el.layout.padding);
     if el.layout.rare().reveal.is_some() {
         // Kinder in voller (natürlicher) Höhe legen; was über `rect` hinausragt, schneidet der Clip ab.
-        let natural = measure_inner(el, Size::new(rect.w, f32::INFINITY), cx);
+        let natural = measure_inner(el, Size::new(rect.w, f32::INFINITY), true, cx);
         inner.h = (natural.h - el.layout.padding.vertical()).max(0.0);
     }
     match &el.kind {
@@ -595,6 +627,7 @@ fn arrange_stack(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
             (inner.w - m.horizontal()).max(0.0),
             (inner.h - m.vertical()).max(0.0),
         );
+        cx.fills_w = stretches(c, parent_align, c.layout.width);
         let ms = measure(c, space.size(), cx);
         let align = if c.layout.align_self == Align::Auto { parent_align } else { c.layout.align_self };
         let axis = |len: Length, measured: f32, space: f32| -> (f32, f32) {
@@ -1379,6 +1412,42 @@ mod tests {
         assert!(layout.lines.len() >= 2, "Text muss umbrechen");
         assert!(t.rect.w <= 200.5);
         assert!(r.children[0].rect.h + 0.5 >= layout.size.h, "Zeile muss mit dem Umbruch wachsen");
+    }
+
+    #[test]
+    fn multiline_field_measures_its_height_at_its_real_width() {
+        // Regression: ein breites mehrzeiliges Feld maß seine Höhe mit 480 pt Umbruch und war
+        // dann höher als sein Text – beim Tippen wuchs es zu früh, unten blieb Platz.
+        let one_line = "Ein Satz, der in ein breites Feld gut auf eine einzige Zeile passt, in eines mit 480 pt Breite aber nicht mehr.";
+        let field =
+            || crate::element::raw_input(velt_core::Signal::new(one_line.to_string()), String::new()).multiline(1);
+        let lh = |el: &Element| match &el.kind {
+            Kind::TextInput(spec) => (spec.style.size * spec.style.line_height).round(),
+            _ => unreachable!(),
+        };
+        let probe = run(col().items_start().child(field().w(2000.0)), 2000.0, 800.0);
+        let Kind::TextInput(spec) = &probe.children[0].kind else { unreachable!() };
+        let wide = TextSystem::new_fast().layout(one_line, &spec.style, None).size.w;
+        assert!(wide > 480.0 && wide < 880.0, "Testtext muss zwischen 480 und 880 pt breit sein: {wide}");
+        // Gestreckt in der Spalte, mit voller Breite, wachsend in der Zeile: eine Zeile.
+        for root in [
+            col().child(field()),
+            col().items_start().child(field().w_full()),
+            col().child(row().child(field().grow(1.0)).child(div().w(40.0))),
+        ] {
+            let r = run(root, 1000.0, 800.0);
+            let mut f = &r.children[0];
+            if !matches!(f.kind, Kind::TextInput(_)) {
+                f = &f.children[0];
+            }
+            assert!(f.rect.w > 900.0, "Feld muss breit sein: {:?}", f.rect);
+            assert_eq!(f.rect.h, lh(f), "eine Zeile hoch, nicht mit 480 pt gemessen");
+        }
+        // Ohne Strecken bleibt es bei seiner natürlichen Breite – und bricht dort um.
+        let r = run(col().items_start().child(field()), 1000.0, 800.0);
+        let f = &r.children[0];
+        assert_eq!(f.rect.w, 480.0);
+        assert_eq!(f.rect.h, 2.0 * lh(f), "bei 480 pt zwei Zeilen");
     }
 
     #[test]

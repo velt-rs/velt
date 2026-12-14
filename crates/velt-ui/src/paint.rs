@@ -839,16 +839,21 @@ fn paint_input_value(
             st.anchor = st.cursor;
         }
         if ml {
-            let (_, top, h) = if empty { (0.0, 0.0, layout.size.h) } else { layout.caret(to_shown(st.cursor)) };
-            if top - st.scroll_y < 0.0 {
-                st.scroll_y = top;
+            // Die Ansicht folgt dem Cursor, sobald er sich bewegt oder der Text sich ändert – nicht
+            // in jedem Bild, sonst schöbe sie zurück, was das Mausrad gerade verschoben hat.
+            let key = (st.cursor, len);
+            if st.followed != key {
+                st.followed = key;
+                let (_, top, h) = if empty { (0.0, 0.0, layout.size.h) } else { layout.caret(to_shown(st.cursor)) };
+                if top - st.scroll_y < 0.0 {
+                    st.scroll_y = top;
+                }
+                if top + h - st.scroll_y > inner.h {
+                    st.scroll_y = top + h - inner.h;
+                }
             }
-            if top + h - st.scroll_y > inner.h {
-                st.scroll_y = top + h - inner.h;
-            }
-            if layout.size.h <= inner.h {
-                st.scroll_y = 0.0;
-            }
+            st.scroll_max = (layout.size.h - inner.h).max(0.0);
+            st.scroll_y = st.scroll_y.clamp(0.0, st.scroll_max);
             st.scroll_x = 0.0;
         } else {
             let caret_x = if empty { 0.0 } else { layout.caret_x(to_shown(st.cursor)) };
