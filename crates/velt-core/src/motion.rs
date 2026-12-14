@@ -31,6 +31,9 @@ impl Spring {
     pub const GENTLE: Spring = Spring::new(0.7, 0.92);
     /// Folgt dem Finger/der Maus fast direkt.
     pub const INTERACTIVE: Spring = Spring::new(0.14, 0.92);
+    /// Ruhiges Erscheinen ohne Überschwingen (~180 ms): geladene Inhalte, geöffnete Seiten
+    /// (mit `Enter::RISE`), Lade-Platzhalter.
+    pub const REVEAL: Spring = Spring::new(0.18, 1.0);
 
     /// Ein Zeitschritt. `x` = Auslenkung (aktuell − Ziel), `v` = Geschwindigkeit.
     pub fn step(&self, x: f32, v: f32, dt: f32) -> (f32, f32) {

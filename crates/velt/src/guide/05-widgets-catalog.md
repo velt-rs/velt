@@ -402,7 +402,9 @@ let status = col()
 | `alert(Icon, title, description)` / `alert_destructive(title, description)` | callout card |
 | `progress(f32)` | progress bar, `0.0..=1.0` |
 | `spinner(size)` | loading indicator, animated on the GPU (no rebuilds) |
-| `skeleton(w, h)` | pulsing placeholder |
+| `skeleton(w, h)` | pulsing placeholder, fades in after 150 ms |
+| `skeleton_text(max_w, size)` | placeholder for one line of text |
+| `skeleton_base()` | placeholder look for your own shape |
 | `avatar(initials, hue, size)` | round avatar; `hue` in OKLCH degrees |
 | `kbd(keys)` | keyboard shortcut cap |
 | `empty_state(Icon, title, description)` *kit* | empty list / no results |

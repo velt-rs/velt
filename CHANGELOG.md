@@ -117,6 +117,13 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 
 ### Changed
 
+- **Loading placeholders and reveals feel calm (values from T3 Code).** `skeleton()` uses the muted
+  text color at 15 % (fits any surface), pulses as a soft 2.4 s wave between 100 % and 55 % instead
+  of a hectic ~1 s bounce with a kink, stands still with reduced motion, and only fades in after
+  `SKELETON_DELAY` (150 ms) – fast loads show no placeholder at all. New: `skeleton_text(max_w,
+  size)` for a line of text, `skeleton_base()` for own shapes, `Enter::RISE` (fade in, 4 pt up) and
+  `Spring::REVEAL` (~180 ms, no overshoot) for content that just loaded and pages that open.
+
 - **Softer rubber band, like macOS**: dragging past an edge follows the curve
   `b = (1 − 1 / (x·0.55/d + 1))·d` with `d` the visible length (100 pt of finger travel stretch a
   700 pt view by ~50 pt instead of ~15 pt), and pulling back retraces the same curve – the content

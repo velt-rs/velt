@@ -573,10 +573,34 @@ pub fn progress(value: f32) -> Element {
         .child(div().h_full().w_pct(value.clamp(0.0, 1.0)).rounded_full().bg(t.primary).animate_layout(Spring::SMOOTH))
 }
 
-/// Pulsierender Lade-Platzhalter (shadcn Skeleton).
+/// Wie lange ein Lade-Platzhalter unsichtbar wartet: Was schneller lädt, blitzt nicht auf.
+pub const SKELETON_DELAY: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// Pulsierender Lade-Platzhalter (shadcn Skeleton, Werte von T3 Code): gedämpfte Schrift mit 15 %
+/// Deckkraft, so passt er auf jede Fläche; pulsiert ruhig (2,4 s) und erscheint erst nach
+/// [`SKELETON_DELAY`] – kurze Ladezeiten zeigen gar keinen Platzhalter.
 pub fn skeleton(w: f32, h: f32) -> Element {
+    skeleton_base().size(w, h)
+}
+
+/// Lade-Platzhalter für eine Textzeile: volle Breite des Elternteils bis `max_w`, Höhe passend
+/// zur Schriftgröße `size` (etwa die Höhe der Kleinbuchstaben), abgerundet.
+pub fn skeleton_text(max_w: f32, size: f32) -> Element {
+    let h = (size * 0.62).round().max(6.0);
+    skeleton_base().h(h).w_full().max_w(max_w).rounded_full()
+}
+
+/// Gemeinsamer Teil aller Lade-Platzhalter – für eigene Formen (Avatar, Bild, Karte):
+/// `skeleton_base().square(32.0).rounded_full()`.
+pub fn skeleton_base() -> Element {
     let t = theme();
-    div().size(w, h).squircle(t.radius_sm().max(5.0)).bg(t.muted).pulse()
+    div()
+        .squircle(t.radius_sm().max(4.0))
+        .bg(t.muted_foreground.fade(0.15))
+        .pulse()
+        .enter(Enter::FADE)
+        .enter_delay(SKELETON_DELAY)
+        .transition(Spring::REVEAL)
 }
 
 /// shadcn Badge (`default` / primary).

@@ -247,6 +247,9 @@ impl Enter {
     pub const FADE: Enter = Enter { opacity: 0.0, scale: 1.0, offset: Point::ZERO };
     /// Einblenden + leicht wachsen (Menüs, Popover).
     pub const POP: Enter = Enter { opacity: 0.0, scale: 0.95, offset: Point::ZERO };
+    /// Ruhig aufsteigen: einblenden und 4 pt nach oben (T3 Code `step-in`). Für Inhalt, der
+    /// gerade geladen wurde, und für Seiten beim Öffnen – mit [`Spring::REVEAL`].
+    pub const RISE: Enter = Enter { opacity: 0.0, scale: 1.0, offset: Point { x: 0.0, y: 4.0 } };
     /// Von unten hereingleiten.
     pub fn slide(dx: f32, dy: f32) -> Enter {
         Enter { opacity: 0.0, scale: 1.0, offset: Point::new(dx, dy) }
