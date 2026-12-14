@@ -879,6 +879,35 @@ fn paint_input_value(
     let text_clip = Clip { rect: xf.apply_rect(&inner.outset(1.0)).scale(s).intersect(&clip.rect), radius: 0.0 };
     let sel_color = cx.theme.primary.fade(0.32 * opacity);
 
+    // Markierungen (`marks`) hinter dem Text; ihre Flächen merkt sich die Region für Klicks.
+    let mut mark_rects = Vec::new();
+    if !empty && !spec.secure {
+        for (i, (range, color)) in spec.marks.iter().enumerate() {
+            let (a, b) = (range.start, range.end.min(value.len()));
+            if a >= b || !value.is_char_boundary(a) || !value.is_char_boundary(b) {
+                continue;
+            }
+            let (a, b) = (to_shown(a), to_shown(b));
+            let mut pill = |x0: f32, x1: f32, top: f32, h: f32| {
+                let inset = ((h - spec.style.size * 1.35) * 0.5).clamp(0.0, 4.0);
+                let r = Rect::new(origin.x + x0 - 3.0, origin.y + top + inset, x1 - x0 + 6.0, h - 2.0 * inset);
+                let screen = xf.apply_rect(&r);
+                cx.scene.rect(screen.scale(s), 4.0 * s, color.fade(opacity), text_clip);
+                mark_rects.push((i, screen));
+            };
+            if ml {
+                for (li, l) in layout.lines.iter().enumerate() {
+                    let (sa, sb) = (a.max(l.start), b.min(l.end));
+                    if sa < sb {
+                        pill(layout.x_in_line(li, sa), layout.x_in_line(li, sb), l.top, l.height);
+                    }
+                }
+            } else {
+                pill(layout.caret_x(a), layout.caret_x(b), 0.0, layout.size.h);
+            }
+        }
+    }
+
     if focused && !empty && cursor != anchor {
         let (a, b) = (to_shown(cursor.min(anchor)), to_shown(cursor.max(anchor)));
         if ml {
@@ -951,6 +980,8 @@ fn paint_input_value(
             pass_arrows: spec.pass_arrows,
             on_paste: spec.on_paste.clone(),
             secure: spec.secure,
+            marks: mark_rects,
+            on_mark_click: spec.on_mark_click.clone(),
         });
     }
 }
