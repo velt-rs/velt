@@ -183,6 +183,16 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 
 ### Fixed
 
+- **macOS: rubber band like `NSScrollView` instead of loose iOS bounce.** Dragging past the edge
+  now follows ~7.5 % of the travel at first (measured on `NSScrollView`/GPUI), eases into a
+  maximum of ~36 pt instead of hundreds, and returns critically damped at 12.5/s from full speed.
+  Momentum hitting the edge also peaks at that limit instead of overshooting far past it.
+- **macOS: instant, crisp zoom instead of stretched text.** Double-clicking the title bar or the
+  green button animated the old window snapshot for ~0.35 s (stretched fonts and UI). Velt now
+  registers a tiny `NSWindowResizeTime` default so the window jumps to its new size in one step
+  and redraws sharply, like maximizing in a browser; an explicit user preference still wins.
+  Top-left gravity is applied to every layer (including the Metal sublayer) against stretched
+  frames during live resize.
 - **Wheel and trackpad scroll over fixed areas scrolls the page.** When the pointer sits over a
   sidebar, title bar or other fixed surface without its own scroll area, the largest visible
   vertical scroll area of the page takes the gesture – like a browser. Dialogs and opaque surfaces

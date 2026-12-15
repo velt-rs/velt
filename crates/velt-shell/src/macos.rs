@@ -298,28 +298,61 @@ pub(crate) fn sync_metal_layer_resize(window: &Window, live_resize: bool) {
         if layer.is_null() {
             return;
         }
-        // Verhindert, dass Inhalte während schneller Fenster-Drags gestaucht oder gezerrt werden.
+        // Alle Ebenen (auch die CAMetalLayer als Sublayer): oben links verankern, damit der
+        // WindowServer alte Bilder beim Größenändern beschneidet statt sie zu strecken, und
+        // während des Ziehens/der Zoom-Folge mit der Fenster-Transaktion zeigen.
         let gravity = NSString::from_str("topLeft");
-        let _: () = msg_send![layer, setContentsGravity: &*gravity];
-
-        // Sublayer oder Haupt-Layer auf CAMetalLayer prüfen:
-        let set_tx = |l: *mut AnyObject| {
-            if !l.is_null() {
-                let ok: Bool = msg_send![l, respondsToSelector: sel!(setPresentsWithTransaction:)];
-                if ok.as_bool() {
-                    let _: () = msg_send![l, setPresentsWithTransaction: Bool::new(live_resize)];
+        unsafe fn configure(layer: *mut AnyObject, live_resize: bool, gravity: &NSString) {
+            if layer.is_null() {
+                return;
+            }
+            let _: () = msg_send![layer, setContentsGravity: gravity];
+            let ok: Bool = msg_send![layer, respondsToSelector: sel!(setPresentsWithTransaction:)];
+            if ok.as_bool() {
+                let _: () = msg_send![layer, setPresentsWithTransaction: Bool::new(live_resize)];
+            }
+            let sublayers: *mut AnyObject = msg_send![layer, sublayers];
+            if !sublayers.is_null() {
+                let count: usize = msg_send![sublayers, count];
+                for i in 0..count {
+                    let sub: *mut AnyObject = msg_send![sublayers, objectAtIndex: i];
+                    configure(sub, live_resize, gravity);
                 }
             }
-        };
-        set_tx(layer);
-        let sublayers: *mut AnyObject = msg_send![layer, sublayers];
-        if !sublayers.is_null() {
-            let count: usize = msg_send![sublayers, count];
-            for i in 0..count {
-                let sub: *mut AnyObject = msg_send![sublayers, objectAtIndex: i];
-                set_tx(sub);
-            }
         }
+        configure(layer, live_resize, &gravity);
+    }
+}
+
+/// Macht das Zoomen (Doppelklick auf die Titelleiste, grüner Knopf) sofort statt animiert.
+///
+/// macOS animiert das Fenster-Zoomen über `animationResizeTime`, das `NSWindowResizeTime` aus den
+/// Standard-Defaults liest (~0,2 s pro 150 pt). Während dieser Animation skaliert der WindowServer
+/// das alte Fensterbild – Schrift und Oberfläche sehen kurz gestreckt/unscharf aus, und Velt
+/// bekommt die neuen Fenstermaße erst häppchenweise. Ein sehr kleiner Wert lässt das Fenster in
+/// einem Schritt auf die Zielgröße springen; Velt zeichnet im selben Durchgang scharf neu – wie
+/// das Maximieren im Browser. Als Vorgabe registriert, damit eine ausdrückliche Nutzer-Einstellung
+/// (`defaults write <app> NSWindowResizeTime …`) weiter gilt.
+pub(crate) fn tame_window_zoom_animation() {
+    use objc2::runtime::AnyClass;
+    unsafe {
+        let (Some(defaults_cls), Some(dict_cls), Some(num_cls)) =
+            (AnyClass::get(c"NSUserDefaults"), AnyClass::get(c"NSMutableDictionary"), AnyClass::get(c"NSNumber"))
+        else {
+            return;
+        };
+        let defaults: *mut AnyObject = msg_send![defaults_cls, standardUserDefaults];
+        if defaults.is_null() {
+            return;
+        }
+        let dict: *mut AnyObject = msg_send![dict_cls, dictionary];
+        if dict.is_null() {
+            return;
+        }
+        let number: *mut AnyObject = msg_send![num_cls, numberWithFloat: 0.001_f32];
+        let key = NSString::from_str("NSWindowResizeTime");
+        let _: () = msg_send![dict, setObject: number, forKey: &*key];
+        let _: () = msg_send![defaults, registerDefaults: dict];
     }
 }
 

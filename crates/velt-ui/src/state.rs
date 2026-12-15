@@ -154,12 +154,17 @@ pub(crate) struct ScrollState {
 
 const SCROLL_IDLE: Duration = Duration::from_millis(32);
 pub(crate) const SCROLLBAR_LINGER: Duration = Duration::from_millis(900);
-/// Maßstab für den Abprall des Schwungs (pt): er schießt höchstens etwa ¾ davon über die Grenze.
-pub(crate) const MAX_OVERSCROLL: f64 = 44.0;
-/// Gummiband wie unter macOS/iOS: `b = (1 − 1 / (x·c/d + 1))·d` – `x` Fingerweg über die Grenze,
-/// `d` Ausdehnung (≈ sichtbare Höhe), `c` die Nachgiebigkeit. 100 pt Fingerweg dehnen ein
-/// 700-pt-Fenster um ~50 pt; der erste Punkt folgt dem Finger zu gut der Hälfte.
-const RUBBER: f64 = 0.55;
+/// Weiteste Überdehnung über eine Grenze (pt). Gemessen an `NSScrollView` auf macOS (GPUI
+/// `ScrollBounceMotion`): eine harte Geste endet höchstens ~36 pt außerhalb, nicht hunderte.
+pub(crate) const MAX_OVERSCROLL: f64 = 36.0;
+/// Gummiband wie `NSScrollView` auf macOS: `stretch = x·k / (1 + k·x/d)`, danach weich auf
+/// `MAX_OVERSCROLL` begrenzt. `x` ist der Fingerweg über die Grenze, `d` die sichtbare Höhe und
+/// `k = 0.075` die gemessene Nachgiebigkeit (rund 7,5 % des Wegs am Anfang, dann zäher).
+/// Zum Vergleich: iOS folgt dem Finger zu 55 % und kennt keine so enge Grenze.
+const RUBBER_TRACKING: f64 = 0.075;
+/// Rückstellung und Abprall wie `NSScrollView`: kritisch gedämpft, Abklingen mit 12,5/s
+/// (`response = 2π / 12,5 ≈ 0,503 s`).
+const BOUNCE_RESPONSE: f32 = 0.502_655;
 /// Ab hier gilt die Fläche als „am Ende“ (pt) – auch für das Mitwandern mit `stick_to_end`.
 pub(crate) const END_SLACK: f64 = 1.0;
 /// Scrollleiste: Abstand zum Rand, Dicke schmal und breit, Greifzone am Rand (alles pt).
@@ -168,11 +173,11 @@ const BAR_THIN: f32 = 5.0;
 const BAR_WIDE: f32 = 9.0;
 pub(crate) const BAR_HIT: f32 = 14.0;
 
-/// Federn des Gummibands (Zurückschnellen nach dem Überdehnen, Abprall des Schwungs).
-const BOUNCE: Spring = Spring::new(0.20, 1.0);
-/// Größte Geschwindigkeit (pt/s), mit der Schwung über die Grenze schießt: so weit wie höchstens
-/// ~¾ des Überdehnens – `BOUNCE` erreicht bei v₀ höchstens v₀ / (ω·e).
-const MAX_BOUNCE_VELOCITY: f32 = 0.75 * MAX_OVERSCROLL as f32 * std::f32::consts::TAU / 0.20 * std::f32::consts::E;
+/// Feder des Gummibands (Zurückschnellen nach dem Überdehnen, Abprall des Schwungs).
+const BOUNCE: Spring = Spring::new(BOUNCE_RESPONSE, 1.0);
+/// Größte Geschwindigkeit (pt/s), mit der Schwung über die Grenze schießt: `BOUNCE` erreicht bei
+/// v₀ höchstens v₀ / (ω·e); so bleibt der Abprall bei `MAX_OVERSCROLL`.
+const MAX_BOUNCE_VELOCITY: f32 = MAX_OVERSCROLL as f32 * std::f32::consts::TAU / BOUNCE_RESPONSE * std::f32::consts::E;
 
 impl ScrollState {
     pub fn new() -> Self {
@@ -245,14 +250,14 @@ impl ScrollState {
         self.note_move();
     }
 
-    /// Ausdehnung `d` des Gummibands (pt): die sichtbare Länge, in vernünftigen Grenzen.
+    /// Ausdehnung `d` des Gummibands (pt): die sichtbare Länge, mindestens ein sinnvoller Wert.
     pub fn band_extent(&self) -> f64 {
-        (self.viewport as f64).clamp(120.0, 1000.0)
+        (self.viewport as f64).max(120.0)
     }
 
     /// Weiter als so (pt) dehnt nichts über eine Grenze.
     pub fn band_limit(&self) -> f64 {
-        self.band_extent() * 0.5
+        MAX_OVERSCROLL
     }
 
     /// Der Mensch hat bewegt: steht die Fläche danach (oder ihr Ziel) am Ende, wandert sie mit
@@ -278,6 +283,17 @@ impl ScrollState {
                 self.gesture = false;
                 if precise {
                     self.snap_now = true;
+                    // Wie `NSScrollView`: Eine überdehnte Kante läuft aus der Dehnung mit voller
+                    // Geschwindigkeit zurück (`x(t) = x₀·e^(−ωt)`), statt aus dem Stand träge
+                    // anzulaufen. Das ist bei kritischer Dämpfung `v₀ = −ω·x₀`.
+                    if phase == ScrollPhase::Ended {
+                        let bound = self.offset.clamp(0.0, self.max.max(0.0));
+                        let x = (self.offset - bound) as f32;
+                        if x.abs() > 0.05 {
+                            let omega = std::f32::consts::TAU / BOUNCE_RESPONSE;
+                            self.velocity = -omega * x;
+                        }
+                    }
                 }
             }
             ScrollPhase::None => self.momentum_spent = false,
@@ -390,14 +406,20 @@ impl ScrollState {
 }
 
 /// Fingerweg `x` (pt über die Grenze hinaus) → Dehnung des Gummibands.
+///
+/// Wie an `NSScrollView` gemessen: am Anfang folgen rund 7,5 % des Wegs, mit zunehmendem Weg
+/// steigt der Widerstand und die Dehnung nähert sich weich der Höchstgrenze `MAX_OVERSCROLL`.
 fn band(x: f64, d: f64) -> f64 {
-    d * (1.0 - 1.0 / (x.max(0.0) * RUBBER / d + 1.0))
+    let x = x.max(0.0);
+    let stretch = x * RUBBER_TRACKING / (1.0 + RUBBER_TRACKING * x / d);
+    MAX_OVERSCROLL * (stretch / MAX_OVERSCROLL).tanh()
 }
 
 /// Dehnung → Fingerweg: Umkehrung von [`band`].
 fn unband(b: f64, d: f64) -> f64 {
-    let b = b.clamp(0.0, d * 0.999);
-    d / RUBBER * b / (d - b)
+    let b = b.clamp(0.0, MAX_OVERSCROLL * 0.999);
+    let stretch = MAX_OVERSCROLL * (b / MAX_OVERSCROLL).atanh();
+    stretch / (RUBBER_TRACKING * (1.0 - stretch / d).max(0.01))
 }
 
 /// Finger bewegt `delta` (> 0 Richtung Ende) ab `offset`: innerhalb der Grenzen 1:1, darüber hinaus
@@ -713,13 +735,13 @@ mod tests {
             peak = peak.max(st.offset - st.max);
             assert!(st.offset >= 300.0);
             if let Some(c) = crossed
-                && t - c > Duration::from_millis(400)
+                && t - c > Duration::from_millis(750)
             {
                 assert!((st.offset - st.max).abs() < 0.5, "nach dem Abprall zurück: {}", st.offset);
             }
         }
         assert!(crossed.is_some(), "Schwung erreicht das Ende");
-        assert!(peak > 3.0 && peak < MAX_OVERSCROLL, "Abprall sichtbar, aber begrenzt: {peak}");
+        assert!(peak > 3.0 && peak <= MAX_OVERSCROLL + 0.1, "Abprall sichtbar, aber begrenzt: {peak}");
         assert_eq!(st.offset, st.max);
     }
 
@@ -750,15 +772,18 @@ mod tests {
         assert_eq!(st.offset, 0.0);
     }
 
-    /// Gummiband wie unter macOS: am Anfang folgt es dem Finger gut zur Hälfte, dann immer zäher;
-    /// derselbe Weg zurück bringt es genau an die Grenze – erst danach bewegt sich der Inhalt.
+    /// Gummiband wie `NSScrollView` auf macOS: am Anfang folgen rund 7,5 % des Wegs, die Dehnung
+    /// bleibt unter ~36 pt, und derselbe Weg zurück bringt es genau an die Grenze – erst danach
+    /// bewegt sich der Inhalt.
     #[test]
-    fn rubber_band_is_soft_and_reversible() {
+    fn rubber_band_follows_macos_and_is_reversible() {
         let d = 700.0;
         let first = drag(1000.0, 1.0, 1000.0, d) - 1000.0;
-        assert!(first > 0.5 && first < 0.56, "erster Punkt: {first}");
+        assert!(first > 0.05 && first < 0.1, "erster Punkt (~7,5 %): {first}");
         let hundred = drag(1000.0, 100.0, 1000.0, d) - 1000.0;
-        assert!(hundred > 40.0 && hundred < 60.0, "100 pt Fingerweg: {hundred}");
+        assert!(hundred > 6.0 && hundred < 9.0, "100 pt Fingerweg: {hundred}");
+        let hard = drag(1000.0, 5000.0, 1000.0, d) - 1000.0;
+        assert!(hard > 30.0 && hard <= MAX_OVERSCROLL, "harte Geste begrenzt: {hard}");
         let back = drag(1000.0 + hundred, -100.0, 1000.0, d);
         assert!((back - 1000.0).abs() < 1e-6, "zurück an der Grenze: {back}");
         // Über die Grenze zurück: der Rest bewegt den Inhalt 1:1.
@@ -772,5 +797,19 @@ mod tests {
         assert!((o - drag(990.0, 100.0, 1000.0, d)).abs() < 1e-6);
         // Oben genauso.
         assert!((drag(0.0, -100.0, 1000.0, d) + hundred).abs() < 1e-6);
+    }
+
+    /// Beim Loslassen läuft die überdehnte Kante sofort und gleichmäßig abklingend zurück
+    /// (wie `NSScrollView`), nicht erst nach einer trägen Anlaufphase.
+    #[test]
+    fn released_overscroll_starts_back_at_full_speed() {
+        let mut st = ScrollState::new();
+        st.max = 500.0;
+        st.offset = 520.0;
+        let now = Instant::now();
+        st.input(0.0, true, ScrollPhase::Ended, now);
+        assert!(st.velocity < -100.0, "Rücklauf startet sofort: {}", st.velocity);
+        st.step(1.0 / 60.0, now);
+        assert!(st.offset < 520.0 - 3.0, "erster Frame sichtbar zurück: {}", st.offset);
     }
 }

@@ -1314,6 +1314,10 @@ impl ApplicationHandler<UserEvent> for Runner {
             return;
         }
         let mut mark = self.clock.phase("event loop until resumed()", false, self.loop_start);
+        // Vor dem ersten Fenster: Zoomen/Holen springt sofort auf die neue Größe, ohne die
+        // gestreckte macOS-Schnappschuss-Animation (Schrift bleibt jederzeit scharf).
+        #[cfg(target_os = "macos")]
+        macos::tame_window_zoom_animation();
         let attrs = self.window_attributes();
         #[cfg(all(unix, not(target_os = "macos")))]
         let attrs = window_options::initial_position(attrs, &self.spec.parts(), self.size, el);
