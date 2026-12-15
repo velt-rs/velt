@@ -183,12 +183,21 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 
 ### Fixed
 
+- **Wheel and trackpad scroll over fixed areas scrolls the page.** When the pointer sits over a
+  sidebar, title bar or other fixed surface without its own scroll area, the largest visible
+  vertical scroll area of the page takes the gesture – like a browser. Dialogs and opaque surfaces
+  keep blocking the page behind them.
+- **Conditional children keep their siblings' state.** `child_if` and `child_opt` leave a hidden
+  placeholder in the child list, so path IDs of the following siblings stay the same when a
+  sidebar or a conditional card appears or disappears. Scroll positions, focus and text input
+  survive folding the sidebar or resizing across the breakpoint.
 - **macOS: no stretched window content after zooming or tiling.** Double-clicking the title bar,
   the green button or dragging a window to a screen edge animates with a scaled snapshot; when
   macOS reported the window as covered in between, the frame was only redrawn after the 250 ms
   settle time, or not at all if no frame had failed – the stretched snapshot stayed visible.
   Missed frames during a resize are now retried every 16 ms, the resize counts as over after
-  100 ms without a step, and its end always presents a fresh frame without the transaction.
+  40 ms without a step, and its end always presents a fresh frame without the transaction.
+  A maximized window state is applied before the first show, without a startup zoom animation.
 
 - **A layout no longer cuts a bounce past the end.** Any rebuild while the content sprang back from
   beyond its end (a streaming chat rebuilds many times a second) snapped it to the end; now the
