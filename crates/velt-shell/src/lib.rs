@@ -341,6 +341,11 @@ impl App {
             ts
         });
         let pre_gpu: JoinHandle<Option<PreGpu>> = std::thread::spawn(move || PreGpu::init(clock));
+        // Vor `EventLoop::build` und dem frühen macOS-Fenster: Zoomen (Doppelklick Titelleiste,
+        // grüner Knopf) springt sofort auf die Zielgröße statt mit gestrecktem Schnappschuss zu
+        // animieren. Muss hier stehen – `resumed` läuft beim frühen Fensterstart nicht mehr.
+        #[cfg(target_os = "macos")]
+        macos::tame_window_zoom_animation();
         let mut builder = EventLoop::<UserEvent>::with_user_event();
         #[cfg(target_os = "macos")]
         {
@@ -1314,10 +1319,6 @@ impl ApplicationHandler<UserEvent> for Runner {
             return;
         }
         let mut mark = self.clock.phase("event loop until resumed()", false, self.loop_start);
-        // Vor dem ersten Fenster: Zoomen/Holen springt sofort auf die neue Größe, ohne die
-        // gestreckte macOS-Schnappschuss-Animation (Schrift bleibt jederzeit scharf).
-        #[cfg(target_os = "macos")]
-        macos::tame_window_zoom_animation();
         let attrs = self.window_attributes();
         #[cfg(all(unix, not(target_os = "macos")))]
         let attrs = window_options::initial_position(attrs, &self.spec.parts(), self.size, el);

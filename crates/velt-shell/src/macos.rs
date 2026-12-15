@@ -606,3 +606,23 @@ pub(crate) fn set_dock_icon(png: &[u8]) -> Result<(), String> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod macos_tests {
+    use super::*;
+
+    #[test]
+    fn zoom_default_is_registered() {
+        tame_window_zoom_animation();
+        unsafe {
+            let cls = objc2::runtime::AnyClass::get(c"NSUserDefaults").unwrap();
+            let defaults: *mut AnyObject = msg_send![cls, standardUserDefaults];
+            let key = NSString::from_str("NSWindowResizeTime");
+            let val: *mut AnyObject = msg_send![defaults, objectForKey: &*key];
+            assert!(!val.is_null(), "NSWindowResizeTime fehlt in den Defaults");
+            let f: f32 = msg_send![val, floatValue];
+            println!("registered NSWindowResizeTime = {f}");
+            assert!((f - 0.001).abs() < 1e-5, "wert {f}");
+        }
+    }
+}
