@@ -217,7 +217,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
+        os: [macos-15, windows-latest, ubuntu-latest]
     env:
       # Öffentlicher Testschlüssel (`velt keygen`) und eine Adresse, die nie auflöst – nur für den Test.
       UPDATE_KEY: Ho95jP4WO3YN88AO1hAa6ENVYFjtNdbZKJYDPn86svA=
