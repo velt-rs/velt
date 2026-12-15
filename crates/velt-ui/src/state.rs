@@ -280,13 +280,15 @@ impl ScrollState {
             }
             // Finger weg: das Gummiband federt sofort zurück, nicht erst, wenn kein Event mehr kommt.
             ScrollPhase::Ended | ScrollPhase::Momentum => {
+                let finger_lift = self.gesture;
                 self.gesture = false;
                 if precise {
                     self.snap_now = true;
                     // Wie `NSScrollView`: Eine überdehnte Kante läuft aus der Dehnung mit voller
                     // Geschwindigkeit zurück (`x(t) = x₀·e^(−ωt)`), statt aus dem Stand träge
-                    // anzulaufen. Das ist bei kritischer Dämpfung `v₀ = −ω·x₀`.
-                    if phase == ScrollPhase::Ended {
+                    // anzulaufen. Das ist bei kritischer Dämpfung `v₀ = −ω·x₀`. Nur beim
+                    // Loslassen der Finger – das Ende eines Schwungs lässt dessen Abprall laufen.
+                    if phase == ScrollPhase::Ended && finger_lift {
                         let bound = self.offset.clamp(0.0, self.max.max(0.0));
                         let x = (self.offset - bound) as f32;
                         if x.abs() > 0.05 {
@@ -807,6 +809,7 @@ mod tests {
         st.max = 500.0;
         st.offset = 520.0;
         let now = Instant::now();
+        st.input(0.0, true, ScrollPhase::Started, now);
         st.input(0.0, true, ScrollPhase::Ended, now);
         assert!(st.velocity < -100.0, "Rücklauf startet sofort: {}", st.velocity);
         st.step(1.0 / 60.0, now);
