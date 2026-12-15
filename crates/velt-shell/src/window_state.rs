@@ -200,7 +200,7 @@ pub(crate) fn after_show_for(key: &str, window: &Window) {
         t.shown = true;
         t.restore.take().is_some_and(|s| s.maximized)
     });
-    if maximize {
+    if maximize && !window.is_maximized() {
         window.set_maximized(true);
     }
 }
