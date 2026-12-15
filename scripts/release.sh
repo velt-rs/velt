@@ -204,6 +204,15 @@ check() {
         fail "MSRV uneinheitlich: Cargo.toml '$msrv', install.sh '$sh_msrv', install.ps1 '$ps_msrv', scripts/cloud-setup.sh '$cs_msrv', Guide-Schnellstart '$gd_msrv'"
     fi
 
+    # Release-Vertrauensanker: install.sh und `velt self-update` müssen denselben Public Key pinnen.
+    sh_pub=$(sed -n 's/^RELEASE_PUBKEY="\([^"]*\)".*/\1/p' install.sh)
+    rs_pub=$(sed -n 's/^pub const RELEASE_PUBLIC_KEY: &str = "\([^"]*\)".*/\1/p' crates/velt-cli/src/selfupdate.rs)
+    if [ -n "$sh_pub" ] && [ "$sh_pub" = "$rs_pub" ]; then
+        ok "Release-Signaturschlüssel überall ${sh_pub}"
+    else
+        fail "Release-Signaturschlüssel uneinheitlich: install.sh '$sh_pub', selfupdate.rs '$rs_pub'"
+    fi
+
     # Versionen: alle veröffentlichten Crates = Workspace-Version, interne Abhängigkeiten passend.
     info=$(crates_info) || true
     if [ -z "$info" ]; then

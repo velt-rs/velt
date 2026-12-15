@@ -2,7 +2,7 @@
 //!
 //! - Ein Frame ohne Änderung baut nicht neu, layoutet nicht neu und alloziert nichts.
 //! - Hover und Scrollen sind reine Paint-Frames: kein Rebuild, kein Layout.
-//! - `Element` wird nicht größer als 408 Byte (Builder-Ketten verschieben es bei jedem Aufruf).
+//! - `Element` wird nicht größer als 384 Byte (Builder-Ketten verschieben es bei jedem Aufruf).
 //!
 //! Gezählt werden Ereignisse und Allokationen statt Zeiten – deterministisch und unabhängig davon,
 //! wie beschäftigt die CI-Maschine gerade ist. Eine eigene Testdatei, weil der zählende Allokator
@@ -160,6 +160,21 @@ fn idle_hover_and_scroll_frames_skip_build_and_layout() {
         assert_eq!(ui.stats().layout_us, 0, "Hover hat neu gelayoutet");
     }
 
+    // 2b) Maus ruhig über einer Zeile: auch dann keine Allokationen im Leerlauf-Frame.
+    ui.pointer_move(Point::new(300.0, 420.0));
+    for _ in 0..2 {
+        ui.frame(&mut view, &mut scene, &mut atlas);
+    }
+    let allocs = count_allocs(|| {
+        for _ in 0..30 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+            let s = ui.stats();
+            assert!(!s.rebuilt, "Leerlauf-Frame mit Maus hat neu gebaut");
+            assert_eq!(s.layout_us, 0, "Leerlauf-Frame mit Maus hat neu gelayoutet");
+        }
+    });
+    assert_eq!(allocs, 0, "Leerlauf-Frames mit ruhender Maus allozieren ({allocs} in 30 Frames)");
+
     // 3) Scrollen einer normalen (nicht virtuellen) Liste: nur Paint.
     for _ in 0..10 {
         ui.scroll(Point::new(0.0, -12.0), true, ScrollPhase::Moved);
@@ -178,14 +193,14 @@ fn idle_hover_and_scroll_frames_skip_build_and_layout() {
 
 /// Builder-Ketten (`row().gap(8.0).child(…)`) verschieben bei jedem Aufruf das ganze Element: jedes
 /// Byte mehr kostet beim Bauen großer Bäume Zeit (in der Stressszene war memmove 42 % des Builds).
-/// v0.1: 760 Byte, vor der Aufteilung in häufige Felder und Boxen 728, heute 408 (64 Bit).
+/// v0.1: 760 Byte, vor der Aufteilung in häufige Felder und Boxen 728, davor 408, heute 384 (64 Bit).
 #[test]
 #[cfg(target_pointer_width = "64")]
 fn element_stays_small() {
     let size = std::mem::size_of::<Element>();
     assert!(
-        size <= 408,
-        "Element ist {size} Byte groß (Grenze 408) – Selten Gesetztes gehört hinter eine Box: \
+        size <= 384,
+        "Element ist {size} Byte groß (Grenze 384) – Selten Gesetztes gehört hinter eine Box: \
          `Element::rare` (Aussehen, Bewegung), `LayoutStyle::rare` (Layout) oder `extra` (Handler)"
     );
 }

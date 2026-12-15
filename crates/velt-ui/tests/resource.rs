@@ -273,3 +273,42 @@ fn resource_cancelled_is_false_outside_of_resource_work() {
     assert!(!resource_cancelled());
     assert!(!std::thread::spawn(resource_cancelled).join().expect("Thread"));
 }
+
+#[test]
+fn schnelle_suche_behaelt_nur_den_letzten_wartenden_auftrag() {
+    let gate = Gate::default();
+    let key = Signal::new(1u32);
+    let (tx, rx) = mpsc::channel();
+    let g = gate.clone();
+    let result = Rc::new(Cell::new(0));
+    let observed = result.clone();
+    let mut app = App::new(move |_| {
+        let k = key.get();
+        let g = g.clone();
+        let tx = tx.clone();
+        let r = use_resource(k, move || {
+            tx.send(k).unwrap();
+            if k <= 2 {
+                g.wait(k);
+            }
+            Ok::<_, ()>(k)
+        });
+        if let Some(v) = r.value() {
+            observed.set(v);
+        }
+        col()
+    });
+    assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), 1);
+    key.set(2);
+    app.settle();
+    assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), 2);
+    for n in 3..=100 {
+        key.set(n);
+        app.settle();
+    }
+    assert!(rx.try_recv().is_err());
+    gate.open(1);
+    gate.open(2);
+    assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), 100);
+    app.run_until("letzter Treffer", || result.get() == 100);
+}

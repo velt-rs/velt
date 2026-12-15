@@ -39,6 +39,11 @@ const MAX_LINE: usize = 4 * 1024 * 1024;
 const MAX_CONNECTIONS: usize = 16;
 /// So lange wartet eine Verbindung höchstens auf den UI-Thread.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// Höchstens so lange darf die erste (unauthentifizierte) Zeile einer Verbindung brauchen.
+#[cfg(not(test))]
+const AUTH_TIMEOUT: Duration = Duration::from_secs(5);
+#[cfg(test)]
+const AUTH_TIMEOUT: Duration = Duration::from_millis(120);
 
 pub(crate) type Wake = Arc<dyn Fn() + Send + Sync>;
 
@@ -166,11 +171,15 @@ trait Conn: Read + Write + Send + 'static {
     fn split(&self) -> io::Result<Self>
     where
         Self: Sized;
+    fn set_read_timeout(&self, d: Option<Duration>) -> io::Result<()>;
 }
 
 impl Conn for std::net::TcpStream {
     fn split(&self) -> io::Result<Self> {
         self.try_clone()
+    }
+    fn set_read_timeout(&self, d: Option<Duration>) -> io::Result<()> {
+        std::net::TcpStream::set_read_timeout(self, d)
     }
 }
 
@@ -178,6 +187,9 @@ impl Conn for std::net::TcpStream {
 impl Conn for std::os::unix::net::UnixStream {
     fn split(&self) -> io::Result<Self> {
         self.try_clone()
+    }
+    fn set_read_timeout(&self, d: Option<Duration>) -> io::Result<()> {
+        std::os::unix::net::UnixStream::set_read_timeout(self, d)
     }
 }
 
@@ -252,8 +264,15 @@ fn spawn_accept<S: Conn>(
                 active.fetch_add(1, Ordering::Relaxed);
                 let (token, tx, wake, done) = (token.clone(), tx.clone(), wake.clone(), active.clone());
                 let spawned = std::thread::Builder::new().name("velt-devtools-conn".into()).spawn(move || {
+                    // Auch bei einer Panik im Verbindungs-Thread muss der Platz frei werden.
+                    struct Guard(Arc<AtomicUsize>);
+                    impl Drop for Guard {
+                        fn drop(&mut self) {
+                            self.0.fetch_sub(1, Ordering::Relaxed);
+                        }
+                    }
+                    let _guard = Guard(done);
                     serve_conn(stream, &token, &tx, &wake);
-                    done.fetch_sub(1, Ordering::Relaxed);
                 });
                 if spawned.is_err() {
                     // Thread nicht startbar: die Verbindung ist mit dem Closure geschlossen.
@@ -270,11 +289,25 @@ fn serve_conn<S: Conn>(stream: S, token: &str, tx: &Sender<Job>, wake: &Wake) {
     let mut reader = BufReader::new(read_half);
     let mut writer = stream;
     let mut buf = Vec::new();
+    let mut first = true;
+    // Unauthentifizierte Verbindungen dürfen den Platz nicht unbegrenzt blockieren:
+    // absolute Frist für die erste Zeile (auch bei langsamem Trickle).
+    let auth_deadline = Instant::now() + AUTH_TIMEOUT;
     loop {
         buf.clear();
-        match (&mut reader).take(MAX_LINE as u64 + 1).read_until(b'\n', &mut buf) {
-            Ok(0) | Err(_) => return,
-            Ok(_) => {}
+        if first {
+            if read_line_until(&mut reader, &mut buf, MAX_LINE, Some(auth_deadline)).is_err() {
+                return;
+            }
+        } else {
+            let _ = reader.get_ref().set_read_timeout(None);
+            match (&mut reader).take(MAX_LINE as u64 + 1).read_until(b'\n', &mut buf) {
+                Ok(0) | Err(_) => return,
+                Ok(_) => {}
+            }
+        }
+        if buf.is_empty() {
+            return;
         }
         if buf.len() > MAX_LINE {
             let e = CmdError::new("bad_request", format!("Anfrage größer als {} MiB", MAX_LINE >> 20));
@@ -286,7 +319,7 @@ fn serve_conn<S: Conn>(stream: S, token: &str, tx: &Sender<Job>, wake: &Wake) {
         if line.is_empty() {
             continue;
         }
-        let (resp, ack) = handle(line, token, tx, wake);
+        let (resp, ack, authorized) = handle(line, token, tx, wake);
         let sent = writer.write_all(resp.as_bytes()).and_then(|_| writer.write_all(b"\n")).and_then(|_| writer.flush());
         if let Some(ack) = ack {
             let _ = ack.send(());
@@ -294,17 +327,60 @@ fn serve_conn<S: Conn>(stream: S, token: &str, tx: &Sender<Job>, wake: &Wake) {
         if sent.is_err() {
             return;
         }
+        if !authorized && first {
+            // Falsches/fehlendes Token oder kaputtes JSON: Verbindung schließen statt offen halten.
+            return;
+        }
+        if first {
+            first = false;
+            let _ = reader.get_ref().set_read_timeout(None);
+        }
     }
 }
 
-/// Eine Anfragezeile beantworten (Verbindungs-Thread).
-fn handle(line: &str, token: &str, tx: &Sender<Job>, wake: &Wake) -> (String, Option<Sender<()>>) {
+/// Liest eine Zeile bis `\n` oder `limit+1` Bytes; mit `deadline` höchstens bis dahin.
+fn read_line_until<S: Conn>(
+    reader: &mut BufReader<S>,
+    buf: &mut Vec<u8>,
+    limit: usize,
+    deadline: Option<Instant>,
+) -> io::Result<()> {
+    loop {
+        let now = Instant::now();
+        if let Some(d) = deadline {
+            if now >= d {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "Authentifizierungsfrist abgelaufen"));
+            }
+            reader.get_ref().set_read_timeout(Some(d.saturating_duration_since(now)))?;
+        }
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            return Ok(());
+        }
+        let newline = available.iter().position(|&b| b == b'\n').map(|i| i + 1);
+        let room = limit.saturating_add(1).saturating_sub(buf.len());
+        let take = newline.unwrap_or(available.len()).min(room);
+        buf.extend_from_slice(&available[..take]);
+        let done = newline.is_some_and(|n| take == n) || buf.len() > limit || take == 0;
+        reader.consume(take);
+        if done {
+            return Ok(());
+        }
+        if buf.len() >= limit.saturating_add(1) {
+            return Ok(());
+        }
+    }
+}
+
+/// Eine Anfragezeile beantworten (Verbindungs-Thread). Liefert Antwort, optional Bestätigung
+/// für `quit` und ob das Token gültig war.
+fn handle(line: &str, token: &str, tx: &Sender<Job>, wake: &Wake) -> (String, Option<Sender<()>>, bool) {
     let req = match Json::parse(line) {
         Ok(v) => v,
         Err(e) => {
             let e = CmdError::new("bad_request", format!("kein gültiges JSON: {e}"))
                 .hint("Eine JSON-Zeile je Anfrage, z. B. {\"cmd\":\"tree\",\"token\":\"…\"}");
-            return (error_line(None, None, &e), None);
+            return (error_line(None, None, &e), None, false);
         }
     };
     // Anfrage-Nummer: `req`, oder eine Zahl in `id` (JSON-RPC-Gewohnheit).
@@ -314,17 +390,19 @@ fn handle(line: &str, token: &str, tx: &Sender<Job>, wake: &Wake) -> (String, Op
     if !authorized {
         let e = CmdError::new("unauthorized", "Token fehlt oder ist falsch")
             .hint("Das Token steht in der Entdeckungsdatei (nur für diesen Benutzer lesbar); `velt devtools` und `velt mcp` senden es mit.");
-        return (error_line(rid, name.as_deref(), &e), None);
+        return (error_line(rid, name.as_deref(), &e), None, false);
     }
     let cmd = match Command::from_json(&req) {
         Ok(c) => c,
-        Err(e) => return (error_line(rid, name.as_deref(), &e), None),
+        Err(e) => return (error_line(rid, name.as_deref(), &e), None, true),
     };
     let cmd_name = cmd.name();
     match cmd {
         // Ohne UI-Thread: funktioniert auch, wenn die App gerade hängt.
-        Command::Logs { since, limit, level } => return (ok_line(rid, cmd_name, logs_json(since, limit, level)), None),
-        Command::Ping => return (ok_line(rid, cmd_name, Json::obj().with("pong", true)), None),
+        Command::Logs { since, limit, level } => {
+            return (ok_line(rid, cmd_name, logs_json(since, limit, level)), None, true);
+        }
+        Command::Ping => return (ok_line(rid, cmd_name, Json::obj().with("pong", true)), None, true),
         _ => {}
     }
     let settle = req.get("settle").and_then(Json::as_bool).unwrap_or(true);
@@ -336,16 +414,16 @@ fn handle(line: &str, token: &str, tx: &Sender<Job>, wake: &Wake) -> (String, Op
     let (rtx, rrx) = mpsc::channel();
     if tx.send(Job { cmd, settle, window, reply: rtx }).is_err() {
         let e = CmdError::new("failed", "Die App beendet sich gerade");
-        return (error_line(rid, Some(cmd_name), &e), None);
+        return (error_line(rid, Some(cmd_name), &e), None, true);
     }
     wake();
     match rrx.recv_timeout(REPLY_TIMEOUT) {
-        Ok(Reply { result: Ok(v), ack }) => (ok_line(rid, cmd_name, v), ack),
-        Ok(Reply { result: Err(e), ack }) => (error_line(rid, Some(cmd_name), &e), ack),
+        Ok(Reply { result: Ok(v), ack }) => (ok_line(rid, cmd_name, v), ack, true),
+        Ok(Reply { result: Err(e), ack }) => (error_line(rid, Some(cmd_name), &e), ack, true),
         Err(_) => {
             let e = CmdError::new("timeout", "Die App hat nicht geantwortet")
                 .hint("UI-Thread blockiert (Endlosschleife, Deadlock)? `logs` antwortet trotzdem.");
-            (error_line(rid, Some(cmd_name), &e), None)
+            (error_line(rid, Some(cmd_name), &e), None, true)
         }
     }
 }
@@ -523,22 +601,68 @@ mod tests {
     fn rejects_bad_json_and_missing_token() {
         let (tx, _rx) = mpsc::channel();
         let wake: Wake = Arc::new(|| {});
-        let (r, _) = handle("{nope", "t0k", &tx, &wake);
+        let (r, _, _) = handle("{nope", "t0k", &tx, &wake);
         let v = Json::parse(&r).unwrap();
         assert_eq!(v.get("code").and_then(Json::as_str), Some("bad_request"));
-        let (r, _) = handle(r#"{"cmd":"tree","req":4}"#, "t0k", &tx, &wake);
+        let (r, _, _) = handle(r#"{"cmd":"tree","req":4}"#, "t0k", &tx, &wake);
         let v = Json::parse(&r).unwrap();
         assert_eq!(v.get("code").and_then(Json::as_str), Some("unauthorized"));
         assert_eq!(v.get("req").and_then(Json::as_u64), Some(4));
-        let (r, _) = handle(r#"{"cmd":"tre","token":"t0k"}"#, "t0k", &tx, &wake);
+        let (r, _, _) = handle(r#"{"cmd":"tre","token":"t0k"}"#, "t0k", &tx, &wake);
         let v = Json::parse(&r).unwrap();
         assert!(v.get("hint").and_then(Json::as_str).unwrap_or("").contains("`tree`"), "{r}");
         // `logs` und `ping` beantwortet der Verbindungs-Thread selbst.
-        let (r, _) = handle(r#"{"cmd":"ping","token":"t0k","id":9}"#, "t0k", &tx, &wake);
+        let (r, _, _) = handle(r#"{"cmd":"ping","token":"t0k","id":9}"#, "t0k", &tx, &wake);
         let v = Json::parse(&r).unwrap();
         assert_eq!(v.get("ok"), Some(&Json::Bool(true)));
         assert_eq!(v.get("req").and_then(Json::as_u64), Some(9));
-        let (r, _) = handle(r#"{"cmd":"logs","token":"t0k","limit":3}"#, "t0k", &tx, &wake);
+        let (r, _, _) = handle(r#"{"cmd":"logs","token":"t0k","limit":3}"#, "t0k", &tx, &wake);
         assert!(Json::parse(&r).unwrap().get("result").and_then(|x| x.get("entries")).is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unauthenticated_connections_time_out_or_close() {
+        use std::os::unix::net::{UnixListener, UnixStream};
+        let dir = std::env::temp_dir().join(format!("velt-devtools-auth-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("auth.sock");
+        let listener = UnixListener::bind(&path).unwrap();
+        let (tx, _rx) = mpsc::channel();
+        let wake: Wake = Arc::new(|| {});
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (s, _) = listener.accept().unwrap();
+                let (tx, wake) = (tx.clone(), wake.clone());
+                std::thread::spawn(move || serve_conn(s, "t0k", &tx, &wake));
+            }
+        });
+        // 1) Verbindung ohne Daten wird nach der Auth-Frist geschlossen.
+        let mut silent = UnixStream::connect(&path).unwrap();
+        silent.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+        let start = Instant::now();
+        let mut byte = [0u8; 1];
+        loop {
+            match silent.read(&mut byte) {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
+                    assert!(Instant::now() - start < Duration::from_secs(2), "Verbindung blieb offen");
+                }
+                Err(e) => panic!("Lesefehler: {e}"),
+            }
+        }
+        assert!(start.elapsed() >= AUTH_TIMEOUT / 2, "zu früh geschlossen: {:?}", start.elapsed());
+        // 2) Falsches Token: Antwort kommt, danach schließt der Server die Verbindung.
+        let mut bad = UnixStream::connect(&path).unwrap();
+        bad.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        bad.write_all(b"{\"cmd\":\"ping\"}\n").unwrap();
+        let mut all = Vec::new();
+        bad.read_to_end(&mut all).unwrap();
+        assert!(String::from_utf8_lossy(&all).contains("unauthorized"));
+        assert!(all.ends_with(b"\n"), "Antwortzeile vollständig");
+        server.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

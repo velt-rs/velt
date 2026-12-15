@@ -416,10 +416,14 @@ fn sidebar(s: S) -> Element {
                     row()
                         .justify_between()
                         .child(text(t!("sidebar.dark_mode")).font_size(12.5).color(t.muted_foreground))
-                        .child(toggle(s.dark)),
+                        .child(toggle(s.dark).aria_label(t!("sidebar.dark_mode"))),
                 )
                 .child(
+                    // Unter Windows sind die Kürzel länger („Strg+Umschalt+I“): lieber umbrechen als überlaufen.
                     row()
+                        .wrap()
+                        .gap(5.0)
+                        .row_gap(6.0)
                         .justify_between()
                         .child(row().gap(5.0).child(kbd("⌘K")).child(caption(t!("sidebar.commands"))))
                         .child(row().gap(5.0).child(kbd("⌘⇧I")).child(caption("Inspector"))),
@@ -625,9 +629,21 @@ fn controls_card(s: S) -> Element {
                 .child(badge_outline(&t!("controls.live"))),
         )
         .child(separator())
-        .child(setting_row(&t!("controls.notifications"), &t!("controls.notifications_desc"), toggle(s.notify)))
-        .child(setting_row(&t!("controls.sync"), &t!("controls.sync_desc"), toggle(s.sync)))
-        .child(setting_row(&t!("controls.beta"), &t!("controls.beta_desc"), toggle(s.beta)))
+        .child(setting_row(
+            &t!("controls.notifications"),
+            &t!("controls.notifications_desc"),
+            toggle(s.notify).aria_label(t!("controls.notifications")),
+        ))
+        .child(setting_row(
+            &t!("controls.sync"),
+            &t!("controls.sync_desc"),
+            toggle(s.sync).aria_label(t!("controls.sync")),
+        ))
+        .child(setting_row(
+            &t!("controls.beta"),
+            &t!("controls.beta_desc"),
+            toggle(s.beta).aria_label(t!("controls.beta")),
+        ))
         .child(separator())
         .child(
             col()
@@ -640,7 +656,7 @@ fn controls_card(s: S) -> Element {
                             .color(t.muted_foreground),
                     ),
                 )
-                .child(slider(s.volume)),
+                .child(slider(s.volume).aria_label(t!("controls.scale"))),
         )
         .child(row().justify_between().child(field_label(t!("controls.density"))).child(tabs(
             &[&t!("controls.density_compact"), &t!("controls.density_normal"), &t!("controls.density_airy")],
@@ -690,7 +706,12 @@ fn team_card(s: S) -> Element {
                 .items_start()
                 .pb(4.0)
                 .child(card_header(&t!("team.title"), &t!("team.members")))
-                .child(popover(s.menu_open, icon_button_outline(Icon::MoreHorizontal), Placement::BottomEnd, menu)),
+                .child(popover(
+                    s.menu_open,
+                    icon_button_outline(Icon::MoreHorizontal).aria_label(t!("team.actions")),
+                    Placement::BottomEnd,
+                    menu,
+                )),
         )
         .children(people.into_iter().map(|(name, role, hue, status)| {
             let initials: String = name.split(' ').filter_map(|w| w.chars().next()).collect();
@@ -750,11 +771,19 @@ fn components(s: S) -> Element {
                             row()
                                 .gap(8.0)
                                 .items_center()
-                                .child(icon_button_outline(Icon::Minus).on_click(move |_| s.count.update(|c| *c -= 1)))
+                                .child(
+                                    icon_button_outline(Icon::Minus)
+                                        .aria_label(t!("components.decrease"))
+                                        .on_click(move |_| s.count.update(|c| *c -= 1)),
+                                )
                                 .child(
                                     text(count.to_string()).font_size(18.0).semibold().tabular().w(44.0).text_center(),
                                 )
-                                .child(icon_button_outline(Icon::Plus).on_click(move |_| s.count.update(|c| *c += 1)))
+                                .child(
+                                    icon_button_outline(Icon::Plus)
+                                        .aria_label(t!("components.increase"))
+                                        .on_click(move |_| s.count.update(|c| *c += 1)),
+                                )
                                 .child(spacer())
                                 .child(
                                     button_icon(Icon::Command, &t!("components.command_palette"))
@@ -778,7 +807,12 @@ fn components(s: S) -> Element {
                                     &[&t!("components.day"), &t!("components.week"), &t!("components.month")],
                                     s.density,
                                 ))
-                                .child(row().gap(8.0).child(toggle(s.beta)).child(caption(t!("components.beta")))),
+                                .child(
+                                    row()
+                                        .gap(8.0)
+                                        .child(toggle(s.beta).aria_label(t!("components.beta")))
+                                        .child(caption(t!("components.beta"))),
+                                ),
                         )
                         .child(
                             grid(2)
@@ -818,7 +852,7 @@ fn components(s: S) -> Element {
                                 .child(badge(&t!("components.success"), t.success))
                                 .child(badge(&t!("components.warning"), t.warning)),
                         )
-                        .child(progress(s.progress.get()))
+                        .child(progress(s.progress.get()).aria_label(t!("components.progress")))
                         .child(
                             row()
                                 .gap(10.0)
@@ -976,7 +1010,7 @@ fn motion(s: S, cx: &mut Cx) -> Element {
             .justify_between()
             .items_center()
             .child(card_header(&t!("motion.stress"), &t!("motion.stress_desc")))
-            .child(toggle(s.stress)),
+            .child(toggle(s.stress).aria_label(t!("motion.stress"))),
     );
     if stress {
         request_rebuild();
@@ -1200,7 +1234,7 @@ fn glass_page(s: S) -> Element {
                 )
                 .child(col().gap(2.0).child(heading("Frame Perfect")).child(caption("Velt GPU Engine"))),
         )
-        .child(progress(0.42))
+        .child(progress(0.42).aria_label(t!("glass.playback")))
         .child(
             row()
                 .justify_between()

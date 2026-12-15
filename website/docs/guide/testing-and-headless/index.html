@@ -59,7 +59,7 @@ drag, wait, then check what is on screen. Think Flutter’s widget and golden te
 Playwright, in-process and in Rust. Targets and commands are the ones of <code dir="auto">velt devtools</code> and
 <code dir="auto">--script</code>; it is the same executor.</p>
 <p>Turn it on for tests only:</p>
-<div class="expressive-code"><link rel="stylesheet" href="/docs/_astro/ec.u4pv7.css"><script type="module" src="/docs/_astro/ec.0vx5m.js"></script><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="toml"><code><div class="ec-line"><div class="code"><span style="--0:#E6EDF3;--1:#24292E">[</span><span style="--0:#FFA657;--1:#6F42C1">dev-dependencies</span><span style="--0:#E6EDF3;--1:#24292E">]</span></div></div><div class="ec-line"><div class="code"><span style="--0:#E6EDF3;--1:#24292E">velt = { version = </span><span style="--0:#A5D6FF;--1:#032F62">"0.2"</span><span style="--0:#E6EDF3;--1:#24292E">, features = [</span><span style="--0:#A5D6FF;--1:#032F62">"testing"</span><span style="--0:#E6EDF3;--1:#24292E">] }</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="[dev-dependencies]velt = { version = &quot;0.2&quot;, features = [&quot;testing&quot;] }"><div></div></button></div></figure></div>
+<div class="expressive-code"><link rel="stylesheet" href="/docs/_astro/ec.u4pv7.css"><script type="module" src="/docs/_astro/ec.0vx5m.js"></script><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="toml"><code><div class="ec-line"><div class="code"><span style="--0:#E6EDF3;--1:#24292E">[</span><span style="--0:#FFA657;--1:#6F42C1">dev-dependencies</span><span style="--0:#E6EDF3;--1:#24292E">]</span></div></div><div class="ec-line"><div class="code"><span style="--0:#E6EDF3;--1:#24292E">velt = { version = </span><span style="--0:#A5D6FF;--1:#032F62">"0.3"</span><span style="--0:#E6EDF3;--1:#24292E">, features = [</span><span style="--0:#A5D6FF;--1:#032F62">"testing"</span><span style="--0:#E6EDF3;--1:#24292E">] }</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="[dev-dependencies]velt = { version = &quot;0.3&quot;, features = [&quot;testing&quot;] }"><div></div></button></div></figure></div>
 <p><code dir="auto">velt new</code> writes this line and a <code dir="auto">tests/ui.rs</code> that clicks the counter of the starter app.
 The feature only adds the small <code dir="auto">velt-testing</code> crate, so <code dir="auto">cargo test</code> after <code dir="auto">cargo build</code>
 does not rebuild the rest of Velt.</p>
@@ -276,8 +276,15 @@ thread you spawned yourself does not — tests running in parallel never wake ea
 <td><code dir="auto">assert_no_errors()</code></td>
 <td>no panic was caught and no error reported since the start</td>
 </tr>
+<tr>
+<td><code dir="auto">assert_accessibility()</code></td>
+<td>the semantic tree has no unnamed controls, unnamed images/dialogs or invalid slider/progress ranges</td>
+</tr>
 </tbody>
 </table>
+<p>Accessibility: <code dir="auto">a11y_tree()</code> returns the semantic tree (roles, names, values, states, bounds) and
+<code dir="auto">a11y_issues()</code> lists the problems <code dir="auto">assert_accessibility()</code> checks, so a test can inspect exactly
+what screen readers see. Images that are purely decorative should be marked <code dir="auto">.aria_hidden()</code>.</p>
 <p>More queries: <code dir="auto">text(t)</code>, <code dir="auto">exists(t)</code>, <code dir="auto">try_find(t)</code>, <code dir="auto">focused()</code>, <code dir="auto">tree()</code> (the <code dir="auto">velt devtools</code>
 tree), <code dir="auto">tree_text()</code>, <code dir="auto">state()</code> (as <code dir="auto">velt devtools state</code>), <code dir="auto">inspect(t)</code> (layout, colors,
 handlers), <code dir="auto">errors()</code> and <code dir="auto">screenshot()</code>.</p>
@@ -467,7 +474,9 @@ until it is told to <code dir="auto">quit</code>, so <code dir="auto">velt devto
 is enough. On machines without a GPU (CI runners, containers, cloud agents) Velt picks Mesa’s
 lavapipe or llvmpipe by itself (Debian/Ubuntu: <code dir="auto">mesa-vulkan-drivers</code>, plus fonts such as
 <code dir="auto">fonts-inter</code> and <code dir="auto">fonts-noto-core</code>); <code dir="auto">VELT_GPU=software</code> forces software rendering so
-screenshots look the same on every machine. Velt’s own CI renders its screenshots on macOS
+screenshots look the same on every machine. Headless runs and <code dir="auto">TestApp</code> show keyboard shortcuts in
+the Mac spelling (<code dir="auto">⌘K</code>) on every system, so snapshots match everywhere; set <code dir="auto">VELT_KEYS=pc</code> to see
+the Windows spelling (<code dir="auto">Ctrl+K</code>). Velt’s own CI renders its screenshots on macOS
 (Metal) and on Linux without a GPU this way.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="make-your-ui-scriptable">Make your UI scriptable</h2><a class="sl-anchor-link" href="#make-your-ui-scriptable"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Make your UI scriptable”</span></a></div>
 <p>Give every element a script or an agent should find a stable test id:</p>

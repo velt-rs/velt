@@ -28,12 +28,13 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `Window` | settings for `open_window`: `new(title)`, `size(w, h)`, `min_size(w, h)`, `resizable(bool)`, `id("settings")` (at most one, remembered state) |
 | `WindowHandle` | `Copy` handle of a window: `close()`, `focus()`, `set_title(..)`, `is_open()`, `is_main()`; `WindowHandle::MAIN` |
 | `current_window()` | the window whose view, handler or timer is running: `current_window().close()` |
-| `FrameStats` | timings of the last frame (build, layout, paint, fps) |
+| `FrameStats` | timings of the last frame (build, layout, paint, fps, rows built by virtual lists, `paint_replays`) |
 | `report_error(msg)` | show an error banner and pass the message to the error hook |
 | `set_error_hook(f)` | receive caught panics, reported errors and fatal startup errors |
 | `gpu_info()` | the GPU the app draws with (`GpuInfo`), `None` before the first window has one |
 | `GpuInfo` | adapter name, backend (`Vulkan`, `Dx12`, `Metal`, `Gl`), device type, driver, PCI ids, present mode(s), surface format |
 | `startup_phases()` | where the app start spent its time: one `StartupPhase` (name, ms, end, background thread or not) per step up to the first visible frame |
+| `resize_stats()` | the last 256 window resizes: one `ResizeSample` (swapchain configure, draw + present, acquire, present, interval to the previous resize) each |
 | `StartupPhase` | `name`, `ms`, `end_ms` (since `App::run`), `background` |
 | `cloud` | module: `spawn_bg` (same as above), and with feature `cloud`: `http_get`, `http_get_bytes`, `http_post_json`, `image_url`, `pref_*`, `prefs_*` |
 | `os` | module: native dialogs, window control, `open_path`, dropped files, `haptic` and the desktop integration below |
@@ -66,7 +67,8 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `div()` | plain container (vertical); also the empty element |
 | `scroll()` | vertical scroll area with momentum |
 | `scroll_x()` | horizontal scroll area (children in a row) |
-| `virtual_list(count, row_h, build)` | scroll list that builds only visible rows |
+| `virtual_list(count, row_h, build)` | scroll list that builds only visible rows (fixed row height) |
+| `virtual_list_measured(count, estimate, build)` | variable-height virtual list: measures visible rows, remembers heights, keeps the scroll anchor; `estimate` for unmeasured rows |
 | `ScrollHandle` | scroll a `scroll()`, `scroll_x()` or `virtual_list` from code (`.scroll_handle(h)`): `scroll_to`, `scroll_to_bottom`, `reveal`, `reveal_row`, `offset` … |
 | `use_scroll_handle()` | component-local `ScrollHandle` |
 | `spacer()` | flexible empty space |
@@ -111,6 +113,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `theme_mode()` / `set_theme_mode(m)` | read / set the mode (animated) |
 | `is_dark()` / `set_dark(bool)` | dark mode shortcut |
 | `set_system_dark(bool)` | report the OS appearance (the shells call this) |
+| `shortcut_text(&str)` / `key_style()` / `set_key_style(Option<KeyStyle>)` | shortcut display: `⌘⇧P` → `Ctrl+Shift+P` off macOS (`VELT_KEYS=mac\|pc`) |
 | `set_theme(t)` / `set_theme_instant(t)` | apply one fixed theme (animated / immediately) |
 | `set_theme_recipe(f)` | build the theme for light and dark from a function (survives mode switches) |
 | `BaseColor` | shadcn base scheme: `Neutral`, `Zinc`, `Slate`, `Stone`, `Gray` |
@@ -126,6 +129,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 |---|---|
 | `Spring` | spring parameters: `SNAPPY`, `SMOOTH`, `BOUNCY`, `GENTLE`, `INTERACTIVE`, `new(response, damping)` |
 | `Enter` | enter animation: `FADE`, `POP`, `slide(dx, dy)` or custom opacity/scale/offset |
+| `Exit` | exit animation target: `Exit::FADE` plus `spring` and `to: Enter`; set with `.exit(spring)` / `.exit_to(spring, target)` |
 
 ## Text
 
@@ -183,6 +187,10 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `input_otp(value, length)` | *kit* one-time code boxes over a real text field |
 | `InputOtp` | *kit* builder: `groups`, `alphanumeric`, `invalid`, `label`, `on_complete` |
 | `raw_input(value, placeholder: String)` | unstyled text field, the base for your own input widgets |
+| `InputHandler` | open input/IME protocol for custom widgets: `key(&KeyEvent) -> bool`, `ime_preedit`, `ime_commit`, `ime_cursor_area` |
+| `InputHandlerRef` / `shared_input(handler)` | shared `Rc<RefCell<dyn InputHandler>>` for `.input_handler(..)` / `.on_input(..)` |
+| `.input_handler(shared)` / `.on_input(handler)` | make an element focusable and route keys and IME to the handler |
+| `.key_context(name)` / `.on_action(name, f)` | key context and action handler for Keymap bindings |
 | `checkbox(checked, label)` | checkbox with label (`Signal<bool>`) |
 | `switch(on)` | on/off switch (`Signal<bool>`) |
 | `toggle(on)` | same as `switch` |
@@ -405,6 +413,17 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `locale()` / `set_locale(tag)` | read / switch the UI language (rebuilds) |
 | `format_number(value, decimals)` | number with the locale's separators |
 
+## Keymaps and actions
+
+| Item | Description |
+|---|---|
+| `Keymap` | `Keymap::new().bind(chord, action).bind_in(context, chord, action)` – named action bindings |
+| `KeyBinding` | one binding: `chord`, `action`, optional `context` |
+| `Chord` / `ChordKey` | parsed shortcut (`Chord::parse("mod-shift-p")`, `.matches(&KeyEvent)`); key names or chars |
+| `set_keymap(map)` / `keymap()` / `clear_keymap()` | replace, read or clear the thread-local keymap |
+| `bind_action(chord, action)` / `bind_action_in(context, chord, action)` | add a single binding at runtime |
+| `ActionEvent` | passed to `.on_action(..)`: `action` and the triggering `key: KeyEvent` |
+
 ## Input events
 
 | Item | Description |
@@ -415,6 +434,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `Key` | `Char(String)`, `Enter`, `Escape`, arrows, `Tab`, `F(n)` … |
 | `Modifiers` | `shift`, `ctrl`, `alt`, `cmd`; `primary()` = ⌘ on macOS, Ctrl elsewhere; `word()`, `types_text()` |
 | `KeyScheme` | `Mac` / `Pc` keyboard conventions: `current()`, `shortcut_label(shift, key)`, `set_for_thread(..)` |
+| `Keymap` | named key bindings with contexts; see [Keymaps and actions](#keymaps-and-actions) and `.key_context(..)` / `.on_action(..)` |
 | `focus(test_id)` | move keyboard focus to the element with that `.test_id(..)` (or the first focusable one inside it) on the next frame; `.autofocus()` focuses an element when it appears |
 
 ## Accessibility
@@ -423,8 +443,8 @@ item pages of the API reference; the chapters linked per group explain how the p
 |---|---|
 | `Role` | semantic role for `.role(..)` (`Button`, `CheckBox`, `Dialog`, `Heading`, `Grid`, `Row`, `ColumnHeader`, `MenuBar`, `Toolbar`, `Splitter`, `Status`, `Navigation`, `SpinButton`, `ColorWell` …) |
 | `A11yTree` | the semantic tree of a window (built while a screen reader runs) |
-| `A11yNode` | one node of that tree |
-| `A11yAction` | action requested by assistive technology (click, focus …) |
+| `A11yNode` | one node of that tree (role, label, value, states, `adjustable` flag, bounds) |
+| `A11yAction` | action requested by assistive technology (click, focus, increment, decrement …) |
 
 ## Desktop integration
 
@@ -484,7 +504,7 @@ with the feature `testing` under `[dev-dependencies]`.
 | `TestApp` waiting | `settle`, `wait_frames`, `wait_ms` (virtual time), `wait_for`, `wait_gone`, `wait_until`, `try_wait_until` |
 | `TestApp` queries | `find`, `try_find`, `exists`, `find_all`, `text`, `focused`, `tree`, `tree_text`, `state`, `inspect`, `errors`, `screenshot`, `viewport`, `closed` |
 | `TestApp` windows | `window(target)`, `main_window()` pick the window for actions and queries; `windows()`, `has_window(target)` |
-| `TestApp` assertions | `assert_text`, `assert_text_contains`, `assert_visible`, `assert_gone`, `assert_focused`, `assert_no_errors` |
+| `TestApp` assertions | `assert_text`, `assert_text_contains`, `assert_visible`, `assert_gone`, `assert_focused`, `assert_no_errors`, `assert_accessibility`; queries include `a11y_tree()` and `a11y_issues()` |
 | `assert_snapshot!(app, "name", ..)` | PNG golden in `tests/snapshots/` with a perceptual diff and tolerance |
 | `assert_tree_snapshot!(app, "name")` | the semantic tree as a text golden, the same on every system |
 | `SnapshotOptions` | `threshold`, `max_diff_ratio`, `count_antialiasing`, `per_os`, `skip_without_gpu`, `same_renderer_only` |

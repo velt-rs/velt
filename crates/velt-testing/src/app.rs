@@ -280,6 +280,10 @@ impl TestApp {
         }
         let locale = cfg.locale.clone().unwrap_or_else(|| "en-US".into());
         velt_ui::i18n::set_locale(&locale);
+        // Tests sehen auf jedem System gleich aus (Mac-Schreibweise der Kürzel); `VELT_KEYS=pc` ändert das.
+        if std::env::var_os("VELT_KEYS").is_none() {
+            velt_ui::default_key_style_if_unset(velt_ui::KeyStyle::Mac);
+        }
 
         let db = gpu::font_db(cfg.font_dir.as_deref()).unwrap_or_else(|e| panic!("TestApp::font_dir: {e}"));
         let mut ui = Ui::new(TextSystem::with_db(db, &locale));
@@ -924,6 +928,37 @@ impl TestApp {
 
     // ------------------------------------------------------------------ intern
 
+    /// Semantik-Baum des aktuellen Fensters, wie ihn Screenreader sehen (Rollen, Namen, Werte,
+    /// Zustände, Rechtecke in pt).
+    pub fn a11y_tree(&mut self) -> velt_ui::A11yTree {
+        let h = self.fresh();
+        let w = h.cur();
+        w.ui.a11y_tree(&w.title)
+    }
+
+    /// Automatischer Barrierefreiheits-Check: listet Bedienelemente ohne Namen, Bilder ohne
+    /// Alternativtext, Dialoge ohne Titel und ungültige Wertebereiche im Semantik-Baum.
+    pub fn a11y_issues(&mut self) -> Vec<String> {
+        let tree = self.a11y_tree();
+        accessibility_issues(&tree)
+    }
+
+    /// Der Semantik-Baum hat keine erkennbaren Barrierefreiheitsprobleme (siehe
+    /// [`a11y_issues`](Self::a11y_issues)).
+    #[track_caller]
+    pub fn assert_accessibility(&mut self) -> &mut TestApp {
+        let issues = self.a11y_issues();
+        if !issues.is_empty() {
+            let mut m = format!("assert_accessibility: {} Problem(e) im Semantik-Baum:", issues.len());
+            for issue in &issues {
+                let _ = write!(m, "\n  ✗ {issue}");
+            }
+            let msg = self.failure(&m, None);
+            panic!("{msg}");
+        }
+        self
+    }
+
     /// Sichtbares Element zum Selektor als [`Node`] (frischer Frame davor).
     pub(crate) fn locate(&mut self, sel: &Selector) -> Result<Node, NotFound> {
         let w = self.fresh().cur();
@@ -1007,6 +1042,80 @@ impl TestApp {
         m.push_str(&query::excerpt(&tree, EXCERPT_LINES, "    "));
         m
     }
+}
+
+fn accessibility_issues(tree: &velt_ui::A11yTree) -> Vec<String> {
+    use std::collections::HashSet;
+    use velt_ui::a11y::Role;
+    let mut issues = Vec::new();
+    let ids: HashSet<u64> = tree.nodes.iter().map(|n| n.id).collect();
+    if !ids.contains(&tree.root) {
+        issues.push(format!("Wurzelknoten {} fehlt im Baum", tree.root));
+    }
+    if tree.focus != tree.root && !ids.contains(&tree.focus) {
+        issues.push(format!("Fokus-Knoten {} fehlt im Baum", tree.focus));
+    }
+    let at = |n: &velt_ui::A11yNode| {
+        format!(
+            "{} #{} bei {:.0},{:.0} ({:.0}×{:.0} pt)",
+            n.role.as_str(),
+            n.id,
+            n.bounds.x,
+            n.bounds.y,
+            n.bounds.w,
+            n.bounds.h
+        )
+    };
+    for n in &tree.nodes {
+        for &child in &n.children {
+            if !ids.contains(&child) {
+                issues.push(format!("{} verweist auf fehlendes Kind {}", at(n), child));
+            }
+        }
+        // Nur Blatt-Bedienelemente und Eingaben brauchen zwingend einen Namen. Strukturrollen
+        // (Row, Cell, MenuBar, Toolbar, Group …) dürfen fokussierbar/klickbar sein, ohne einen
+        // eigenen Namen zu tragen – ihr Inhalt benennt sie.
+        let needs_name = matches!(
+            n.role,
+            Role::Button
+                | Role::Link
+                | Role::CheckBox
+                | Role::Switch
+                | Role::RadioButton
+                | Role::Slider
+                | Role::ProgressBar
+                | Role::TextInput
+                | Role::PasswordInput
+                | Role::MultilineTextInput
+                | Role::ComboBox
+                | Role::Tab
+                | Role::MenuItem
+                | Role::TreeItem
+                | Role::SpinButton
+                | Role::ColorWell
+                | Role::Splitter
+        );
+        if needs_name && n.label.trim().is_empty() {
+            issues.push(format!("{} hat keinen zugänglichen Namen", at(n)));
+        }
+        if n.role == Role::Image && n.label.trim().is_empty() {
+            issues.push(format!("{} hat keinen Alternativtext (aria_label)", at(n)));
+        }
+        if n.role == Role::Dialog && n.label.trim().is_empty() {
+            issues.push(format!("{} hat keinen Titel (aria_label)", at(n)));
+        }
+        if matches!(n.role, Role::Slider | Role::ProgressBar) && n.range.is_none() {
+            issues.push(format!("{} hat keinen Wertebereich (aria_range)", at(n)));
+        }
+        if let Some((value, min, max)) = n.range {
+            if !value.is_finite() || !min.is_finite() || !max.is_finite() {
+                issues.push(format!("{} hat keinen endlichen Wertebereich", at(n)));
+            } else if min > max || value < min - 0.01 || value > max + 0.01 {
+                issues.push(format!("{}: Wert {value} liegt außerhalb von [{min}, {max}]", at(n)));
+            }
+        }
+    }
+    issues
 }
 
 #[track_caller]

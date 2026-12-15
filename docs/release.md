@@ -9,7 +9,7 @@ Ein Release ist ein Tag `v<version>`. Alles Weitere erledigt `.github/workflows/
 | **crates.io-Pakete prüfen** | `cargo package` aller Crates – jedes baut aus seinem Paket |
 | **velt bundle (3×)** | Rauchtest auf `macos-latest`, `windows-latest`, `ubuntu-latest`: `velt new smoke` (Velt aus dem Checkout) + `velt add updater-ui`, dann `velt bundle --id rs.velt.smoke --url-scheme velt-smoke --update-url … --update-key …` (Profil `dist` aus `velt new`, im Rauchtest ohne LTO). Prüft je System die Dateien, das URL-Schema und die eingebettete Update-URL; macOS Info.plist + Signatur + Headless-Screenshot, Linux `.deb` (`desktop-file-validate`, installieren, Screenshot mit lavapipe), Windows Versionsinfo der `.exe` (velt-build) und einen stillen Installer-Durchlauf mit Registry-Prüfung und Deinstallation (Inno Setup per `choco`). Ein Headless-Start unter Windows läuft nur als Hinweis. Pakete, Log und Screenshots als Artefakt `bundle-smoke-<OS>` |
 | **crates.io** | `scripts/release.sh publish` in der geschützten Umgebung `crates-io`: alle Crates in Abhängigkeitsreihenfolge, schon Veröffentlichtes wird übersprungen |
-| **GitHub-Release** | Archive, `SHA256SUMS`, `install.sh`, `install.ps1`, `VERSION`; Text = CHANGELOG-Abschnitt + Installationsbefehle |
+| **GitHub-Release** | Archive, `SHA256SUMS`, `install.sh`, `install.ps1`, `VERSION` und Ed25519-Signaturen (`*.sig`, `*.sig.ssh`); Text = CHANGELOG-Abschnitt + Installationsbefehle |
 
 Die Reihenfolge ist Absicht: erst crates.io, dann das GitHub-Release. Erst das Release macht die
 Version für den Einzeiler und `velt self-update` sichtbar – und neue Projekte brauchen dann sofort
@@ -115,42 +115,42 @@ Container) erprobt, nicht auf einem echten Windows. Von Hand auf einem eigenen R
 Ordner mit `python3 -m http.server` bereitstellen und
 
 ```sh
-curl -fsSL http://<rechner>:8000/install.sh | VELT_INSTALL_BASE=http://<rechner>:8000 sh
+curl -fsSL https://<rechner>/install.sh | VELT_INSTALL_BASE=https://<rechner> sh
 ```
 
 ```powershell
-$env:VELT_INSTALL_BASE = 'http://<rechner>:8000'; irm http://<rechner>:8000/install.ps1 | iex
+$env:VELT_INSTALL_BASE = 'https://<rechner>'; irm https://<rechner>/install.ps1 | iex
 ```
 
 ## Release machen
 
-1. **CHANGELOG.md vervollständigen.** Der Abschnitt `## [0.2.0] - UNRELEASED` ist aus dem Git-Log
+1. **CHANGELOG.md vervollständigen.** Der Abschnitt `## [0.3.0] - UNRELEASED` ist aus dem Git-Log
    vorformuliert; die Markierung `<!-- ORCHESTRATOR: … -->` muss raus, sonst verweigert
    `scripts/release.sh` den Tag.
 2. **Prüfen** (mit `cargo package` aller Crates, ein paar Minuten):
 
    ```sh
-   scripts/release.sh check 0.2.0
+   scripts/release.sh check 0.3.0
    ```
 
 3. **Version setzen, committen, taggen** – pusht nicht:
 
    ```sh
-   scripts/release.sh 0.2.0
+   scripts/release.sh 0.3.0
    ```
 
    Setzt `version` im Workspace und bei allen internen Abhängigkeiten (`velt-core = { …, version = … }`),
    aktualisiert `Cargo.lock`, datiert den CHANGELOG-Abschnitt, prüft alles noch einmal und legt den
-   Commit „Velt 0.2.0“ und den annotierten Tag `v0.2.0` an. Zeigt außerdem Stellen, die noch die
+   Commit „Velt 0.3.0“ und den annotierten Tag `v0.3.0` an. Zeigt außerdem Stellen, die noch die
    alte Version nennen (z. B. `velt = { version = "0.1", … }` im README) – die bitte von Hand
    anpassen und mit in den Commit nehmen, bevor du pushst (`git commit --amend`, dann
-   `git tag -f -a v0.2.0 -m "Velt 0.2.0"`).
-   Ohne Commit/Tag, nur setzen und prüfen: `scripts/release.sh 0.2.0 --no-tag`.
+   `git tag -f -a v0.3.0 -m "Velt 0.3.0"`).
+   Ohne Commit/Tag, nur setzen und prüfen: `scripts/release.sh 0.3.0 --no-tag`.
 4. **Pushen:**
 
    ```sh
    git push origin main
-   git push origin v0.2.0
+   git push origin v0.3.0
    ```
 
 5. In Actions → Release zusehen. Nach den Builds wartet „crates.io“ auf deine Freigabe (Umgebung
@@ -159,31 +159,62 @@ $env:VELT_INSTALL_BASE = 'http://<rechner>:8000'; irm http://<rechner>:8000/inst
    --check` sollte die neue Version kennen, crates.io-Seiten ansehen (docs.rs baut von selbst),
    README-Schnellstart auf den Einzeiler umstellen, falls noch nicht geschehen.
 
+## Release-Signatur (Vertrauensanker)
+
+`install.sh` und `velt self-update` vertrauen einem fest eingebauten Ed25519-Schlüssel:
+
+- `install.sh` prüft `SHA256SUMS` gegen `SHA256SUMS.sig.ssh` (OpenSSH-SSHSIG, Namespace `velt`,
+  mit `ssh-keygen -Y verify`) oder `SHA256SUMS.sig` (Base64-Ed25519, mit OpenSSL 3), bevor
+  Archive geladen/geprüft werden. Fehlt eine gültige Signatur, bricht der Installer ab.
+- `velt self-update` lädt `install.sh` bzw. `install.ps1` samt `.sig`, prüft die Signatur mit dem
+  verankerten Schlüssel und führt das Skript erst danach aus.
+
+Der öffentliche Schlüssel steht in `install.sh` (`RELEASE_PUBKEY`, `RELEASE_PUBKEY_SSH`,
+`RELEASE_PUBKEY_DER`) und in `crates/velt-cli/src/selfupdate.rs` (`RELEASE_PUBLIC_KEY`);
+`scripts/release.sh check` prüft, dass die Base64-Keys übereinstimmen. Der geheime Schlüssel liegt
+**nur** in GitHub Actions als Repository-Secret `VELT_RELEASE_KEY` (Base64-Seed, letzte Zeile der
+Datei aus `velt keygen`; Format wie `keys/velt-release.key`). Der Release-Workflow bricht bei
+`PUBLISH=true` ab, wenn das Secret fehlt. Ein Wechsel des Schlüssels erfordert ein Update der
+Konstanten in `install.sh`/`selfupdate.rs` und macht alte, bereits heruntergeladene Installer
+unbrauchbar – den Schlüssel sicher aufbewahren.
+
+Lokal signieren (z. B. für eine Probe):
+
+```sh
+velt sign --key keys/velt-release.key dist/SHA256SUMS dist/install.sh dist/install.ps1
+# schreibt jeweils .sig (Base64) und .sig.ssh (OpenSSH)
+```
+
+Proben (Release-Workflow, `scripts/release-rehearsal.sh`) verwenden einen ephemeren Testschlüssel
+und setzen für den Installer `VELT_INSTALL_PUBKEY_SSH` (nur für lokale Tests; im Normalbetrieb
+nicht setzen). Der Dry-Run signiert mit einem frischen Testschlüssel, nicht mit dem verankerten.
+
 ## Wenn etwas schiefgeht
 
 - **Ein Build scheitert, nichts veröffentlicht:** Fehler beheben und committen, dann den Tag
   verschieben:
 
   ```sh
-  git tag -d v0.2.0
-  git push origin :refs/tags/v0.2.0
-  scripts/release.sh 0.2.0        # Version steht schon → taggt nur neu
-  git push origin main v0.2.0
+  git tag -d v0.3.0
+  git push origin :refs/tags/v0.3.0
+  scripts/release.sh 0.3.0        # Version steht schon → taggt nur neu
+  git push origin main v0.3.0
   ```
 
 - **Publish halb durch** (Tempolimit, Netz, Token abgelaufen): beheben, dann in Actions „Re-run
   failed jobs“ – schon veröffentlichte Crates werden übersprungen, danach läuft das GitHub-Release.
 - **Fehler nach dem Publish:** Versionen auf crates.io lassen sich nicht löschen, nur zurückziehen
-  (`cargo yank --version 0.2.0 velt` – bestehende Lockfiles bauen weiter). Also 0.2.1 machen.
+  (`cargo yank --version 0.3.0 velt` – bestehende Lockfiles bauen weiter). Also 0.3.1 machen.
 - **GitHub-Release fehlt, Crates sind da:** „Re-run failed jobs“ – oder von Hand mit dem Artefakt:
-  `gh release create v0.2.0 dist/* --title "Velt 0.2.0" --notes-file release-notes.md --verify-tag`.
+  `gh release create v0.3.0 dist/* --title "Velt 0.3.0" --notes-file release-notes.md --verify-tag`.
 
 ## Was wo liegt
 
 | Datei | Zweck |
 |---|---|
-| `install.sh`, `install.ps1` | Installer – werden unverändert als Release-Assets hochgeladen |
-| `scripts/release.sh` | `check`, Version setzen + Tag, `notes`, `crates`, `publish` |
+| `install.sh`, `install.ps1` | Installer – werden unverändert als Release-Assets hochgeladen; `install.sh` prüft die signierte `SHA256SUMS` |
+| `velt sign` | signiert Release-Dateien (`<datei>.sig` + `<datei>.sig.ssh`) mit `--key <secret>` |
+| `scripts/release.sh` | `check` (inkl. Schlüssel-Konsistenz), Version setzen + Tag, `notes`, `crates`, `publish` |
 | `scripts/release-package.sh` | Archive `velt-<ziel>.tar.gz`/`.zip` und `SHA256SUMS` (CI und Probe) |
 | `scripts/release-rehearsal.sh` | lokale Generalprobe |
 | `scripts/release-cross-clippy.sh` | Clippy der CLI, von velt-update und velt-build für Windows und Linux von einem Mac aus |

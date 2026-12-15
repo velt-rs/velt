@@ -854,10 +854,19 @@ fn backup_path(path: &Path) -> PathBuf {
 /// Schreibt über eine temporäre Datei + `rename`: kein halb geschriebener Stand, und ein
 /// Symlink an der Zielstelle wird ersetzt statt verfolgt.
 fn write_file(path: &Path, body: &[u8]) -> Result<(), String> {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let mut tmp = path.as_os_str().to_os_string();
-    tmp.push(format!(".velt-tmp-{}", std::process::id()));
+    tmp.push(format!(".velt-tmp-{}-{nanos}", std::process::id()));
     let tmp = PathBuf::from(tmp);
-    fs::write(&tmp, body).map_err(|e| format!("{} schreiben: {e}", path.display()))?;
+    {
+        use std::io::Write;
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+            .map_err(|e| format!("{} schreiben: {e}", path.display()))?;
+        f.write_all(body).map_err(|e| format!("{} schreiben: {e}", path.display()))?;
+    }
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         format!("{} schreiben: {e}", path.display())
@@ -1322,7 +1331,9 @@ pub fn template_main_rs(name: &str, template: &str) -> String {
             r#"use velt::prelude::*;
 
 fn main() {{
-    App::new(move |_cx| {{
+    App::new(move |cx| {{
+        let width = cx.viewport().w;
+        let wide = width >= 1000.0;
         let t = theme();
         col()
             .full()
@@ -1337,12 +1348,12 @@ fn main() {{
                         .mx_auto()
                         .p(24.0)
                         .gap(16.0)
-                        .child(stats())
+                        .child(stats(if width < 540.0 {{ 1 }} else {{ 3 }}))
                         .child(
-                            grid(3)
+                            grid(if wide {{ 3 }} else {{ 1 }})
                                 .w_full()
                                 .gap(12.0)
-                                .child(revenue().col_span(2))
+                                .child(revenue().col_span(if wide {{ 2 }} else {{ 1 }}))
                                 .child(channels()),
                         ),
                 ),
@@ -1350,6 +1361,7 @@ fn main() {{
     }})
     .title("{name}")
     .size(1060.0, 720.0)
+    .min_size(420.0, 360.0)
     .run();
 }}
 
@@ -1368,8 +1380,8 @@ fn header() -> Element {{
 
 // Beispieldaten – ersetze sie durch deine eigenen.
 
-fn stats() -> Element {{
-    grid(3)
+fn stats(columns: u16) -> Element {{
+    grid(columns)
         .w_full()
         .gap(12.0)
         .child(stat_card(

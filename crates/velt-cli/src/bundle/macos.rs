@@ -194,7 +194,10 @@ pub fn info_plist(meta: &Meta, icon: bool) -> String {
 /// `.app` bauen, signieren, optional notarisieren und `.dmg`; mit `ctx.install` nach /Applications.
 pub fn bundle(ctx: &Ctx, sign: &SignPlan, make_dmg: bool) -> Result<Vec<PathBuf>, String> {
     let meta = ctx.meta;
-    let app_dir = ctx.dist.join(format!("{}.app", meta.name));
+    // Dateinamen nie aus dem rohen Anzeigenamen bauen: `--name` könnte `/`, `..` oder
+    // Anführungszeichen enthalten und aus `dist/` ausbrechen bzw. AppleScript spritzen.
+    let safe_name = meta.file_name();
+    let app_dir = ctx.dist.join(format!("{safe_name}.app"));
     if app_dir.exists() {
         fs::remove_dir_all(&app_dir).map_err(|e| e.to_string())?;
     }
@@ -266,7 +269,7 @@ pub fn bundle(ctx: &Ctx, sign: &SignPlan, make_dmg: bool) -> Result<Vec<PathBuf>
         outputs.push(build_dmg(ctx, &app_dir, sign)?);
     }
     if ctx.install {
-        install(&app_dir, &meta.name)?;
+        install(&app_dir, &safe_name)?;
     }
     Ok(outputs)
 }
@@ -306,8 +309,24 @@ pub fn mount_point(attach_stdout: &str) -> Option<&str> {
     attach_stdout.lines().find_map(|l| l.find("/Volumes/").map(|i| l[i..].trim_end()))
 }
 
+/// AppleScript-Stringinhalt escapen (Anführungszeichen, Backslash, Steuerzeichen).
+fn applescript_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            c if c.is_control() => out.push(' '),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 fn build_dmg(ctx: &Ctx, app_dir: &Path, sign: &SignPlan) -> Result<PathBuf, String> {
-    let (dist, app_name, version) = (ctx.dist, &ctx.meta.name, &ctx.meta.version);
+    let (dist, version) = (ctx.dist, &ctx.meta.version);
+    let app_name = ctx.meta.file_name();
+    let app_name = applescript_escape(&app_name);
     println!("+ Gestylten macOS DMG-Installer bauen …");
     let dmg_stage = dist.join("_dmg_stage");
     let _ = fs::remove_dir_all(&dmg_stage);
@@ -329,7 +348,7 @@ fn build_dmg(ctx: &Ctx, app_dir: &Path, sign: &SignPlan) -> Result<PathBuf, Stri
 
     // 1) Beschreibbares UDRW-Image anlegen, mounten & Finder-Layout setzen.
     let hdi_rw = Command::new("hdiutil")
-        .args(["create", "-volname", app_name, "-srcfolder"])
+        .args(["create", "-volname", app_name.as_str(), "-srcfolder"])
         .arg(&dmg_stage)
         .args(["-ov", "-format", "UDRW", "-fs", "HFS+"])
         .arg(&rw_dmg)
@@ -349,7 +368,7 @@ fn build_dmg(ctx: &Ctx, app_dir: &Path, sign: &SignPlan) -> Result<PathBuf, Stri
     if mount_out.status.success() {
         let stdout = String::from_utf8_lossy(&mount_out.stdout);
         let device = stdout.lines().find(|l| l.contains("/Volumes/")).and_then(|l| l.split_whitespace().next());
-        let app_bundle_file = format!("{app_name}.app");
+        let app_bundle_file = applescript_escape(&format!("{app_name}.app"));
         let script = format!(
             r#"tell application "Finder"
     tell disk "{app_name}"
@@ -629,6 +648,30 @@ mod tests {
                    /dev/disk4s1        \tApple_HFS                      \t/Volumes/My Notes  \n";
         assert_eq!(mount_point(out), Some("/Volumes/My Notes"));
         assert_eq!(mount_point("/dev/disk4\tGUID_partition_scheme\n"), None);
+    }
+
+    #[test]
+    fn apple_script_names_are_escaped() {
+        assert_eq!(applescript_escape(r#"x" & (do shell script "id") & ""#), r#"x\" & (do shell script \"id\") & \""#);
+        assert_eq!(applescript_escape("a\nb"), "a b");
+        let meta = crate::bundle::Meta {
+            name: r#"x" & (do shell script "touch /tmp/pwned") & ""#.into(),
+            bin: "app".into(),
+            version: "1.0.0".into(),
+            id: "com.example.app".into(),
+            description: String::new(),
+            authors: vec![],
+            license: None,
+            homepage: None,
+            url_scheme: None,
+            update: None,
+            docs: vec![],
+            arch: "aarch64".into(),
+        };
+        let safe = meta.file_name();
+        assert!(!safe.contains(['/', '\\', '"', '\n']), "unsicherer Dateiname: {safe}");
+        assert!(!safe.contains(".."), "Pfadausbruch im Dateinamen: {safe}");
+        assert!(applescript_escape(&safe).len() <= safe.len() + 16);
     }
 
     #[test]

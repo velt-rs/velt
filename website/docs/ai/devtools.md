@@ -33,7 +33,10 @@ Release builds never open the endpoint unless `VELT_DEVTOOLS=1` is set explicitl
 applies to `--headless`). When it is off nothing runs: no thread, no socket, no file; the hooks in
 the UI runtime are a flag check.
 
-Headless mode uses the app's window size (`App::new(…).size(w, h)`) unless `--size 1280x800` is
+The first request on a new connection must arrive within 5 seconds; malformed or unauthenticated
+requests are answered once and close the connection. JSON objects are limited to 256 fields.
+
+Headless mode uses the app's window size (`App::new(…).size(w, h)`) unless `--size 1280x820` is
 given; `--scale`, `--locale` and `--fullscreen` work as for screenshots. `--screenshot`,
 `--dump-tree` and `--script` keep their one-shot meaning and take precedence over serving.
 

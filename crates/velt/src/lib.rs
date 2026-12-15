@@ -179,15 +179,17 @@ pub mod prelude {
     pub use velt_ui::t;
     pub use velt_ui::widgets::*;
     pub use velt_ui::{
-        Align, Anchor, Background, BaseColor, CanvasCx, ControlsSide, Cursor, Cx, Direction, DragPhase, Effect,
-        Element, Enter, EventCx, FrameStats, HAIRLINE, Icon, ImageFit, IntoText, Justify, Key, KeyEvent, KeyScheme,
+        ActionEvent, Align, Anchor, Background, BaseColor, CanvasCx, Chord, ChordKey, ControlsSide, Cursor, Cx,
+        Direction, DragPhase, Effect, Element, Enter, EventCx, Exit, FrameStats, HAIRLINE, Icon, ImageFit,
+        InputHandler, InputHandlerRef, IntoText, Justify, Key, KeyBinding, KeyEvent, KeyScheme, KeyStyle, Keymap,
         Length, Modifiers, Placement, Resource, ResourceState, ScrollHandle, Shadow, Theme, ThemeMode, Timer, Visual,
-        WindowAction, WindowMetrics, anchored_portal, base_color, canvas, col, div, focus, grid, icon, image_rgba,
-        is_dark, memo, palette, point_portal, portal, raw_input, request_frame, request_rebuild, row, scroll, scroll_x,
-        set_base_color, set_dark, set_system_dark, set_theme, set_theme_instant, set_theme_mode, set_theme_recipe,
-        set_timeout, sides, spacer, stack, target_theme, text, theme, theme_mode, toggle_inspector, use_id, use_memo,
-        use_resource, use_scroll_handle, use_state, use_timer, viewport_portal, virtual_list, watch_theme_file,
-        window_action, window_metrics, with_key,
+        WindowAction, WindowMetrics, anchored_portal, base_color, bind_action, bind_action_in, canvas, clear_keymap,
+        col, div, focus, grid, icon, image_rgba, is_dark, key_style, keymap, memo, palette, point_portal, portal,
+        raw_input, request_frame, request_rebuild, row, scroll, scroll_x, set_base_color, set_dark, set_key_style,
+        set_keymap, set_system_dark, set_theme, set_theme_instant, set_theme_mode, set_theme_recipe, set_timeout,
+        shared_input, shortcut_text, sides, spacer, stack, target_theme, text, theme, theme_mode, toggle_inspector,
+        use_id, use_memo, use_resource, use_scroll_handle, use_state, use_timer, viewport_portal, virtual_list,
+        virtual_list_measured, watch_theme_file, window_action, window_metrics, with_key,
     };
     pub use velt_ui::{
         Form, Router, Rule, form_valid, format_number, locale, parse_number, set_locale, tr, tr_n, use_form, validate,

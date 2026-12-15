@@ -117,6 +117,8 @@ impl A11y {
             let action = match (r.action, r.data) {
                 (Action::Click, _) => A11yAction::Click,
                 (Action::Focus, _) => A11yAction::Focus,
+                (Action::Increment, _) => A11yAction::Increment,
+                (Action::Decrement, _) => A11yAction::Decrement,
                 (Action::Blur, _) => A11yAction::Blur,
                 (Action::SetValue, Some(ActionData::Value(v))) => A11yAction::SetValue(v.into()),
                 _ => continue,
@@ -248,6 +250,10 @@ pub(crate) fn to_update(tree: &A11yTree, scale: f32) -> TreeUpdate {
             }
             if n.clickable && !n.disabled {
                 node.add_action(Action::Click);
+            }
+            if n.adjustable && !n.disabled {
+                node.add_action(Action::Increment);
+                node.add_action(Action::Decrement);
             }
             if n.focusable && !n.disabled {
                 node.add_action(Action::Focus);

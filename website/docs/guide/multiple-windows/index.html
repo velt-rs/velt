@@ -168,7 +168,11 @@ inspector windows; leave it out for document windows that may exist many times.<
 </tr>
 </tbody>
 </table>
-<p>A signal change rebuilds every open window once; resizing a window rebuilds only that window.
+<p>With several windows open, Velt tracks signals read by each window. A change to a local
+signal can skip unrelated windows. Shared signals refresh their readers. A layout pass
+without a build (such as scrolling a virtual list) can reveal new dependencies, so the
+next signal write refreshes that window conservatively. For external data that changes
+outside signals call <code dir="auto">request_rebuild()</code>. Resizing a window rebuilds only that window.
 Opening or closing a window rebuilds all views once too, so a view that reads <code dir="auto">is_open()</code> always
 shows the current state. <code dir="auto">memo</code> and <code dir="auto">virtual_list</code> keep big views cheap as before.</p>
 <p>The toast queue of the kit is app-wide: toasts appear in every window whose view contains

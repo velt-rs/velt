@@ -43,8 +43,10 @@ struct NSOperatingSystemVersion {
 }
 
 unsafe impl objc2::Encode for NSOperatingSystemVersion {
+    // Foundation meldet zur Laufzeit `{?=qqq}` (wie in objc2-foundation selbst) – ein anderer
+    // Strukturname lässt den Debug-Signaturcheck von objc2 beim Messen abstürzen.
     const ENCODING: objc2::Encoding =
-        objc2::Encoding::Struct("NSOperatingSystemVersion", &[isize::ENCODING, isize::ENCODING, isize::ENCODING]);
+        objc2::Encoding::Struct("?", &[isize::ENCODING, isize::ENCODING, isize::ENCODING]);
 }
 
 fn ns_view_and_window(window: &Window) -> Option<(Retained<NSView>, Retained<NSWindow>)> {
@@ -335,6 +337,7 @@ pub(crate) fn toggle_fullscreen(window: &Window) {
 
 /// Richtet eine echte native macOS-Menüleiste ein (App, Bearbeiten, Fenster).
 pub(crate) fn install_menu_bar(app_title: &str) {
+    use velt_ui::i18n::tr_or;
     let Some(mtm) = MainThreadMarker::new() else { return };
     let app = NSApplication::sharedApplication(mtm);
     unsafe {
@@ -343,7 +346,7 @@ pub(crate) fn install_menu_bar(app_title: &str) {
         // --- App-Menü ---
         let app_item = NSMenuItem::new(mtm);
         let app_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(app_title));
-        let about_title = format!("Über {app_title}");
+        let about_title = tr_or("menu.about", "Über {app_title}").replace("{app_title}", app_title);
         add_item(
             &app_menu,
             mtm,
@@ -353,12 +356,12 @@ pub(crate) fn install_menu_bar(app_title: &str) {
             NSEventModifierFlags::empty(),
         );
         app_menu.addItem(&NSMenuItem::separatorItem(mtm));
-        let hide_title = format!("{app_title} ausblenden");
+        let hide_title = tr_or("menu.hide", "{app_title} ausblenden").replace("{app_title}", app_title);
         add_item(&app_menu, mtm, &hide_title, Some(sel!(hide:)), "h", NSEventModifierFlags::NSEventModifierFlagCommand);
         add_item(
             &app_menu,
             mtm,
-            "Andere ausblenden",
+            &tr_or("menu.hide_others", "Andere ausblenden"),
             Some(sel!(hideOtherApplications:)),
             "h",
             NSEventModifierFlags::NSEventModifierFlagCommand | NSEventModifierFlags::NSEventModifierFlagOption,
@@ -366,13 +369,13 @@ pub(crate) fn install_menu_bar(app_title: &str) {
         add_item(
             &app_menu,
             mtm,
-            "Alle einblenden",
+            &tr_or("menu.show_all", "Alle einblenden"),
             Some(sel!(unhideAllApplications:)),
             "",
             NSEventModifierFlags::empty(),
         );
         app_menu.addItem(&NSMenuItem::separatorItem(mtm));
-        let quit_title = format!("{app_title} beenden");
+        let quit_title = tr_or("menu.quit", "{app_title} beenden").replace("{app_title}", app_title);
         add_item(
             &app_menu,
             mtm,
@@ -386,20 +389,27 @@ pub(crate) fn install_menu_bar(app_title: &str) {
 
         // --- Bearbeiten ---
         let edit_item = NSMenuItem::new(mtm);
-        let edit_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("Bearbeiten"));
+        let edit_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(&tr_or("menu.edit", "Bearbeiten")));
         add_item(
             &edit_menu,
             mtm,
-            "Ausschneiden",
+            &tr_or("menu.cut", "Ausschneiden"),
             Some(sel!(cut:)),
             "x",
             NSEventModifierFlags::NSEventModifierFlagCommand,
         );
-        add_item(&edit_menu, mtm, "Kopieren", Some(sel!(copy:)), "c", NSEventModifierFlags::NSEventModifierFlagCommand);
         add_item(
             &edit_menu,
             mtm,
-            "Einfügen",
+            &tr_or("menu.copy", "Kopieren"),
+            Some(sel!(copy:)),
+            "c",
+            NSEventModifierFlags::NSEventModifierFlagCommand,
+        );
+        add_item(
+            &edit_menu,
+            mtm,
+            &tr_or("menu.paste", "Einfügen"),
             Some(sel!(paste:)),
             "v",
             NSEventModifierFlags::NSEventModifierFlagCommand,
@@ -407,7 +417,7 @@ pub(crate) fn install_menu_bar(app_title: &str) {
         add_item(
             &edit_menu,
             mtm,
-            "Alles auswählen",
+            &tr_or("menu.select_all", "Alles auswählen"),
             Some(sel!(selectAll:)),
             "a",
             NSEventModifierFlags::NSEventModifierFlagCommand,
@@ -417,20 +427,27 @@ pub(crate) fn install_menu_bar(app_title: &str) {
 
         // --- Fenster ---
         let win_item = NSMenuItem::new(mtm);
-        let win_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("Fenster"));
+        let win_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(&tr_or("menu.window", "Fenster")));
         add_item(
             &win_menu,
             mtm,
-            "Minimieren",
+            &tr_or("menu.minimize", "Minimieren"),
             Some(sel!(performMiniaturize:)),
             "m",
             NSEventModifierFlags::NSEventModifierFlagCommand,
         );
-        add_item(&win_menu, mtm, "Zoomen", Some(sel!(performZoom:)), "", NSEventModifierFlags::empty());
         add_item(
             &win_menu,
             mtm,
-            "Vollbild ein/aus",
+            &tr_or("menu.zoom", "Zoomen"),
+            Some(sel!(performZoom:)),
+            "",
+            NSEventModifierFlags::empty(),
+        );
+        add_item(
+            &win_menu,
+            mtm,
+            &tr_or("menu.fullscreen", "Vollbild ein/aus"),
             Some(sel!(toggleFullScreen:)),
             "f",
             NSEventModifierFlags::NSEventModifierFlagCommand | NSEventModifierFlags::NSEventModifierFlagControl,
@@ -439,7 +456,7 @@ pub(crate) fn install_menu_bar(app_title: &str) {
         add_item(
             &win_menu,
             mtm,
-            "Schließen",
+            &tr_or("menu.close", "Schließen"),
             Some(sel!(performClose:)),
             "w",
             NSEventModifierFlags::NSEventModifierFlagCommand,
@@ -524,6 +541,9 @@ pub(crate) fn save_panel(title: Option<&str>, default_name: Option<&str>) -> Opt
 
 /// Subtiles taktiles Trackpad-Feedback (MacBook Force-Touch-Haptik).
 pub(crate) fn haptic_tap() {
+    // AppKit verlangt den Main-Thread; von Arbeitsthreads aufgerufen lieber wirkungslos lassen
+    // als undefiniertes Verhalten riskieren.
+    let Some(_mtm) = MainThreadMarker::new() else { return };
     unsafe {
         let Some(cls) = objc2::runtime::AnyClass::get("NSHapticFeedbackManager") else { return };
         let performer: *mut AnyObject = msg_send![cls, defaultPerformer];

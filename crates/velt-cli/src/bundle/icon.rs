@@ -116,7 +116,15 @@ fn decode_png(bytes: &[u8]) -> Result<Image, String> {
     let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
     dec.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = dec.read_info().map_err(|e| format!("PNG: {e}"))?;
-    let mut buf = vec![0; reader.output_buffer_size().ok_or("PNG: zu groß")?];
+    let (pw, ph) = (reader.info().width, reader.info().height);
+    if pw == 0 || ph == 0 || pw > 8192 || ph > 8192 || pw as u64 * ph as u64 > 16_000_000 {
+        return Err(format!("PNG: ungültige oder zu große Abmessungen ({pw}×{ph})"));
+    }
+    let buf_len = reader.output_buffer_size().ok_or("PNG: zu groß")?;
+    if buf_len as u64 > 64_000_000 {
+        return Err("PNG: Puffer zu groß".into());
+    }
+    let mut buf = vec![0; buf_len];
     let info = reader.next_frame(&mut buf).map_err(|e| format!("PNG: {e}"))?;
     let (w, h) = (info.width, info.height);
     let px = (w * h) as usize;
@@ -170,13 +178,19 @@ fn decode_dib(d: &[u8]) -> Result<Image, String> {
     let le16 = |i: usize| d.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
     let header = le32(0).ok_or("BMP zu kurz")? as usize;
     let w = le32(4).ok_or("BMP zu kurz")?;
-    let h = le32(8).ok_or("BMP zu kurz")? / 2; // XOR- und AND-Maske übereinander
+    let raw_h = le32(8).ok_or("BMP zu kurz")?;
+    let h = raw_h / 2; // XOR- und AND-Maske übereinander
     if le16(14) != Some(32) {
         return Err("BMP-Icons nur mit 32 Bit Farbtiefe – bitte ein PNG angeben".into());
     }
-    let row = (w * 4) as usize;
-    let px = d.get(header..header + row * h as usize).ok_or("BMP-Daten zu kurz")?;
-    let mut rgba = vec![0u8; row * h as usize];
+    if w == 0 || h == 0 || w > 8192 || h > 8192 || raw_h % 2 != 0 || w as u64 * h as u64 > 16_000_000 {
+        return Err(format!("BMP-Icon: ungültige oder zu große Abmessungen ({w}×{raw_h})"));
+    }
+    let row = w.checked_mul(4).ok_or("BMP: zu groß")? as usize;
+    let len = row.checked_mul(h as usize).ok_or("BMP: zu groß")?;
+    let end = header.checked_add(len).ok_or("BMP: zu groß")?;
+    let px = d.get(header..end).ok_or("BMP-Daten zu kurz")?;
+    let mut rgba = vec![0u8; len];
     for y in 0..h as usize {
         let src = &px[(h as usize - 1 - y) * row..][..row];
         for (o, s) in rgba[y * row..][..row].as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
@@ -425,6 +439,20 @@ fn draw_builtin(size: u32) -> Image {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bmp_icons_with_absurd_dimensions_are_rejected() {
+        let mut d = vec![0u8; 40];
+        d[0..4].copy_from_slice(&40u32.to_le_bytes());
+        d[4..8].copy_from_slice(&0x4000_0000u32.to_le_bytes());
+        d[8..12].copy_from_slice(&0xffff_fffdu32.to_le_bytes());
+        d[14..16].copy_from_slice(&32u16.to_le_bytes());
+        assert!(decode_dib(&d).is_err());
+        let mut zero = d.clone();
+        zero[4..8].copy_from_slice(&0u32.to_le_bytes());
+        zero[8..12].copy_from_slice(&0u32.to_le_bytes());
+        assert!(decode_dib(&zero).is_err());
+    }
+
     use super::*;
 
     fn checker(w: u32, h: u32) -> Image {

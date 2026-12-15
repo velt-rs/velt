@@ -1,7 +1,7 @@
 window "Velt" 1320x3000
   label "Velt UI"
   label "shadcn · GPU-native"
-  label "v0.2.0"
+  label "v0.3.0"
   label "WORKSPACE"
   button "Overview"
   button "Components"
@@ -25,7 +25,7 @@ window "Velt" 1320x3000
   button "Rose"
   button "Orange"
   label "Dark mode"
-  switch [checked]
+  switch "Dark mode" [checked]
   label "⌘K"
   label "Commands"
   label "⌘⇧I"
@@ -44,56 +44,32 @@ window "Velt" 1320x3000
     label "Spinning Lucide icon and an own SVG as Icon::svg"
     label "SVG"
     label "Rasterized by resvg at device resolution, crisp at 1× and 2×, cached in the atlas."
-    image
-    image
-    image
     label "One SVG, three sizes – each rasterized at device resolution"
-    image
-    image
-    image
     label "Natural colors, then .tint(foreground) and .tint(sky)"
-    image
     label "Axes and trend line use currentColor and follow the theme"
     label "Formats"
     label "PNG, JPEG and WebP – decoded in the background, mipmapped for small sizes."
-    image
     label "JPEG"
-    image
     label "WebP"
-    image
     label "WebP + Alpha"
-    image
     label "Animations"
     label "GIF and animated WebP with exact frame timing – no CPU while hidden or paused."
-    image
     label "GIF"
-    image
     label "WebP"
-    switch [checked]
+    switch "Play" [checked]
     label "Play"
-    image
-    image
-    image
-    image
-    image
-    image
     label "Single frames via .image_frame(n)"
     label "Fit modes"
     label "How an image fills its box, like CSS object-fit."
-    image
     label "Cover"
-    image
     label "Contain"
-    image
     label "Fill"
     label "Loading"
     label "image_loader / image_url: placeholder while loading, then a soft fade-in."
-    image
     button "Reload"
     label "Cache: 0 images, 0.0 MB"
     label "Vector paths"
     label "Béziers, arcs, dashes, even-odd fills and gradients in canvas() – rasterized by tiny-skia."
     label "Raw pixels"
     label "image_rgba(w, h, pixels) – the content is the key, no ids."
-    image
     button "Shuffle"

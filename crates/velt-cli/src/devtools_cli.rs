@@ -7,7 +7,7 @@
 //! Exit-Codes: `0` erledigt, `1` Befehl fehlgeschlagen (Element fehlt, Zeitlimit …),
 //! `2` Aufruf- oder Verbindungsfehler (keine App gefunden, falsche Argumente).
 
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -241,10 +241,15 @@ impl Client {
         let lost = |e: &dyn std::fmt::Display| format!("Verbindung zur App verloren ({e}) – beendet oder abgestürzt?");
         self.writer.write_all(line.as_bytes()).and_then(|_| self.writer.flush()).map_err(|e| lost(&e))?;
         let _ = self.reader.get_ref().set_read_timeout(timeout);
-        let mut buf = String::new();
-        match self.reader.read_line(&mut buf) {
-            Ok(0) => Err(lost(&"Verbindung geschlossen")),
-            Ok(_) => serde_json::from_str(buf.trim()).map_err(|e| format!("Antwort der App unlesbar: {e}")),
+        const MAX_REPLY: usize = 16 * 1024 * 1024;
+        let mut buf = Vec::new();
+        match crate::limit::read_line_limited(&mut self.reader, &mut buf, MAX_REPLY) {
+            Ok(None) => Err(lost(&"Verbindung geschlossen")),
+            Ok(Some(true)) => Err(format!("Antwort der App zu groß (mehr als {} MiB)", MAX_REPLY >> 20)),
+            Ok(Some(false)) => {
+                let text = String::from_utf8_lossy(&buf);
+                serde_json::from_str(text.trim()).map_err(|e| format!("Antwort der App unlesbar: {e}"))
+            }
             Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
                 Err("Die App hat nicht rechtzeitig geantwortet (UI-Thread blockiert?)".into())
             }

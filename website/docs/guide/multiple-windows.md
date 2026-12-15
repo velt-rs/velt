@@ -87,7 +87,11 @@ All windows run on the same UI thread and in the same reactive world:
 | GPU device, render pipelines, glyph atlas, fonts | dialogs, menus, popovers and tooltips it opens |
 | the app's tray, shortcuts and single-instance lock | its screen-reader tree and the inspector (⌘⇧I / Ctrl+Shift+I / F12) |
 
-A signal change rebuilds every open window once; resizing a window rebuilds only that window.
+With several windows open, Velt tracks signals read by each window. A change to a local
+signal can skip unrelated windows. Shared signals refresh their readers. A layout pass
+without a build (such as scrolling a virtual list) can reveal new dependencies, so the
+next signal write refreshes that window conservatively. For external data that changes
+outside signals call `request_rebuild()`. Resizing a window rebuilds only that window.
 Opening or closing a window rebuilds all views once too, so a view that reads `is_open()` always
 shows the current state. `memo` and `virtual_list` keep big views cheap as before.
 

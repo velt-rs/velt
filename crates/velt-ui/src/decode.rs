@@ -60,6 +60,41 @@ const MAX_ANIMATION_BYTES: usize = 192 << 20;
 /// Kleinste Kante einer Mip-Stufe – darunter lohnt sich keine weitere Stufe.
 const MIN_MIP_PX: u32 = 32;
 
+/// Obergrenze für dekodierte Pixel eines Bildes (36 Mio. ≈ 144 MB RGBA). Schützt vor
+/// OOM/Abort durch winzige, aber riesig deklarierte Dateien (GIF/WebP/JPEG/PNG).
+pub(crate) const MAX_DECODE_PIXELS: u64 = 36_000_000;
+
+/// Obergrenze für kodierte Eingabebytes (Datei, Download, eingebettete Daten).
+pub(crate) const MAX_ENCODED_BYTES: u64 = 512 << 20;
+
+/// Prüft Abmessungen gegen das Pixelbudget und liefert die RGBA-Bytezahl.
+pub(crate) fn checked_rgba_len(w: u32, h: u32, what: &str) -> Result<usize, String> {
+    if w == 0 || h == 0 {
+        return Err(format!("{what}: leere Abmessungen"));
+    }
+    let pixels = w as u64 * h as u64;
+    if pixels > MAX_DECODE_PIXELS {
+        return Err(format!("{what}: {w}×{h} ist zu groß (Grenze {MAX_DECODE_PIXELS} Pixel)"));
+    }
+    usize::try_from(pixels * 4).map_err(|_| format!("{what}: zu groß"))
+}
+
+/// Liest höchstens [`MAX_ENCODED_BYTES`] aus einer Datei – nie die ganze Datei ungeprüft.
+pub(crate) fn read_limited(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let f = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let len = f.metadata().map_err(|e| format!("{}: {e}", path.display()))?.len();
+    if len > MAX_ENCODED_BYTES {
+        return Err(format!("{}: Datei zu groß ({len} Bytes, Grenze {MAX_ENCODED_BYTES})", path.display()));
+    }
+    let mut buf = Vec::with_capacity(len.min(1 << 20) as usize);
+    f.take(MAX_ENCODED_BYTES + 1).read_to_end(&mut buf).map_err(|e| format!("{}: {e}", path.display()))?;
+    if buf.len() as u64 > MAX_ENCODED_BYTES {
+        return Err(format!("{}: Datei zu groß (Grenze {MAX_ENCODED_BYTES} Bytes)", path.display()));
+    }
+    Ok(buf)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Format {
     Png,
@@ -228,6 +263,9 @@ impl Frames {
 
 /// PNG, JPEG, GIF oder WebP (am Dateikopf erkannt) dekodieren und auf [`MAX_IMAGE_PX`] verkleinern.
 pub(crate) fn decode(bytes: &[u8]) -> Result<Frames, String> {
+    if bytes.len() as u64 > MAX_ENCODED_BYTES {
+        return Err(format!("Bild zu groß ({} Bytes, Grenze {MAX_ENCODED_BYTES})", bytes.len()));
+    }
     let mut f = match sniff(bytes) {
         Format::Png => decode_png(bytes)?,
         Format::Jpeg => decode_jpeg(bytes)?,
@@ -267,7 +305,10 @@ fn cap_animation(f: &mut Frames) {
 #[cfg(feature = "svg")]
 fn decode_svg(bytes: &[u8]) -> Result<Frames, String> {
     use resvg::{tiny_skia, usvg};
-    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default()).map_err(|e| format!("SVG: {e}"))?;
+    let mut opts = usvg::Options::default();
+    // Keine Dateipfade aus SVGs öffnen (sonst liest `<image href="/…">` beliebige lokale Dateien).
+    opts.image_href_resolver.resolve_string = Box::new(|_, _| None);
+    let tree = usvg::Tree::from_data(bytes, &opts).map_err(|e| format!("SVG: {e}"))?;
     let size = tree.size();
     let k = (MAX_SVG_RASTER_PX as f32 / size.width().max(size.height())).min(2.0);
     let (w, h) = (((size.width() * k).round() as u32).max(1), ((size.height() * k).round() as u32).max(1));
@@ -288,10 +329,16 @@ fn decode_png(bytes: &[u8]) -> Result<Frames, String> {
     let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
     dec.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = dec.read_info().map_err(|e| format!("PNG: {e}"))?;
-    let mut buf = vec![0; reader.output_buffer_size().ok_or("PNG: zu groß")?];
+    let (pw, ph) = (reader.info().width, reader.info().height);
+    checked_rgba_len(pw, ph, "PNG")?;
+    let buf_len = reader.output_buffer_size().ok_or("PNG: zu groß")?;
+    if buf_len as u64 > MAX_DECODE_PIXELS * 4 {
+        return Err(format!("PNG: Puffer zu groß ({buf_len} Bytes)"));
+    }
+    let mut buf = vec![0; buf_len];
     let info = reader.next_frame(&mut buf).map_err(|e| format!("PNG: {e}"))?;
     let (w, h) = (info.width, info.height);
-    let px = (w * h) as usize;
+    let px = checked_rgba_len(w, h, "PNG")? / 4;
     let rgba = match info.color_type {
         png::ColorType::Rgba => buf[..px * 4].to_vec(),
         png::ColorType::Rgb => buf[..px * 3].as_chunks::<3>().0.iter().flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
@@ -312,11 +359,15 @@ fn decode_jpeg(bytes: &[u8]) -> Result<Frames, String> {
     // Nicht strikt: echte Kamera-/Web-JPEGs enthalten oft Füllbytes zwischen den Segmenten.
     let opts = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA).set_strict_mode(false);
     let mut dec = JpegDecoder::new_with_options(bytes, opts);
-    let px = dec.decode().map_err(|e| format!("JPEG: {e:?}"))?;
+    dec.decode_headers().map_err(|e| format!("JPEG: {e:?}"))?;
     let (w, h) = dec.dimensions().ok_or("JPEG: keine Abmessungen")?;
+    let (wu, hu) = (u32::try_from(w).map_err(|_| "JPEG: zu groß")?, u32::try_from(h).map_err(|_| "JPEG: zu groß")?);
+    checked_rgba_len(wu, hu, "JPEG")?;
+    let px = dec.decode().map_err(|e| format!("JPEG: {e:?}"))?;
+    let (w, h) = (wu, hu);
     // Handyfotos liegen oft gedreht in der Datei – die EXIF-Ausrichtung sagt, wie herum.
     let o = probe_jpeg(bytes).map_or(1, |(_, _, o)| o);
-    let (w, h, px) = orient(w as u32, h as u32, px, o);
+    let (w, h, px) = orient(w, h, px, o);
     Ok(Frames::still(w, h, px))
 }
 
@@ -328,11 +379,16 @@ fn decode_jpeg(_: &[u8]) -> Result<Frames, String> {
 /// Wendet die EXIF-Ausrichtung 1…8 an (Spiegeln/Drehen), sodass das Bild aufrecht steht.
 #[cfg_attr(not(feature = "jpeg"), allow(dead_code))]
 pub(crate) fn orient(w: u32, h: u32, px: Vec<u8>, o: u8) -> (u32, u32, Vec<u8>) {
-    if !(2..=8).contains(&o) || px.len() < (w * h * 4) as usize {
+    let Some(len) = (w as u64).checked_mul(h as u64).and_then(|n| n.checked_mul(4)) else { return (w, h, px) };
+    if !(2..=8).contains(&o) || px.len() < len as usize {
         return (w, h, px);
     }
     let (nw, nh) = if o >= 5 { (h, w) } else { (w, h) };
-    let mut out = vec![0u8; (nw * nh * 4) as usize];
+    let Some(out_len) = (nw as u64).checked_mul(nh as u64).and_then(|n| n.checked_mul(4)) else {
+        return (w, h, px);
+    };
+    let Ok(out_len) = usize::try_from(out_len) else { return (w, h, px) };
+    let mut out = vec![0u8; out_len];
     for y in 0..nh {
         for x in 0..nw {
             let (sx, sy) = match o {
@@ -364,15 +420,13 @@ fn decode_gif(bytes: &[u8]) -> Result<Frames, String> {
     opts.set_color_output(gif::ColorOutput::RGBA);
     let mut dec = opts.read_info(std::io::Cursor::new(bytes)).map_err(|e| format!("GIF: {e}"))?;
     let (w, h) = (dec.width() as u32, dec.height() as u32);
-    if w == 0 || h == 0 {
-        return Err("GIF: leere Leinwand".into());
-    }
+    let canvas_len = checked_rgba_len(w, h, "GIF")?;
     let loops = match dec.repeat() {
         gif::Repeat::Infinite => None,
         gif::Repeat::Finite(n) => Some(n as u32 + 1),
     };
     // Frames sind Teilflächen mit Entsorgungs-Regel – hier zu vollen Bildern zusammengesetzt.
-    let mut canvas = vec![0u8; (w * h * 4) as usize];
+    let mut canvas = vec![0u8; canvas_len];
     let mut frames: Vec<(Vec<u8>, u32)> = Vec::new();
     let mut total = 0usize;
     loop {
@@ -444,8 +498,12 @@ fn decode_webp(bytes: &[u8]) -> Result<Frames, String> {
     use image_webp::{LoopCount, WebPDecoder};
     let mut dec = WebPDecoder::new(std::io::Cursor::new(bytes)).map_err(|e| format!("WebP: {e}"))?;
     let (w, h) = dec.dimensions();
+    let rgba_len = checked_rgba_len(w, h, "WebP")?;
     let alpha = dec.has_alpha();
     let size = dec.output_buffer_size().ok_or("WebP: zu groß")?;
+    if size > rgba_len {
+        return Err(format!("WebP: Puffer zu groß ({size} Bytes)"));
+    }
     let to_rgba = |buf: &[u8]| -> Vec<u8> {
         if alpha { buf.to_vec() } else { buf.as_chunks::<3>().0.iter().flat_map(|c| [c[0], c[1], c[2], 255]).collect() }
     };
@@ -467,7 +525,7 @@ fn decode_webp(bytes: &[u8]) -> Result<Frames, String> {
             Err(_) if !frames.is_empty() => break,
             Err(e) => return Err(format!("WebP: {e}")),
         }
-        total += (w * h * 4) as usize;
+        total = total.saturating_add(rgba_len);
         if total >= MAX_ANIMATION_BYTES {
             break;
         }
@@ -866,6 +924,42 @@ pub(crate) mod tests {
         assert_eq!(d.level_for(w * 0.99, w * 0.495), 0);
         // Faktor 1 (800 px): die kleinere Stufe genügt und spart Atlas.
         assert_eq!(d.level_for(800.0, 400.0), 1);
+    }
+
+    #[test]
+    fn rejects_oversized_declared_dimensions_without_panicking() {
+        assert!(checked_rgba_len(0, 10, "test").is_err());
+        assert!(checked_rgba_len(10, 0, "test").is_err());
+        assert!(checked_rgba_len(65535, 65535, "test").is_err());
+        assert!(checked_rgba_len(u32::MAX, u32::MAX, "test").is_err());
+        assert!(checked_rgba_len(4000, 3000, "test").is_ok());
+        // Winzige GIF-Datei mit riesiger deklarierter Leinwand.
+        let gif = b"GIF89a\xff\xff\xff\xff\x00\x00\x00;";
+        assert!(decode(gif).is_err());
+        // Winzige WebP-Datei (VP8X) mit riesiger Leinwand.
+        let mut webp = b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0\x10\0\0\0".to_vec();
+        webp.extend_from_slice(&[0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+        webp.resize(32, 0);
+        assert!(decode(&webp).is_err());
+        // JPEG-Kopf mit 16384×16384 (über dem Pixelbudget).
+        #[cfg(feature = "jpeg")]
+        assert!(decode(&jpeg_header(16384, 16384, None)).is_err());
+        // Zu große Datei wird abgelehnt, bevor dekodiert wird.
+        assert!(decode(&vec![0u8; (MAX_ENCODED_BYTES as usize) + 1]).is_err());
+    }
+
+    #[test]
+    fn svg_external_image_href_is_ignored() {
+        #[cfg(feature = "svg")]
+        {
+            // Ohne abgeschalteten Datei-Resolver würde `/dev/zero` den Dekoder blockieren/OOMen.
+            let svg = b"<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'>\
+                        <image href='/dev/zero' width='10' height='10'/>\
+                        <rect width='10' height='10' fill='#00ff00'/></svg>";
+            let f = decode(svg).unwrap();
+            assert_eq!((f.width, f.height), (20, 20));
+            assert!(f.frames[0].0.len() >= 20 * 20 * 4);
+        }
     }
 
     #[test]

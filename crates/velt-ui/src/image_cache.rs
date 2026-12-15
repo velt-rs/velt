@@ -112,13 +112,16 @@ impl Input {
         match self {
             Input::Static(b) => Ok(Cow::Borrowed(b)),
             Input::Shared(b) => Ok(Cow::Borrowed(b)),
-            Input::File(p) => std::fs::read(p).map(Cow::Owned).map_err(|e| format!("{}: {e}", p.display())),
+            Input::File(p) => crate::decode::read_limited(p).map(Cow::Owned),
             Input::Fetch(f) => f().map(Cow::Owned),
         }
     }
 
     pub(crate) fn decode(&self) -> Result<Decoded, String> {
         let bytes = self.load()?;
+        if bytes.len() as u64 > crate::decode::MAX_ENCODED_BYTES {
+            return Err(format!("Bild zu groß ({} Bytes)", bytes.len()));
+        }
         // Defekte Dateien dürfen den Dekoder nicht mitreißen (Panik → Fehlermeldung).
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode::decode(&bytes)))
             .unwrap_or_else(|_| Err("Dekoder abgestürzt (defekte Datei?)".into()))

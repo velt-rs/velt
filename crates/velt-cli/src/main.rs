@@ -29,6 +29,7 @@ mod doctor;
 mod extras;
 #[cfg(test)]
 mod extras_walk;
+mod limit;
 mod mcp;
 mod new;
 mod plugin;
@@ -73,6 +74,7 @@ fn main() -> ExitCode {
         "install" => bundle::cmd_bundle(&args[1..], true),
         "keygen" => cmd_keygen(&args[1..]),
         "release" => cmd_release(&args[1..]),
+        "sign" => cmd_sign(&args[1..]),
         "doctor" => doctor::cmd_doctor(&args[1..]),
         "self-update" => selfupdate::cmd_self_update(&args[1..]),
         "devtools" => return devtools_cli::run(&args[1..]),
@@ -103,6 +105,7 @@ const COMMANDS: &[&str] = &[
     "install",
     "keygen",
     "release",
+    "sign",
     "self-update",
 ];
 
@@ -151,6 +154,8 @@ AUSLIEFERN:
   velt release --app <Neu.app> --version <v> --key <datei> [--prev <Alt.app>] [--out <ordner>]
                [--notes <text>] [--id <app.id>]
                                         Signiertes Delta-Release (bsdiff + Ed25519) bauen
+  velt sign --key <datei> <datei>…
+                                        Release-Dateien signieren (<datei>.sig und <datei>.sig.ssh)
 
 CLI:
   velt self-update [--check] [--version <v>] [--force] [--dry-run]
@@ -169,6 +174,7 @@ fn print_command_help(cmd: &str) {
         "doctor" => doctor::print_help(),
         "keygen" => print_keygen_help(),
         "release" => print_release_help(),
+        "sign" => print_sign_help(),
         "self-update" => selfupdate::print_help(),
         _ => println!("{HELP}"),
     }
@@ -256,18 +262,84 @@ BEISPIEL:
     );
 }
 
+/// Schreibt den geheimen Schlüssel atomar mit privaten Rechten (0600 auf Unix). Die Datei
+/// entsteht zuerst als neue Temp-Datei (`create_new`, kein Symlink-Folgen) und wird dann über
+/// den Zielnamen umbenannt; ein Symlink am Ziel wird nie verfolgt.
+fn write_secret_key(out: &std::path::Path, body: &str) -> Result<(), String> {
+    use std::io::Write;
+    let dir = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| std::path::Path::new("."));
+    let name = out.file_name().and_then(|n| n.to_str()).unwrap_or("key");
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    for attempt in 0..16u32 {
+        let tmp = dir.join(format!(".{name}.tmp-{}-{stamp}-{attempt}", std::process::id()));
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = match opts.open(&tmp) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("Schlüsseldatei {}: {e}", tmp.display())),
+        };
+        let result = (|| -> Result<(), String> {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                f.set_permissions(fs::Permissions::from_mode(0o600))
+                    .map_err(|e| format!("Rechte für {}: {e}", tmp.display()))?;
+            }
+            f.write_all(body.as_bytes()).map_err(|e| e.to_string())?;
+            f.sync_all().map_err(|e| e.to_string())?;
+            drop(f);
+            fs::rename(&tmp, out).map_err(|e| e.to_string())
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+        return result;
+    }
+    Err(format!("{}: kein freier Temp-Dateiname", out.display()))
+}
+
+fn print_sign_help() {
+    println!(
+        r#"velt sign – Release-Dateien mit Ed25519 signieren
+
+AUFRUF:
+  velt sign --key <signing.key> <datei>…
+
+Schreibt je Datei zwei Signaturen:
+  <datei>.sig      Base64-Ed25519 (wie manifest.json.sig; `velt self-update` prüft damit install.sh)
+  <datei>.sig.ssh  OpenSSH-SSHSIG (Namespace „velt“; `install.sh` prüft SHA256SUMS mit ssh-keygen)
+
+Der öffentliche Schlüssel ist in install.sh und `velt self-update` fest verankert."#
+    );
+}
+
 fn cmd_keygen(args: &[String]) -> Result<(), String> {
     let out = PathBuf::from(flag_val(args, "--out").unwrap_or_else(|| "keys/velt-signing.key".into()));
     let app_id = flag_val(args, "--id")
         .or_else(|| project_package().map(|p| format!("com.example.{}", p.0.replace('_', "-"))))
         .unwrap_or_else(|| "com.example.app".into());
     // Ein überschriebener Schlüssel heißt: keine ausgelieferte App bekommt je wieder ein Update.
-    if out.exists() && !has_flag(args, "--force") {
+    let force = has_flag(args, "--force");
+    if out.symlink_metadata().is_ok() && !force {
         return Err(format!(
             "{} existiert schon. Ein neuer Schlüssel macht Updates für alle bereits ausgelieferten Versionen \
              unmöglich (sie vertrauen dem alten Public Key). Wirklich ersetzen: `velt keygen --force`",
             out.display()
         ));
+    }
+    if let Ok(meta) = out.symlink_metadata() {
+        if meta.file_type().is_symlink() {
+            return Err(format!("{} ist ein Symlink – Schlüsseldatei wird dort nicht geschrieben", out.display()));
+        }
+        if !meta.is_file() {
+            return Err(format!("{} ist keine reguläre Datei", out.display()));
+        }
     }
     if let Some(p) = out.parent()
         && !p.as_os_str().is_empty()
@@ -276,12 +348,7 @@ fn cmd_keygen(args: &[String]) -> Result<(), String> {
     }
     let sk = SigningKey::generate().map_err(|e| e.to_string())?;
     let pk = sk.public_key();
-    fs::write(&out, sk.to_key_file(&app_id)).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&out, fs::Permissions::from_mode(0o600));
-    }
+    write_secret_key(&out, &sk.to_key_file(&app_id))?;
     println!("✓ Ed25519-Schlüssel gespeichert: {} (geheim halten, nie einchecken – sicher sichern!)", out.display());
     println!("  Public Key (in die App einbetten): {}", pk.to_base64());
     Ok(())
@@ -396,9 +463,82 @@ fn cmd_release(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+fn cmd_sign(args: &[String]) -> Result<(), String> {
+    let key_path = PathBuf::from(flag_val(args, "--key").ok_or("Fehlt: --key <signing.key>")?);
+    let mut files: Vec<PathBuf> = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--key" => {
+                let _ = it.next();
+            }
+            other if other.starts_with('-') => return Err(format!("Unbekannte Option '{other}'")),
+            _ => files.push(PathBuf::from(a)),
+        }
+    }
+    if files.is_empty() {
+        return Err("Keine Dateien angegeben: `velt sign --key <signing.key> <datei>…`".into());
+    }
+    let key_text = fs::read_to_string(&key_path).map_err(|e| format!("Schlüssel {} lesen: {e}", key_path.display()))?;
+    let sk = SigningKey::from_key_file(&key_text).map_err(|e| e.to_string())?;
+    for file in &files {
+        let data = fs::read(file).map_err(|e| format!("{} lesen: {e}", file.display()))?;
+        let sig = format!("{}.sig", file.display());
+        let ssh = format!("{}.sig.ssh", file.display());
+        fs::write(&sig, sk.sign_to_file_contents(&data)).map_err(|e| format!("{sig}: {e}"))?;
+        fs::write(&ssh, sk.sign_ssh(&data, "velt")).map_err(|e| format!("{ssh}: {e}"))?;
+        println!("✓ {} signiert ({sig}, {ssh})", file.display());
+    }
+    println!("  Public Key: {}", sk.public_key().to_base64());
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn keygen_writes_private_key_without_following_symlinks() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = env::temp_dir().join(format!("velt-keygen-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("update.key");
+        write_secret_key(&out, "secret").unwrap();
+        let meta = fs::symlink_metadata(&out).unwrap();
+        assert!(meta.is_file());
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::read_to_string(&out).unwrap(), "secret");
+        // Ein Symlink am Ziel wird abgelehnt und das Ziel bleibt unangetastet.
+        let victim = dir.join("victim");
+        fs::write(&victim, "unverändert").unwrap();
+        let link = dir.join("link.key");
+        std::os::unix::fs::symlink(&victim, &link).unwrap();
+        assert!(cmd_keygen(&["--out".into(), link.to_string_lossy().into_owned()]).is_err());
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "unverändert");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sign_writes_raw_and_openssh_signatures() {
+        let dir = env::temp_dir().join(format!("velt-sign-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let key = SigningKey::from_seed([3u8; 32]);
+        let keyfile = dir.join("key.txt");
+        fs::write(&keyfile, key.to_key_file("rs.velt.release")).unwrap();
+        let file = dir.join("SHA256SUMS");
+        fs::write(&file, "abc  archive.tar.gz\n").unwrap();
+        cmd_sign(&["--key".into(), keyfile.to_string_lossy().into_owned(), file.to_string_lossy().into_owned()])
+            .unwrap();
+        let data = fs::read(&file).unwrap();
+        let raw = fs::read(format!("{}.sig", file.display())).unwrap();
+        key.public_key().verify(&data, &raw).unwrap();
+        let ssh = fs::read_to_string(format!("{}.sig.ssh", file.display())).unwrap();
+        assert!(ssh.starts_with("-----BEGIN SSH SIGNATURE-----"));
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn help_names_every_command_and_option() {

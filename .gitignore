@@ -20,3 +20,8 @@
 # docs-site/src/content/docs/.gitignore, die Ausgabe website/docs/ wird eingecheckt.
 /docs-site/node_modules/
 /docs-site/.astro/
+# Generierte Prüfberichte des Website-Design-Werkzeugs
+website/.taste-skill/
+
+# Signierschlüssel (geheim, nie einchecken)
+/keys/

@@ -27,13 +27,13 @@ mkdir -p "$OUT/a" "$OUT/b" "$OUT/a2"
 
 render() {
     local dir="$1" out="$2" page
-    for page in overview components motion lists typography glass kit; do
+    for page in overview components motion lists typography glass media data controls kit; do
         "$dir/showcase" --screenshot "$out/$page.png" --page "$page" >/dev/null 2>&1
         "$dir/showcase" --screenshot "$out/$page-light.png" --page "$page" --light >/dev/null 2>&1
     done
     # Rebuild in jedem Frame: das Layout übernimmt unveränderte Teilbäume – das Bild muss gleich bleiben.
     # (Ohne die Übersicht: ihre Live-Messwerte ändern sich mit jedem Rebuild.)
-    for page in components motion lists typography glass kit; do
+    for page in components motion lists typography glass media data controls kit; do
         VELT_BENCH=1 VELT_BENCH_REBUILD=1 VELT_QUIET=1 "$dir/showcase" --screenshot "$out/$page-rebuild.png" \
             --page "$page" --script "wait 30" >/dev/null 2>&1
     done

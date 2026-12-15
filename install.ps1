@@ -54,6 +54,12 @@ function Install-Velt {
     if ($base) { $base = $base.TrimEnd('/') }
     elseif ($Version -eq 'latest') { $base = "https://github.com/$repo/releases/latest/download" }
     else { $base = "https://github.com/$repo/releases/download/v$Version" }
+    if ($env:VELT_INSTALL_BASE) {
+        $u = $null
+        if (-not [uri]::TryCreate($base, [UriKind]::Absolute, [ref]$u)) { throw 'VELT_INSTALL_BASE ist keine gültige absolute URL' }
+        $allowed = ($u.Scheme -eq 'https') -or ($u.Scheme -eq 'file') -or ($u.Scheme -eq 'http' -and $u.IsLoopback -and -not $u.UserInfo)
+        if (-not $allowed) { throw 'VELT_INSTALL_BASE muss https:// sein (nur lokale Tests dürfen http://127.0.0.1 oder file://)' }
+    }
 
     $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
     if (-not $Dir) { $Dir = Join-Path $cargoHome 'bin' }

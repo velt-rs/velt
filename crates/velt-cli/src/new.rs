@@ -529,6 +529,7 @@ A desktop app built with [Velt]({home}) – GPU-native UI in pure Rust, no WebVi
 ## Run
 
 ```bash
+cargo test         # create reference trees, commit tests/snapshots/ for CI
 cargo run          # build and start (the first build takes a few minutes)
 velt dev           # with hot reload: spacing, colors and texts change live
 ```
@@ -723,6 +724,7 @@ pub fn cmd_new(args: &[String]) -> Result<(), String> {
             created.package.trim_start_matches("velt-")
         );
     } else {
+        println!("  cargo test                 # tests/snapshots/ erzeugen und für CI einchecken");
         println!("  cargo run                  # bauen & starten (erster Build: ein paar Minuten)");
         println!("  velt dev                   # mit Hot-Reload");
     }

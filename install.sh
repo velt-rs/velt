@@ -33,6 +33,11 @@ set -eu
 DEFAULT_REPO="velt-rs/velt"
 # ↓ rust-version aus Cargo.toml
 MSRV="1.89"
+# ↓ Release-Vertrauensanker (Ed25519, öffentlich). Der geheime Schlüssel liegt nur in GitHub
+# Actions (`VELT_RELEASE_KEY`); `velt sign` schreibt SHA256SUMS.sig(.ssh) und install.sh.sig.
+RELEASE_PUBKEY="o9OuXPCLNtr91dxvqEibTPUYPqH7ob7S8bTyOfJ/WN0="
+RELEASE_PUBKEY_SSH="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKPTrlzwizba/dXcb6hIm0z1GD6h+6G+0vG08jnyf1jd velt-release"
+RELEASE_PUBKEY_DER="MCowBQYDK2VwAyEAo9OuXPCLNtr91dxvqEibTPUYPqH7ob7S8bTyOfJ/WN0="
 
 say() { printf '%s\n' "$*"; }
 info() { printf '→ %s\n' "$*"; }
@@ -150,7 +155,33 @@ detect_target() {
     PLATFORM="$os/$(uname -m)"
 }
 
+check_base() {
+    [ -n "$BASE" ] || return 0
+    case "$BASE" in
+        https://?*) return 0 ;;
+        file:///?*) return 0 ;;
+        http://*) ;;
+        *) die "VELT_INSTALL_BASE muss https:// sein (nur lokale Tests dürfen http://127.0.0.1 oder file://)" ;;
+    esac
+    rest=${BASE#http://}
+    auth=${rest%%/*}
+    case "$auth" in '' | *@*) die "VELT_INSTALL_BASE ist unsicher (Zugangsdaten oder leerer Host)" ;; esac
+    case "$auth" in
+        \[::1\] | \[::1\]:*) host=ok; port=${auth#\[::1\]} ;;
+        127.0.0.1 | localhost) host=ok; port= ;;
+        127.0.0.1:* | localhost:*) host=ok; port=:${auth##*:} ;;
+        *) host=bad; port= ;;
+    esac
+    [ "$host" = ok ] || die "VELT_INSTALL_BASE muss https:// sein (nur lokale Tests dürfen http://127.0.0.1 oder file://)"
+    if [ -n "$port" ]; then
+        digits=${port#:}
+        case "$digits" in '' | *[!0-9]*) die "VELT_INSTALL_BASE: ungültiger Port" ;; esac
+        [ "$digits" -ge 1 ] && [ "$digits" -le 65535 ] || die "VELT_INSTALL_BASE: ungültiger Port"
+    fi
+}
+
 asset_base() {
+    check_base
     if [ -n "$BASE" ]; then
         printf '%s' "${BASE%/}"
     elif [ "$VERSION" = latest ]; then
@@ -182,6 +213,47 @@ sha256_of() {
     else
         return 1
     fi
+}
+
+b64_decode() {
+    if printf '' | base64 -d >/dev/null 2>&1; then
+        base64 -d
+    elif printf '' | base64 -D >/dev/null 2>&1; then
+        base64 -D
+    elif has openssl; then
+        openssl base64 -d -A
+    else
+        return 1
+    fi
+}
+
+# Prüft SHA256SUMS gegen den fest verankerten Ed25519-Schlüssel: bevorzugt die OpenSSH-Signatur
+# mit `ssh-keygen` (auf macOS/Linux vorhanden), sonst die Base64-Signatur mit OpenSSL 3.
+verify_sums() { # <SHA256SUMS-Datei>
+    sums=$1
+    ssh_sig="$TMP/SHA256SUMS.sig.ssh"
+    if has ssh-keygen && download "$base/SHA256SUMS.sig.ssh" "$ssh_sig" 2>/dev/null && [ -s "$ssh_sig" ]; then
+        printf 'velt-release %s\n' "${VELT_INSTALL_PUBKEY_SSH:-$RELEASE_PUBKEY_SSH}" >"$TMP/allowed_signers"
+        if ssh-keygen -Y verify -f "$TMP/allowed_signers" -I velt-release -n velt -s "$ssh_sig" <"$sums" >/dev/null 2>&1; then
+            ok "SHA256SUMS signiert (Ed25519)"
+            return 0
+        fi
+        die "Signatur von SHA256SUMS ist ungültig – Abbruch"
+    fi
+    raw_sig="$TMP/SHA256SUMS.sig"
+    if has openssl && download "$base/SHA256SUMS.sig" "$raw_sig" 2>/dev/null && [ -s "$raw_sig" ]; then
+        if ! printf '%s' "${VELT_INSTALL_PUBKEY_DER:-$RELEASE_PUBKEY_DER}" | b64_decode >"$TMP/release-pub.der" ||
+            ! b64_decode <"$raw_sig" >"$raw_sig.bin"; then
+            die "Signatur von SHA256SUMS nicht lesbar – Abbruch"
+        fi
+        if openssl pkeyutl -verify -pubin -inkey "$TMP/release-pub.der" -keyform DER -rawin \
+            -in "$sums" -sigfile "$raw_sig.bin" >/dev/null 2>&1; then
+            ok "SHA256SUMS signiert (Ed25519)"
+            return 0
+        fi
+        die "Signatur von SHA256SUMS ist ungültig (oder OpenSSL ohne Ed25519) – Abbruch"
+    fi
+    die "SHA256SUMS ist nicht signiert prüfbar (SHA256SUMS.sig.ssh/.sig fehlt oder ssh-keygen/OpenSSL fehlt) – Abbruch"
 }
 
 # Ja/Nein über das Terminal – auch bei `curl … | sh`, wo stdin das Skript ist.
@@ -295,6 +367,7 @@ install_prebuilt() {
         return 1
     fi
     download "$base/SHA256SUMS" "$TMP/SHA256SUMS" || die "SHA256SUMS fehlt unter $base – Binary nicht prüfbar, Abbruch"
+    verify_sums "$TMP/SHA256SUMS"
     expected=$(awk -v f="$archive" '$2 == f || $2 == "*" f { print $1; exit }' "$TMP/SHA256SUMS")
     [ -n "$expected" ] || die "$archive fehlt in SHA256SUMS – Abbruch"
     actual=$(sha256_of "$TMP/$archive") || die "Kein SHA-256-Werkzeug (sha256sum, shasum oder openssl) – Abbruch"

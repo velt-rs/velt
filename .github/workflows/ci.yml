@@ -8,6 +8,7 @@ on:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  VELT_UPDATE_SNAPSHOTS: "no"
 
 jobs:
   check:
@@ -99,7 +100,7 @@ jobs:
       - name: Seiten rendern
         run: |
           mkdir -p shots
-          for page in overview components motion lists typography glass media kit; do
+          for page in overview components motion lists typography glass media data controls kit; do
             ./target/release/showcase --screenshot "shots/$page.png" --page "$page" --locale de-DE
           done
           ./target/release/hello --screenshot shots/hello-dialog.png --open-dialog --locale de-DE
@@ -143,3 +144,18 @@ jobs:
         with:
           name: screenshots-${{ runner.os }}
           path: shots/
+
+  docs:
+    name: Docs site (website/docs aktuell)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs-site/package-lock.json
+      - name: Doku-Website bauen (sync-guide, Astro, Linkprüfung)
+        run: cd docs-site && npm ci && npm run build
+      - name: website/docs ist auf dem Stand der Quellen
+        run: git diff --exit-code -- website/docs

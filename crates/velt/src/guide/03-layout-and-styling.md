@@ -16,6 +16,7 @@ text and widgets are styled the same way.
 | `scroll()` | top to bottom, scrolls vertically | needs a bounded height (`.grow(1.0)`, `.h(..)`) |
 | `scroll_x()` | left to right, scrolls horizontally | needs a bounded width (`.w_full()`, `.w(..)`); height comes from the content |
 | `virtual_list(count, row_h, \|i\| ..)` | only the visible rows | fixed row height, millions of rows |
+| `virtual_list_measured(count, estimate, \|i\| ..)` | only the visible rows | variable row heights (measured, scroll anchor kept), needs a bounded height |
 | `div()` | same as `col()` | |
 | `spacer()` | — | takes all free space along the parent's main axis |
 
@@ -51,6 +52,25 @@ let strip = scroll_x()
     .gap(12.0)
     .children((1..=20).map(|i| card().w(160.0).child(text(format!("Card {i}")))));
 # let _ = strip;
+```
+
+For rows of **varying height** (wrapped text, cards, expandable items), use
+`virtual_list_measured(count, estimate, |i| ..)`: each built row is measured at the list's
+width, its height is remembered, and rows not seen yet use `estimate` until measured. When
+heights above the viewport change, the top visible row stays anchored at its screen position;
+scrolling to the end keeps the last row visible. It needs a bounded height like `scroll()`
+and costs O(log n) per row; keep `virtual_list` for large fixed-height lists.
+
+```rust
+use velt::prelude::*;
+
+let messages = Signal::new((0..500).map(|i| format!("Message {i} with some wrapping text that may span two lines.")).collect::<Vec<_>>());
+let list = virtual_list_measured(500, 48.0, move |i| {
+    card().w_full().child(body(messages.with(|m| m.get(i).cloned().unwrap_or_default())))
+})
+.grow(1.0)
+.w_full();
+# let _ = list;
 ```
 
 The macros `vstack![a, b, c]`, `hstack![..]`, `zstack![..]` and `card_box![..]` are shorthands

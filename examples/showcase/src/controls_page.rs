@@ -303,7 +303,13 @@ pub fn controls_page() -> Element {
                 toast_info(t!("ctl.browse"));
             },
         ))
-        .child(row().gap(8.0).items_center().child(switch(dragging)).child(caption(t!("ctl.simulate_drag"))));
+        .child(
+            row()
+                .gap(8.0)
+                .items_center()
+                .child(switch(dragging).aria_label(t!("ctl.simulate_drag")))
+                .child(caption(t!("ctl.simulate_drag"))),
+        );
 
     let nav = navigation_menu(vec![
         NavItem::menu(
@@ -376,7 +382,7 @@ pub fn controls_page() -> Element {
                 .description(&t!("ctl.item_notify_desc"))
                 .icon(Icon::Bell)
                 .muted()
-                .actions(switch(notify)),
+                .actions(switch(notify).aria_label(t!("ctl.item_notify"))),
         )
         .child(
             item(&t!("ctl.item_profile"))

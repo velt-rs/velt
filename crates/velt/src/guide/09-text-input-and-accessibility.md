@@ -47,8 +47,8 @@ let composer = row()
   the first text field inside. On an element without a text field they do nothing, and debug
   builds log a warning with the call site.
 
-Editing follows the platform's conventions: selection with mouse and Shift+arrows, double-click
-selects all, and IME composition (Japanese, Chinese, Korean) with the candidate window at the
+Editing follows the platform's conventions: selection with mouse and Shift+arrows, arrow keys and deletion respect extended grapheme clusters, double-click
+selects a word (all in password fields), triple-click selects all, and IME composition (Japanese, Chinese, Korean) with the candidate window at the
 cursor.
 
 | Action | macOS | Windows / Linux |
@@ -78,6 +78,97 @@ let filter = row()
     .child(raw_input(query, "Filter …".into()).grow(1.0));
 # let _ = filter;
 ```
+
+## Custom input widgets and IME
+
+`raw_input` already speaks the full editing protocol, but you can build any other input widget
+(hex fields, code editors, command palettes, search bars with custom drawing) by implementing
+`InputHandler` and attaching it with `.input_handler(shared)` or `.on_input(handler)`. The
+element becomes focusable and receives keys and IME composition through the same routing as
+text fields; `Ui::has_focus()`, `Ui::ime_preedit(..)`, `Ui::ime_commit(..)` and
+`Ui::ime_cursor_area()` (used by the shells and the headless `TestApp`) work for it as well.
+
+```rust
+use velt::prelude::*;
+
+struct HexField {
+    value: Signal<String>,
+}
+
+impl InputHandler for HexField {
+    fn key(&mut self, ev: &KeyEvent) -> bool {
+        match &ev.key {
+            Key::Char(c) if c.chars().all(|ch| ch.is_ascii_hexdigit()) => {
+                self.value.update(|v| v.push_str(c));
+                true
+            }
+            Key::Backspace => {
+                self.value.update(|v| {
+                    v.pop();
+                });
+                true
+            }
+            _ => false,
+        }
+    }
+    fn ime_preedit(&mut self, _text: &str) {}
+    fn ime_commit(&mut self, text: &str) {
+        self.value.update(|v| v.push_str(text));
+    }
+}
+
+let field = shared_input(HexField { value: Signal::new(String::new()) });
+let editor = canvas(|_| {})
+    .size(220.0, 36.0)
+    .cursor(Cursor::Text)
+    .focused(|v| v.ring(2.5, theme().ring.fade(0.4)))
+    .input_handler(field);
+# let _ = editor;
+```
+
+Keep the handler in a `Signal`/`use_state` (via `shared_input(..)`) so its state survives
+rebuilds; `.on_input(Handler { .. })` is convenient only for stateless handlers because it
+creates a fresh handler on every build. Return `true` from `key` for consumed keys; unhandled
+keys fall through to keymap actions and global shortcuts. Combine it with `.key_context("editor")`
+and `.on_action(..)` to bind shortcuts.
+
+## Keymaps and actions
+
+Instead of checking shortcuts in one global `.on_key` handler, name them as **actions** and
+bind them in a `Keymap`. A binding only fires in its `key_context` (or everywhere without a
+context); the focused element and its ancestors receive the action, and the first matching
+`.on_action(..)` consumes it. Text fields see typing keys first; shortcuts they do not use fall
+through to the keymap.
+
+```rust
+use velt::prelude::*;
+
+let saved = Signal::new(0_u32);
+set_keymap(
+    Keymap::new()
+        .bind("mod-s", "file.save")                         // ⌘S on macOS, Ctrl+S elsewhere
+        .bind_in("editor", "mod-shift-k", "editor.kill-line"),
+);
+let root = col()
+    .full()
+    .key_context("editor")
+    .on_action("file.save", move |_| saved.update(|n| *n += 1))
+    .on_action("editor.kill-line", |_| {})
+    .child(raw_input(Signal::new(String::new()), "Text".into()));
+# let _ = root;
+```
+
+`Keymap::new().bind("mod-s", "file.save").bind_in("editor", "mod-shift-k", "editor.kill-line")`
+builds bindings; `set_keymap(map)`, `bind_action(chord, action)`,
+`bind_action_in(context, chord, action)` and `clear_keymap()` change the thread-local map at
+runtime (call them at startup, not on every build). Chords use `+`/`-` separators and the tokens
+`mod`/`primary` (⌘ on macOS, Ctrl elsewhere), `cmd`, `ctrl`, `alt`/`opt`, `shift`, plus key names
+like `enter`, `escape`, `tab`, `space`, `left`, `f1` or a single character; `Chord::parse`
+accepts the same syntax. `.key_context("name")` applies to an element and its descendants while
+focus is inside; `.on_action("name", |e: &ActionEvent| ..)` receives the matching `ActionEvent`
+with the `KeyEvent`. A focused slider, text field or custom input keeps its own editing keys;
+bindings such as `mod-s` or function keys work regardless. Global `.on_key(..)` handlers still
+exist as a lower-level escape hatch.
 
 ## Focus and Tab order
 

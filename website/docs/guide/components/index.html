@@ -157,7 +157,9 @@ are inserted, removed or reordered, state would move to the wrong row. Give each
 put it into the key: <code dir="auto">memo(("chart", range_days), || ..)</code>. Text from <code dir="auto">tr(..)</code> depends on the
 locale — include <code dir="auto">i18n::locale_rev()</code> in the key of memos with translated text.</p>
 <p>For very long lists, <code dir="auto">virtual_list(count, row_height, |i| ..)</code> builds only the visible rows
-and is usually the better tool.</p>
+and is usually the better tool. When rows have different heights, use
+<code dir="auto">virtual_list_measured(count, estimate, |i| ..)</code>: it measures visible rows and keeps the scroll
+anchor stable when heights change (see <a href="/docs/guide/layout-and-styling/">Layout and styling</a>).</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="use_id"><code dir="auto">use_id</code></h2><a class="sl-anchor-link" href="#use_id"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “use_id”</span></a></div>
 <p><code dir="auto">use_id()</code> returns a stable <code dir="auto">u64</code> for this call site (same identity rules as <code dir="auto">use_state</code>) —
 handy for ids of your own <code dir="auto">thread_local!</code> caches or for linking elements.</p>

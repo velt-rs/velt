@@ -18,6 +18,8 @@ pub enum Json {
 
 /// Höchste Verschachtelung beim Parsen (Schutz vor Stack-Überlauf durch präparierte Eingaben).
 const MAX_DEPTH: usize = 128;
+/// Höchste Feldzahl eines Objekts (begrenzt Speicher und Parse-Arbeit pro Anfrage).
+const MAX_OBJECT_FIELDS: usize = 256;
 
 impl Json {
     /// Leeres Objekt.
@@ -218,7 +220,9 @@ impl Parser<'_> {
             None => self.err("Wert erwartet, Eingabe zu Ende"),
             Some(b'{') => {
                 self.i += 1;
-                let mut fields = Vec::new();
+                let mut fields: Vec<(String, Json)> = Vec::new();
+                // Ab 32 Feldern ein Index, damit große Objekte linear statt quadratisch parsen.
+                let mut index: Option<std::collections::HashMap<String, usize>> = None;
                 self.ws();
                 if self.s.get(self.i) == Some(&b'}') {
                     self.i += 1;
@@ -238,9 +242,31 @@ impl Parser<'_> {
                     self.ws();
                     let v = self.value(depth + 1)?;
                     // Doppelte Schlüssel: der letzte gewinnt (wie bei den meisten Parsern).
-                    match fields.iter_mut().find(|(fk, _): &&mut (String, Json)| *fk == k) {
-                        Some(slot) => slot.1 = v,
-                        None => fields.push((k, v)),
+                    let existing = if let Some(map) = &index {
+                        map.get(&k).copied()
+                    } else if fields.len() >= 32 {
+                        let mut map: std::collections::HashMap<String, usize> =
+                            std::collections::HashMap::with_capacity(fields.len() * 2);
+                        for (i, (fk, _)) in fields.iter().enumerate() {
+                            map.insert(fk.clone(), i);
+                        }
+                        let found = map.get(&k).copied();
+                        index = Some(map);
+                        found
+                    } else {
+                        fields.iter().position(|(fk, _)| *fk == k)
+                    };
+                    match existing {
+                        Some(i) => fields[i].1 = v,
+                        None => {
+                            if fields.len() >= MAX_OBJECT_FIELDS {
+                                return self.err("zu viele Felder im Objekt");
+                            }
+                            if let Some(map) = &mut index {
+                                map.insert(k.clone(), fields.len());
+                            }
+                            fields.push((k, v));
+                        }
                     }
                     self.ws();
                     match self.s.get(self.i) {
@@ -476,6 +502,31 @@ mod tests {
         }
         let deep = "[".repeat(200) + &"]".repeat(200);
         assert!(Json::parse(&deep).is_err(), "zu tiefe Verschachtelung");
+    }
+
+    #[test]
+    fn rejects_objects_with_too_many_fields() {
+        let mut s = String::from("{");
+        for i in 0..=MAX_OBJECT_FIELDS {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!("\"k{i}\":0"));
+        }
+        s.push('}');
+        assert!(Json::parse(&s).is_err(), "zu viele Felder müssen abgelehnt werden");
+        // Große, aber erlaubte Objekte bleiben schnell und behalten die Reihenfolge.
+        let mut ok = String::from("{");
+        for i in 0..MAX_OBJECT_FIELDS {
+            if i > 0 {
+                ok.push(',');
+            }
+            ok.push_str(&format!("\"k{i}\":{i}"));
+        }
+        ok.push('}');
+        let v = Json::parse(&ok).unwrap();
+        assert_eq!(v.get("k255"), Some(&Json::Num(255.0)));
+        assert_eq!(Json::parse(r#"{"a":1,"a":2}"#).unwrap().get("a"), Some(&Json::Num(2.0)));
     }
 
     #[test]

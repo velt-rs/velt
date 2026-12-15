@@ -31,8 +31,10 @@ cargo run        # the first build downloads and compiles 150-250 crates: a few 
 ### What the installer does
 
 1. Detects your platform and downloads the matching `velt` archive from the latest
-   [GitHub Release](https://github.com/velt-rs/velt/releases), together with `SHA256SUMS`. It refuses
-   to install if the checksum does not match.
+   [GitHub Release](https://github.com/velt-rs/velt/releases), together with `SHA256SUMS` and its
+   Ed25519 signature (`SHA256SUMS.sig.ssh`, or `SHA256SUMS.sig`). It verifies the signature against
+   the release public key pinned in `install.sh` (with `ssh-keygen -Y verify` or OpenSSL) before
+   trusting any checksum, then refuses to install if the archive checksum does not match.
 2. If there is no prebuilt binary for your platform (or it does not start), it builds `velt` with
    `cargo install velt-cli --locked` instead.
 3. If Rust is missing, it asks whether to install it with [rustup](https://rustup.rs). Rust is needed
@@ -50,23 +52,23 @@ Running the installer again is safe: it replaces `velt` and never adds a `PATH` 
 | `install.sh` | `install.ps1` | Environment | Meaning |
 |---|---|---|---|
 | `-y`, `--yes` | `-Yes` | `VELT_YES=1` | Never ask; install Rust if it is missing |
-| `--version 0.2.0` | `-Version 0.2.0` | `VELT_VERSION` | Install this version instead of the latest |
+| `--version 0.3.0` | `-Version 0.3.0` | `VELT_VERSION` | Install this version instead of the latest |
 | `--dir <folder>` | `-Dir <folder>` | `VELT_INSTALL_DIR` | Install `velt` into another folder |
 | `--no-modify-path` | `-NoModifyPath` | `VELT_NO_MODIFY_PATH=1` | Do not touch shell profiles or the user `PATH` |
 | `--no-rustup` | `-NoRustup` | | Never install Rust |
 | `--from-source [<dir>]` | `-FromSource [-SourceDir <dir>]` | | Build from a Velt checkout instead of downloading |
 | | | `VELT_REPO=owner/name` | Download from another GitHub repository (forks) |
-| | | `VELT_INSTALL_BASE=<url>` | Download all files from this URL instead of GitHub (mirrors, tests) |
+| | | `VELT_INSTALL_BASE=<url>` | Download all files from this URL instead of GitHub (mirrors, tests; must be `https://`, or `http://127.0.0.1`/`file://` for local rehearsals) |
 | | | `VELT_NO_DOCTOR=1` | Skip `velt doctor` at the end |
 
 Options through a pipe:
 
 ```sh
-curl -fsSL https://github.com/velt-rs/velt/releases/latest/download/install.sh | sh -s -- -y --version 0.2.0
+curl -fsSL https://github.com/velt-rs/velt/releases/latest/download/install.sh | sh -s -- -y --version 0.3.0
 ```
 
 ```powershell
-$env:VELT_YES = '1'; $env:VELT_VERSION = '0.2.0'
+$env:VELT_YES = '1'; $env:VELT_VERSION = '0.3.0'
 irm https://github.com/velt-rs/velt/releases/latest/download/install.ps1 | iex
 ```
 
@@ -97,7 +99,8 @@ cargo install velt-cli --locked
 | Linux aarch64 (any distribution, statically linked) | `velt-aarch64-unknown-linux-musl.tar.gz` |
 | Windows x86_64 (also runs on Windows 11 ARM) | `velt-x86_64-pc-windows-msvc.zip` |
 
-Verify and unpack:
+Verify and unpack (signatures `SHA256SUMS.sig.ssh` / `SHA256SUMS.sig` are signed with the same
+Ed25519 release key that `install.sh` pins):
 
 ```sh
 shasum -a 256 -c SHA256SUMS --ignore-missing      # Linux: sha256sum -c SHA256SUMS --ignore-missing

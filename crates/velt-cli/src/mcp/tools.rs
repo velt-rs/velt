@@ -574,6 +574,8 @@ fn compact(v: &Value) -> String {
 }
 
 pub(crate) struct Tools {
+    /// Ursprünglicher Projektordner (kanonisch): Pfadargumente der Werkzeuge dürfen ihn nicht verlassen.
+    root: PathBuf,
     project: PathBuf,
     /// `velt mcp --headless`: immer ohne Fenster.
     force_headless: bool,
@@ -582,7 +584,8 @@ pub(crate) struct Tools {
 
 impl Tools {
     pub fn new(project: PathBuf, force_headless: bool) -> Tools {
-        Tools { project, force_headless, session: None }
+        let root = project.canonicalize().unwrap_or_else(|_| project.clone());
+        Tools { root, project, force_headless, session: None }
     }
 
     /// Beim Beenden des Servers: selbst gestartete Apps schließen.
@@ -643,8 +646,7 @@ impl Tools {
 
     fn switch_project(&mut self, a: &Args) -> Result<(), String> {
         let Some(p) = s(a, "project") else { return Ok(()) };
-        let dir = self.project.join(p);
-        let dir = dir.canonicalize().map_err(|e| format!("project '{}': {e}", dir.display()))?;
+        let dir = resolve_existing_under(&self.root, &self.project, p).map_err(|e| format!("project '{p}': {e}"))?;
         if !dir.join("Cargo.toml").is_file() {
             return Err(format!("{} has no Cargo.toml", dir.display()));
         }
@@ -917,16 +919,14 @@ impl Tools {
         out.push_image(b64);
         let mut caption = shot_caption(&r);
         if let Some(p) = s(a, "path") {
-            let path = self.project.join(p);
-            let written = base64_decode(b64).ok_or_else(|| "invalid image data".to_string()).and_then(|bytes| {
-                if let Some(dir) = path.parent() {
-                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-                }
-                std::fs::write(&path, bytes).map_err(|e| e.to_string())
-            });
-            match written {
-                Ok(()) => caption.push_str(&format!(" · saved to {}", path.display())),
-                Err(e) => caption.push_str(&format!(" · saving to {} failed: {e}", path.display())),
+            let target = resolve_new_under(&self.root, &self.project, p);
+            match target.and_then(|path| {
+                let bytes = base64_decode(b64).ok_or_else(|| "invalid image data".to_string())?;
+                write_new_file(&path, &bytes)?;
+                Ok(path)
+            }) {
+                Ok(path) => caption.push_str(&format!(" · saved to {}", path.display())),
+                Err(e) => caption.push_str(&format!(" · saving to '{p}' failed: {e}")),
             }
         }
         out.push_text(caption);
@@ -1040,7 +1040,11 @@ impl Tools {
             Ok(x) => x,
             Err(e) => return Output::error(e),
         };
-        let shot = std::env::temp_dir().join(format!("velt-mcp-{}-{}.png", std::process::id(), now_ms()));
+        let shot_dir = velt_core::devtools::discovery_dir().join("shots");
+        if let Err(e) = velt_core::devtools::ensure_private_dir(&shot_dir) {
+            return Output::error(format!("temporary screenshot folder {}: {e}", shot_dir.display()));
+        }
+        let shot = shot_dir.join(format!("velt-mcp-{}-{}.png", std::process::id(), now_ms()));
         let mut args: Vec<String> = a
             .get("args")
             .and_then(Value::as_array)
@@ -1125,14 +1129,23 @@ impl Tools {
         let Some(name) = s(a, "name") else {
             return Output::error("`name` is required, e.g. {\"name\": \"notes\"}");
         };
-        let dir = s(a, "dir").map(|d| self.project.join(d)).unwrap_or_else(|| self.project.clone());
+        let dir = match s(a, "dir") {
+            Some(d) => match resolve_new_under(&self.root, &self.project, d) {
+                Ok(dir) => dir,
+                Err(e) => return Output::error(format!("dir '{d}': {e}")),
+            },
+            None => self.project.clone(),
+        };
+        let path = match resolve_new_under(&self.root, &dir, name) {
+            Ok(p) => p,
+            Err(e) => return Output::error(format!("name '{name}': {e}")),
+        };
         let mut args = vec!["new".to_string(), name.to_string()];
         if let Some(t) = s(a, "template") {
             args.extend(["--template".into(), t.to_string()]);
         }
         let mut out = velt_subcommand(&dir, &args);
         if !out.is_error {
-            let path = dir.join(name);
             out.push_text(format!(
                 "Project directory: {}\nNext: velt_build {{\"project\": \"{}\"}} then velt_run.",
                 path.display(),
@@ -1154,12 +1167,127 @@ impl Tools {
         if packages.is_empty() {
             return Output::error("`packages` is required, e.g. {\"packages\": [\"kit\"]}");
         }
+        if let Some(bad) = packages.iter().find(|p| !valid_package_name(p)) {
+            return Output::error(format!(
+                "invalid package name '{bad}': use UI package names like \"kit\" or \"command-palette\" (no options or paths)"
+            ));
+        }
         let mut args = vec!["add".to_string()];
         args.extend(packages);
         if flag(a, "force") {
             args.push("--force".into());
         }
         velt_subcommand(&self.project, &args)
+    }
+}
+
+/// Nur einfache Paketnamen (keine Optionen, Pfade oder Crate-Syntax) aus MCP akzeptieren.
+fn valid_package_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 64
+        && !name.starts_with('-')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
+/// Lexikalisch normalisieren (`.` und `..` auflösen, ohne Dateisystemzugriff).
+fn lexical_normalize(path: &std::path::Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push("..");
+                }
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Löst einen bestehenden Pfad relativ zu `base` auf und verlangt, dass er (auch nach Symlinks)
+/// innerhalb von `root` liegt.
+fn resolve_existing_under(root: &Path, base: &Path, raw: &str) -> Result<PathBuf, String> {
+    if raw.trim().is_empty() {
+        return Err("leerer Pfad".into());
+    }
+    let joined = if Path::new(raw).is_absolute() { PathBuf::from(raw) } else { base.join(raw) };
+    let norm = lexical_normalize(&joined);
+    if !norm.starts_with(root) {
+        return Err(format!("liegt außerhalb des Projektordners {}", root.display()));
+    }
+    let canon = norm.canonicalize().map_err(|e| e.to_string())?;
+    if !canon.starts_with(root) {
+        return Err(format!("liegt außerhalb des Projektordners {}", root.display()));
+    }
+    Ok(canon)
+}
+
+/// Wie [`resolve_existing_under`], aber für noch nicht existierende Ziele: der nächste
+/// existierende Vorfahre wird kanonisiert, damit Symlinks nicht aus dem Projekt führen.
+fn resolve_new_under(root: &Path, base: &Path, raw: &str) -> Result<PathBuf, String> {
+    if raw.trim().is_empty() {
+        return Err("leerer Pfad".into());
+    }
+    let joined = if Path::new(raw).is_absolute() { PathBuf::from(raw) } else { base.join(raw) };
+    let norm = lexical_normalize(&joined);
+    if !norm.starts_with(root) {
+        return Err(format!("liegt außerhalb des Projektordners {}", root.display()));
+    }
+    let mut existing = norm.clone();
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    while !existing.exists() {
+        let Some(name) = existing.file_name().map(|n| n.to_os_string()) else {
+            return Err(format!("ungültiger Pfad '{}'", norm.display()));
+        };
+        tail.push(name);
+        if !existing.pop() {
+            return Err(format!("ungültiger Pfad '{}'", norm.display()));
+        }
+    }
+    let mut out = existing.canonicalize().map_err(|e| e.to_string())?;
+    if !out.starts_with(root) {
+        return Err(format!("liegt außerhalb des Projektordners {}", root.display()));
+    }
+    for part in tail.iter().rev() {
+        out.push(part);
+    }
+    if !out.starts_with(root) {
+        return Err(format!("liegt außerhalb des Projektordners {}", root.display()));
+    }
+    Ok(out)
+}
+
+/// Schreibt eine Datei unterhalb des Projektordners ohne Symlinks zu folgen: existierende
+/// Symlinks/Verzeichnisse werden abgelehnt, die Datei entsteht neu als Temp-Datei + Rename.
+fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Ok(meta) = std::fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || !meta.is_file())
+    {
+        return Err("Ziel ist ein Symlink oder kein reguläres File".into());
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let tmp = dir.join(format!(".velt-shot-{}-{:?}.tmp", std::process::id(), std::thread::current().id()));
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        let _ = std::fs::remove_file(&tmp);
+        let mut f = opts.open(&tmp).map_err(|e| e.to_string())?;
+        use std::io::Write as _;
+        f.write_all(bytes).map_err(|e| e.to_string())?;
+        drop(f);
+        #[cfg(windows)]
+        if path.exists() {
+            std::fs::remove_file(path).map_err(|e| e.to_string())?;
+        }
+        std::fs::rename(&tmp, path).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            e.to_string()
+        })
+    } else {
+        Err("Ziel hat keinen Ordner".into())
     }
 }
 
@@ -1280,6 +1408,38 @@ fn base64_decode(s: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mcp_paths_stay_inside_project_and_packages_are_validated() {
+        let root = std::env::temp_dir().join(format!("velt-mcp-root-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        let root = root.canonicalize().unwrap();
+        assert!(resolve_existing_under(&root, &root, "sub").is_ok());
+        assert!(resolve_existing_under(&root, &root, "../").is_err());
+        assert!(resolve_existing_under(&root, &root, "/etc").is_err());
+        assert!(resolve_new_under(&root, &root, "../../tmp/x.png").is_err());
+        assert!(resolve_new_under(&root, &root, "sub/new.png").is_ok());
+        assert!(valid_package_name("kit"));
+        assert!(valid_package_name("command-palette"));
+        assert!(!valid_package_name("--crate"));
+        assert!(!valid_package_name("evil/pkg"));
+        assert!(!valid_package_name(""));
+        // Ein Symlink im Projekt darf nicht nach außen zeigen.
+        #[cfg(unix)]
+        {
+            let outside = std::env::temp_dir().join(format!("velt-mcp-out-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&outside);
+            std::fs::create_dir_all(&outside).unwrap();
+            let link = root.join("link");
+            let _ = std::os::unix::fs::symlink(&outside, &link);
+            assert!(resolve_existing_under(&root, &root, "link").is_err());
+            assert!(resolve_new_under(&root, &root, "link/file.png").is_err());
+            let _ = std::fs::remove_file(&link);
+            let _ = std::fs::remove_dir_all(&outside);
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn base64_roundtrip() {

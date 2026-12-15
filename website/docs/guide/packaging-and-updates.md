@@ -138,7 +138,7 @@ velt bundle --id com.example.notes   # dist\Notes-1.0.0-windows-x64.zip (+ ...-s
 
   ```toml
   [build-dependencies]
-  velt-build = "0.2"
+  velt-build = "0.3"
   ```
 
   ```rust
@@ -152,10 +152,12 @@ velt bundle --id com.example.notes   # dist\Notes-1.0.0-windows-x64.zip (+ ...-s
   version from `Cargo.toml` and `assets/icon.ico` if there is one. On macOS and Linux it does
   nothing. It needs an MSVC target (the default on Windows); with `*-windows-gnu` it prints a
   warning and leaves the `.exe` as it is.
-- **Signing** — `velt bundle` does not sign on Windows yet, so SmartScreen warns on first start.
-  To sign, use `signtool sign /fd SHA256 /tr <timestamp-url> /td SHA256 …` with your certificate
-  on `dist\windows\Notes\notes.exe`, then run `iscc dist\windows\Notes.iss` again and sign the
-  new `-setup.exe`. The `.zip` still contains the unsigned `.exe`, so pack it again yourself.
+- **Signing** is optional. Set `VELT_WINDOWS_SIGNER` to the absolute path of an executable
+  that accepts a single file path, signs the file in place, verifies the result and exits
+  with a nonzero status on failure. Velt passes a copy of the app before packing the ZIP
+  and building the installer, then the installer itself when Inno Setup produced one.
+  A signer failure stops the bundle command. The original Cargo output stays untouched.
+  Without the variable the Windows outputs remain unsigned.
 
 ## Linux: `.tar.gz`, `.deb`, AppImage
 
@@ -218,14 +220,14 @@ jobs:
 The updater checks a static **feed** (any HTTPS host, or `file://` for tests). In a macOS `.app`
 it also downloads only what changed (bsdiff patches against the installed version), verifies
 everything and swaps the app atomically. Enable it with
-`velt = { version = "0.2", features = ["updater"] }`.
+`velt = { version = "0.3", features = ["updater"] }`.
 
 | | macOS (`.app` bundle) | Windows, Linux |
 |---|---|---|
 | check: signed feed, new version, release notes (`UpdateStatus::Available`) | yes | yes |
 | download, install, restart, rollback (`install_update()`) | yes | no — users install the new `-setup.exe`, `.deb` or archive |
 
-On Windows and Linux, Velt 0.2 only tells you that there is a new version. `install_update()`
+On Windows and Linux, Velt 0.3 only tells you that there is a new version. `install_update()`
 ends in `UpdateStatus::Error` with a message that says so, and with `auto_download_updates(true)`
 the status stays at `Available` instead of downloading. Show a hint where to get the new version
 instead of an "Update" button (example below). Installing in place on those systems is planned
@@ -248,7 +250,7 @@ use velt::prelude::*;
 
 fn update_banner() -> Element {
     match update_status() {
-        // Windows and Linux: Velt 0.2 cannot install in place – point to the new download.
+        // Windows and Linux: Velt 0.3 cannot install in place – point to the new download.
         UpdateStatus::Available { version, .. } if !cfg!(target_os = "macos") => {
             text(format!("Version {version} is available on example.com/notes"))
         }
@@ -337,6 +339,6 @@ as it is published — upload their new packages before the manifest.
 - **Rollback** — a new version is on probation until its first frame renders. If it fails to
   start twice, the backup is restored automatically.
 
-Download, swap and rollback need a macOS `.app` bundle in Velt 0.2. For local testing point the
+Download, swap and rollback need a macOS `.app` bundle in Velt 0.3. For local testing point the
 app at a release directory with `VELT_UPDATE_URL=file:///path/to/release/manifest.json`; the
 public key can only be overridden (`VELT_UPDATE_PUBKEY`) in debug builds.

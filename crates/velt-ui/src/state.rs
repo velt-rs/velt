@@ -334,11 +334,117 @@ pub(crate) struct InputState {
     pub goal_x: Option<f32>,
 }
 
+/// Gemessene Zeilenhöhen einer variablen virtuellen Liste (`virtual_list_measured`).
+/// Ein Fenwick-Baum hält nur die Abweichung von der Schätzung; ungemessene Zeilen kosten
+/// nichts extra außer dem Baumfeld.
+pub(crate) struct ListState {
+    pub count: usize,
+    pub estimate: f32,
+    /// 1-basiert, Länge count+1; Einträge sind `Höhe - Schätzung`.
+    tree: Vec<f64>,
+}
+
+impl Default for ListState {
+    fn default() -> Self {
+        Self { count: 0, estimate: 32.0, tree: Vec::new() }
+    }
+}
+
+impl ListState {
+    fn ensure(&mut self, count: usize, estimate: f32) {
+        let estimate = estimate.max(1.0);
+        if self.estimate != estimate {
+            // Andere Schätzung: alle gespeicherten Abweichungen gelten nicht mehr.
+            self.estimate = estimate;
+            self.tree.clear();
+            self.tree.resize(count + 1, 0.0);
+        } else if self.count != count {
+            // Anzahl geändert (Zeilen angehängt/entfernt): gemessene Zeilen behalten ihre Höhe.
+            self.tree.resize(count + 1, 0.0);
+        }
+        self.count = count;
+    }
+
+    fn raw_prefix(&self, i: usize) -> f64 {
+        let mut j = i.min(self.count);
+        let mut s = 0.0;
+        while j > 0 {
+            s += self.tree[j];
+            j &= j - 1;
+        }
+        s
+    }
+
+    /// Inhaltskoordinate (Summe der Höhen der Zeilen `0..i`).
+    pub fn prefix(&self, i: usize) -> f64 {
+        let i = i.min(self.count);
+        i as f64 * self.estimate as f64 + self.raw_prefix(i)
+    }
+
+    pub fn total(&self) -> f64 {
+        self.prefix(self.count)
+    }
+
+    fn delta_at(&self, i: usize) -> f64 {
+        self.raw_prefix(i + 1) - self.raw_prefix(i)
+    }
+
+    pub fn height_at(&self, i: usize) -> f32 {
+        if i >= self.count {
+            return self.estimate;
+        }
+        (self.estimate as f64 + self.delta_at(i)).max(0.0) as f32
+    }
+
+    pub fn set_height(&mut self, i: usize, height: f32) {
+        if i >= self.count {
+            return;
+        }
+        let new_delta = height.max(0.0) as f64 - self.estimate as f64;
+        let old_delta = self.delta_at(i);
+        let diff = new_delta - old_delta;
+        if diff.abs() < 1e-4 {
+            return;
+        }
+        let mut j = i + 1;
+        while j <= self.count {
+            self.tree[j] += diff;
+            j += j & (!j + 1);
+        }
+    }
+
+    /// Index der Zeile, die Inhaltskoordinate `y` enthält (geklemmt auf `0..count`).
+    pub fn index_at(&self, y: f64) -> usize {
+        if self.count == 0 {
+            return 0;
+        }
+        if y <= 0.0 {
+            return 0;
+        }
+        let mut idx = 0usize;
+        let mut acc = 0.0f64;
+        let mut bit = 1usize << (usize::BITS - 1 - self.count.leading_zeros());
+        while bit > 0 {
+            let next = idx + bit;
+            if next <= self.count {
+                let block = bit as f64 * self.estimate as f64 + self.tree[next];
+                if acc + block <= y {
+                    acc += block;
+                    idx = next;
+                }
+            }
+            bit >>= 1;
+        }
+        idx.min(self.count - 1)
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct ElementState {
     pub transition: Option<TransitionState>,
     pub scroll: Option<ScrollState>,
     pub input: Option<InputState>,
+    pub list: Option<Box<ListState>>,
     pub last_frame: u64,
 }
 
@@ -374,6 +480,12 @@ impl StateStore {
 
     pub fn scroll(&mut self, id: u64) -> &mut ScrollState {
         self.get(id).scroll.get_or_insert_with(ScrollState::new)
+    }
+
+    pub fn list(&mut self, id: u64, count: usize, estimate: f32) -> &mut ListState {
+        let l = self.get(id).list.get_or_insert_with(|| Box::new(ListState::default()));
+        l.ensure(count, estimate);
+        l
     }
 
     pub fn input(&mut self, id: u64) -> &mut InputState {
@@ -468,6 +580,37 @@ mod tests {
             store.gc();
         }
         assert!(store.peek(7).is_none());
+    }
+
+    #[test]
+    fn measured_list_prefix_and_index_follow_heights() {
+        let mut l = ListState::default();
+        l.ensure(10, 20.0);
+        assert_eq!(l.total(), 200.0);
+        l.set_height(2, 50.0);
+        assert_eq!(l.prefix(2), 40.0);
+        assert_eq!(l.prefix(3), 90.0);
+        assert_eq!(l.height_at(2), 50.0);
+        assert_eq!(l.index_at(0.0), 0);
+        assert_eq!(l.index_at(39.9), 1);
+        assert_eq!(l.index_at(40.0), 2);
+        assert_eq!(l.index_at(89.9), 2);
+        assert_eq!(l.index_at(90.0), 3);
+        assert_eq!(l.index_at(10_000.0), 9);
+        // Höhe zurücksetzen: Baum bleibt konsistent.
+        l.set_height(2, 20.0);
+        assert_eq!(l.total(), 200.0);
+        assert_eq!(l.prefix(3), 60.0);
+        // Geänderte Anzahl bei gleicher Schätzung behält gemessene Zeilen.
+        l.set_height(0, 80.0);
+        l.ensure(4, 20.0);
+        assert_eq!(l.height_at(0), 80.0);
+        assert_eq!(l.total(), 140.0);
+        assert_eq!(l.prefix(1), 80.0);
+        // Andere Schätzung setzt den Baum zurück.
+        l.ensure(4, 30.0);
+        assert_eq!(l.total(), 120.0);
+        assert_eq!(l.height_at(0), 30.0);
     }
 
     #[test]

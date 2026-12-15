@@ -91,7 +91,17 @@ fn track(a: f32, b: f32, t: Theme) -> Element {
 
 /// Knopf an Position `f` (0…1), per Tab erreichbar, mit eigener Tastatur.
 #[allow(clippy::too_many_arguments)]
-fn thumb(f: f32, id: u64, label: String, v: f32, min: f32, max: f32, step: f32, t: Theme) -> Element {
+fn thumb(
+    f: f32,
+    id: u64,
+    label: String,
+    v: f32,
+    min: f32,
+    max: f32,
+    step: f32,
+    t: Theme,
+    adjust: impl Fn(f32) + 'static,
+) -> Element {
     let ring = t.ring.fade(0.3);
     let knob = div()
         .size(K, K)
@@ -104,6 +114,7 @@ fn thumb(f: f32, id: u64, label: String, v: f32, min: f32, max: f32, step: f32, 
         .active(|s| s.scale(1.08))
         .animate_layout(Spring::INTERACTIVE)
         .role(Role::Slider)
+        .on_adjust(move |n| adjust(n as f32 * if step > 0.0 { step } else { (max - min) / 100.0 }))
         .aria_label(label)
         .aria_range(v, min, max)
         .aria_value(fmt(v, step));
@@ -159,7 +170,9 @@ pub fn slider_with(value: Signal<f32>, min: f32, max: f32, step: f32) -> Element
             }
         })
         .child(track(0.0, f, t))
-        .child(thumb(f, id, crate::tr("kit.value"), v, min, max, step, t))
+        .child(thumb(f, id, crate::tr("kit.value"), v, min, max, step, t, move |delta| {
+            set(value.get() + delta, &changed)
+        }))
 }
 
 /// Bereichs-Schieberegler mit zwei Knöpfen (`value = (von, bis)`, von ≤ bis).
@@ -196,8 +209,14 @@ pub fn slider_range(value: Signal<(f32, f32)>, min: f32, max: f32, step: f32) ->
         }
     };
     let thumbs = [
-        thumb(fl, ids[0], crate::tr("kit.minimum"), lo, min, max, step, t),
-        thumb(fh, ids[1], crate::tr("kit.maximum"), hi, min, max, step, t),
+        thumb(fl, ids[0], crate::tr("kit.minimum"), lo, min, max, step, t, move |delta| {
+            let (a, b) = value.get();
+            set(0, a.min(b) + delta);
+        }),
+        thumb(fh, ids[1], crate::tr("kit.maximum"), hi, min, max, step, t, move |delta| {
+            let (a, b) = value.get();
+            set(1, a.max(b) + delta);
+        }),
     ];
     // Der zuletzt bewegte Knopf liegt oben (bei gleicher Lage bleibt er greifbar).
     let [t0, t1] = thumbs;

@@ -166,7 +166,18 @@ mod imp {
                 return None;
             }
             let s: *mut NSString = msg_send![desc, stringValue];
-            if s.is_null() { None } else { Some((*s).to_string()) }
+            if s.is_null() {
+                return None;
+            }
+            // `Display for NSString` baut die Slice aus `UTF8String`; kann die Umwandlung nicht
+            // gelingen, ist der Zeiger nil. Deshalb über UTF-16-Einheiten fallibel dekodieren.
+            let len: usize = msg_send![s, length];
+            let mut units = Vec::with_capacity(len);
+            for i in 0..len {
+                let unit: u16 = msg_send![s, characterAtIndex: i];
+                units.push(unit);
+            }
+            String::from_utf16(&units).ok()
         }
     }
 

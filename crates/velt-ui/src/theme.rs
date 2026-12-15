@@ -648,6 +648,14 @@ impl Theme {
 // ------------------------------------------------------------------ CSS-Parser
 
 fn css_blocks(css: &str) -> Vec<(String, Vec<(String, String)>)> {
+    css_blocks_depth(css, 0)
+}
+
+fn css_blocks_depth(css: &str, recursion: usize) -> Vec<(String, Vec<(String, String)>)> {
+    let mut out = Vec::new();
+    if recursion > 16 {
+        return out;
+    }
     // Kommentare entfernen.
     let mut src = String::with_capacity(css.len());
     let mut rest = css;
@@ -663,7 +671,6 @@ fn css_blocks(css: &str) -> Vec<(String, Vec<(String, String)>)> {
     }
     src.push_str(rest);
 
-    let mut out = Vec::new();
     let mut selector_start = 0;
     let bytes = src.as_bytes();
     let mut i = 0;
@@ -671,20 +678,24 @@ fn css_blocks(css: &str) -> Vec<(String, Vec<(String, String)>)> {
         if bytes[i] == b'{' {
             let selector = src[selector_start..i].trim().to_string();
             // Innersten Block bis zur passenden Klammer lesen (verschachtelte @media o. Ä. flach).
-            let mut depth = 1;
+            let mut brace_depth = 1;
             let mut j = i + 1;
-            while j < bytes.len() && depth > 0 {
+            while j < bytes.len() && brace_depth > 0 {
                 match bytes[j] {
-                    b'{' => depth += 1,
-                    b'}' => depth -= 1,
+                    b'{' => brace_depth += 1,
+                    b'}' => brace_depth -= 1,
                     _ => {}
                 }
                 j += 1;
             }
-            let body = &src[i + 1..j.saturating_sub(1).max(i + 1)];
+            // Nur eine wirklich vorhandene Schlussklammer abschneiden – bei abgeschnittener
+            // Eingabe kann `j` sonst mitten in einem Mehrbyte-Zeichen liegen (Panic).
+            let closed = j > i + 1 && bytes.get(j - 1) == Some(&b'}');
+            let end = if closed { j - 1 } else { j };
+            let body = &src[i + 1..end];
             if body.contains('{') {
                 // z. B. @media (prefers-color-scheme: dark) { :root { … } }
-                for (sel, vars) in css_blocks(body) {
+                for (sel, vars) in css_blocks_depth(body, recursion + 1) {
                     let s = if selector.contains("dark") { format!("{sel} dark") } else { sel };
                     out.push((s, vars));
                 }
@@ -896,6 +907,7 @@ fn resolve_dark(mode: ThemeMode, system_dark: bool) -> bool {
 }
 
 /// Aktuelles (ggf. gerade überblendendes) Theme.
+#[inline]
 pub fn theme() -> Theme {
     THEME.with(|t| t.borrow().current)
 }
@@ -1146,6 +1158,15 @@ mod tests {
         let t = Theme::from_css(v3, false).unwrap();
         assert!(t.primary.lightness() < 0.3);
         assert!(t.destructive.r > 0.8);
+    }
+
+    #[test]
+    fn css_parser_survives_truncated_utf8_and_deep_nesting() {
+        assert!(Theme::from_css("a{ü", false).is_err());
+        let deep = format!("{}a{{x:1}}{}", "{".repeat(200_000), "}".repeat(200_000));
+        let _ = Theme::from_css(&deep, false);
+        let ok = ":root { --primary: oklch(0.5 0.1 200); }";
+        assert!(Theme::from_css(ok, false).is_ok());
     }
 
     #[test]

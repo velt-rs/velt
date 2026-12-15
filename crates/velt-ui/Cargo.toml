@@ -16,6 +16,7 @@ velt-core.workspace = true
 velt-render.workspace = true
 velt-text.workspace = true
 png.workspace = true
+unicode-segmentation = "1.12"
 zune-jpeg = { version = "0.4", optional = true }
 gif = { version = "0.14", default-features = false, features = ["std"], optional = true }
 image-webp = { version = "0.2", optional = true }

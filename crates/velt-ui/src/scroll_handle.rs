@@ -143,6 +143,22 @@ fn target_for(req: Request, offset: f64, viewport: f64, row_h: Option<f64>) -> O
     }
 }
 
+/// Offenen `reveal_row`-Wunsch herausnehmen (für variable Höhen, wo das Layout die Zeilen-
+/// Position aus dem `ListState` kennt, statt sie mit einer festen Zeilenhöhe zu schätzen).
+pub(crate) fn take_row(handle: ScrollHandle) -> Option<usize> {
+    HANDLES.with(|h| {
+        let mut h = h.borrow_mut();
+        let e = h.get_mut(&handle.0)?;
+        match e.pending {
+            Some(Request::Row(i)) => {
+                e.pending = None;
+                Some(i)
+            }
+            _ => None,
+        }
+    })
+}
+
 /// Vom Layout aufgerufen, nachdem `st.max`/`st.viewport` feststehen: offenen Wunsch anwenden
 /// und die Werte für die Lesefunktionen merken. `row_h` nur bei virtuellen Listen.
 pub(crate) fn sync(handle: ScrollHandle, st: &mut ScrollState, row_h: Option<f32>) {

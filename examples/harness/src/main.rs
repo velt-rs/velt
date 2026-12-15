@@ -668,7 +668,7 @@ fn chat_view(s: S, c: Chat) -> Element {
 
 fn turn_view(s: S, c: &Chat, index: usize, turn: &Turn, live: bool) -> Element {
     let t = theme();
-    let text_now = turn.text.clone();
+    let text_now = &turn.text;
     col()
         .key(index as u64)
         .w_full()
@@ -687,7 +687,9 @@ fn turn_view(s: S, c: &Chat, index: usize, turn: &Turn, live: bool) -> Element {
         )
         .child(work_line(s, c, index, turn, live))
         .children(turn.asks.iter().map(|(ask, answer)| ask_card(s, c.id, index, ask, *answer, live)))
-        .child_if(!turn.text.is_empty(), || markdown(&turn.text))
+        .child_if(!turn.text.is_empty(), || {
+            if live { markdown(&turn.text) } else { memo((c.id, index, &turn.text), || markdown(&turn.text)) }
+        })
         .child_opt(turn.error.as_ref().map(|e| {
             row()
                 .gap(8.0)
@@ -697,6 +699,7 @@ fn turn_view(s: S, c: &Chat, index: usize, turn: &Turn, live: bool) -> Element {
                 .child(text(e.clone()).font_size(13.0).line_height(1.5).grow(1.0))
         }))
         .child_if(!live && !text_now.is_empty(), || {
+            let text_now = text_now.clone();
             let hover = t.foreground;
             row().gap(4.0).child(
                 row()

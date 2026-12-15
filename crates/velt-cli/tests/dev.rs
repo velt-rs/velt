@@ -1,5 +1,5 @@
 //! `velt dev` räumt hinter sich auf: nach Strg+C (SIGINT), SIGTERM und wenn die App sich selbst
-//! beendet, ist die App weg und `$TMPDIR/velt-hot-<pid>.patch` gelöscht. Getestet mit einer
+//! beendet, ist die App weg und die Patch-Datei unter `$TMPDIR/velt-devtools/hot/` gelöscht. Getestet mit einer
 //! winzigen App ohne Abhängigkeiten (eigener Cargo-Workspace im Temp-Ordner, baut in Sekunden).
 #![cfg(unix)]
 
@@ -61,12 +61,25 @@ impl Scratch {
 
     /// Patch-Dateien, die `velt dev` im Temp-Ordner angelegt und nicht gelöscht hat.
     fn leftovers(&self) -> Vec<String> {
-        fs::read_dir(self.0.join("tmp"))
-            .unwrap()
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|n| n.starts_with("velt-hot-"))
-            .collect()
+        let hot = self.0.join("tmp/velt-devtools/hot");
+        let mut out: Vec<String> = fs::read_dir(&hot)
+            .map(|rd| {
+                rd.flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .filter(|n| n.starts_with("velt-hot-"))
+                    .collect()
+            })
+            .unwrap_or_default();
+        // Auch alte Patch-Dateien direkt im Temp-Ordner dürfen nicht liegen bleiben.
+        out.extend(
+            fs::read_dir(self.0.join("tmp"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.starts_with("velt-hot-")),
+        );
+        out
     }
 }
 
@@ -116,7 +129,7 @@ fn ctrl_c_and_sigterm_stop_the_app_and_remove_the_patch_file() {
         wait_for("App gestartet", Duration::from_secs(180), || {
             s.pid_file().is_file() && !app_pid(&s.pid_file()).is_empty()
         });
-        let patch = s.0.join("tmp").join(format!("velt-hot-{}.patch", dev.id()));
+        let patch = s.0.join("tmp/velt-devtools/hot").join(format!("velt-hot-{}.patch", dev.id()));
         assert!(patch.is_file(), "velt dev legt {} an", patch.display());
         let app = app_pid(&s.pid_file());
         assert!(alive(&app));

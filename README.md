@@ -62,8 +62,8 @@ fn main() {
 - **Built for AI agents too.** `velt mcp` lets Claude Code, Codex and others build, run, see and click
   your app. Every app can also render headless into a PNG, which makes UI tests one CLI line.
 - **Ships for you.** `velt bundle` builds a signed and notarised `.app`/`.dmg`, a Windows installer,
-  or `.deb`/AppImage. Optional delta updates are Ed25519-signed and roll back by themselves when
-  a new version fails to start.
+  or `.deb`/AppImage. On macOS, optional Ed25519-signed delta updates roll back when a new version fails to start.
+  Windows and Linux apps can check for updates and direct users to a download.
 
 ## Get started
 

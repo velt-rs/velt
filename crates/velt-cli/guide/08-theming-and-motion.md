@@ -186,9 +186,35 @@ let fresh = col()
     .child(card().appear().child(text("default: fade, scale 0.96, 6 pt up")));
 ```
 
-There is no automatic exit animation for removed elements. To animate something out, keep it
-in the tree and animate it to invisible (`.opacity(0.0)`, `.offset(..)`, `.transition(..)`),
-then stop rendering it later. Kit overlays (sheet, drawer, toasts, hover card) already do this.
+## Exit animations
+
+Give an element `.exit(spring)` (or `.exit_to(spring, Enter { .. })` for custom target values)
+and it no longer disappears abruptly when it leaves the tree: Velt keeps it as a short-lived
+ghost that fades (or shrinks/slides to `Enter`) with that spring, drawn above the tree and below
+portals/dialogs. It works for removed children, list items and elements replaced by another
+kind.
+
+```rust
+use velt::prelude::*;
+
+let visible = Signal::new(true);
+let actions = col().gap(8.0).child_if(visible.get(), || {
+    row()
+        .gap(8.0)
+        .px(12.0)
+        .py(8.0)
+        .bg(theme().card)
+        .squircle(theme().radius_md())
+        .exit(Spring::SMOOTH)
+        .child(text("Saved"))
+});
+```
+
+`Enter::FADE` is the default target (opacity 0); a custom target such as
+`Enter { opacity: 0.0, scale: 0.92, offset: Point::new(0.0, -6.0) }` lets items shrink and slide
+away. Ghosts are visual only (no clicks, focus or screen-reader entries) and are skipped when
+"reduce motion" is on. Kit overlays (sheet, drawer, toasts, hover card) already animate their
+own exit.
 
 ## Effects without rebuilds
 
@@ -198,7 +224,20 @@ then stop rendering it later. Kit overlays (sheet, drawer, toasts, hover card) a
 - In the view, `cx.time()` gives seconds since start; combined with `request_rebuild()` it
   animates via rebuilds — use this only for small subtrees.
 
+## Automatic paint replay
+
+Unchanged subtrees that only draw (containers, backgrounds, shadows and text — no handlers,
+hover/focus/active variants, animations, inputs, scroll areas, images, canvases or portals) are
+cached automatically in a frame: after the first paint Velt copies their GPU instances from the
+previous frame instead of walking the tree and resolving glyphs again. Any change to geometry,
+text, colors, font set or atlas generation invalidates the cache entry; layout-animated or
+stateful elements are never cached. `FrameStats::paint_replays` reports how many subtrees were
+replayed in the last frame. No API is required; keeping purely visual parts free of hover
+handlers is all it takes to benefit.
+
 ## Reduced motion
 
 When the OS setting "reduce motion" is on, theme changes switch instantly. Check
-`window_metrics().reduce_motion` to tone down your own animations.
+`window_metrics().reduce_motion` to tone down your own animations. On macOS and Windows this
+follows the system setting (Windows: "Animation effects"); `window_metrics().system_accent` holds
+the user's accent colour there too.

@@ -99,9 +99,10 @@ fn tree_click_screenshot_quit() {
 
     let mut c = Conn::open(&endpoint, &token);
 
-    // Ohne Token: abgelehnt.
+    // Ohne Token: abgelehnt; die Verbindung wird danach geschlossen (neue Verbindung mit Token).
     let denied = c.send(cmd("tree"));
     assert_eq!(denied.get("code").and_then(Json::as_str), Some("unauthorized"), "{denied}");
+    let mut c = Conn::open(&endpoint, &token);
 
     let tree = c.ok(cmd("tree"));
     let text = tree.get("text").and_then(Json::as_str).expect("Baum als Text");

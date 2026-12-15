@@ -83,7 +83,9 @@ inputs and dialogs. For menus, date pickers, toasts and other kit components, ru
 
 ## Your first app
 
-Replace `src/main.rs` with:
+The generated app includes a counter, a theme switcher and UI tests. Run `cargo test` once locally and commit the reference trees in `tests/snapshots/` before pushing. CI rejects missing references.
+
+Here is a smaller version of the same counter. If you replace `src/main.rs` with it, review and refresh the tree snapshots with `VELT_UPDATE_SNAPSHOTS=1 cargo test`.
 
 ```rust
 use velt::prelude::*;
@@ -100,12 +102,12 @@ fn main() {
             .gap(12.0)
             .child(titlebar_spacer())
             .child(title("Counter"))
-            .child(text(count).font_size(48.0).bold().tabular())
+            .child(text(format!("Klicks: {}", count.get())).font_size(48.0).bold().tabular())
             .child(
                 row()
                     .gap(8.0)
-                    .child(button("-1").test_id("dec").on_click(move |_| count.update(|n| *n -= 1)))
-                    .child(button_primary("+1").test_id("inc").on_click(move |_| count.update(|n| *n += 1))),
+                    .child(button_outline("Reset").test_id("reset-btn").on_click(move |_| count.set(0)))
+                    .child(button_primary("+1").test_id("inc-btn").on_click(move |_| count.update(|n| *n += 1))),
             )
     })
     .title("Counter")
@@ -122,7 +124,7 @@ What happens here:
    from the current state. It is not called every frame — only when something changed.
 3. `count.update(..)` in the click handler changes the value and marks the UI dirty; the next
    frame calls the view again and the label shows the new number.
-4. `.test_id("inc")` gives the button a stable name for scripts and agents.
+4. `.test_id("inc-btn")` gives the button a stable name for scripts and agents.
 5. `titlebar_spacer()` keeps content clear of the macOS traffic lights (Velt draws under the
    transparent title bar; on Windows/Linux the spacer has zero height).
 
@@ -148,7 +150,7 @@ window — which is how agents and CI look at a UI:
 cargo run -- --screenshot shot.png --size 480x320
 
 # Click through a script with assertions; the exit code is 0 only if every step passed
-cargo run -- --script "click-id inc; click-id inc; assert-text 2" --screenshot after.png
+cargo run -- --script "click-id inc-btn; click-id inc-btn; assert-text Klicks: 2" --screenshot after.png
 
 # The whole UI tree as JSON (texts, test ids, roles, rectangles)
 cargo run -- --dump-tree tree.json
@@ -332,6 +334,7 @@ text and widgets are styled the same way.
 | `scroll()` | top to bottom, scrolls vertically | needs a bounded height (`.grow(1.0)`, `.h(..)`) |
 | `scroll_x()` | left to right, scrolls horizontally | needs a bounded width (`.w_full()`, `.w(..)`); height comes from the content |
 | `virtual_list(count, row_h, \|i\| ..)` | only the visible rows | fixed row height, millions of rows |
+| `virtual_list_measured(count, estimate, \|i\| ..)` | only the visible rows | variable row heights (measured, scroll anchor kept), needs a bounded height |
 | `div()` | same as `col()` | |
 | `spacer()` | — | takes all free space along the parent's main axis |
 
@@ -365,6 +368,24 @@ let strip = scroll_x()
     .w_full()
     .gap(12.0)
     .children((1..=20).map(|i| card().w(160.0).child(text(format!("Card {i}")))));
+```
+
+For rows of **varying height** (wrapped text, cards, expandable items), use
+`virtual_list_measured(count, estimate, |i| ..)`: each built row is measured at the list's
+width, its height is remembered, and rows not seen yet use `estimate` until measured. When
+heights above the viewport change, the top visible row stays anchored at its screen position;
+scrolling to the end keeps the last row visible. It needs a bounded height like `scroll()`
+and costs O(log n) per row; keep `virtual_list` for large fixed-height lists.
+
+```rust
+use velt::prelude::*;
+
+let messages = Signal::new((0..500).map(|i| format!("Message {i} with some wrapping text that may span two lines.")).collect::<Vec<_>>());
+let list = virtual_list_measured(500, 48.0, move |i| {
+    card().w_full().child(body(messages.with(|m| m.get(i).cloned().unwrap_or_default())))
+})
+.grow(1.0)
+.w_full();
 ```
 
 The macros `vstack![a, b, c]`, `hstack![..]`, `zstack![..]` and `card_box![..]` are shorthands
@@ -983,7 +1004,9 @@ put it into the key: `memo(("chart", range_days), || ..)`. Text from `tr(..)` de
 locale — include `i18n::locale_rev()` in the key of memos with translated text.
 
 For very long lists, `virtual_list(count, row_height, |i| ..)` builds only the visible rows
-and is usually the better tool.
+and is usually the better tool. When rows have different heights, use
+`virtual_list_measured(count, estimate, |i| ..)`: it measures visible rows and keeps the scroll
+anchor stable when heights change (see [Layout and styling](https://docs.rs/velt/latest/velt/guide/layout_and_styling/index.html)).
 
 ## `use_id`
 
@@ -1038,7 +1061,7 @@ use velt::prelude::*;
 let article = col()
     .gap(6.0)
     .child(title("Release notes"))
-    .child(muted("Version 0.2 — December 2026"))
+    .child(muted("Version 0.3 — December 2026"))
     .child(body("Velt now ships a complete guide."))
     .child(row().gap(4.0).child(text("Run")).child(code_inline("velt docs")).child(text("to read it.")))
     .child(markdown("## Highlights\n- **Doc-tested** samples\n- `llms-full.txt` for agents"));
@@ -1347,7 +1370,7 @@ let status = col()
 | `spinner(size)` | loading indicator, animated on the GPU (no rebuilds) |
 | `skeleton(w, h)` | pulsing placeholder |
 | `avatar(initials, hue, size)` | round avatar; `hue` in OKLCH degrees |
-| `kbd(keys)` | keyboard shortcut cap |
+| `kbd(keys)` | keyboard shortcut cap; write Mac symbols (`⌘K`), Windows and Linux show `Ctrl+K` / `Strg+K` |
 | `empty_state(Icon, title, description)` *kit* | empty list / no results |
 | `progress_circle(f32, size)` *kit* | circular progress, `0.0..=1.0`; shows the percentage from 40 pt |
 | `avatar_group(&[(initials, hue)], size, max)` *kit* | overlapping avatars, "+N" beyond `max` |
@@ -2338,7 +2361,9 @@ let ui = profile(user_id);
 | `is_loading()` | a run is in flight (first load or reload) |
 | `refetch()` | load again, with the closure of the next build (a "Retry" or "Refresh" button) |
 
-- A new key starts a new run. Results of runs that were overtaken — by a newer key or
+- Each resource runs at most two jobs at a time. When both are busy, a new key replaces
+  the pending job. Give blocking I/O a timeout and check `resource_cancelled()` in long loops.
+  A new key requests a new run. Results of runs that were overtaken — by a newer key or
   `refetch()` — are dropped, so a slow old response never overwrites a newer one. The old
   thread keeps running until `work` returns; long work can stop early (see below).
 - `Resource` is `Copy` like a signal: move it into handlers. It is a hook — same identity
@@ -2474,7 +2499,7 @@ spawn_bg(|| {
 });
 ```
 
-Enable with `velt = { version = "0.2", features = ["cloud"] }`. Both functions are blocking
+Enable with `velt = { version = "0.3", features = ["cloud"] }`. Both functions are blocking
 (30 s timeout, rustls with the platform's root certificates) — call them from a background
 thread only. Responses are `Result<String, String>`; parse JSON with `serde_json` yourself.
 
@@ -2945,9 +2970,35 @@ let fresh = col()
     .child(card().appear().child(text("default: fade, scale 0.96, 6 pt up")));
 ```
 
-There is no automatic exit animation for removed elements. To animate something out, keep it
-in the tree and animate it to invisible (`.opacity(0.0)`, `.offset(..)`, `.transition(..)`),
-then stop rendering it later. Kit overlays (sheet, drawer, toasts, hover card) already do this.
+## Exit animations
+
+Give an element `.exit(spring)` (or `.exit_to(spring, Enter { .. })` for custom target values)
+and it no longer disappears abruptly when it leaves the tree: Velt keeps it as a short-lived
+ghost that fades (or shrinks/slides to `Enter`) with that spring, drawn above the tree and below
+portals/dialogs. It works for removed children, list items and elements replaced by another
+kind.
+
+```rust
+use velt::prelude::*;
+
+let visible = Signal::new(true);
+let actions = col().gap(8.0).child_if(visible.get(), || {
+    row()
+        .gap(8.0)
+        .px(12.0)
+        .py(8.0)
+        .bg(theme().card)
+        .squircle(theme().radius_md())
+        .exit(Spring::SMOOTH)
+        .child(text("Saved"))
+});
+```
+
+`Enter::FADE` is the default target (opacity 0); a custom target such as
+`Enter { opacity: 0.0, scale: 0.92, offset: Point::new(0.0, -6.0) }` lets items shrink and slide
+away. Ghosts are visual only (no clicks, focus or screen-reader entries) and are skipped when
+"reduce motion" is on. Kit overlays (sheet, drawer, toasts, hover card) already animate their
+own exit.
 
 ## Effects without rebuilds
 
@@ -2957,10 +3008,23 @@ then stop rendering it later. Kit overlays (sheet, drawer, toasts, hover card) a
 - In the view, `cx.time()` gives seconds since start; combined with `request_rebuild()` it
   animates via rebuilds — use this only for small subtrees.
 
+## Automatic paint replay
+
+Unchanged subtrees that only draw (containers, backgrounds, shadows and text — no handlers,
+hover/focus/active variants, animations, inputs, scroll areas, images, canvases or portals) are
+cached automatically in a frame: after the first paint Velt copies their GPU instances from the
+previous frame instead of walking the tree and resolving glyphs again. Any change to geometry,
+text, colors, font set or atlas generation invalidates the cache entry; layout-animated or
+stateful elements are never cached. `FrameStats::paint_replays` reports how many subtrees were
+replayed in the last frame. No API is required; keeping purely visual parts free of hover
+handlers is all it takes to benefit.
+
 ## Reduced motion
 
 When the OS setting "reduce motion" is on, theme changes switch instantly. Check
-`window_metrics().reduce_motion` to tone down your own animations.
+`window_metrics().reduce_motion` to tone down your own animations. On macOS and Windows this
+follows the system setting (Windows: "Animation effects"); `window_metrics().system_accent` holds
+the user's accent colour there too.
 
 ---
 
@@ -3012,8 +3076,8 @@ let composer = row()
   the first text field inside. On an element without a text field they do nothing, and debug
   builds log a warning with the call site.
 
-Editing follows the platform's conventions: selection with mouse and Shift+arrows, double-click
-selects all, and IME composition (Japanese, Chinese, Korean) with the candidate window at the
+Editing follows the platform's conventions: selection with mouse and Shift+arrows, arrow keys and deletion respect extended grapheme clusters, double-click
+selects a word (all in password fields), triple-click selects all, and IME composition (Japanese, Chinese, Korean) with the candidate window at the
 cursor.
 
 | Action | macOS | Windows / Linux |
@@ -3042,6 +3106,95 @@ let filter = row()
     .child(icon(Icon::Search))
     .child(raw_input(query, "Filter …".into()).grow(1.0));
 ```
+
+## Custom input widgets and IME
+
+`raw_input` already speaks the full editing protocol, but you can build any other input widget
+(hex fields, code editors, command palettes, search bars with custom drawing) by implementing
+`InputHandler` and attaching it with `.input_handler(shared)` or `.on_input(handler)`. The
+element becomes focusable and receives keys and IME composition through the same routing as
+text fields; `Ui::has_focus()`, `Ui::ime_preedit(..)`, `Ui::ime_commit(..)` and
+`Ui::ime_cursor_area()` (used by the shells and the headless `TestApp`) work for it as well.
+
+```rust
+use velt::prelude::*;
+
+struct HexField {
+    value: Signal<String>,
+}
+
+impl InputHandler for HexField {
+    fn key(&mut self, ev: &KeyEvent) -> bool {
+        match &ev.key {
+            Key::Char(c) if c.chars().all(|ch| ch.is_ascii_hexdigit()) => {
+                self.value.update(|v| v.push_str(c));
+                true
+            }
+            Key::Backspace => {
+                self.value.update(|v| {
+                    v.pop();
+                });
+                true
+            }
+            _ => false,
+        }
+    }
+    fn ime_preedit(&mut self, _text: &str) {}
+    fn ime_commit(&mut self, text: &str) {
+        self.value.update(|v| v.push_str(text));
+    }
+}
+
+let field = shared_input(HexField { value: Signal::new(String::new()) });
+let editor = canvas(|_| {})
+    .size(220.0, 36.0)
+    .cursor(Cursor::Text)
+    .focused(|v| v.ring(2.5, theme().ring.fade(0.4)))
+    .input_handler(field);
+```
+
+Keep the handler in a `Signal`/`use_state` (via `shared_input(..)`) so its state survives
+rebuilds; `.on_input(Handler { .. })` is convenient only for stateless handlers because it
+creates a fresh handler on every build. Return `true` from `key` for consumed keys; unhandled
+keys fall through to keymap actions and global shortcuts. Combine it with `.key_context("editor")`
+and `.on_action(..)` to bind shortcuts.
+
+## Keymaps and actions
+
+Instead of checking shortcuts in one global `.on_key` handler, name them as **actions** and
+bind them in a `Keymap`. A binding only fires in its `key_context` (or everywhere without a
+context); the focused element and its ancestors receive the action, and the first matching
+`.on_action(..)` consumes it. Text fields see typing keys first; shortcuts they do not use fall
+through to the keymap.
+
+```rust
+use velt::prelude::*;
+
+let saved = Signal::new(0_u32);
+set_keymap(
+    Keymap::new()
+        .bind("mod-s", "file.save")                         // ⌘S on macOS, Ctrl+S elsewhere
+        .bind_in("editor", "mod-shift-k", "editor.kill-line"),
+);
+let root = col()
+    .full()
+    .key_context("editor")
+    .on_action("file.save", move |_| saved.update(|n| *n += 1))
+    .on_action("editor.kill-line", |_| {})
+    .child(raw_input(Signal::new(String::new()), "Text".into()));
+```
+
+`Keymap::new().bind("mod-s", "file.save").bind_in("editor", "mod-shift-k", "editor.kill-line")`
+builds bindings; `set_keymap(map)`, `bind_action(chord, action)`,
+`bind_action_in(context, chord, action)` and `clear_keymap()` change the thread-local map at
+runtime (call them at startup, not on every build). Chords use `+`/`-` separators and the tokens
+`mod`/`primary` (⌘ on macOS, Ctrl elsewhere), `cmd`, `ctrl`, `alt`/`opt`, `shift`, plus key names
+like `enter`, `escape`, `tab`, `space`, `left`, `f1` or a single character; `Chord::parse`
+accepts the same syntax. `.key_context("name")` applies to an element and its descendants while
+focus is inside; `.on_action("name", |e: &ActionEvent| ..)` receives the matching `ActionEvent`
+with the `KeyEvent`. A focused slider, text field or custom input keeps its own editing keys;
+bindings such as `mod-s` or function keys work regardless. Global `.on_key(..)` handlers still
+exist as a lower-level escape hatch.
 
 ## Focus and Tab order
 
@@ -3201,7 +3354,7 @@ Turn it on for tests only:
 
 ```toml
 [dev-dependencies]
-velt = { version = "0.2", features = ["testing"] }
+velt = { version = "0.3", features = ["testing"] }
 ```
 
 `velt new` writes this line and a `tests/ui.rs` that clicks the counter of the starter app.
@@ -3350,6 +3503,11 @@ assert_eq!(app.find_all("role:button").len(), 1);
 | `assert_visible(t)`, `assert_gone(t)` | the target is painted / not painted |
 | `assert_focused(t)` | the target has keyboard focus |
 | `assert_no_errors()` | no panic was caught and no error reported since the start |
+| `assert_accessibility()` | the semantic tree has no unnamed controls, unnamed images/dialogs or invalid slider/progress ranges |
+
+Accessibility: `a11y_tree()` returns the semantic tree (roles, names, values, states, bounds) and
+`a11y_issues()` lists the problems `assert_accessibility()` checks, so a test can inspect exactly
+what screen readers see. Images that are purely decorative should be marked `.aria_hidden()`.
 
 More queries: `text(t)`, `exists(t)`, `try_find(t)`, `focused()`, `tree()` (the `velt devtools`
 tree), `tree_text()`, `state()` (as `velt devtools state`), `inspect(t)` (layout, colors,
@@ -3493,7 +3651,9 @@ Headless runs on the same GPU code path as the window and needs a GPU adapter �
 is enough. On machines without a GPU (CI runners, containers, cloud agents) Velt picks Mesa's
 lavapipe or llvmpipe by itself (Debian/Ubuntu: `mesa-vulkan-drivers`, plus fonts such as
 `fonts-inter` and `fonts-noto-core`); `VELT_GPU=software` forces software rendering so
-screenshots look the same on every machine. Velt's own CI renders its screenshots on macOS
+screenshots look the same on every machine. Headless runs and `TestApp` show keyboard shortcuts in
+the Mac spelling (`⌘K`) on every system, so snapshots match everywhere; set `VELT_KEYS=pc` to see
+the Windows spelling (`Ctrl+K`). Velt's own CI renders its screenshots on macOS
 (Metal) and on Linux without a GPU this way.
 
 ## Make your UI scriptable
@@ -3717,7 +3877,7 @@ velt new charts-pro --template plugin # a reusable UI package (crate velt-charts
 | `--no-git` | do not run `git init` |
 
 Without an option, `velt` comes from the environment variable `VELT_SOURCE`
-(`path:<dir>`, `git:<url>[#tag=v0.2.0]`, `crates[:<req>]`), else from a Velt checkout around the
+(`path:<dir>`, `git:<url>[#tag=v0.3.0]`, `crates[:<req>]`), else from a Velt checkout around the
 current directory, else from the checkout the CLI was built from (`install.sh --from-source`),
 else from crates.io.
 
@@ -3889,6 +4049,18 @@ velt release --app dist/Notes.app --version 1.1.0 --key keys/velt-signing.key \
 The output (`manifest.json`, `manifest.json.sig`, `files/`, `patches/`) is uploaded as-is to
 any static host.
 
+## `velt sign`
+
+```sh
+velt sign --key keys/velt-release.key dist/SHA256SUMS dist/install.sh dist/install.ps1
+```
+
+Signs release files with the same Ed25519 key format. For each file it writes two detached
+signatures: `<file>.sig` (Base64 Ed25519, checked by `velt self-update` before it runs
+`install.sh`/`install.ps1`) and `<file>.sig.ssh` (OpenSSH SSHSIG in namespace `velt`, checked by
+`install.sh` with the system `ssh-keygen`). The public release key is pinned in `install.sh` and
+`velt self-update`; CI signs with the `VELT_RELEASE_KEY` secret (see `docs/release.md`).
+
 ## `velt devtools`
 
 Sees and drives a running app – in a window or headless – from the terminal or a script. The
@@ -3943,13 +4115,15 @@ something blocks building or running; warnings keep it at `0`.
 ```sh
 velt self-update            # update to the newest release
 velt self-update --check    # only report whether there is a newer version
-velt self-update --version 0.2.0 --force
+velt self-update --version 0.3.0 --force
 velt self-update --dry-run  # show what it would run
 ```
 
 Updates the same way `velt` was installed: the installer again (into the same folder),
 `cargo install velt-cli` for cargo installs, and for a build from a checkout it prints the
-command to rebuild.
+command to rebuild. The installer script is downloaded together with its Ed25519 signature and
+verified against the pinned release key before it is started; release archives are checked
+against the signed `SHA256SUMS`.
 
 ## Not a CLI command: app flags
 
@@ -4099,7 +4273,7 @@ velt bundle --id com.example.notes   # dist\Notes-1.0.0-windows-x64.zip (+ ...-s
 
   ```toml
   [build-dependencies]
-  velt-build = "0.2"
+  velt-build = "0.3"
   ```
 
   ```rust,ignore
@@ -4113,10 +4287,12 @@ velt bundle --id com.example.notes   # dist\Notes-1.0.0-windows-x64.zip (+ ...-s
   version from `Cargo.toml` and `assets/icon.ico` if there is one. On macOS and Linux it does
   nothing. It needs an MSVC target (the default on Windows); with `*-windows-gnu` it prints a
   warning and leaves the `.exe` as it is.
-- **Signing** — `velt bundle` does not sign on Windows yet, so SmartScreen warns on first start.
-  To sign, use `signtool sign /fd SHA256 /tr <timestamp-url> /td SHA256 …` with your certificate
-  on `dist\windows\Notes\notes.exe`, then run `iscc dist\windows\Notes.iss` again and sign the
-  new `-setup.exe`. The `.zip` still contains the unsigned `.exe`, so pack it again yourself.
+- **Signing** is optional. Set `VELT_WINDOWS_SIGNER` to the absolute path of an executable
+  that accepts a single file path, signs the file in place, verifies the result and exits
+  with a nonzero status on failure. Velt passes a copy of the app before packing the ZIP
+  and building the installer, then the installer itself when Inno Setup produced one.
+  A signer failure stops the bundle command. The original Cargo output stays untouched.
+  Without the variable the Windows outputs remain unsigned.
 
 ## Linux: `.tar.gz`, `.deb`, AppImage
 
@@ -4179,14 +4355,14 @@ jobs:
 The updater checks a static **feed** (any HTTPS host, or `file://` for tests). In a macOS `.app`
 it also downloads only what changed (bsdiff patches against the installed version), verifies
 everything and swaps the app atomically. Enable it with
-`velt = { version = "0.2", features = ["updater"] }`.
+`velt = { version = "0.3", features = ["updater"] }`.
 
 | | macOS (`.app` bundle) | Windows, Linux |
 |---|---|---|
 | check: signed feed, new version, release notes (`UpdateStatus::Available`) | yes | yes |
 | download, install, restart, rollback (`install_update()`) | yes | no — users install the new `-setup.exe`, `.deb` or archive |
 
-On Windows and Linux, Velt 0.2 only tells you that there is a new version. `install_update()`
+On Windows and Linux, Velt 0.3 only tells you that there is a new version. `install_update()`
 ends in `UpdateStatus::Error` with a message that says so, and with `auto_download_updates(true)`
 the status stays at `Available` instead of downloading. Show a hint where to get the new version
 instead of an "Update" button (example below). Installing in place on those systems is planned
@@ -4209,7 +4385,7 @@ use velt::prelude::*;
 
 fn update_banner() -> Element {
     match update_status() {
-        // Windows and Linux: Velt 0.2 cannot install in place – point to the new download.
+        // Windows and Linux: Velt 0.3 cannot install in place – point to the new download.
         UpdateStatus::Available { version, .. } if !cfg!(target_os = "macos") => {
             text(format!("Version {version} is available on example.com/notes"))
         }
@@ -4298,7 +4474,7 @@ as it is published — upload their new packages before the manifest.
 - **Rollback** — a new version is on probation until its first frame renders. If it fails to
   start twice, the backup is restored automatically.
 
-Download, swap and rollback need a macOS `.app` bundle in Velt 0.2. For local testing point the
+Download, swap and rollback need a macOS `.app` bundle in Velt 0.3. For local testing point the
 app at a release directory with `VELT_UPDATE_URL=file:///path/to/release/manifest.json`; the
 public key can only be overridden (`VELT_UPDATE_PUBKEY`) in debug builds.
 
@@ -5497,7 +5673,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `Window` | settings for `open_window`: `new(title)`, `size(w, h)`, `min_size(w, h)`, `resizable(bool)`, `id("settings")` (at most one, remembered state) |
 | `WindowHandle` | `Copy` handle of a window: `close()`, `focus()`, `set_title(..)`, `is_open()`, `is_main()`; `WindowHandle::MAIN` |
 | `current_window()` | the window whose view, handler or timer is running: `current_window().close()` |
-| `FrameStats` | timings of the last frame (build, layout, paint, fps) |
+| `FrameStats` | timings of the last frame (build, layout, paint, fps, rows built by virtual lists, `paint_replays`) |
 | `report_error(msg)` | show an error banner and pass the message to the error hook |
 | `set_error_hook(f)` | receive caught panics, reported errors and fatal startup errors |
 | `gpu_info()` | the GPU the app draws with (`GpuInfo`), `None` before the first window has one |
@@ -5536,7 +5712,8 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `div()` | plain container (vertical); also the empty element |
 | `scroll()` | vertical scroll area with momentum |
 | `scroll_x()` | horizontal scroll area (children in a row) |
-| `virtual_list(count, row_h, build)` | scroll list that builds only visible rows |
+| `virtual_list(count, row_h, build)` | scroll list that builds only visible rows (fixed row height) |
+| `virtual_list_measured(count, estimate, build)` | variable-height virtual list: measures visible rows, remembers heights, keeps the scroll anchor; `estimate` for unmeasured rows |
 | `ScrollHandle` | scroll a `scroll()`, `scroll_x()` or `virtual_list` from code (`.scroll_handle(h)`): `scroll_to`, `scroll_to_bottom`, `reveal`, `reveal_row`, `offset` … |
 | `use_scroll_handle()` | component-local `ScrollHandle` |
 | `spacer()` | flexible empty space |
@@ -5581,6 +5758,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `theme_mode()` / `set_theme_mode(m)` | read / set the mode (animated) |
 | `is_dark()` / `set_dark(bool)` | dark mode shortcut |
 | `set_system_dark(bool)` | report the OS appearance (the shells call this) |
+| `shortcut_text(&str)` / `key_style()` / `set_key_style(Option<KeyStyle>)` | shortcut display: `⌘⇧P` → `Ctrl+Shift+P` off macOS (`VELT_KEYS=mac\|pc`) |
 | `set_theme(t)` / `set_theme_instant(t)` | apply one fixed theme (animated / immediately) |
 | `set_theme_recipe(f)` | build the theme for light and dark from a function (survives mode switches) |
 | `BaseColor` | shadcn base scheme: `Neutral`, `Zinc`, `Slate`, `Stone`, `Gray` |
@@ -5596,6 +5774,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 |---|---|
 | `Spring` | spring parameters: `SNAPPY`, `SMOOTH`, `BOUNCY`, `GENTLE`, `INTERACTIVE`, `new(response, damping)` |
 | `Enter` | enter animation: `FADE`, `POP`, `slide(dx, dy)` or custom opacity/scale/offset |
+| `Exit` | exit animation target: `Exit::FADE` plus `spring` and `to: Enter`; set with `.exit(spring)` / `.exit_to(spring, target)` |
 
 ## Text
 
@@ -5653,6 +5832,10 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `input_otp(value, length)` | *kit* one-time code boxes over a real text field |
 | `InputOtp` | *kit* builder: `groups`, `alphanumeric`, `invalid`, `label`, `on_complete` |
 | `raw_input(value, placeholder: String)` | unstyled text field, the base for your own input widgets |
+| `InputHandler` | open input/IME protocol for custom widgets: `key(&KeyEvent) -> bool`, `ime_preedit`, `ime_commit`, `ime_cursor_area` |
+| `InputHandlerRef` / `shared_input(handler)` | shared `Rc<RefCell<dyn InputHandler>>` for `.input_handler(..)` / `.on_input(..)` |
+| `.input_handler(shared)` / `.on_input(handler)` | make an element focusable and route keys and IME to the handler |
+| `.key_context(name)` / `.on_action(name, f)` | key context and action handler for Keymap bindings |
 | `checkbox(checked, label)` | checkbox with label (`Signal<bool>`) |
 | `switch(on)` | on/off switch (`Signal<bool>`) |
 | `toggle(on)` | same as `switch` |
@@ -5875,6 +6058,17 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `locale()` / `set_locale(tag)` | read / switch the UI language (rebuilds) |
 | `format_number(value, decimals)` | number with the locale's separators |
 
+## Keymaps and actions
+
+| Item | Description |
+|---|---|
+| `Keymap` | `Keymap::new().bind(chord, action).bind_in(context, chord, action)` – named action bindings |
+| `KeyBinding` | one binding: `chord`, `action`, optional `context` |
+| `Chord` / `ChordKey` | parsed shortcut (`Chord::parse("mod-shift-p")`, `.matches(&KeyEvent)`); key names or chars |
+| `set_keymap(map)` / `keymap()` / `clear_keymap()` | replace, read or clear the thread-local keymap |
+| `bind_action(chord, action)` / `bind_action_in(context, chord, action)` | add a single binding at runtime |
+| `ActionEvent` | passed to `.on_action(..)`: `action` and the triggering `key: KeyEvent` |
+
 ## Input events
 
 | Item | Description |
@@ -5885,6 +6079,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `Key` | `Char(String)`, `Enter`, `Escape`, arrows, `Tab`, `F(n)` … |
 | `Modifiers` | `shift`, `ctrl`, `alt`, `cmd`; `primary()` = ⌘ on macOS, Ctrl elsewhere; `word()`, `types_text()` |
 | `KeyScheme` | `Mac` / `Pc` keyboard conventions: `current()`, `shortcut_label(shift, key)`, `set_for_thread(..)` |
+| `Keymap` | named key bindings with contexts; see [Keymaps and actions](#keymaps-and-actions) and `.key_context(..)` / `.on_action(..)` |
 | `focus(test_id)` | move keyboard focus to the element with that `.test_id(..)` (or the first focusable one inside it) on the next frame; `.autofocus()` focuses an element when it appears |
 
 ## Accessibility
@@ -5893,8 +6088,8 @@ item pages of the API reference; the chapters linked per group explain how the p
 |---|---|
 | `Role` | semantic role for `.role(..)` (`Button`, `CheckBox`, `Dialog`, `Heading`, `Grid`, `Row`, `ColumnHeader`, `MenuBar`, `Toolbar`, `Splitter`, `Status`, `Navigation`, `SpinButton`, `ColorWell` …) |
 | `A11yTree` | the semantic tree of a window (built while a screen reader runs) |
-| `A11yNode` | one node of that tree |
-| `A11yAction` | action requested by assistive technology (click, focus …) |
+| `A11yNode` | one node of that tree (role, label, value, states, `adjustable` flag, bounds) |
+| `A11yAction` | action requested by assistive technology (click, focus, increment, decrement …) |
 
 ## Desktop integration
 
@@ -5954,7 +6149,7 @@ with the feature `testing` under `[dev-dependencies]`.
 | `TestApp` waiting | `settle`, `wait_frames`, `wait_ms` (virtual time), `wait_for`, `wait_gone`, `wait_until`, `try_wait_until` |
 | `TestApp` queries | `find`, `try_find`, `exists`, `find_all`, `text`, `focused`, `tree`, `tree_text`, `state`, `inspect`, `errors`, `screenshot`, `viewport`, `closed` |
 | `TestApp` windows | `window(target)`, `main_window()` pick the window for actions and queries; `windows()`, `has_window(target)` |
-| `TestApp` assertions | `assert_text`, `assert_text_contains`, `assert_visible`, `assert_gone`, `assert_focused`, `assert_no_errors` |
+| `TestApp` assertions | `assert_text`, `assert_text_contains`, `assert_visible`, `assert_gone`, `assert_focused`, `assert_no_errors`, `assert_accessibility`; queries include `a11y_tree()` and `a11y_issues()` |
 | `assert_snapshot!(app, "name", ..)` | PNG golden in `tests/snapshots/` with a perceptual diff and tolerance |
 | `assert_tree_snapshot!(app, "name")` | the semantic tree as a text golden, the same on every system |
 | `SnapshotOptions` | `threshold`, `max_diff_ratio`, `count_antialiasing`, `per_os`, `skip_without_gpu`, `same_renderer_only` |
@@ -6001,9 +6196,9 @@ opt in:
 
 ```toml
 [dependencies]
-velt = { version = "0.2", features = ["tray", "notifications", "single-instance"] }
+velt = { version = "0.3", features = ["tray", "notifications", "single-instance"] }
 # or everything at once:
-# velt = { version = "0.2", features = ["desktop"] }
+# velt = { version = "0.3", features = ["desktop"] }
 ```
 
 None of them pulls in GTK or a WebView. `full` includes `desktop`.
@@ -6421,7 +6616,7 @@ apps that don't need it don't pay for it:
 
 ```toml
 [dependencies]
-velt = { version = "0.2", features = ["media"] } # svg + icons + gif + webp
+velt = { version = "0.3", features = ["media"] } # svg + icons + gif + webp
 ```
 
 | Feature | Adds | Release binary |
@@ -6794,7 +6989,11 @@ All windows run on the same UI thread and in the same reactive world:
 | GPU device, render pipelines, glyph atlas, fonts | dialogs, menus, popovers and tooltips it opens |
 | the app's tray, shortcuts and single-instance lock | its screen-reader tree and the inspector (⌘⇧I / Ctrl+Shift+I / F12) |
 
-A signal change rebuilds every open window once; resizing a window rebuilds only that window.
+With several windows open, Velt tracks signals read by each window. A change to a local
+signal can skip unrelated windows. Shared signals refresh their readers. A layout pass
+without a build (such as scrolling a virtual list) can reveal new dependencies, so the
+next signal write refreshes that window conservatively. For external data that changes
+outside signals call `request_rebuild()`. Resizing a window rebuilds only that window.
 Opening or closing a window rebuilds all views once too, so a view that reads `is_open()` always
 shows the current state. `memo` and `virtual_list` keep big views cheap as before.
 

@@ -38,6 +38,20 @@ fn alle_seiten_ueber_die_seitenleiste() {
 }
 
 #[test]
+fn alle_seiten_barrierefrei() {
+    let mut app = showcase();
+    app.assert_accessibility();
+    for nav in ["Motion", "Components", "Lists 1M", "Typography", "Glass", "Media", "Kit", "Data", "Controls"] {
+        app.click(nav);
+        app.assert_accessibility();
+    }
+    // Auch die Befehlspalette (Modal) muss einen Namen und fokussierbare Ziele haben.
+    app.press("CmdOrCtrl+K");
+    app.assert_accessibility();
+    app.assert_no_errors();
+}
+
+#[test]
 fn kit_kontextmenue_und_toast() {
     let mut app = showcase();
     app.click("Kit");

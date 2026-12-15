@@ -9,16 +9,141 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 
 ## [Unreleased]
 
-### Added
+## [0.3.0] - 2026-12-15
 
+### Performance
+
+- Virtual lists keep their visible rows while scrolling: only rows that enter the viewport are built
+  (scrolling a 1,000,000-row list by one point built 28 rows each time, now 0–1). The inspector shows
+  the count as "New virtual rows" (`FrameStats::rows_built`).
+- Layout reuse follows keys: after a reorder, insert or removal the measurements and ids of moved
+  rows with a `.key(..)` carry over (2,000 rows shifted by one: layout from 579 µs back to the
+  unchanged case).
+- With several windows open, each window tracks the signals its view reads. A change to a signal that
+  one window never read no longer rebuilds the others, and idle windows answer in O(1).
+  `request_rebuild()` still refreshes every window.
+- Collecting signal reads for very large views no longer scans a list per read (it switched from
+  quadratic to indexed work above 32 distinct signals).
+- `use_resource` runs on at most two threads per hook (a slow run plus the newest one) instead of one
+  thread per run. Fast typing replaces the waiting job; outdated results were already dropped.
+- Text resolution and layout reuse now run in one pass over a rebuilt tree (instead of a full text
+  pass followed by a full layout-reuse pass); rebuilding the 16k-element stress scene uses 11.7 %
+  less UI-thread CPU (p50/p95) with keyed/unchanged subtrees still reused (measured with
+  `scripts/bench.sh --ab`, details in `docs/perf.md`). Overview rebuild −6.8 % CPU/−5.6 %
+  instructions, stress scrolling −7 % p50/−15 % p95 CPU, stress typing p95 −8.5 %.
+- `Element` shrank from 408 to 384 bytes (`name` and scroll `content` moved into the rarely allocated
+  `extra` box); hover/pointer handling reuses scratch buffers with zero allocations on idle frames,
+  signal read-tracking skips its TLS borrow when no `memo`/window tracking is active, and truncation
+  reuses its formatting buffer.
+
+### Added
+- **Keymaps and actions:** `Keymap::new().bind("mod-s", "file.save").bind_in("editor", "mod-k", "editor.kill")`
+  with `set_keymap`/`bind_action`/`bind_action_in`, `.key_context("editor")` and `.on_action("name", |e| ..)`.
+  Actions bubble from the focused element to its ancestors; text fields keep typing keys first.
+- **Open input/IME protocol:** `InputHandler` trait (`key`, `ime_preedit`, `ime_commit`,
+  `ime_cursor_area`) with `shared_input(..)` and `.input_handler(..)`/`.on_input(..)`; custom
+  widgets get focus, keys, IME preedit/commit and cursor placement through the same routing as
+  text fields.
+- **Variable-height virtual list:** `virtual_list_measured(count, estimate, build)` measures
+  visible rows, remembers heights in a Fenwick tree, keeps the top visible row anchored when
+  heights above change and builds only the visible range; fixed-height `virtual_list` stays the
+  O(1) fast path.
+- **Exit animations:** `.exit(spring)` and `.exit_to(spring, Enter { .. })` keep removed
+  elements as visual-only ghosts that fade/shrink/slide out above the tree (below portals).
+- **Automatic paint replay:** unchanged pure-display subtrees (containers, backgrounds, shadows,
+  text — no handlers, variants, animations, inputs, scroll, images, canvas or portals) are
+  replayed from cached GPU instances instead of being repainted element by element; invalidated
+  by geometry/content/color/font/atlas changes. `FrameStats::paint_replays` reports the count.
+- **Signed release trust anchor:** `velt sign` writes `<file>.sig` (Ed25519 Base64) and
+  `<file>.sig.ssh` (OpenSSH SSHSIG); `install.sh` verifies the signature of `SHA256SUMS` against
+  a pinned key before installing, `velt self-update` verifies `install.sh`/`install.ps1` before
+  running them, and the release workflow signs `SHA256SUMS`, `install.sh` and `install.ps1`
+  (secret `VELT_RELEASE_KEY`; dry runs use a test key).
+
+- Windows: "Animation effects" off now sets `reduce_motion` (before it was always false), and
+  `system_accent` is the user's accent colour. Both are read when the window gains focus.
+- Keyboard shortcuts show up in the local spelling: `⌘K`, `⇧⌘P` or `kbd_group(&["⌘", "K"])` read
+  `Strg+K` / `Strg+Umschalt+P` (`Ctrl`, `Shift`, `Alt` in English) on Windows and Linux. Applies to
+  `kbd`, menu and command-palette shortcuts; `shortcut_text` and `set_key_style` expose it.
+  Headless runs and `TestApp` keep the Mac spelling so snapshots match everywhere (`VELT_KEYS=pc`
+  shows the other one).
+- Sliders and range sliders can be used from the keyboard (arrows, Shift ×10, PageUp/PageDown) and
+  by screen readers (increment/decrement actions): `Element::on_adjust`, `A11yNode::adjustable`.
+- Windows: `velt bundle` signs the `.exe` and the installer when `VELT_WINDOWS_SIGNER` points to a
+  signing program (absolute path). ZIP, `install` and Inno Setup receive the same signed bytes.
+- `velt new` dashboards are responsive (one to three columns, minimum window size) and mention the
+  snapshot workflow (`cargo test` creates `tests/snapshots/`).
+- The macOS menu bar (About, Hide, Edit, Window, …) follows the app language and updates when it
+  changes (`menu.*` keys).
 - `resize_stats()`: the last 256 window resizes with swapchain configure, draw + present, acquire
   and present times and the interval between resizes while dragging. `VELT_BENCH_RESIZE=1` resizes
   the main window 40 times by itself after the first frame, prints each step and exits.
 - `WindowMetrics::maximized` (`cx.window().maximized`): the window is maximized (zoomed on macOS);
   changes rebuild the view, e.g. for the restore icon of a custom title bar.
 
+### Security
+- Windows: `open_path` runs COM in an apartment-threaded worker (`CoInitializeEx`/
+  `CoUninitialize`), rejects NUL in paths and reports `ShellExecuteW` failures; `single_instance`
+  releases its mutex when the listener fails, destroys its window via `WM_CLOSE` on the window
+  thread and refuses new payloads while closing (no destroy race with a starting second process).
+- MCP/cargo/devtools client paths bound captured output and protocol replies
+  (`read_line_limited`: 64 KiB per captured line, 1 MiB for cargo JSON lines, 16 MiB per devtools
+  reply); devtools `type` rejects more than 65,536 characters.
+
+- Image decoding enforces a pixel budget (36 Mio. pixels) and an encoded-size limit (512 MiB) before
+  allocating: tiny GIF/WebP/JPEG/PNG files that declare huge dimensions return an error instead of
+  OOM/abort. `image_rgba` checks its arithmetic, and `image_file`/file inputs read at most 512 MiB.
+- SVG parsing disables external `<image href="…">` file resolution (both in `svg()` and image/SVG
+  decoding): untrusted SVGs can no longer read local files or block on `/dev/zero`.
+- Devtools JSON parsing is linear for large objects (`HashMap` index above 32 fields) and rejects
+  objects with more than 256 fields. New connections have a 5-second deadline for the first line;
+  malformed/unauthenticated requests answer once and close the connection, and the connection slot is
+  released by a drop guard even on panic. Default connection handling stays connection-reusable once
+  authorized.
+- `velt self-update` and `install.sh`/`install.ps1` reject insecure release bases: only `https://`
+  (plus `file://` and loopback `http://127.0.0.1`/`localhost`/`[::1]` for local tests) are allowed;
+  URL authority parsing rejects userinfo/port tricks.
+- `velt keygen` writes the private Ed25519 key atomically with mode 0600 (Unix), refuses symlinks at
+  the target and never follows them to overwrite another file.
+- Updater manifests reject oversized files (2 GiB), patches (512 MiB), entry counts and total sizes;
+  patch headers are validated before qbsdiff parses them, output is capped by the signed size and
+  parser panics are contained. Rollback/state paths are validated against the app's own bundle and
+  `.velt-old` sibling, and corrupt/oversized state files are ignored.
+- MCP tools confine `project`, screenshot paths and `velt_new` directories to the initial project
+  root (canonicalized, rejecting symlink escapes); `velt_add` only accepts plain package names (no
+  `--crate`/option injection); stdin lines are capped at 4 MiB. `velt dev` keeps its hot-patch file in
+  a private 0700 directory; macOS bundle names/AppleScript strings are sanitized/escaped; single
+  instance locks use `O_NOFOLLOW`, verify ownership and only remove real sockets, and runtime dirs
+  must be private. Temp-file writers use unique `create_new` files. Theme CSS parsing no longer
+  panics on truncated UTF-8 and bounds recursive nesting. Icon decoders check DIB/PNG sizes. The macOS
+  `NSOperatingSystemVersion` encoding, deep-link NSString conversion, notification callbacks and
+  haptic main-thread guard were hardened; cloud legacy prefs paths are sanitized.
+
+### Accessibility
+
+- `TestApp::assert_accessibility()` / `a11y_issues()` / `a11y_tree()` audit the semantic tree for
+  unnamed controls/images/dialogs and invalid slider/progress ranges; the showcase runs the audit on
+  every page and the command palette. Showcase and kit controls got labels (switches, slider, theme
+  action, pagination/icon groups, progress) and decorative demo images are hidden from AT.
+  `toggle_group_icons` labels are localized; progress circles have accessible names, colour pickers
+  expose ranges, and `modal_without_focusable_content` no longer requests frames forever.
+- `KeyStyle`/`key_style`/`set_key_style`/`shortcut_text` are exported from `velt::prelude`, changing
+  the key style requests a rebuild, and explicit styles are no longer overwritten by headless/TestApp
+  defaults.
+
+### Changed
+
+- `Input::on_change` is called after the signal holds the new text, so the handler can read or
+  replace the value.
+- Docs: Windows and Linux apps can check for updates but not install them in place; the
+  multi-window chapter describes per-window signal tracking.
+
 ### Fixed
 
+- Text fields move, select and delete by whole grapheme clusters: emoji with skin tones, flags, ZWJ
+  families and combining accents are no longer split. Double-click selects a word using Unicode word
+  boundaries.
+- A dialog that appears before its first paint gets its initial focus on the first visible frame.
 - Scroll bars can be grabbed: the thumb follows the pointer, a click beside it pages, the bar widens
   under the pointer and keeps the arrow cursor. On Windows and Linux it also shows while the pointer
   moves over a scroll area. Before, it was only a thin indicator while scrolling (reported from
@@ -26,6 +151,9 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
 - Resizing on Windows and Linux draws each size once: the redraw the system requests right after a
   resize no longer presents the same frame a second time (one more swapchain image and possibly a
   vsync wait per step while dragging the window edge).
+- A modal with no focusable content no longer triggers a permanent redraw loop (100 % paint) while
+  idle; the pending first-focus retry only requests a frame when focus actually changes.
+- Self-update release bases with `user:pass@host`/port userinfo can no longer masquerade as loopback.
 - Pressing a button no longer blurs or shifts its label and icon: under small scales (press, pop-in,
   hover) text and icons keep their full size on whole pixels and only their center follows. Before,
   glyph bitmaps were stretched onto fractional pixels in every frame of the spring (reported from
@@ -195,5 +323,6 @@ First public release.
 - The devtools token comes from the operating system's random generator on Windows too
   (`RtlGenRandom`), not only on macOS and Linux.
 
-[Unreleased]: https://github.com/velt-rs/velt/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/velt-rs/velt/compare/v0.3.0...HEAD
 [0.2.0]: https://github.com/velt-rs/velt/releases/tag/v0.2.0
+[0.3.0]: https://github.com/velt-rs/velt/releases/tag/v0.3.0

@@ -38,3 +38,24 @@ inspector.windowed = Windowed
 inspector.focused = Focused
 inspector.inactive = Inactive
 inspector.hint = {bounds}: layout bounds · {fullscreen}: fullscreen
+
+key.ctrl = Ctrl
+key.shift = Shift
+key.alt = Alt
+
+menu.about = About {app_title}
+menu.hide = Hide {app_title}
+menu.hide_others = Hide Others
+menu.show_all = Show All
+menu.quit = Quit {app_title}
+menu.edit = Edit
+menu.cut = Cut
+menu.copy = Copy
+menu.paste = Paste
+menu.select_all = Select All
+menu.window = Window
+menu.minimize = Minimize
+menu.zoom = Zoom
+menu.fullscreen = Toggle Full Screen
+menu.close = Close
+inspector.rows_built = New virtual rows

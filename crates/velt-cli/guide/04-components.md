@@ -274,7 +274,9 @@ put it into the key: `memo(("chart", range_days), || ..)`. Text from `tr(..)` de
 locale — include `i18n::locale_rev()` in the key of memos with translated text.
 
 For very long lists, `virtual_list(count, row_height, |i| ..)` builds only the visible rows
-and is usually the better tool.
+and is usually the better tool. When rows have different heights, use
+`virtual_list_measured(count, estimate, |i| ..)`: it measures visible rows and keeps the scroll
+anchor stable when heights change (see [Layout and styling](https://docs.rs/velt/latest/velt/guide/layout_and_styling/index.html)).
 
 ## `use_id`
 

@@ -1,4 +1,4 @@
-# Performance – Messmethode und Stand (v0.2)
+# Performance – Messmethode und Stand (v0.3)
 
 Velt bleibt bei winit + wgpu + cosmic-text; alles hier ist interne Arbeit ohne Änderung der
 öffentlichen API. Ziel für v0.2: messbar schneller beim Tippen, Scrollen und Neuaufbauen großer
@@ -145,7 +145,7 @@ CI-Plattformen):
   **nichts** (zählender globaler Allokator, nur auf dem Test-Thread).
 - Hover und Scrollen sind reine Paint-Frames.
 - Eine echte Änderung baut genau einmal neu.
-- `Element` wird nicht größer als 408 Byte (64 Bit; v0.1: 760, vor der Aufteilung 728):
+- `Element` wird nicht größer als 384 Byte (64 Bit; v0.1: 760, vor der Aufteilung 728, in der 0.3-Runde 408 → 384):
   Builder-Ketten kopieren das Element bei jedem Aufruf (siehe „Element kleiner“).
 
 Dazu Unit-Tests in `velt-ui` für die neuen Abkürzungen – jeweils gegen das Ergebnis ohne sie:
@@ -425,7 +425,7 @@ die erst der Builder anlegt, der sie braucht:
 | Messungen | – | Mess-Cache (68 Byte): entsteht beim ersten Messen, wandert beim Rebuild ins neue Element und wird bei Änderung geleert weiterbenutzt (kein `malloc`/`free` je Rebuild) |
 | Inhalt | Container, Text, Icon (`Kind` 80 statt 96 Byte) | Eingabefeld, Bild (je 88 Byte) |
 
-`size_of::<Element>()` (64 Bit): **728 → 544 → 408 Byte** (`ea975e6` Aussehen und Bewegung,
+`size_of::<Element>()` (64 Bit): **728 → 544 → 408 → 384 Byte** (`ea975e6` Aussehen und Bewegung,
 `d2fc43a` Layout-Stil, Messungen; `crates/velt-ui/tests/idle_frames.rs` hält die Grenze). Das
 öffentliche `Visual` bleibt, wie es war: `.visual(|v| ..)`, Paint, Varianten und Devtools sehen über
 `Element::full_visual()` weiter das ganze Visual. `LayoutStyle` hat die seltenen Felder an
@@ -538,3 +538,69 @@ Release-Profil `dist`; gemessen und verworfen: Pools/Arena für die Allokationen
    Standard und DirectX 12). Verdacht: Vulkan legt die Swapchain bei jeder Größe neu an (beim Start
    ~40 ms auf dieser Karte), DirectX 12 passt nur die Puffer an (`ResizeBuffers`). Entscheidung
    über die Schnittstelle unter Windows, sobald der nächste Bericht die Zahlen zeigt.
+
+## Tempo-Runde 0.3 (2026-12-15)
+
+A/B-Messung des Arbeitsstands v0.3.0 vor und nach dieser Runde (Baseline: `target/bench/baseline`,
+Release-Profil, Apple Silicon, ruhige Maschine ohne parallele Builds/Tests):
+
+```sh
+cargo build --release --locked -p hello -p showcase -p velt-bench-app
+scripts/bench.sh --ab target/bench/baseline target/release \
+  --only overview-rebuild,stress-rebuild,stress-typing,stress-repaint,stress-scroll --no-rss -n 5
+```
+
+| Szenario | Messwert | vorher | nachher | Δ |
+|---|---|---:|---:|---:|
+| Übersicht, Rebuild je Frame | Instruktionen/Frame | 2,06 Mio. | 1,94 Mio. | −5,6 % |
+| | Frame-CPU p50 / p95 | 0,177 / 0,631 ms | 0,165 / 0,303 ms | −6,8 % / −52 % |
+| | Layout p50 | 0,026 ms | 0,019 ms | −27 % |
+| Stress, nur Paint | Instruktionen/Frame | 1,13 Mio. | 1,09 Mio. | −3,6 % |
+| | Frame-CPU p50 / p95 | 0,083 / 0,126 ms | 0,079 / 0,089 ms | −4,8 % / −29 % |
+| | Paint p50 | 0,033 ms | 0,030 ms | −9,1 % |
+| Stress, Rebuild je Frame | Frame-CPU p50 / p95 | 3,185 / 3,304 ms | 2,811 / 2,925 ms | −11,7 % / −11,5 % |
+| | Instruktionen/Frame | 31,54 Mio. | 31,54 Mio. | ±0 % |
+| | Takte/Frame | 9,38 Mio. | 9,14 Mio. | −2,5 % |
+| | Paint p50 | 0,054 ms | 0,048 ms | −11 % |
+| Stress, Tippen | Frame-CPU p50 / p95 | 2,935 / 3,283 ms | 2,857 / 3,003 ms | −2,7 % / −8,5 % |
+| | Instruktionen/Frame | 32,08 Mio. | 32,01 Mio. | −0,2 % |
+| | Layout / Paint p50 | 0,041 / 0,069 ms | 0,037 / 0,063 ms | −9,8 % / −8,7 % |
+| Stress, Scrollen | Frame-CPU p50 / p95 | 0,114 / 0,188 ms | 0,106 / 0,160 ms | −7,0 % / −14,9 % |
+| | Instruktionen/Frame | 2,52 Mio. | 2,46 Mio. | −2,2 % |
+| | Paint p50 | 0,036 ms | 0,033 ms | −8,3 % |
+
+Umgesetzt (Details im Audit-Bericht `docs/research/audit-2026-12-15.md`): Text-Auflösung und
+Layout-Übernahme in einem Durchgang statt zweier Baumdurchläufe; `Element` 408 → 384 Byte (Name
+und Scroll-Inhaltsgröße liegen jetzt in der seltenen `extra`-Box);
+Hover-/Pointer-Scratch ohne Allokation im Leerlauf-Frame; Signal-Tracking-Fastpath ohne
+TLS-Borrow; Kürzungs-Puffer wiederverwendet; `flex_sizes` ohne zweite Vec-Allokation;
+`theme()` inline. Die Instruktionszahl im Voll-Rebuild bleibt fast gleich – der Gewinn kommt
+dort aus weniger Speicher-/Cache-Arbeit (Takte −2,5 %, CPU −11,7 %), während Layout- und
+Paint-Zeiten über alle Szenarien sinken.
+
+### Paint-Replay (Runde 2, 15. Dezember 2026)
+
+Automatische Paint-Replay-Grenzen (`crates/velt-ui/src/paint_cache.rs`): rein darstellende
+Teilbäume (mindestens 8 Elemente, ohne Händler, Varianten, Animationen, Effekte, Eingaben,
+Scroll, Bilder, Canvas oder Portale) werden einmal in Scene-Instanzen übersetzt und bei
+unverändertem Inhalt/Kontext wiederverwendet. Gemessen gegen dieselbe Baseline wie oben
+(`scripts/bench.sh --ab target/bench/baseline target/release --only
+overview-repaint,overview-rebuild,stress-repaint,stress-typing,stress-rebuild --no-rss -n 5`,
+Release, Apple Silicon, Anteile teils mit Systemlast):
+
+| Szenario | Messwert | vorher | nachher | Δ |
+|---|---|---:|---:|---:|
+| Übersicht, nur Paint | Frame-CPU p50 | 0,119 ms | 0,104 ms | −12,6 % |
+| | Paint p50 | 0,046 ms | 0,042 ms | −8,7 % |
+| Übersicht, Rebuild | Instruktionen/Frame | 2,07 Mio. | 2,01 Mio. | −3,0 % |
+| Stress, nur Paint | Instruktionen/Frame | 1,14 Mio. | 1,12 Mio. | −1,1 % |
+| Stress, Rebuild | Frame-CPU p50 / p95 | 3,432 / 3,933 ms | 3,196 / 3,524 ms | −6,9 % / −10,4 % |
+| | Instruktionen/Frame | 31,56 Mio. | 32,30 Mio. | +2,4 % |
+| Stress, Tippen | Frame-CPU p50 | 3,440 ms | 3,406 ms | −1,0 % |
+| | Instruktionen/Frame | 32,20 Mio. | 32,39 Mio. | +0,6 % |
+
+Die automatische Grenze hilft vor allem in ruhigen Paint-Frames und bei großen statischen
+Bereichen; im 16k-Stress-Rebuild kostet das Auffinden/Hashen der cachefähigen Wurzeln fast
+genau das, was das Wiederholen der (dort wenigen) statischen Textseite spart – der große
+Tipp-Gewinn von GPUI (30–60 %) käme erst mit Build-Replay ganzer Komponenten-Grenzen.
+`FrameStats::paint_replays` zählt die Treffer; Layout wird dabei nicht angefasst.

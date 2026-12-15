@@ -4,7 +4,7 @@
 //!
 //! Aufräumen: Strg+C, SIGTERM, ein geschlossenes Terminal (SIGHUP) bzw. das Schließen der
 //! Konsole unter Windows beenden die App mit und löschen die Patch-Datei
-//! (`$TMPDIR/velt-hot-<pid>.patch`). Schließt man das Fenster selbst (Exit-Code 0), endet
+//! (`$VELT_DEVTOOLS_DIR` bzw. dem privaten Devtools-Ordner unter `velt-devtools/hot/velt-hot-<pid>.patch`). Schließt man das Fenster selbst (Exit-Code 0), endet
 //! `velt dev` ebenso; stürzt die App ab, wartet `velt dev` auf die nächste Änderung.
 //!
 //! UI-Pakete ohne Binary (`velt new --template plugin`) laufen über ihre Demo `examples/demo.rs`.
@@ -79,9 +79,9 @@ struct Session {
 }
 
 impl Session {
-    fn new(patch: PathBuf) -> Session {
-        let _ = fs::write(&patch, "");
-        Session { patch, app: None }
+    fn new(patch: PathBuf) -> Result<Session, String> {
+        write_atomic(&patch, "")?;
+        Ok(Session { patch, app: None })
     }
 
     fn stop_app(&mut self) {
@@ -100,9 +100,12 @@ impl Drop for Session {
     }
 }
 
-/// Patch-Datei dieses `velt dev`-Prozesses.
-fn patch_path() -> PathBuf {
-    env::temp_dir().join(format!("velt-hot-{}.patch", std::process::id()))
+/// Patch-Datei dieses `velt dev`-Prozesses in einem privaten (`0700`) Ordner – nicht im
+/// geteilten Temp-Verzeichnis, wo andere Benutzer Symlinks vorbereiten könnten.
+fn patch_path() -> Result<PathBuf, String> {
+    let dir = velt_core::devtools::discovery_dir().join("hot");
+    velt_core::devtools::ensure_private_dir(&dir).map_err(|e| format!("Patch-Ordner {}: {e}", dir.display()))?;
+    Ok(dir.join(format!("velt-hot-{}.patch", std::process::id())))
 }
 
 pub fn cmd_dev(args: &[String]) -> Result<(), String> {
@@ -112,7 +115,7 @@ pub fn cmd_dev(args: &[String]) -> Result<(), String> {
     let watch_root = env::current_dir().map_err(|e| e.to_string())?;
     let target = Target::detect(&watch_root, crate::flag_val(args, "--bin"));
     install_stop_handler();
-    let mut session = Session::new(patch_path());
+    let mut session = Session::new(patch_path()?)?;
 
     println!(
         "velt dev: beobachte {} (Live Hot-Patch ohne Neustart für Abstände/Texte/Styles · Strg+C zum Beenden)",
@@ -465,7 +468,7 @@ mod tests {
     fn session_removes_patch_file_and_stops_the_app() {
         let tmp = TempDir::new("session");
         let patch = tmp.0.join("velt-hot-1.patch");
-        let mut session = Session::new(patch.clone());
+        let mut session = Session::new(patch.clone()).unwrap();
         write_atomic(&patch, "x").unwrap();
         fs::write(tmp_path(&patch), "übrig").unwrap();
         session.app = long_running();

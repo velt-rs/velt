@@ -16,7 +16,7 @@ Turn it on for tests only:
 
 ```toml
 [dev-dependencies]
-velt = { version = "0.2", features = ["testing"] }
+velt = { version = "0.3", features = ["testing"] }
 ```
 
 `velt new` writes this line and a `tests/ui.rs` that clicks the counter of the starter app.
@@ -165,6 +165,11 @@ assert_eq!(app.find_all("role:button").len(), 1);
 | `assert_visible(t)`, `assert_gone(t)` | the target is painted / not painted |
 | `assert_focused(t)` | the target has keyboard focus |
 | `assert_no_errors()` | no panic was caught and no error reported since the start |
+| `assert_accessibility()` | the semantic tree has no unnamed controls, unnamed images/dialogs or invalid slider/progress ranges |
+
+Accessibility: `a11y_tree()` returns the semantic tree (roles, names, values, states, bounds) and
+`a11y_issues()` lists the problems `assert_accessibility()` checks, so a test can inspect exactly
+what screen readers see. Images that are purely decorative should be marked `.aria_hidden()`.
 
 More queries: `text(t)`, `exists(t)`, `try_find(t)`, `focused()`, `tree()` (the `velt devtools`
 tree), `tree_text()`, `state()` (as `velt devtools state`), `inspect(t)` (layout, colors,
@@ -308,7 +313,9 @@ Headless runs on the same GPU code path as the window and needs a GPU adapter â€
 is enough. On machines without a GPU (CI runners, containers, cloud agents) Velt picks Mesa's
 lavapipe or llvmpipe by itself (Debian/Ubuntu: `mesa-vulkan-drivers`, plus fonts such as
 `fonts-inter` and `fonts-noto-core`); `VELT_GPU=software` forces software rendering so
-screenshots look the same on every machine. Velt's own CI renders its screenshots on macOS
+screenshots look the same on every machine. Headless runs and `TestApp` show keyboard shortcuts in
+the Mac spelling (`âŒ˜K`) on every system, so snapshots match everywhere; set `VELT_KEYS=pc` to see
+the Windows spelling (`Ctrl+K`). Velt's own CI renders its screenshots on macOS
 (Metal) and on Linux without a GPU this way.
 
 ## Make your UI scriptable

@@ -97,10 +97,16 @@ fn two_windows_share_signals_but_not_their_frames() {
     other.ui.pointer_up(velt_ui::MouseButton::Left);
     assert!(main.ui.take_actions().is_empty(), "Aktion des zweiten Fensters landet nicht im ersten");
     assert_eq!(other.ui.take_actions(), [WindowAction::Minimize]);
+    assert!(!main.ui.needs_frame(), "lokaler Hook weckt das andere Fenster nicht");
+    assert!(other.ui.needs_frame());
     main.frame(&mut atlas);
     other.frame(&mut atlas);
     assert!(other.ui.find_by_text("Zweit: 2 / 1").is_some());
     assert!(main.ui.find_by_text("Haupt: 2 / 0").is_some(), "Hook-Zustand ist je Fenster");
+
+    assert_eq!((main.builds.get(), other.builds.get()), (2, 4));
+    velt_ui::request_rebuild();
+    assert!(main.ui.needs_frame() && other.ui.needs_frame());
 
     // Gleich gebaute Bäume bekommen in zwei Fenstern verschiedene Element-IDs.
     let id_main = main.ui.devtools_tree("").nodes.iter().find(|n| n.test_id.as_deref() == Some("inc")).map(|n| n.node);

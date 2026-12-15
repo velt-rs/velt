@@ -58,7 +58,7 @@ Every app tool works on one app session:
 2. **Start.** Otherwise the server builds the app and starts it with `VELT_DEVTOOLS=1`: in a window
    when a display is available (macOS, Windows, Linux with X11/Wayland), else **headless**
    (offscreen, identical rendering). `velt_run` chooses explicitly: `{"headless": true}`,
-   `{"size": "1280x800"}`, `{"bin": "showcase"}`, `{"args": ["--page", "kit"]}`.
+   `{"size": "1280x820"}`, `{"bin": "showcase"}`, `{"args": ["--page", "kit"]}`.
 3. **Auto-start.** Any app tool (`velt_tree`, `velt_click`, …) attaches or starts the app if no
    session exists, so `velt_run` is only needed to pick options. In a workspace with several apps
    the error lists them – then call `velt_run {"bin": "…"}`. A UI package without a binary
@@ -95,7 +95,7 @@ windows in its result; `velt_command {"cmd": "info"}` lists them at any time.
 | Tool | Does | Example arguments |
 | --- | --- | --- |
 | `velt_build` | `cargo build`, compact errors/warnings (`file:line:col` + snippet), executable paths | `{}` · `{"bin": "showcase"}` · `{"release": true}` |
-| `velt_run` | attach or build + start; returns app info and the UI tree | `{}` · `{"headless": true, "size": "1280x800"}` · `{"restart": true}` |
+| `velt_run` | attach or build + start; returns app info and the UI tree | `{}` · `{"headless": true, "size": "1280x820"}` · `{"restart": true}` |
 | `velt_stop` | stop (own app) or detach (attached app) | `{}` · `{"quit": true}` |
 | `velt_screenshot` | PNG image (default max. 1280 px wide), optionally cropped to an element and saved | `{}` · `{"id": "settings-dialog", "pad": 16}` · `{"path": "shots/home.png"}` |
 | `velt_tree` | the visible UI as text: role, name, `#test_id`, value, states, bounds | `{}` · `{"format": "json"}` · `{"max_nodes": 1000}` |

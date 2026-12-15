@@ -2,7 +2,7 @@
 //! selbst eine Instanz starten – mit Fenster oder headless – und deren Ausgabe mitschreiben.
 
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufReader, Read};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -192,7 +192,11 @@ impl Drop for Session {
 
 fn capture(stream: impl Read + Send + 'static, buf: Arc<Mutex<OutputBuf>>, prefix: &'static str) {
     std::thread::spawn(move || {
-        for line in BufReader::new(stream).lines().map_while(Result::ok) {
+        let mut reader = BufReader::new(stream);
+        let mut raw = Vec::new();
+        while let Ok(Some(_)) = crate::limit::read_line_limited(&mut reader, &mut raw, 64 << 10) {
+            let line = String::from_utf8_lossy(&raw);
+            let line = line.trim_end_matches(['\r', '\n']);
             let mut b = buf.lock().unwrap_or_else(|e| e.into_inner());
             let n = b.next;
             b.next += 1;

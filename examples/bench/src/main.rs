@@ -121,7 +121,8 @@ fn bench_scenario(
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
     }
 
-    let mut times_ms = Vec::with_capacity(frames);
+    let frames = frames.max(100);
+    let mut samples: [Vec<f64>; 5] = std::array::from_fn(|_| Vec::with_capacity(frames));
     let mut last_el = 0;
     let mut last_inst = 0;
     let mut last_dc = 0;
@@ -141,21 +142,25 @@ fn bench_scenario(
         let cpu_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
-        let _ = cpu_ms;
-        times_ms.push(ms);
+        let st = ui.stats();
+        for (samples, value) in
+            samples.iter_mut().zip([ms, cpu_ms, st.build_us as f64, st.layout_us as f64, st.paint_us as f64])
+        {
+            samples.push(value);
+        }
         last_el = ui.stats().elements;
         last_inst = rs.instances;
         last_dc = rs.draw_calls;
     }
 
-    times_ms.sort_by(|a, b| a.total_cmp(b));
-    let med = times_ms[times_ms.len() / 2];
+    let stats = samples.map(|mut values| {
+        values.sort_by(f64::total_cmp);
+        [50, 95, 99].map(|p| values[(frames * p).div_ceil(100) - 1])
+    });
+    let med = stats[0][0];
     let fps = 1000.0 / med;
-    let st = ui.stats();
-    println!(
-        "  {name:<42} | {med:>7.2} ms | {fps:>7.1} fps | b:{:>5} l:{:>5} p:{:>5} µs | {last_el:>5} el | {last_dc} dc",
-        st.build_us, st.layout_us, st.paint_us
-    );
+    let [total, cpu, build, layout, paint] = stats.map(|[p50, p95, p99]| format!("{p50:.2}/{p95:.2}/{p99:.2}"));
+    println!("  {name:<42} | {total} | {cpu} | {build} | {layout} | {paint} | {last_el} | {last_inst} | {last_dc}");
     (med, fps, last_el, last_inst, last_dc)
 }
 
@@ -164,14 +169,8 @@ fn main() {
     let mut gpu = BenchGpu::new(2560, 1600);
     let t = theme();
 
-    println!("═══════════════════════════════════════════════════════════════════════════════════════════");
-    println!(" Velt (Rust + wgpu/Metal) Stress & Live-Resize Benchmark  (Retina 2560×1600, CPU+GPU sync)");
-    println!("═══════════════════════════════════════════════════════════════════════════════════════════");
-    println!(
-        "  {:<42} | {:>10} | {:>11} | {:>9} | {:>11} | {:>5}",
-        "Szenario", "Median", "FPS", "Elemente", "Instanzen", "Draws"
-    );
-    println!("  {:-<42}-+-{:-<10}-+-{:-<11}-+-{:-<9}-+-{:-<11}-+-{:-<5}", "", "", "", "", "", "");
+    println!("Velt · Offscreen 2560×1600 · p50/p95/p99 je Phase · Gesamtzeit bis GPU-Sync");
+    println!("  Szenario | Gesamt ms | bis Submit ms | Build µs | Layout µs | Paint µs | Elemente | Instanzen | Draws");
 
     // 1) Identischer LoopUI-Karten-Stress (Rebuild jeden Frame = Worst-Case wie Immediate Mode)
     for cards in [10u32, 50, 200, 500] {
@@ -222,7 +221,7 @@ fn main() {
     });
 
     // 4) Roh-Element-Sweep: Wo bricht Velt erstmals unter 60 FPS bzw. 30 FPS?
-    println!("  {:-<42}-+-{:-<10}-+-{:-<11}-+-{:-<9}-+-{:-<11}-+-{:-<5}", "", "", "", "", "", "");
+
     for count in [1_000usize, 5_000, 10_000, 20_000, 30_000, 50_000] {
         let (med, fps, ..) =
             bench_scenario(&mut gpu, &format!("Raw Quads × {count} (full rebuild)"), 12, true, false, move |_cx| {

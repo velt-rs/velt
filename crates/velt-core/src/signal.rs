@@ -46,28 +46,61 @@ impl Arena {
     }
 }
 
+// Kurze Listen brauchen nur den Vektor. Bei großen Ansichten verhindert der
+// zusätzliche Index quadratische Arbeit beim Sammeln der Signalzugriffe.
+#[derive(Default)]
+struct Reads {
+    deps: Vec<(u32, u64)>,
+    index: crate::FxHashMap<u32, ()>,
+}
+
+impl Reads {
+    fn record(&mut self, idx: u32, ver: u64) {
+        if self.deps.len() < 32 {
+            if self.deps.iter().any(|&(i, _)| i == idx) {
+                return;
+            }
+        } else {
+            if self.index.is_empty() {
+                self.index.extend(self.deps.iter().map(|&(i, _)| (i, ())));
+            }
+            if self.index.insert(idx, ()).is_some() {
+                return;
+            }
+        }
+        self.deps.push((idx, ver));
+    }
+}
+
 thread_local! {
     static ARENA: RefCell<Arena> = const { RefCell::new(Arena { entries: Vec::new(), free: Vec::new(), live: 0 }) };
     static DIRTY: Cell<bool> = const { Cell::new(false) };
     /// Zählt jedes `mark_dirty` – mehrere Fenster vergleichen je ihren zuletzt gebauten Stand.
     static DIRTY_EPOCH: Cell<u64> = const { Cell::new(0) };
-    static TRACK_STACK: RefCell<Vec<Vec<(u32, u64)>>> = const { RefCell::new(Vec::new()) };
+    static BROADCAST: Cell<u64> = const { Cell::new(0) };
+    static TRACK_STACK: RefCell<Vec<Reads>> = const { RefCell::new(Vec::new()) };
+    /// Anzahl offener Tracking-Fenster: der Normalfall (keins) prüft nur dieses Cell, ohne
+    /// TLS-RefCell-Borrow und Iterator bei jedem Signal-Lesezugriff.
+    static TRACK_DEPTH: Cell<u32> = const { Cell::new(0) };
 }
 
 /// Startet ein Dependency-Tracking-Fenster für `memo(...)`-Teilbäume.
 pub fn begin_track() {
-    TRACK_STACK.with(|st| st.borrow_mut().push(Vec::new()));
+    TRACK_STACK.with(|st| st.borrow_mut().push(Reads::default()));
+    TRACK_DEPTH.with(|d| d.set(d.get().saturating_add(1)));
 }
 
 /// Beendet das aktuelle Tracking-Fenster und liefert `(signal_idx, version)`-Paare.
 pub fn end_track() -> Vec<(u32, u64)> {
-    TRACK_STACK.with(|st| st.borrow_mut().pop().unwrap_or_default())
+    TRACK_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+    TRACK_STACK.try_with(|st| st.borrow_mut().pop().unwrap_or_default().deps).unwrap_or_default()
 }
 
 /// Verwirft offene Tracking-Fenster (vor jedem Build: eine Panik mitten in einem `memo` darf
 /// kein Fenster offen lassen, das danach jeden Lesezugriff mitschreibt).
 #[doc(hidden)]
 pub fn clear_tracking() {
+    TRACK_DEPTH.with(|d| d.set(0));
     TRACK_STACK.with(|st| st.borrow_mut().clear());
 }
 
@@ -85,15 +118,13 @@ pub fn deps_changed(deps: &[(u32, u64)]) -> bool {
 /// Cache-Treffer eines `memo`/`use_memo`: dessen Abhängigkeiten an umgebende Aufnahmen
 /// weitergeben – sonst merkt ein äußeres `memo` nicht, wenn sich ein inneres ändern müsste.
 pub fn record_deps(deps: &[(u32, u64)]) {
-    if deps.is_empty() {
+    if deps.is_empty() || TRACK_DEPTH.try_with(|d| d.get() == 0).unwrap_or(true) {
         return;
     }
     TRACK_STACK.with(|st| {
         for frame in st.borrow_mut().iter_mut() {
             for &(idx, ver) in deps {
-                if !frame.iter().any(|&(i, _)| i == idx) {
-                    frame.push((idx, ver));
-                }
+                frame.record(idx, ver);
             }
         }
     });
@@ -101,12 +132,14 @@ pub fn record_deps(deps: &[(u32, u64)]) {
 
 #[inline]
 fn record_read(idx: u32, ver: u64) {
+    // Häufigster Fall: kein offenes Tracking-Fenster (weder `memo` noch Multifenster-Build).
+    if TRACK_DEPTH.try_with(|d| d.get() == 0).unwrap_or(true) {
+        return;
+    }
     // `try_with`: Lesen beim Thread-Ende (ein `Drop` in der Arena) findet keinen Stapel mehr vor.
     let _ = TRACK_STACK.try_with(|st| {
         for frame in st.borrow_mut().iter_mut() {
-            if !frame.iter().any(|&(i, _)| i == idx) {
-                frame.push((idx, ver));
-            }
+            frame.record(idx, ver);
         }
     });
 }
@@ -114,6 +147,18 @@ fn record_read(idx: u32, ver: u64) {
 /// Markiert die UI als veraltet → nächster Frame baut den View neu (in jedem offenen Fenster).
 #[inline]
 pub fn mark_dirty() {
+    signal_dirty();
+    BROADCAST.with(|e| e.set(dirty_epoch()));
+}
+
+/// Letzte ausdrücklich für alle Fenster angeforderte Aktualisierung.
+#[doc(hidden)]
+pub fn broadcast_epoch() -> u64 {
+    BROADCAST.with(Cell::get)
+}
+
+#[inline]
+fn signal_dirty() {
     DIRTY.with(|d| d.set(true));
     DIRTY_EPOCH.with(|e| e.set(e.get().wrapping_add(1)));
 }
@@ -392,7 +437,7 @@ impl Drop for Changed {
                 e.version = e.version.wrapping_add(1);
             }
         });
-        mark_dirty();
+        signal_dirty();
     }
 }
 
@@ -680,6 +725,48 @@ mod tests {
         let err = std::panic::catch_unwind(|| s.with(|v| *v)).expect_err("Lesen muss abbrechen");
         let msg = err.downcast_ref::<String>().cloned().unwrap_or_default();
         assert!(msg.contains("try_get()") && msg.contains("use_state"), "{msg}");
+    }
+
+    #[test]
+    fn tracks_more_than_32_dependencies_and_ignores_duplicates() {
+        let signals: Vec<Signal<u32>> = (0..96).map(Signal::new).collect();
+        assert!(!deps_changed(&[]));
+        // Außerhalb eines Tracking-Fensters wird nichts gesammelt.
+        let _ = signals[0].get();
+        begin_track();
+        for s in &signals {
+            let _ = s.get();
+        }
+        for s in &signals {
+            let _ = s.get(); // Duplikate über und unter der Index-Grenze
+        }
+        let deps = end_track();
+        assert_eq!(deps.len(), signals.len(), "jedes Signal genau einmal");
+        signals[80].set(1234);
+        assert!(deps_changed(&deps));
+        // Auch geschachtelte Fenster und clear_tracking halten den Tiefenzähler konsistent.
+        begin_track();
+        begin_track();
+        let _ = signals[1].get();
+        clear_tracking();
+        let _ = signals[2].get();
+        begin_track();
+        let _ = signals[3].get();
+        let deps = end_track();
+        assert_eq!(deps.len(), 1, "nach clear_tracking beginnt ein frisches Fenster");
+        let _ = signals[4].get();
+        begin_track();
+        let _ = signals[5].get();
+        assert_eq!(end_track().len(), 1);
+        // Nach dem letzten end_track ist der Tiefenzähler wieder 0: kein Mitschnitt mehr.
+        let _ = signals[6].get();
+        begin_track();
+        let _ = signals[7].get();
+        let deps = end_track();
+        assert_eq!(deps.len(), 1);
+        assert!(!deps_changed(&deps));
+        signals[7].set(42);
+        assert!(deps_changed(&deps));
     }
 
     #[test]

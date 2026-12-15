@@ -1,7 +1,7 @@
 window "Velt" 1320x3000
   label "Velt UI"
   label "shadcn · GPU-native"
-  label "v0.2.0"
+  label "v0.3.0"
   label "WORKSPACE"
   button "Overview"
   button "Components"
@@ -25,7 +25,7 @@ window "Velt" 1320x3000
   button "Rose"
   button "Orange"
   label "Dark mode"
-  switch [checked]
+  switch "Dark mode" [checked]
   label "⌘K"
   label "Commands"
   label "⌘⇧I"
@@ -45,9 +45,9 @@ window "Velt" 1320x3000
     button "Ghost"
     button "Destructive"
     label "Link"
-    button
+    button "Decrease"
     label "0"
-    button
+    button "Increase"
     button "Command palette"
     label "Selection & forms"
     label "Checkbox, switch, tabs and input fields."
@@ -57,7 +57,7 @@ window "Velt" 1320x3000
       tab "Day"
       tab "Week" [selected]
       tab "Month"
-    switch [unchecked]
+    switch "Beta" [unchecked]
     label "Beta"
     label "Name"
     textbox "Your name" value="Velt Desktop"
@@ -71,7 +71,7 @@ window "Velt" 1320x3000
     label "Error"
     label "Success"
     label "Warning"
-    progressbar value="64 %" range=0.64/0..1
+    progressbar "Progress" value="64 %" range=0.64/0..1
     label "Loading …"
     button "Random"
     button "Dialog"

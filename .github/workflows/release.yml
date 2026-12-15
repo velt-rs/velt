@@ -1,6 +1,8 @@
 # Release: ein Tag v<version> (angelegt mit scripts/release.sh) baut die velt-CLI für fünf
 # Plattformen, veröffentlicht alle Crates auf crates.io und legt danach das GitHub-Release mit
-# Archiven, SHA256SUMS, install.sh, install.ps1 und VERSION an. Anleitung: docs/release.md
+# Archiven, SHA256SUMS, install.sh, install.ps1, VERSION und Ed25519-Signaturen
+# (SHA256SUMS.sig(.ssh), install.sh.sig(.ssh), install.ps1.sig(.ssh)) an. Anleitung: docs/release.md
+# Secret VELT_RELEASE_KEY (Base64-Seed aus `velt keygen`) signiert die Release-Dateien.
 #
 # Probelauf ohne Veröffentlichung: Actions → Release → „Run workflow“ (workflow_dispatch). Er baut
 # und prüft alles und hängt das fertige Release als Artefakt „release-dry-run“ an.
@@ -20,6 +22,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  VELT_UPDATE_SNAPSHOTS: "no"
 
 jobs:
   prepare:
@@ -53,8 +56,21 @@ jobs:
           if [ "$PUBLISH" = true ]; then
             scripts/release.sh check --tag --no-package
           else
-            scripts/release.sh check --no-package || echo "::warning::Release-Prüfung nicht grün (Probelauf – nur Hinweis)"
+            scripts/release.sh check --no-package
           fi
+
+  test:
+    name: Tests (Linux)
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux-Systempakete (wie CI)
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libdbus-1-dev pkg-config
+      - name: Workspace-Tests
+        run: cargo test --workspace --all-features --locked
 
   build:
     name: velt (${{ matrix.target }})
@@ -126,10 +142,16 @@ jobs:
           mkdir -p "$www"
           cp dist/* install.sh install.ps1 "$www/"
           scripts/release-package.sh sums "$www"
+          # Testschlüssel für die lokale Installer-Probe (weicht vom verankerten Release-Schlüssel ab).
+          ssh-keygen -t ed25519 -N '' -q -f "$RUNNER_TEMP/test-signing"
+          ssh-keygen -Y sign -f "$RUNNER_TEMP/test-signing" -n velt "$www/SHA256SUMS" >/dev/null 2>&1
+          mv "$www/SHA256SUMS.sig" "$www/SHA256SUMS.sig.ssh"
+          TEST_PUB="$(awk '{print $1 " " $2}' "$RUNNER_TEMP/test-signing.pub")"
           echo "$VERSION" > "$www/VERSION"
           (cd "$www" && exec python3 -m http.server 8765 --bind 127.0.0.1) >"$RUNNER_TEMP/www.log" 2>&1 &
           for _ in $(seq 50); do curl -fsS http://127.0.0.1:8765/VERSION >/dev/null 2>&1 && break; sleep 0.2; done
           export VELT_INSTALL_BASE=http://127.0.0.1:8765 VELT_INSTALL_DIR="$RUNNER_TEMP/velt-bin"
+          export VELT_INSTALL_PUBKEY_SSH="$TEST_PUB"
           curl -fsSL "$VELT_INSTALL_BASE/install.sh" | sh -s -- -y
           got=$("$VELT_INSTALL_DIR/velt" --version)
           [ "$got" = "velt $VERSION" ] || { echo "::error::Installer-Probe: erwartet velt $VERSION, erhalten: $got"; exit 1; }
@@ -322,7 +344,7 @@ jobs:
 
   publish-crates:
     name: crates.io
-    needs: [prepare, build, package-check, bundle-smoke]
+    needs: [prepare, test, build, package-check, bundle-smoke]
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-latest
     # Geschützte Umgebung: hier liegt CARGO_REGISTRY_TOKEN, optional mit Freigabe durch den Maintainer.
@@ -340,11 +362,11 @@ jobs:
 
   github-release:
     name: GitHub-Release
-    needs: [prepare, build, package-check, bundle-smoke, publish-crates]
+    needs: [prepare, test, build, package-check, bundle-smoke, publish-crates]
     # Erst wenn die Crates auf crates.io sind: neue Projekte brauchen `velt = "<version>"` von dort.
     if: >-
-      ${{ !cancelled() && needs.build.result == 'success' && needs.package-check.result == 'success'
-      && needs.bundle-smoke.result == 'success'
+      ${{ !cancelled() && needs.test.result == 'success' && needs.build.result == 'success'
+      && needs.package-check.result == 'success' && needs.bundle-smoke.result == 'success'
       && (needs.publish-crates.result == 'success' || needs.prepare.outputs.publish != 'true') }}
     runs-on: ubuntu-latest
     permissions:
@@ -353,6 +375,7 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
       PUBLISH: ${{ needs.prepare.outputs.publish }}
       REPO: ${{ github.repository }}
+      RELEASE_KEY: ${{ secrets.VELT_RELEASE_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -366,6 +389,24 @@ jobs:
           echo "$VERSION" > dist/VERSION
           scripts/release-package.sh sums dist
           ls -l dist
+      - name: Release-Dateien signieren (Ed25519)
+        run: |
+          key="$RUNNER_TEMP/velt-release.key"
+          if [ "$PUBLISH" = true ]; then
+            if [ -z "$RELEASE_KEY" ]; then
+              echo "::error::Secret VELT_RELEASE_KEY fehlt – Release-Dateien können nicht verankert signiert werden"
+              exit 1
+            fi
+            printf '%s\n' "$RELEASE_KEY" > "$key"
+          else
+            # Probelauf: frischer Testschlüssel (nicht der in install.sh/self-update verankerte).
+            cargo run --locked --quiet -p velt-cli -- keygen --out "$key" --id rs.velt.release --force >/dev/null
+          fi
+          chmod 600 "$key"
+          cargo run --locked --quiet -p velt-cli -- sign --key "$key" \
+            dist/SHA256SUMS dist/install.sh dist/install.ps1
+          rm -f "$key"
+          ls -l dist/*.sig dist/*.sig.ssh
       - name: Release-Text
         run: |
           {
@@ -386,7 +427,7 @@ jobs:
             echo '```'
             echo
             echo "With Rust already installed: \`cargo binstall velt-cli\` or \`cargo install velt-cli --locked\`."
-            echo "This exact version: \`VELT_VERSION=$VERSION\` before \`sh\` / \`iex\`. Checksums: \`SHA256SUMS\`."
+            echo "This exact version: \`VELT_VERSION=$VERSION\` before \`sh\` / \`iex\`. Checksums: \`SHA256SUMS\` (signed: \`SHA256SUMS.sig.ssh\` / \`SHA256SUMS.sig\`)."
           } > release-notes.md
           cat release-notes.md
       - name: GitHub-Release anlegen

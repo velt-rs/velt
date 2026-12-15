@@ -13,6 +13,7 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  VELT_UPDATE_SNAPSHOTS: "no"
 
 jobs:
   linux:

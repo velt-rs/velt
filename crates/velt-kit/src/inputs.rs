@@ -207,6 +207,46 @@ pub fn toggle_group(options: &[&str], selected: Signal<usize>) -> Element {
         }))
 }
 
+/// Zugänglicher Name eines eingebauten Icons für reine Icon-Schaltflächen (lokalisiert).
+fn icon_name(ic: &Icon) -> String {
+    let key = match ic {
+        Icon::Check => "kit.icon.check",
+        Icon::X => "kit.icon.close",
+        Icon::Plus => "kit.icon.plus",
+        Icon::Minus => "kit.icon.minus",
+        Icon::Search => "kit.icon.search",
+        Icon::ChevronRight => "kit.icon.chevron_right",
+        Icon::ChevronDown => "kit.icon.chevron_down",
+        Icon::ChevronUp => "kit.icon.chevron_up",
+        Icon::ChevronLeft => "kit.icon.chevron_left",
+        Icon::ArrowRight => "kit.icon.arrow_right",
+        Icon::ArrowUpRight => "kit.icon.arrow_up_right",
+        Icon::Sun => "kit.icon.sun",
+        Icon::Moon => "kit.icon.moon",
+        Icon::Settings => "kit.icon.settings",
+        Icon::Command => "kit.icon.command",
+        Icon::Layers => "kit.icon.layers",
+        Icon::Sparkles => "kit.icon.sparkles",
+        Icon::List => "kit.icon.list",
+        Icon::Type => "kit.icon.type",
+        Icon::Sliders => "kit.icon.sliders",
+        Icon::Bell => "kit.icon.bell",
+        Icon::Info => "kit.icon.info",
+        Icon::AlertTriangle => "kit.icon.alert",
+        Icon::CheckCircle => "kit.icon.check_circle",
+        Icon::Terminal => "kit.icon.terminal",
+        Icon::LayoutDashboard => "kit.icon.dashboard",
+        Icon::Palette => "kit.icon.palette",
+        Icon::Zap => "kit.icon.zap",
+        Icon::Copy => "kit.icon.copy",
+        Icon::ExternalLink => "kit.icon.external_link",
+        Icon::MoreHorizontal => "kit.icon.more",
+        Icon::Loader => "kit.icon.loading",
+        Icon::Svg(s) => return s.name().to_string(),
+    };
+    crate::tr(key)
+}
+
 /// Toggle-Gruppe nur mit Icons (Einfach-Auswahl), z. B. Listen-/Kachelansicht.
 /// `.on_change(|index| ..)` bekommt den Index der gewählten Option als Text (`"0"`, `"1"` …).
 #[track_caller]
@@ -222,7 +262,7 @@ pub fn toggle_group_icons(icons: &[Icon], selected: Signal<usize>) -> Element {
         .on_key(move |k| owns_keys(owner) && keys.key(k))
         .children(icons.iter().enumerate().map(|(i, ic)| {
             let c = choice.clone();
-            toggle_item(i == cur, icon(*ic).icon_size(15.0), t).px(7.0).on_click(move |_| {
+            toggle_item(i == cur, icon(*ic).icon_size(15.0), t).px(7.0).aria_label(icon_name(ic)).on_click(move |_| {
                 claim_keys(owner);
                 c.pick(i);
             })

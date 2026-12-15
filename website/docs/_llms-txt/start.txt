@@ -18,13 +18,13 @@ velt new my-app
 cd my-app
 cargo run        # the first build downloads and compiles 150-250 crates: a few minutes
 ```
- `velt dev` runs the app with live updates for spacing, colors and texts while you edit. ### What the installer does [Section titled “What the installer does”](#what-the-installer-does) 1. Detects your platform and downloads the matching `velt` archive from the latest [GitHub Release](https://github.com/velt-rs/velt/releases), together with `SHA256SUMS`. It refuses to install if the checksum does not match. 2. If there is no prebuilt binary for your platform (or it does not start), it builds `velt` with `cargo install velt-cli --locked` instead. 3. If Rust is missing, it asks whether to install it with [rustup](https://rustup.rs). Rust is needed to build Velt apps. With `-y` it installs Rust without asking. 4. Puts `velt` into `~/.cargo/bin` (Windows: `%USERPROFILE%\.cargo\bin`), next to `cargo`, and makes sure that folder is on your `PATH`: on macOS and Linux it adds one line to your shell profile (`~/.profile`, `~/.zshrc`, `~/.bashrc`, or fish’s `conf.d`) if needed; on Windows it adds the folder to your user `PATH`. Open a new terminal afterwards. 5. Runs `velt doctor`, which tells you if anything else is missing. Running the installer again is safe: it replaces `velt` and never adds a `PATH` line twice. ### Options [Section titled “Options”](#options) | `install.sh` | `install.ps1` | Environment | Meaning | | ----------------------- | -------------------------------- | ------------------------- | ------------------------------------------------------------------- | | `-y`, `--yes` | `-Yes` | `VELT_YES=1` | Never ask; install Rust if it is missing | | `--version 0.2.0` | `-Version 0.2.0` | `VELT_VERSION` | Install this version instead of the latest | | `--dir <folder>` | `-Dir <folder>` | `VELT_INSTALL_DIR` | Install `velt` into another folder | | `--no-modify-path` | `-NoModifyPath` | `VELT_NO_MODIFY_PATH=1` | Do not touch shell profiles or the user `PATH` | | `--no-rustup` | `-NoRustup` | | Never install Rust | | `--from-source [<dir>]` | `-FromSource [-SourceDir <dir>]` | | Build from a Velt checkout instead of downloading | | | | `VELT_REPO=owner/name` | Download from another GitHub repository (forks) | | | | `VELT_INSTALL_BASE=<url>` | Download all files from this URL instead of GitHub (mirrors, tests) | | | | `VELT_NO_DOCTOR=1` | Skip `velt doctor` at the end | Options through a pipe: 
+ `velt dev` runs the app with live updates for spacing, colors and texts while you edit. ### What the installer does [Section titled “What the installer does”](#what-the-installer-does) 1. Detects your platform and downloads the matching `velt` archive from the latest [GitHub Release](https://github.com/velt-rs/velt/releases), together with `SHA256SUMS` and its Ed25519 signature (`SHA256SUMS.sig.ssh`, or `SHA256SUMS.sig`). It verifies the signature against the release public key pinned in `install.sh` (with `ssh-keygen -Y verify` or OpenSSL) before trusting any checksum, then refuses to install if the archive checksum does not match. 2. If there is no prebuilt binary for your platform (or it does not start), it builds `velt` with `cargo install velt-cli --locked` instead. 3. If Rust is missing, it asks whether to install it with [rustup](https://rustup.rs). Rust is needed to build Velt apps. With `-y` it installs Rust without asking. 4. Puts `velt` into `~/.cargo/bin` (Windows: `%USERPROFILE%\.cargo\bin`), next to `cargo`, and makes sure that folder is on your `PATH`: on macOS and Linux it adds one line to your shell profile (`~/.profile`, `~/.zshrc`, `~/.bashrc`, or fish’s `conf.d`) if needed; on Windows it adds the folder to your user `PATH`. Open a new terminal afterwards. 5. Runs `velt doctor`, which tells you if anything else is missing. Running the installer again is safe: it replaces `velt` and never adds a `PATH` line twice. ### Options [Section titled “Options”](#options) | `install.sh` | `install.ps1` | Environment | Meaning | | ----------------------- | -------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | | `-y`, `--yes` | `-Yes` | `VELT_YES=1` | Never ask; install Rust if it is missing | | `--version 0.3.0` | `-Version 0.3.0` | `VELT_VERSION` | Install this version instead of the latest | | `--dir <folder>` | `-Dir <folder>` | `VELT_INSTALL_DIR` | Install `velt` into another folder | | `--no-modify-path` | `-NoModifyPath` | `VELT_NO_MODIFY_PATH=1` | Do not touch shell profiles or the user `PATH` | | `--no-rustup` | `-NoRustup` | | Never install Rust | | `--from-source [<dir>]` | `-FromSource [-SourceDir <dir>]` | | Build from a Velt checkout instead of downloading | | | | `VELT_REPO=owner/name` | Download from another GitHub repository (forks) | | | | `VELT_INSTALL_BASE=<url>` | Download all files from this URL instead of GitHub (mirrors, tests; must be `https://`, or `http://127.0.0.1`/`file://` for local rehearsals) | | | | `VELT_NO_DOCTOR=1` | Skip `velt doctor` at the end | Options through a pipe: 
 ```sh
-curl -fsSL https://github.com/velt-rs/velt/releases/latest/download/install.sh | sh -s -- -y --version 0.2.0
+curl -fsSL https://github.com/velt-rs/velt/releases/latest/download/install.sh | sh -s -- -y --version 0.3.0
 ```
  
 ```powershell
-$env:VELT_YES = '1'; $env:VELT_VERSION = '0.2.0'
+$env:VELT_YES = '1'; $env:VELT_VERSION = '0.3.0'
 irm https://github.com/velt-rs/velt/releases/latest/download/install.ps1 | iex
 ```
  For CI: `curl … | sh -s -- -y` with `VELT_NO_MODIFY_PATH=1 VELT_NO_DOCTOR=1`. ## Other ways to install [Section titled “Other ways to install”](#other-ways-to-install) **With cargo-binstall** (prebuilt, uses the same release archives): 
@@ -35,7 +35,7 @@ cargo binstall velt-cli
 ```sh
 cargo install velt-cli --locked
 ```
- **By hand.** Download the archive for your platform and `SHA256SUMS` from the [latest release](https://github.com/velt-rs/velt/releases/latest): | Platform | Archive | | --------------------------------------------------- | ---------------------------------------- | | macOS, Apple Silicon | `velt-aarch64-apple-darwin.tar.gz` | | macOS, Intel | `velt-x86_64-apple-darwin.tar.gz` | | Linux x86_64 (any distribution, statically linked) | `velt-x86_64-unknown-linux-musl.tar.gz` | | Linux aarch64 (any distribution, statically linked) | `velt-aarch64-unknown-linux-musl.tar.gz` | | Windows x86_64 (also runs on Windows 11 ARM) | `velt-x86_64-pc-windows-msvc.zip` | Verify and unpack: 
+ **By hand.** Download the archive for your platform and `SHA256SUMS` from the [latest release](https://github.com/velt-rs/velt/releases/latest): | Platform | Archive | | --------------------------------------------------- | ---------------------------------------- | | macOS, Apple Silicon | `velt-aarch64-apple-darwin.tar.gz` | | macOS, Intel | `velt-x86_64-apple-darwin.tar.gz` | | Linux x86_64 (any distribution, statically linked) | `velt-x86_64-unknown-linux-musl.tar.gz` | | Linux aarch64 (any distribution, statically linked) | `velt-aarch64-unknown-linux-musl.tar.gz` | | Windows x86_64 (also runs on Windows 11 ARM) | `velt-x86_64-pc-windows-msvc.zip` | Verify and unpack (signatures `SHA256SUMS.sig.ssh` / `SHA256SUMS.sig` are signed with the same Ed25519 release key that `install.sh` pins): 
 ```sh
 shasum -a 256 -c SHA256SUMS --ignore-missing      # Linux: sha256sum -c SHA256SUMS --ignore-missing
 tar -xzf velt-aarch64-apple-darwin.tar.gz
@@ -170,7 +170,7 @@ velt new my-dash --template dashboard    # other templates: ai-chat, plugin
 cd my-app
 velt dev                                 # run; rebuild on save, live-patch literals
 ```
- `velt new` writes `Cargo.toml` (with the `velt` dependency and tuned build profiles), `src/main.rs`, `README.md`, a `.gitignore`, `AGENTS.md`/`CLAUDE.md` with instructions for coding agents, `.mcp.json` for `velt mcp`, a CI workflow with headless screenshots and a dev container – see [The `velt` CLI](/docs/reference/cli/). To add Velt to an existing crate instead: `cargo add velt`. The standard dependency includes layout, styling, signals and basic widgets such as buttons, inputs and dialogs. For menus, date pickers, toasts and other kit components, run `velt add kit` in your project or enable `features = ["kit"]` on your `velt` dependency. ## Your first app [Section titled “Your first app”](#your-first-app) Replace `src/main.rs` with: 
+ `velt new` writes `Cargo.toml` (with the `velt` dependency and tuned build profiles), `src/main.rs`, `README.md`, a `.gitignore`, `AGENTS.md`/`CLAUDE.md` with instructions for coding agents, `.mcp.json` for `velt mcp`, a CI workflow with headless screenshots and a dev container – see [The `velt` CLI](/docs/reference/cli/). To add Velt to an existing crate instead: `cargo add velt`. The standard dependency includes layout, styling, signals and basic widgets such as buttons, inputs and dialogs. For menus, date pickers, toasts and other kit components, run `velt add kit` in your project or enable `features = ["kit"]` on your `velt` dependency. ## Your first app [Section titled “Your first app”](#your-first-app) The generated app includes a counter, a theme switcher and UI tests. Run `cargo test` once locally and commit the reference trees in `tests/snapshots/` before pushing. CI rejects missing references. Here is a smaller version of the same counter. If you replace `src/main.rs` with it, review and refresh the tree snapshots with `VELT_UPDATE_SNAPSHOTS=1 cargo test`. 
 ```rust
 use velt::prelude::*;
 
@@ -188,12 +188,12 @@ fn main() {
             .gap(12.0)
             .child(titlebar_spacer())
             .child(title("Counter"))
-            .child(text(count).font_size(48.0).bold().tabular())
+            .child(text(format!("Klicks: {}", count.get())).font_size(48.0).bold().tabular())
             .child(
                 row()
                     .gap(8.0)
-                    .child(button("-1").test_id("dec").on_click(move |_| count.update(|n| *n -= 1)))
-                    .child(button_primary("+1").test_id("inc").on_click(move |_| count.update(|n| *n += 1))),
+                    .child(button_outline("Reset").test_id("reset-btn").on_click(move |_| count.set(0)))
+                    .child(button_primary("+1").test_id("inc-btn").on_click(move |_| count.update(|n| *n += 1))),
             )
     })
     .title("Counter")
@@ -201,7 +201,7 @@ fn main() {
     .run();
 }
 ```
- What happens here: 1. `Signal::new(0)` creates a reactive value. A `Signal` is a tiny `Copy` handle, so the `move` closures can all capture it without `clone()`. 2. `App::new(view)` takes the *view function*: it builds the whole UI as a tree of `Element`s from the current state. It is not called every frame — only when something changed. 3. `count.update(..)` in the click handler changes the value and marks the UI dirty; the next frame calls the view again and the label shows the new number. 4. `.test_id("inc")` gives the button a stable name for scripts and agents. 5. `titlebar_spacer()` keeps content clear of the macOS traffic lights (Velt draws under the transparent title bar; on Windows/Linux the spacer has zero height). ## Run it [Section titled “Run it”](#run-it) 
+ What happens here: 1. `Signal::new(0)` creates a reactive value. A `Signal` is a tiny `Copy` handle, so the `move` closures can all capture it without `clone()`. 2. `App::new(view)` takes the *view function*: it builds the whole UI as a tree of `Element`s from the current state. It is not called every frame — only when something changed. 3. `count.update(..)` in the click handler changes the value and marks the UI dirty; the next frame calls the view again and the label shows the new number. 4. `.test_id("inc-btn")` gives the button a stable name for scripts and agents. 5. `titlebar_spacer()` keeps content clear of the macOS traffic lights (Velt draws under the transparent title bar; on Windows/Linux the spacer has zero height). ## Run it [Section titled “Run it”](#run-it) 
 ```sh
 cargo run              # or: velt dev
 ```
@@ -212,7 +212,7 @@ cargo run -- --screenshot shot.png --size 480x320
 
 
 # Click through a script with assertions; the exit code is 0 only if every step passed
-cargo run -- --script "click-id inc; click-id inc; assert-text 2" --screenshot after.png
+cargo run -- --script "click-id inc-btn; click-id inc-btn; assert-text Klicks: 2" --screenshot after.png
 
 
 # The whole UI tree as JSON (texts, test ids, roles, rectangles)

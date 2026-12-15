@@ -414,18 +414,21 @@ impl Updater {
                 EntryKind::Symlink => Step::Symlink,
                 EntryKind::File => {
                     stats.files += 1;
-                    stats.bundle_bytes += e.size;
+                    stats.bundle_bytes = stats.bundle_bytes.saturating_add(e.size);
                     if let Some(src) = local.get(e.sha256.as_str()) {
                         Step::Reuse(src.clone())
                     } else {
-                        stats.changed_bytes += e.size;
+                        stats.changed_bytes = stats.changed_bytes.saturating_add(e.size);
                         let best = e
                             .patches
                             .iter()
                             .filter(|p| local.contains_key(p.from_sha256.as_str()))
                             .min_by_key(|p| p.size);
                         match best {
-                            Some(p) if p.size * PATCH_WORTH_DEN <= e.size * PATCH_WORTH_NUM => {
+                            Some(p)
+                                if (p.size as u128) * (PATCH_WORTH_DEN as u128)
+                                    <= (e.size as u128) * (PATCH_WORTH_NUM as u128) =>
+                            {
                                 Step::Patch(local[p.from_sha256.as_str()].clone(), p)
                             }
                             _ => Step::Full,
@@ -442,7 +445,7 @@ impl Updater {
                 Step::Full => e.size,
                 _ => 0,
             })
-            .sum();
+            .fold(0u64, |total, n| total.saturating_add(n));
 
         let staging = sibling(&bundle, ".velt-new");
         remove_tree(&staging)?;
@@ -533,7 +536,8 @@ impl Updater {
         tick: &mut dyn FnMut(u64),
     ) -> Result<u64> {
         let url = resolve(&info.manifest_url, &p.url);
-        let mut patch = Vec::with_capacity(p.size as usize);
+        let cap = usize::try_from(p.size).unwrap_or(0);
+        let mut patch = Vec::with_capacity(cap);
         self.transport.fetch(&url, p.size, &mut patch, tick)?;
         if patch.len() as u64 != p.size || sha256_hex(&patch) != p.sha256 {
             return Err(Error::Integrity(format!("Patch für {} ist beschädigt", e.path)));

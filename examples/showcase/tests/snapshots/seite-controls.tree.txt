@@ -1,7 +1,7 @@
 window "Velt" 1320x3000
   label "Velt UI"
   label "shadcn · GPU-native"
-  label "v0.2.0"
+  label "v0.3.0"
   label "WORKSPACE"
   button "Overview"
   button "Components"
@@ -25,7 +25,7 @@ window "Velt" 1320x3000
   button "Rose"
   button "Orange"
   label "Dark mode"
-  switch [checked]
+  switch "Dark mode" [checked]
   label "⌘K"
   label "Commands"
   label "⌘⇧I"
@@ -156,9 +156,9 @@ window "Velt" 1320x3000
     label "The field turns red when the PIN is complete but wrong."
     label "Color"
     label "Saturation/brightness area, hue and alpha – exact in OKLab like the GPU."
-    slider "Saturation and brightness" value="Saturation 78 %, Brightness 97 %"
-    slider "Hue" value="216°"
-    slider "Opacity" value="100 %"
+    slider "Saturation and brightness" value="Saturation 78 %, Brightness 97 %" range=0.78/0..1
+    slider "Hue" value="216°" range=0.6/0..1
+    slider "Opacity" value="100 %" range=1/0..1
     textbox "Color value" value="#3581f6" placeholder="#000000"
     label "oklch(62.0% 0.190 259.0)"
     button "#f05653"
@@ -250,10 +250,10 @@ window "Velt" 1320x3000
     button "Show"
     label "Progress & people"
     label "Progress rings, stacked avatars and a vertical separator."
-    progressbar "25%" value="25 %" range=0.25/0..1
-    progressbar "62%" value="62 %" range=0.62/0..1
-    progressbar "100%" value="100 %" range=1/0..1
-    progressbar value="70 %" range=0.7/0..1
+    progressbar "Progress" value="25 %" range=0.25/0..1
+    progressbar "Progress" value="62 %" range=0.62/0..1
+    progressbar "Progress" value="100 %" range=1/0..1
+    progressbar "Progress" value="70 %" range=0.7/0..1
     group
       label "EK"
       label "AL"
@@ -276,7 +276,7 @@ window "Velt" 1320x3000
     label "File drop zone"
     label "Dashed target; the app reports hover and takes the dropped files."
     button "Drop files here" description="or click to browse · PNG, JPG up to 10 MB"
-    switch [unchecked]
+    switch "Simulate a file hovering" [unchecked]
     label "Simulate a file hovering"
     label "Sidebar"
     label "Groups, badges, active item – collapses to an icon rail with tooltips."
@@ -304,7 +304,7 @@ window "Velt" 1320x3000
     listitem "Notifications"
       label "Notifications"
       label "Get notified about mentions and replies."
-      switch [checked]
+      switch "Notifications" [checked]
     listitem "Your profile has been verified."
       label "Your profile has been verified."
     label "Navigation menu"

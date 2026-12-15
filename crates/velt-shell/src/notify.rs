@@ -15,6 +15,14 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// Loggt ohne Panik, auch wenn stderr geschlossen ist – wichtig in fremden Callback-Blöcken
+/// (Objective-C/AppKit), wo ein Panik nicht entkommen darf.
+pub(crate) fn log_line(msg: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    let _ = std::io::stderr().write_fmt(msg);
+    let _ = std::io::stderr().write_all(b"\n");
+}
+
 /// Eine Mitteilung mit Titel, Text und optional einem Aktionsknopf.
 ///
 /// ```ignore
@@ -91,7 +99,7 @@ impl Notification {
             return Err("Mitteilungen mit Handlern nur auf dem UI-Thread zeigen (ohne: `os::notify`)".into());
         }
         if crate::desktop::is_headless() {
-            eprintln!("velt (headless): Mitteilung „{}“ nicht gezeigt", self.title);
+            log_line(format_args!("velt (headless): Mitteilung „{}“ nicht gezeigt", self.title));
             return Ok(());
         }
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
@@ -203,7 +211,7 @@ fn applescript_string(s: &str) -> String {
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use super::{Activation, Spec, applescript_string};
+    use super::{Activation, Spec, applescript_string, log_line};
     use crate::desktop::{Event, macos_bundle_id, post};
     use block2::RcBlock;
     use objc2::rc::Retained;
@@ -326,15 +334,15 @@ mod imp {
             let handler = RcBlock::new(move |granted: Bool, _error: *mut NSError| {
                 if !granted.as_bool() {
                     if !WARNED.swap(true, Ordering::Relaxed) {
-                        eprintln!(
+                        log_line(format_args!(
                             "velt: Mitteilungen sind für diese App abgeschaltet (Systemeinstellungen → Mitteilungen)"
-                        );
+                        ));
                     }
                     return;
                 }
                 let done = RcBlock::new(|error: *mut NSError| {
                     if let Some(e) = error.as_ref() {
-                        eprintln!("velt: Mitteilung nicht zugestellt: {}", e.localizedDescription());
+                        log_line(format_args!("velt: Mitteilung nicht zugestellt: {}", e.localizedDescription()));
                     }
                 });
                 add_to.addNotificationRequest_withCompletionHandler(&request, Some(&done));
@@ -385,10 +393,10 @@ mod imp {
     /// Ohne Bundle: `display notification` über osascript – sichtbar, aber ohne Rückmeldung.
     fn show_with_osascript(spec: &Spec) -> Result<(), String> {
         if !WARNED.swap(true, Ordering::Relaxed) {
-            eprintln!(
+            log_line(format_args!(
                 "velt: Mitteilungen brauchen auf macOS ein .app-Bundle (velt bundle) – ohne Bundle \
                  (cargo run, velt dev) zeige ich sie über osascript, Klicks und Aktionen kommen nicht an"
-            );
+            ));
         }
         let script = format!(
             "display notification {} with title {}",
@@ -410,7 +418,7 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
-    use super::{Spec, parse_toast_args, toast_xml};
+    use super::{Spec, log_line, parse_toast_args, toast_xml};
     use crate::desktop::{Event, app_id, app_title, post, reg};
     use std::sync::{Mutex, Once};
     use windows::Data::Xml::Dom::XmlDocument;
@@ -429,7 +437,7 @@ mod imp {
         ONCE.call_once(|| {
             let key = format!("Software\\Classes\\AppUserModelId\\{aumid}");
             if let Err(e) = reg::set_string(&key, Some("DisplayName"), &app_title()) {
-                eprintln!("velt: Absendername für Mitteilungen nicht eingetragen: {e}");
+                log_line(format_args!("velt: Absendername für Mitteilungen nicht eingetragen: {e}"));
             }
         });
     }
@@ -469,7 +477,7 @@ mod imp {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod imp {
-    use super::{Activation, Spec};
+    use super::{Activation, Spec, log_line};
     use crate::desktop::{Event, app_id, app_title, post};
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock, mpsc};
@@ -524,7 +532,7 @@ mod imp {
                 .spawn(move || {
                     for spec in rx {
                         if let Err(e) = send(proxy, &spec) {
-                            eprintln!("velt: Mitteilung „{}“ nicht gezeigt: {e}", spec.title);
+                            log_line(format_args!("velt: Mitteilung „{}“ nicht gezeigt: {e}", spec.title));
                         }
                     }
                 })

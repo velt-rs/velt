@@ -206,7 +206,8 @@ fn metrics_of(window: &Window, focused: bool, system_dark: bool) -> WindowMetric
     let metrics = crate::macos::measure_window(window, focused, system_dark);
     // Windows/Linux: native Titelleiste über dem Inhalt – nichts reservieren.
     #[cfg(not(target_os = "macos"))]
-    let metrics = WindowMetrics {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut metrics = WindowMetrics {
         fullscreen: window.fullscreen().is_some(),
         maximized: window.fullscreen().is_none() && window.is_maximized(),
         focused,
@@ -218,6 +219,13 @@ fn metrics_of(window: &Window, focused: bool, system_dark: bool) -> WindowMetric
             .map_or(60, |mhz| mhz.div_ceil(1000)),
         ..WindowMetrics::default()
     };
+    #[cfg(windows)]
+    {
+        metrics.reduce_motion = crate::winsys::reduce_motion();
+        if let Some(accent) = crate::winsys::accent() {
+            metrics.system_accent = accent;
+        }
+    }
     metrics
 }
 

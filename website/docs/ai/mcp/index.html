@@ -82,7 +82,7 @@ patching keeps working.</li>
 <li><strong>Start.</strong> Otherwise the server builds the app and starts it with <code dir="auto">VELT_DEVTOOLS=1</code>: in a window
 when a display is available (macOS, Windows, Linux with X11/Wayland), else <strong>headless</strong>
 (offscreen, identical rendering). <code dir="auto">velt_run</code> chooses explicitly: <code dir="auto">{"headless": true}</code>,
-<code dir="auto">{"size": "1280x800"}</code>, <code dir="auto">{"bin": "showcase"}</code>, <code dir="auto">{"args": ["--page", "kit"]}</code>.</li>
+<code dir="auto">{"size": "1280x820"}</code>, <code dir="auto">{"bin": "showcase"}</code>, <code dir="auto">{"args": ["--page", "kit"]}</code>.</li>
 <li><strong>Auto-start.</strong> Any app tool (<code dir="auto">velt_tree</code>, <code dir="auto">velt_click</code>, …) attaches or starts the app if no
 session exists, so <code dir="auto">velt_run</code> is only needed to pick options. In a workspace with several apps
 the error lists them – then call <code dir="auto">velt_run {"bin": "…"}</code>. A UI package without a binary
@@ -127,7 +127,7 @@ windows in its result; <code dir="auto">velt_command {"cmd": "info"}</code> list
 <tr>
 <td><code dir="auto">velt_run</code></td>
 <td>attach or build + start; returns app info and the UI tree</td>
-<td><code dir="auto">{}</code> · <code dir="auto">{"headless": true, "size": "1280x800"}</code> · <code dir="auto">{"restart": true}</code></td>
+<td><code dir="auto">{}</code> · <code dir="auto">{"headless": true, "size": "1280x820"}</code> · <code dir="auto">{"restart": true}</code></td>
 </tr>
 <tr>
 <td><code dir="auto">velt_stop</code></td>

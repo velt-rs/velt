@@ -389,7 +389,20 @@ impl TextProps {
     }
 
     pub fn is_empty(&self) -> bool {
-        *self == TextProps::default()
+        // Nur Diskriminanten prüfen, nicht `PartialEq` auf `Option<f32>`: das wäre für den
+        // heißesten Pfad (`resolve_text` je Element) um ein Vielfaches teurer (NaN-Vergleiche).
+        self.size.is_none()
+            && self.weight.is_none()
+            && self.family.is_none()
+            && self.line_height.is_none()
+            && self.line_height_px.is_none()
+            && self.tracking.is_none()
+            && self.italic.is_none()
+            && self.tabular.is_none()
+            && self.align.is_none()
+            && self.wrap.is_none()
+            && self.truncate.is_none()
+            && self.transform.is_none()
     }
 
     /// Fertiger Stil (fehlende Werte = Standard: 14 pt, normal, Systemschrift).

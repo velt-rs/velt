@@ -165,6 +165,13 @@ EOF
     "$ROOT/scripts/release-package.sh" archive "$target" "$bin" "$REH/www" >/dev/null
     "$ROOT/scripts/release-package.sh" sums "$REH/www" >/dev/null
     cp "$ROOT/install.sh" "$ROOT/install.ps1" "$REH/www/"
+    # Lokale Probe: SHA256SUMS mit einem Testschlüssel im OpenSSH-Format signieren; install.sh
+    # prüft die Signatur und bekommt den Test-Public-Key per VELT_INSTALL_PUBKEY_SSH.
+    rm -f "$REH/test-signing" "$REH/test-signing.pub"
+    ssh-keygen -t ed25519 -N '' -q -f "$REH/test-signing"
+    ssh-keygen -Y sign -f "$REH/test-signing" -n velt "$REH/www/SHA256SUMS" >/dev/null 2>&1
+    mv "$REH/www/SHA256SUMS.sig" "$REH/www/SHA256SUMS.sig.ssh"
+    awk '{print $1 " " $2}' "$REH/test-signing.pub" >"$REH/www/test-pub"
     printf '%s\n' "$version" >"$REH/www/VERSION"
     write_rustup_stub "$(rustup_bin_dir)" >"$REH/www/rustup-init.sh"
 
@@ -279,15 +286,17 @@ step() { # <name> <befehl …> – führt aus, misst, merkt sich das Ergebnis
 
 one_liner() {
     base="http://127.0.0.1:$(port)"
+    test_pub=$(cat "$REH/www/test-pub")
     if [ "$NO_RUST" = 1 ]; then
         say "\$ curl -fsSL $base/install.sh | VELT_INSTALL_BASE=$base sh -s -- -y"
         # shellcheck disable=SC2016
         as_user "$FRESH/work" env VELT_RUSTUP_URL="$base/rustup-init.sh" VELT_INSTALL_BASE="$base" \
-            sh -c 'curl -fsSL "$VELT_INSTALL_BASE/install.sh" | sh -s -- -y'
+            VELT_INSTALL_PUBKEY_SSH="$test_pub" sh -c 'curl -fsSL "$VELT_INSTALL_BASE/install.sh" | sh -s -- -y'
     else
         say "\$ curl -fsSL $base/install.sh | VELT_INSTALL_BASE=$base sh"
         # shellcheck disable=SC2016
-        as_user "$FRESH/work" env VELT_INSTALL_BASE="$base" sh -c 'curl -fsSL "$VELT_INSTALL_BASE/install.sh" | sh'
+        as_user "$FRESH/work" env VELT_INSTALL_BASE="$base" VELT_INSTALL_PUBKEY_SSH="$test_pub" \
+            sh -c 'curl -fsSL "$VELT_INSTALL_BASE/install.sh" | sh'
     fi
 }
 

@@ -139,7 +139,7 @@ impl Options {
             && let Some(flag) = MACOS_ONLY.iter().find(|f| args.iter().any(|a| a == **f))
         {
             let here = if host == HostOs::Windows {
-                ".zip und Installer – signiert wird danach mit `signtool sign …`"
+                ".zip und Installer – signieren mit `VELT_WINDOWS_SIGNER` (siehe `velt bundle --help`)"
             } else {
                 ".tar.gz, .deb und AppImage"
             };

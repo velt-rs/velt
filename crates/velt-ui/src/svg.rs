@@ -61,10 +61,12 @@ thread_local! {
 }
 
 fn parse(src: &[u8], color: [u8; 3]) -> Result<usvg::Tree, String> {
-    let opts = usvg::Options {
+    let mut opts = usvg::Options {
         style_sheet: Some(format!("svg {{ color: #{:02x}{:02x}{:02x} }}", color[0], color[1], color[2])),
         ..Default::default()
     };
+    // Keine Dateipfade aus SVGs öffnen: `<image href="/…">` ist sonst ein lokaler Datei-Read/DoS.
+    opts.image_href_resolver.resolve_string = Box::new(|_, _| None);
     usvg::Tree::from_data(src, &opts).map_err(|e| e.to_string())
 }
 

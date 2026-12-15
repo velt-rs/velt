@@ -72,6 +72,35 @@ fn klicken_und_pruefen() {
 }
 
 #[test]
+fn keymap_action_im_fokussierten_editor() {
+    use velt_ui::{Keymap, clear_keymap, set_keymap};
+    clear_keymap();
+    set_keymap(Keymap::new().bind_in("editor", "mod-shift-k", "editor.kill").bind("mod-s", "file.save"));
+    let name = Signal::new(String::new());
+    let log = Signal::new(String::new());
+    let l1 = log;
+    let l2 = log;
+    let mut app = TestApp::new(move |_cx| {
+        col()
+            .p(16.0)
+            .gap(8.0)
+            .key_context("editor")
+            .on_action("file.save", move |_| l1.update(|s| s.push('S')))
+            .on_action("editor.kill", move |_| l2.update(|s| s.push('K')))
+            .child(input(name, "Name").test_id("name"))
+            .child(text(format!("Aktionen: {}", log.get())).test_id("log"))
+    });
+    app.type_into("#name", "Ada");
+    app.press("CmdOrCtrl+Shift+K");
+    app.assert_text("#log", "Aktionen: K");
+    app.assert_text("#name", "Ada");
+    app.press("CmdOrCtrl+S");
+    app.assert_text("#log", "Aktionen: KS");
+    app.assert_text("#name", "Ada");
+    clear_keymap();
+}
+
+#[test]
 fn tippen_fuellen_und_kuerzel() {
     let name = Signal::new(String::new());
     let saved = Signal::new(String::new());
@@ -499,4 +528,26 @@ fn zweites_fenster_oeffnen_bedienen_schliessen() {
         app.window("settings");
     });
     assert!(msg.contains("kein offenes Fenster 'settings'") && msg.contains("Haupt"), "{msg}");
+}
+
+/// Automatischer Barrierefreiheits-Audit: findet fehlende Namen und akzeptiert behobene.
+#[test]
+fn accessibility_audit_finds_missing_names() {
+    let labelled = Signal::new(false);
+    let mut app = TestApp::new(move |_cx| {
+        let mut area = row().size(48.0, 32.0).on_click(|_| {}).test_id("area");
+        if labelled.get() {
+            area = area.aria_label("Aktion");
+        }
+        col().p(12.0).child(area)
+    });
+    let issues = app.a11y_issues();
+    assert!(issues.iter().any(|i| i.contains("button") && i.contains("Namen")), "{issues:?}");
+    let msg = failure(|| {
+        app.assert_accessibility();
+    });
+    assert!(msg.contains("keinen zugänglichen Namen"), "{msg}");
+    labelled.set(true);
+    app.assert_accessibility();
+    assert!(app.a11y_issues().is_empty());
 }

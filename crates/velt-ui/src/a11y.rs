@@ -175,6 +175,7 @@ pub struct A11yNode {
     pub expanded: Option<bool>,
     pub disabled: bool,
     pub range: Option<(f32, f32, f32)>,
+    pub adjustable: bool,
     pub modal: bool,
 }
 
@@ -196,6 +197,7 @@ impl A11yNode {
             expanded: None,
             disabled: false,
             range: None,
+            adjustable: false,
             modal: false,
         }
     }
@@ -228,6 +230,8 @@ pub enum A11yAction {
     Focus,
     Blur,
     SetValue(String),
+    Increment,
+    Decrement,
 }
 
 /// ID des Fenster-Wurzelknotens (kollidiert nicht mit Element-IDs aus dem Layout).
@@ -357,6 +361,7 @@ pub(crate) fn walk(el: &Element, cx: &mut BuildCx, parent: &mut Vec<u64>) {
     node.clickable = clickable || region.as_ref().is_some_and(|r| r.clickable() && r.input.is_none());
     node.focusable = el.focusable;
     node.disabled = el.disabled;
+    node.adjustable = region.as_ref().is_some_and(|r| r.handlers.adjust.is_some());
     if let Some(s) = spec {
         node.checked = s.checked;
         node.selected = s.selected;

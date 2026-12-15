@@ -8,7 +8,7 @@ apps that don't need it don't pay for it:
 
 ```toml
 [dependencies]
-velt = { version = "0.2", features = ["media"] } # svg + icons + gif + webp
+velt = { version = "0.3", features = ["media"] } # svg + icons + gif + webp
 ```
 
 | Feature | Adds | Release binary |

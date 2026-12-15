@@ -14,6 +14,7 @@ use std::hash::Hash;
 use std::panic::Location;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use velt_core::{Color, Corners, Edges, Point, Rect, Signal, Size, Spring, hash_of, hot};
 use velt_text::{FontFamily, TextAlign, TextLayout, TextStyle};
 
@@ -21,6 +22,13 @@ use crate::input::{EventCx, KeyEvent};
 use crate::overlay::PortalSpec;
 use crate::paint::CanvasCx;
 use crate::style::*;
+
+/// Zähler aller `.exit(..)`-Aufrufe (erkennt, ob ein Baum überhaupt Exit-Animationen braucht).
+static EXIT_CALLS: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn exit_call_count() -> u64 {
+    EXIT_CALLS.load(Ordering::Relaxed)
+}
 
 pub type Refine = Rc<dyn Fn(Visual) -> Visual>;
 pub type ClickFn = Rc<dyn Fn(&EventCx)>;
@@ -70,6 +78,8 @@ impl ChangeSlot {
 pub type RowFn = Rc<dyn Fn(usize) -> Element>;
 pub type PaintFn = Rc<dyn Fn(&mut CanvasCx)>;
 
+pub(crate) type ActionList = Rc<Vec<(Rc<str>, crate::actions::ActionFn)>>;
+
 #[derive(Clone, Default)]
 pub struct Handlers {
     pub(crate) click: Option<ClickFn>,
@@ -78,8 +88,11 @@ pub struct Handlers {
     pub(crate) hover: Option<HoverFn>,
     pub(crate) pointer_move: Option<ClickFn>,
     pub(crate) key: Option<KeyFn>,
+    pub(crate) adjust: Option<Rc<dyn Fn(i32)>>,
     /// Rechtsklick / Kontextmenü.
     pub(crate) context: Option<ClickFn>,
+    /// Benannte Actions für Keymap-Bindungen (`.on_action(..)`).
+    pub(crate) actions: Option<ActionList>,
 }
 
 impl Handlers {
@@ -90,7 +103,9 @@ impl Handlers {
             || self.hover.is_some()
             || self.pointer_move.is_some()
             || self.key.is_some()
+            || self.adjust.is_some()
             || self.context.is_some()
+            || self.actions.is_some()
     }
 }
 
@@ -112,6 +127,14 @@ pub(crate) struct ElementExtra {
     pub autofocus: bool,
     /// Auswahl-Widget: hier landet `.on_change(..)` (siehe [`ChangeSlot`]).
     pub change: Option<ChangeSlot>,
+    /// Name für Inspector/Devtools (`.name(..)`) – selten, deshalb in der Box.
+    pub name: Option<&'static str>,
+    /// Inhaltsgröße von Scroll-/Virtuell-Listen (`.content(..)` im Layout).
+    pub content: Size,
+    /// Key-Context für Keymap-Bindungen (`.key_context(..)`), vererbt sich an Kinder.
+    pub key_context: Option<Rc<str>>,
+    /// Offenes Eingabe-Protokoll (`.on_input(..)` / `.input_handler(..)`).
+    pub input_handler: Option<crate::input_protocol::InputHandlerRef>,
 }
 
 /// Selten gesetzte Teile eines Elements: der Rest von [`Visual`] (Verlauf, Schatten, Ring, Glas,
@@ -131,6 +154,8 @@ pub(crate) struct Rare {
     pub transition: Option<Spring>,
     pub layout_anim: bool,
     pub enter: Option<Enter>,
+    /// Exit-Animation: zu welchen Werten ein verschwindendes Element ausblendet.
+    pub exit: Option<Exit>,
     pub effect: Option<Effect>,
 }
 
@@ -146,6 +171,7 @@ impl Rare {
         transition: None,
         layout_anim: false,
         enter: None,
+        exit: None,
         effect: None,
     };
 }
@@ -162,6 +188,18 @@ impl Default for Enter {
     fn default() -> Self {
         Self { opacity: 0.0, scale: 0.96, offset: Point::new(0.0, 6.0) }
     }
+}
+
+/// Exit-Animation für verschwindende Elemente: Feder und Zielwerte (wohin es ausblendet).
+/// Gesetzt mit `.exit(spring)` oder `.exit_to(spring, Enter { .. })`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Exit {
+    pub spring: Spring,
+    pub to: Enter,
+}
+
+impl Exit {
+    pub const FADE: Exit = Exit { spring: Spring::SMOOTH, to: Enter { opacity: 0.0, scale: 1.0, offset: Point::ZERO } };
 }
 
 impl Enter {
@@ -209,6 +247,9 @@ pub(crate) enum Kind {
     VirtualList {
         count: usize,
         row_height: f32,
+        /// Zeilen unterschiedlich hoch (`virtual_list_measured`): Höhe wird gemessen,
+        /// `row_height` ist die Schätzung für noch nicht gemessene Zeilen.
+        measured: bool,
         builder: RowFn,
     },
     /// Boxen: Eingabefelder und Bilder sind selten und größer als Text – so bestimmt `TextSpec`
@@ -239,14 +280,12 @@ pub struct Element {
     pub(crate) group: bool,
     pub(crate) disabled: bool,
     pub(crate) focusable: bool,
-    pub(crate) name: Option<&'static str>,
     pub(crate) key: Option<u64>,
     pub(crate) children: Vec<Element>,
     // --- Ergebnis von Resolve/Layout ---
     pub(crate) id: u64,
     pub(crate) rect: Rect,
     pub(crate) text_layout: Option<Arc<TextLayout>>,
-    pub(crate) content: Size,
     /// Messungen des letzten Layouts; als Box, weil Builder-Ketten das Element bei jedem Aufruf
     /// verschieben – entsteht beim ersten Messen und wandert bei `reuse_layout` herüber.
     pub(crate) measure_cache: Option<Box<MeasureCache>>,
@@ -303,13 +342,11 @@ impl Element {
             group: false,
             disabled: false,
             focusable: false,
-            name: None,
             key: None,
             children: Vec::new(),
             id: 0,
             rect: Rect::ZERO,
             text_layout: None,
-            content: Size::ZERO,
             measure_cache: None,
             has_portal: false,
             reused: false,
@@ -319,7 +356,7 @@ impl Element {
     }
 
     #[inline]
-    fn extra_mut(&mut self) -> &mut ElementExtra {
+    pub(crate) fn extra_mut(&mut self) -> &mut ElementExtra {
         self.extra.get_or_insert_with(|| Box::new(ElementExtra::default()))
     }
 
@@ -591,7 +628,26 @@ pub fn scroll_x() -> Element {
 
 /// Virtualisierte Liste: baut nur sichtbare Zeilen – 1.000.000 Einträge kein Problem.
 pub fn virtual_list(count: usize, row_height: f32, builder: impl Fn(usize) -> Element + 'static) -> Element {
-    let mut e = Element::new(Kind::VirtualList { count, row_height, builder: Rc::new(builder) });
+    let mut e = Element::new(Kind::VirtualList { count, row_height, measured: false, builder: Rc::new(builder) });
+    e.clip = true;
+    e
+}
+
+/// Virtualisierte Liste mit **variablen Zeilenhöhen**: baut nur sichtbare Zeilen, misst jede
+/// gebaute Zeile und merkt sich ihre Höhe; noch nicht gemessene bekommen `estimate` als
+/// Schätzung. Beim Scrollen bleibt die obere sichtbare Zeile als Anker an ihrer Stelle, wenn
+/// sich Höhen darüber ändern (z. B. umbrochener Text).
+///
+/// Die Zeilen dürfen beliebige Höhen haben (z. B. `col()` mit umbrochenem Text); Breite ist die
+/// des Listenbereichs. Für sehr große Listen mit fester Höhe bleibt [`virtual_list`] der
+/// schnellere Pfad (O(1) statt O(log n) je Zeile).
+pub fn virtual_list_measured(count: usize, estimate: f32, builder: impl Fn(usize) -> Element + 'static) -> Element {
+    let mut e = Element::new(Kind::VirtualList {
+        count,
+        row_height: estimate.max(1.0),
+        measured: true,
+        builder: Rc::new(builder),
+    });
     e.clip = true;
     e
 }
@@ -705,7 +761,7 @@ impl Element {
 
     /// Name für Inspector, `--dump-tree` und Design-Lint (z. B. „Button“).
     pub fn name(mut self, n: &'static str) -> Self {
-        self.name = Some(n);
+        self.extra_mut().name = Some(n);
         self
     }
 
@@ -1361,6 +1417,21 @@ impl Element {
     pub fn appear(self) -> Self {
         self.enter(Enter::default())
     }
+    /// Beim Verschwinden ausblenden statt einfach zu verschwinden: Das Element bleibt als
+    /// „Geist" liegen und blendet mit `spring` zu den [`Enter`]-Werten aus (Standard: nur
+    /// Deckkraft → 0). Funktioniert für entfernte Kinder und für Elemente, die ihre Art wechseln.
+    pub fn exit(mut self, spring: Spring) -> Self {
+        EXIT_CALLS.fetch_add(1, Ordering::Relaxed);
+        self.rare_mut().exit = Some(Exit { spring, to: Enter::FADE });
+        self
+    }
+    /// Wie [`exit`](Self::exit), aber mit eigenen Zielwerten (z. B. schrumpfen und nach oben
+    /// gleiten: `Enter { opacity: 0.0, scale: 0.92, offset: Point::new(0.0, -6.0) }`).
+    pub fn exit_to(mut self, spring: Spring, to: Enter) -> Self {
+        EXIT_CALLS.fetch_add(1, Ordering::Relaxed);
+        self.rare_mut().exit = Some(Exit { spring, to });
+        self
+    }
     pub fn cursor(mut self, c: Cursor) -> Self {
         self.cursor = Some(c);
         self
@@ -1437,10 +1508,65 @@ impl Element {
         }));
         self
     }
+    /// Schritte eines Reglers per Tastatur oder Screenreader (negativ = verringern).
+    pub fn on_adjust(mut self, f: impl Fn(i32) + 'static) -> Self {
+        self.extra_mut().handlers.adjust = Some(Rc::new(f));
+        self.focusable()
+    }
+
     /// Tastatur-Handler (oberstes Element zuerst). `true` = verbraucht.
     pub fn on_key(mut self, f: impl Fn(&KeyEvent) -> bool + 'static) -> Self {
         self.extra_mut().handlers.key = Some(Rc::new(f));
         self
+    }
+
+    /// Key-Context für [`Keymap`](crate::Keymap)-Bindungen: gilt für dieses Element und alle
+    /// Kinder, solange ein Element darin den Fokus hat.
+    pub fn key_context(mut self, context: impl Into<String>) -> Self {
+        let s: String = context.into();
+        self.extra_mut().key_context = Some(Rc::from(s.as_str()));
+        self
+    }
+
+    /// Handler für eine benannte Action (`Keymap::bind("mod-s", "file.save")`). Actions laufen
+    /// vom fokussierten Element nach außen zu den Eltern; das erste Element mit passendem
+    /// Handler verbraucht sie. Gibt der Handler etwas zurück, wird es verworfen.
+    #[track_caller]
+    pub fn on_action<R>(
+        mut self,
+        action: impl Into<String>,
+        f: impl Fn(&crate::actions::ActionEvent) -> R + 'static,
+    ) -> Self {
+        check_handler_return::<R>();
+        let action: Rc<str> = Rc::from(action.into().as_str());
+        let f: crate::actions::ActionFn = Rc::new(move |e| {
+            f(e);
+        });
+        let ex = self.extra_mut();
+        match &mut ex.handlers.actions {
+            Some(list) => Rc::make_mut(list).push((action, f)),
+            None => ex.handlers.actions = Some(Rc::new(vec![(action, f)])),
+        }
+        self
+    }
+
+    /// Offenes Eingabe-Protokoll: dieses Element wird fokussierbar und bekommt Tastatur und IME
+    /// über den geteilten [`InputHandler`](crate::InputHandler). Den Handler in einem Signal/Hook
+    /// halten, damit sein Zustand Rebuilds überlebt (`shared_input(..)`).
+    pub fn input_handler(mut self, handler: crate::input_protocol::InputHandlerRef) -> Self {
+        self.extra_mut().input_handler = Some(handler);
+        self.focusable = true;
+        if self.cursor.is_none() {
+            self.cursor = Some(Cursor::Text);
+        }
+        self
+    }
+
+    /// Wie [`input_handler`](Self::input_handler), packt einen frisch gebauten Handler ein.
+    /// Achtung: bei jedem Rebuild neu erzeugt – für bleibenden Zustand den Handler in
+    /// `use_state`/`Signal` halten und `input_handler(..)` mit der geteilten Referenz nutzen.
+    pub fn on_input(self, handler: impl crate::input_protocol::InputHandler + 'static) -> Self {
+        self.input_handler(crate::input_protocol::shared_input(handler))
     }
     /// Enter im Textfeld (⌘Enter in `textarea`), mit dem aktuellen Text. Auf einem Element, das
     /// ein Textfeld enthält (`search_input`, `form.field` …), geht der Handler an dieses Feld.
@@ -1664,22 +1790,45 @@ pub(crate) fn compose(prev: Option<Refine>, f: impl Fn(Visual) -> Visual + 'stat
     }
 }
 
-/// Text-Eigenschaften auflösen (nach dem Build, vor dem Layout): jedes Text-Element
-/// bekommt seinen endgültigen Stil aus eigenen + geerbten Eigenschaften.
-pub(crate) fn resolve_text(el: &mut Element, inherited: &TextProps) {
-    let merged = inherited.merge(&el.text_props);
+/// Löst die Text-Eigenschaften *eines* Elements auf (eigene + geerbte), schreibt den
+/// endgültigen Stil in Text/TextInput und aktualisiert Memo-Kinder. Liefert die für die Kinder
+/// geltenden Eigenschaften. Wird von [`resolve_text`] und der gemeinsamen Auflöse-/Layout-Übernahme
+/// (`layout::reuse_layout_resolved`) genutzt.
+pub(crate) fn resolve_text_node(el: &mut Element, inherited: &TextProps) -> TextProps {
+    let inherited_empty = inherited.is_empty();
+    let own_empty = el.text_props.is_empty();
+    // Häufigster Fall: nichts zu erben und nichts Eigenes. Dann stehen TextSpec/TextInput
+    // schon auf den Standardwerten, und weder Merge noch Schreiben lohnt sich.
+    if inherited_empty && own_empty {
+        if let Kind::Memo(cell) = &el.kind {
+            let mut c = cell.borrow_mut();
+            if !c.resolved || !c.last_inherit.is_empty() {
+                resolve_text(&mut c.child, inherited);
+                c.last_inherit = TextProps::default();
+                c.resolved = true;
+            }
+        }
+        return TextProps::default();
+    }
+    let merged = if own_empty {
+        *inherited
+    } else if inherited_empty {
+        el.text_props
+    } else {
+        inherited.merge(&el.text_props)
+    };
     match &mut el.kind {
         Kind::Text(spec) => {
             spec.style = merged.to_style();
             spec.wrap = merged.wrap.unwrap_or(true);
             spec.truncate = merged.truncate.unwrap_or(false);
             if let Some(t) = merged.transform {
-                spec.text = match t {
-                    TextTransform::Upper => spec.text.to_uppercase(),
-                    TextTransform::Lower => spec.text.to_lowercase(),
-                    TextTransform::Capitalize => capitalize(&spec.text),
-                    TextTransform::None => std::mem::take(&mut spec.text),
-                };
+                match t {
+                    TextTransform::Upper => spec.text = spec.text.to_uppercase(),
+                    TextTransform::Lower => spec.text = spec.text.to_lowercase(),
+                    TextTransform::Capitalize => spec.text = capitalize(&spec.text),
+                    TextTransform::None => {}
+                }
             }
         }
         Kind::TextInput(spec) => spec.style = merged.to_style(),
@@ -1695,6 +1844,13 @@ pub(crate) fn resolve_text(el: &mut Element, inherited: &TextProps) {
             c.resolved = true;
         }
     }
+    merged
+}
+
+/// Text-Eigenschaften auflösen (nach dem Build, vor dem Layout): jedes Text-Element
+/// bekommt seinen endgültigen Stil aus eigenen + geerbten Eigenschaften.
+pub(crate) fn resolve_text(el: &mut Element, inherited: &TextProps) {
+    let merged = resolve_text_node(el, inherited);
     for c in &mut el.children {
         resolve_text(c, &merged);
     }

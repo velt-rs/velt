@@ -1,7 +1,7 @@
 //! Cargo für `velt mcp`: bauen und testen mit knappen, maschinenlesbaren Ergebnissen
 //! (Fehler als `datei:zeile:spalte`, ausführbare Datei, Test-Zusammenfassung).
 
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Instant;
@@ -106,13 +106,17 @@ pub(crate) fn run(dir: &Path, args: &[String]) -> Result<Report, String> {
     let mut r = Report::default();
     let mut build_finished = false;
     if let Some(out) = child.stdout.take() {
-        for line in BufReader::new(out).lines().map_while(Result::ok) {
-            match serde_json::from_str::<Value>(&line) {
+        let mut reader = BufReader::new(out);
+        let mut raw = Vec::new();
+        while let Ok(Some(_)) = crate::limit::read_line_limited(&mut reader, &mut raw, 1 << 20) {
+            let line = String::from_utf8_lossy(&raw);
+            let line = line.trim_end_matches(['\r', '\n']);
+            match serde_json::from_str::<Value>(line) {
                 Ok(v) if v.get("reason").is_some() => {
                     build_finished |= v.get("reason").and_then(Value::as_str) == Some("build-finished");
                     take_message(&v, &mut r);
                 }
-                _ => r.text.push(line),
+                _ => r.text.push(line.to_string()),
             }
         }
     }

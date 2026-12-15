@@ -129,17 +129,34 @@ pub fn open_path(target: impl AsRef<Path>) {
     {
         // ShellExecuteW statt `cmd /C start`: keine Shell dazwischen, also werden `&`, `|`, `^`
         // in URLs/Pfaden nie als Befehle ausgeführt. Eigener Thread, weil der Aufruf kurz blockieren kann.
+        use std::io::Write;
         use std::os::windows::ffi::OsStrExt;
+        let raw = target.as_ref().as_os_str();
+        if raw.encode_wide().any(|c| c == 0) {
+            let _ = writeln!(std::io::stderr(), "velt: open_path: Pfad enthält ein NUL-Zeichen – ignoriert");
+            return;
+        }
         let wide = |s: &std::ffi::OsStr| s.encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
-        let file = wide(target.as_ref().as_os_str());
+        let file = wide(raw);
         std::thread::spawn(move || {
+            use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
             use windows_sys::Win32::UI::Shell::ShellExecuteW;
             use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
             let verb = wide(std::ffi::OsStr::new("open"));
-            // SAFETY: beide Strings sind nullterminiertes UTF-16 und leben bis zum Ende des Aufrufs.
-            unsafe {
+            // SAFETY: COM wird auf diesem Worker als STA initialisiert und bei Erfolg wieder freigegeben;
+            // beide UTF-16-Strings sind nullterminiert und leben bis zum Ende des Aufrufs.
+            let hr = unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) };
+            let com_ok = hr >= 0;
+            let result = unsafe {
                 ShellExecuteW(0, verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL)
             };
+            if com_ok {
+                // SAFETY: gleicher Thread, paart mit erfolgreichem CoInitializeEx.
+                unsafe { CoUninitialize() };
+            }
+            if (result as isize) <= 32 {
+                let _ = writeln!(std::io::stderr(), "velt: open_path: ShellExecuteW fehlgeschlagen ({result:#x})");
+            }
         });
     }
 }

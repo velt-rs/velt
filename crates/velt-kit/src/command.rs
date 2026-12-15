@@ -289,7 +289,11 @@ fn body(items: Rc<Vec<CommandItem>>, st: CmdState, active: bool, on_run: Action,
                         )
                         .child(text(it.label.clone()).font_size(13.0).truncate().grow(1.0))
                         .child_opt(it.shortcut.as_ref().map(|s| {
-                            text(s.clone()).font_size(11.5).tracking(0.12).color(t.muted_foreground).nowrap()
+                            text(velt_ui::shortcut_text(s))
+                                .font_size(11.5)
+                                .tracking(0.12)
+                                .color(t.muted_foreground)
+                                .nowrap()
                         })),
                 );
                 k += 1;

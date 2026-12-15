@@ -14,6 +14,7 @@
 )]
 
 pub mod a11y;
+pub mod actions;
 pub mod charts;
 /// Zwischenablage (Text) – `clipboard::get()` / `clipboard::set(..)`.
 pub mod clipboard;
@@ -28,12 +29,15 @@ mod icons;
 mod image;
 mod image_cache;
 mod input;
+mod input_protocol;
 mod inspector;
+pub mod keys;
 mod layout;
 #[macro_use]
 mod macros;
 mod overlay;
 mod paint;
+mod paint_cache;
 mod resize;
 mod resource;
 pub mod router;
@@ -60,10 +64,14 @@ pub mod lucide;
 pub use a11y::{A11yAction, A11yNode, A11yTree, Role};
 pub use charts::{area_chart, bar_chart, donut_chart, line_chart, ring_gauge, sparkline_curve};
 
+pub use actions::{
+    ActionEvent, ActionFn, Chord, ChordKey, KeyBinding, Keymap, bind_action, bind_action_in, clear_keymap, keymap,
+    set_keymap,
+};
 pub use component::{Timer, memo, state_count, use_id, use_id_at, use_memo, use_state, use_timer, with_key};
 pub use element::{
-    ChangeSlot, Element, Enter, Handlers, IntoText, canvas, check_handler_return, col, div, grid, raw_input, row,
-    scroll, scroll_x, spacer, stack, text, virtual_list,
+    ChangeSlot, Element, Enter, Exit, Handlers, IntoText, canvas, check_handler_return, col, div, grid, raw_input, row,
+    scroll, scroll_x, spacer, stack, text, virtual_list, virtual_list_measured,
 };
 pub use form::{Form, Rule, form_valid, parse_number, use_form, validate};
 #[doc(hidden)]
@@ -79,6 +87,8 @@ pub use input::{
     ControlsSide, DragPhase, EventCx, Key, KeyEvent, KeyScheme, Modifiers, MouseButton, ScrollPhase, WindowAction,
     WindowMetrics,
 };
+pub use input_protocol::{InputHandler, InputHandlerRef, shared_input};
+pub use keys::{KeyStyle, default_key_style_if_unset, key_style, set_key_style, shortcut_text};
 pub use overlay::{Anchor, Placement, PortalSpec, anchored_portal, point_portal, portal, viewport_portal};
 pub use paint::CanvasCx;
 pub use resize::record_resize;

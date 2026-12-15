@@ -126,9 +126,10 @@ pub fn socket_path(dir: &Path, pid: u32) -> PathBuf {
 
 /// Schreibt eine Datei nur für den eigenen Benutzer lesbar (`0600`) und atomar (temp + rename).
 pub fn write_private_file(path: &Path, contents: &str) -> io::Result<()> {
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    // `create_new` folgt keinem vorbereiteten Symlink und überschreibt keine fremde Temp-Datei.
+    let tmp = path.with_extension(format!("tmp{}-{}", std::process::id(), nanos()));
     let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
+    opts.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -139,7 +140,11 @@ pub fn write_private_file(path: &Path, contents: &str) -> io::Result<()> {
         f.write_all(contents.as_bytes())?;
         f.sync_all()?;
     }
-    std::fs::rename(&tmp, path)
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// Zufälliges Token (128 Bit, hex). Quelle: der Zufallsgenerator des Betriebssystems

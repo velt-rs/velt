@@ -98,7 +98,13 @@ fn legacy_prefs_path(app_id: &str) -> Option<PathBuf> {
         return None;
     }
     let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
-    Some(PathBuf::from(home).join("Library").join("Application Support").join(app_id).join("prefs.json"))
+    Some(
+        PathBuf::from(home)
+            .join("Library")
+            .join("Application Support")
+            .join(velt_core::paths::app_folder_name(app_id))
+            .join("prefs.json"),
+    )
 }
 
 /// Inhalt von `prefs.json`.

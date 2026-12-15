@@ -16,7 +16,7 @@ use crate::component;
 use crate::element::{Element, Kind, resolve_text};
 use crate::input::*;
 use crate::inspector;
-use crate::layout::{LayoutCx, PortalRef, arrange, layout_root, measure_free, reuse_layout};
+use crate::layout::{LayoutCx, PortalRef, arrange, layout_root, measure_free, reuse_layout_resolved_exits};
 use crate::overlay::{Anchor, place_portal};
 use crate::paint::{Ctx, PaintCx, paint};
 use crate::state::{BAR_HIT, StateStore};
@@ -26,6 +26,16 @@ use crate::window::{self, WindowHandle};
 
 #[path = "devtools/ui_impl.rs"]
 mod devtools_impl;
+
+// Beim Aufruf ist das Signal bereits aktuell und frei für weitere Änderungen.
+fn commit_input(info: &InputInfo, text: String) {
+    if let Some(f) = &info.on_change {
+        info.value.set(text.clone());
+        guard("on_change", || f(&text));
+    } else {
+        info.value.set(text);
+    }
+}
 
 const ROOT_ID: u64 = 0x5645_4c54; // "VELT"
 const OVERLAY_ID: u64 = 0x494e_5350; // "INSP"
@@ -38,7 +48,11 @@ pub struct FrameStats {
     pub cpu_ms: f32,
     pub build_us: u32,
     pub layout_us: u32,
+    /// Im Hauptbaum neu erzeugte virtuelle Zeilen dieses Frames.
+    pub rows_built: u32,
     pub paint_us: u32,
+    /// In diesem Frame aus dem Paint-Cache wiederholte Teilbäume.
+    pub paint_replays: u32,
     pub render_us: u32,
     pub rebuilt: bool,
     pub elements: u32,
@@ -432,6 +446,51 @@ struct Pressed {
     clicks: u32,
 }
 
+/// Verschwundenes Element mit `.exit(..)`: bleibt als „Geist“ liegen und blendet aus.
+struct Ghost {
+    el: Element,
+    ctx: Ctx,
+    opacity: velt_core::Animated<f32>,
+    scale: velt_core::Animated<f32>,
+    offset: velt_core::Animated<Point>,
+    alive: bool,
+}
+
+impl Ghost {
+    fn new(mut el: Element, ctx: Ctx, exit: crate::element::Exit, salt: u64) -> Self {
+        salt_ids(&mut el, salt | 1);
+        let spring = exit.spring;
+        let mut opacity = velt_core::Animated::new(1.0, spring);
+        let mut scale = velt_core::Animated::new(1.0, spring);
+        let mut offset = velt_core::Animated::new(Point::ZERO, spring);
+        opacity.set_target(exit.to.opacity);
+        scale.set_target(exit.to.scale);
+        offset.set_target(exit.to.offset);
+        Self { el, ctx, opacity, scale, offset, alive: true }
+    }
+
+    fn step(&mut self, dt: f32) -> bool {
+        let mut moving = self.opacity.step(dt);
+        moving |= self.scale.step(dt);
+        moving |= self.offset.step(dt);
+        self.alive = moving;
+        moving
+    }
+
+    fn visual(&self) -> (f32, f32, Point) {
+        (self.opacity.value(), self.scale.value(), self.offset.value())
+    }
+}
+
+/// Eigene Ids für Geister, damit sie nicht mit neu erschienenen Elementen an derselben Stelle
+/// (gleiche Pfad-Id) um Zustand (Federn, Eingabe) kollidieren.
+fn salt_ids(el: &mut Element, salt: u64) {
+    el.id = velt_core::combine(el.id, salt);
+    for c in &mut el.children {
+        salt_ids(c, salt);
+    }
+}
+
 /// Scrollbereich einer laufenden Trackpad-Geste – mit allem, was ihr Ende braucht, auch wenn der
 /// Bereich inzwischen nicht mehr gezeichnet wird.
 #[derive(Clone, Copy)]
@@ -462,9 +521,13 @@ pub struct Ui {
     modal_start: Option<usize>,
     /// Inhalts-ID des offenen Modals und der Fokus von vorher (wird beim Schließen zurückgegeben).
     modal_id: Option<u64>,
+    modal_focus_pending: bool,
     focus_before_modal: Option<u64>,
     key_handlers: Vec<crate::element::KeyFn>,
     hovered: Vec<u64>,
+    /// Wiederverwendete Puffer für Hit-Kette und Hover-IDs (keine Allokation je Frame).
+    hover_chain: Vec<usize>,
+    hover_ids: Vec<u64>,
     hover_tip: Option<(u64, Rc<str>, Rect, Instant)>,
     pointer: Option<Point>,
     pressed: Option<Pressed>,
@@ -510,12 +573,33 @@ pub struct Ui {
     handle: WindowHandle,
     /// `velt_core::dirty_epoch()` beim letzten Build: jede Änderung danach baut neu.
     seen_epoch: u64,
+    seen_broadcast: u64,
+    window_reads: Option<Vec<(u32, u64)>>,
+    checked_epoch: Cell<u64>,
     /// Theme-Stand beim letzten Build (ein anderes Fenster kann die Überblendung treiben).
     theme_rev: u64,
     /// Fensterbezogener Grund zum Neubau (Größe, Metriken) – betrifft andere Fenster nicht.
     force_rebuild: bool,
     /// Hook-Zustand eines weiteren Fensters; das Hauptfenster nutzt den des Threads.
     hooks: Option<component::Parked>,
+    /// Exit-Animationen: Kontext der Elemente mit `.exit(..)` beim letzten Zeichnen.
+    exit_env: FxHashMap<u64, Ctx>,
+    /// Laufende Exit-Geister (werden nach dem Baum gezeichnet).
+    ghosts: Vec<Ghost>,
+    ghost_seq: u64,
+    /// Automatische Paint-Replay-Grenzen.
+    paint_cache: crate::paint_cache::PaintCache,
+    /// Der Baum enthielt schon einmal `.exit(..)` – beim Übernehmen Geister sammeln.
+    tree_may_have_exits: bool,
+}
+
+/// Füllt die Eltern-Kette einer Hit-Region von oben nach unten in einen wiederverwendeten Puffer.
+fn chain_into(regions: &[HitRegion], top: Option<usize>, out: &mut Vec<usize>) {
+    let mut c = top;
+    while let Some(i) = c {
+        out.push(i);
+        c = regions[i].parent;
+    }
 }
 
 impl Ui {
@@ -537,9 +621,12 @@ impl Ui {
             regions: Vec::new(),
             modal_start: None,
             modal_id: None,
+            modal_focus_pending: false,
             focus_before_modal: None,
             key_handlers: Vec::new(),
             hovered: Vec::new(),
+            hover_chain: Vec::new(),
+            hover_ids: Vec::new(),
             hover_tip: None,
             pointer: None,
             pressed: None,
@@ -573,9 +660,17 @@ impl Ui {
             hot_gen: velt_core::hot::generation(),
             handle: WindowHandle::MAIN,
             seen_epoch: 0,
+            seen_broadcast: 0,
+            window_reads: None,
+            checked_epoch: Cell::new(0),
             theme_rev: 0,
             force_rebuild: false,
             hooks: None,
+            exit_env: FxHashMap::default(),
+            ghosts: Vec::new(),
+            ghost_seq: 0,
+            paint_cache: crate::paint_cache::PaintCache::default(),
+            tree_may_have_exits: false,
         }
     }
 
@@ -646,6 +741,21 @@ impl Ui {
         self.scale
     }
 
+    fn state_changed(&self) -> bool {
+        let epoch = velt_core::dirty_epoch();
+        if epoch == self.seen_epoch || epoch == self.checked_epoch.get() {
+            return false;
+        }
+        if self.seen_broadcast != velt_core::signal::broadcast_epoch()
+            || self.window_reads.as_ref().is_none_or(|deps| velt_core::deps_changed(deps))
+        {
+            return true;
+        }
+        // Unbeteiligtes Fenster: auch spätere Abfragen im Leerlauf sind wieder O(1).
+        self.checked_epoch.set(epoch);
+        false
+    }
+
     /// Muss ein Frame gezeichnet werden?
     pub fn needs_frame(&self) -> bool {
         let me = self.handle.index();
@@ -653,7 +763,7 @@ impl Ui {
             || self.animating
             || self.root.is_none()
             || self.force_rebuild
-            || velt_core::dirty_epoch() != self.seen_epoch
+            || self.state_changed()
             || theme::revision() != self.theme_rev
             || velt_core::wake::rebuild_pending()
             || velt_core::hot::generation() != self.hot_gen
@@ -718,6 +828,7 @@ impl Ui {
     pub fn invalidate(&mut self) {
         self.needs_paint = true;
         self.needs_layout = true;
+        self.paint_cache.clear();
     }
 
     pub fn set_startup_ms(&mut self, ms: f32) {
@@ -733,6 +844,7 @@ impl Ui {
         }
         self.needs_layout = true;
         self.needs_paint = true;
+        self.paint_cache.clear();
     }
 
     // ------------------------------------------------------------------ Frame
@@ -775,17 +887,23 @@ impl Ui {
         let theme_rev = theme::revision();
         let forced = std::mem::take(&mut self.force_rebuild);
         let rebuild =
-            epoch != self.seen_epoch || self.root.is_none() || theme_rev != self.theme_rev || hot_changed || forced;
+            self.state_changed() || self.root.is_none() || theme_rev != self.theme_rev || hot_changed || forced;
         self.seen_epoch = epoch;
+        self.seen_broadcast = velt_core::signal::broadcast_epoch();
         self.theme_rev = theme_rev;
         self.stats.rebuilt = rebuild;
         // Weitere Fenster bauen und layouten mit ihrem eigenen Hook-Zustand (Zeilen einer
         // `virtual_list` holen ihre Hooks erst im Layout).
         let hooks = self.hooks.as_ref().map(component::Parked::enter);
         let mut committed = false;
+        let track_window = rebuild && window::multiple();
         if rebuild {
             let t = velt_core::clock::now();
+            let exit_mark = crate::element::exit_call_count();
             component::begin_build();
+            if track_window {
+                velt_core::begin_track();
+            }
             WINDOW_METRICS.with(|w| w.set(self.window));
             let mut cx = Cx { stats: &self.stats, viewport: self.viewport, window: self.window, time };
             // Eine panische View lässt den letzten guten Baum stehen – die App läuft weiter.
@@ -800,11 +918,32 @@ impl Ui {
             // Neue Hook-Slots eines abgebrochenen Builds gehen gleich wieder, der stehende Baum
             // behält seine.
             component::finish_view(committed);
+            if crate::element::exit_call_count() != exit_mark {
+                self.tree_may_have_exits = true;
+            }
             if let Some(mut el) = built {
-                resolve_text(&mut el, &TextProps::default());
-                // Unveränderte Teilbäume behalten ihre Messungen – das Layout misst nur Geändertes.
+                // Text-Vererbung auflösen und unveränderte Teilbäume übernehmen – in einem Durchgang.
+                // Verschwundene Elemente mit `.exit(..)` werden als Geister eingesammelt (nur wenn
+                // der Baum je Exit-Animationen benutzt hat – der schnelle Pfad bleibt schlank).
+                let mut removed: Vec<Element> = Vec::new();
                 if let Some(mut old) = self.root.take() {
-                    reuse_layout(&mut el, &mut old);
+                    if self.tree_may_have_exits {
+                        reuse_layout_resolved_exits(&mut el, &mut old, &mut removed);
+                    } else {
+                        crate::layout::reuse_layout_resolved(&mut el, &mut old);
+                    }
+                } else {
+                    resolve_text(&mut el, &TextProps::default());
+                }
+                if !removed.is_empty() && !self.window.reduce_motion {
+                    for gone in removed {
+                        let id = gone.id;
+                        let Some(ctx) = self.exit_env.get(&id).copied() else { continue };
+                        let Some(exit) = gone.rare().exit else { continue };
+                        self.ghost_seq = self.ghost_seq.wrapping_add(1);
+                        let salt = velt_core::hash_of(&("velt-ghost", self.ghost_seq));
+                        self.ghosts.push(Ghost::new(gone, Ctx { parent_region: None, ..ctx }, exit, salt));
+                    }
                 }
                 self.root = Some(el);
             } else if self.root.is_none() {
@@ -826,6 +965,7 @@ impl Ui {
             self.store.layout_frame = self.store.frame;
         }
         let mut lcx = LayoutCx::new(&mut self.text, &mut self.store);
+        lcx.keep_rows = !rebuild && !self.resized;
         if run_layout {
             if let Some(root) = &mut self.root {
                 layout_root(root, self.viewport, root_id, &mut lcx);
@@ -841,8 +981,26 @@ impl Ui {
         } else {
             None
         };
+        self.stats.rows_built = lcx.rows_built;
         self.stats.layout_us =
             if run_layout || self.inspector { velt_core::clock::now().duration_since(t).as_micros() as u32 } else { 0 };
+        if (rebuild || run_layout)
+            && let Some(root) = &mut self.root
+        {
+            self.paint_cache.prepare(root);
+        }
+
+        // Exit-Geister weitersimulieren (nur Bild, kein Layout).
+        let mut ghosts_anim = false;
+        if self.window.reduce_motion {
+            self.ghosts.clear();
+        } else if !self.ghosts.is_empty() {
+            self.ghosts.retain_mut(|g| {
+                let moving = g.step(dt);
+                ghosts_anim |= moving;
+                moving
+            });
+        }
 
         // 3) Paint
         let t = velt_core::clock::now();
@@ -853,6 +1011,8 @@ impl Ui {
         self.portal_anchors.clear();
         self.painted.clear();
         self.autofocus_now.clear();
+        self.exit_env.clear();
+        self.paint_cache.hits = 0;
         let mut modal: Option<(usize, u64)> = None;
         let mut pcx = PaintCx {
             scene,
@@ -877,12 +1037,53 @@ impl Ui {
             debug_bounds: self.debug_bounds,
             theme: th,
             autofocus: &mut self.autofocus_now,
+            ghost: false,
+            ghost_visual: None,
+            exit_env: &mut self.exit_env,
+            cache: &mut self.paint_cache,
         };
         if let Some(root) = &self.root {
             paint(root, &mut pcx, Ctx::root(th.foreground));
         }
-        let mut paint_anim = pcx.animating;
+        let mut paint_anim = pcx.animating || ghosts_anim;
         let mut paint_wake = pcx.wakeup;
+
+        // 3a) Exit-Geister über den Baum, aber unter Portale/Dialoge zeichnen.
+        for gi in 0..self.ghosts.len() {
+            let (el, ctx, vis) = {
+                let g = &self.ghosts[gi];
+                (&g.el, g.ctx, g.visual())
+            };
+            let mut gpcx = PaintCx {
+                scene,
+                atlas,
+                text: &mut self.text,
+                store: &mut self.store,
+                regions: &mut self.regions,
+                key_handlers: &mut self.key_handlers,
+                portal_anchors: &mut self.portal_anchors,
+                painted: &mut self.painted,
+                capture_all: false,
+                hovered: &[],
+                pressed: None,
+                focused: None,
+                scale: self.scale,
+                dt,
+                snap_layout: true,
+                animating: false,
+                wakeup: None,
+                now,
+                time,
+                debug_bounds: false,
+                theme: th,
+                autofocus: &mut self.autofocus_now,
+                ghost: true,
+                ghost_visual: Some(vis),
+                exit_env: &mut self.exit_env,
+                cache: &mut self.paint_cache,
+            };
+            paint(el, &mut gpcx, ctx);
+        }
 
         // 3b) Portale (Popover, Dropdown, Dialog, Command-Palette) oben drüber layouten & zeichnen.
         self.painted_portals.clear();
@@ -950,6 +1151,10 @@ impl Ui {
                             debug_bounds: self.debug_bounds,
                             theme: th,
                             autofocus: &mut self.autofocus_now,
+                            ghost: false,
+                            ghost_visual: None,
+                            exit_env: &mut self.exit_env,
+                            cache: &mut self.paint_cache,
                         };
                         paint(content, &mut ppcx, Ctx::root(th.foreground));
                         paint_anim |= ppcx.animating;
@@ -1017,6 +1222,10 @@ impl Ui {
                     debug_bounds: false,
                     theme: th,
                     autofocus: &mut self.autofocus_now,
+                    ghost: false,
+                    ghost_visual: None,
+                    exit_env: &mut self.exit_env,
+                    cache: &mut self.paint_cache,
                 };
                 paint(&tip, &mut tpcx, Ctx::root(th.foreground));
             } else {
@@ -1065,6 +1274,10 @@ impl Ui {
                 debug_bounds: false,
                 theme: th,
                 autofocus: &mut self.autofocus_now,
+                ghost: false,
+                ghost_visual: None,
+                exit_env: &mut self.exit_env,
+                cache: &mut self.paint_cache,
             };
             paint(&banner, &mut bpcx, Ctx::root(th.foreground));
         }
@@ -1093,6 +1306,10 @@ impl Ui {
                 debug_bounds: self.debug_bounds,
                 theme: th,
                 autofocus: &mut self.autofocus_now,
+                ghost: false,
+                ghost_visual: None,
+                exit_env: &mut self.exit_env,
+                cache: &mut self.paint_cache,
             };
             paint(o, &mut opcx, Ctx::root(th.foreground));
             paint_anim |= opcx.animating;
@@ -1100,7 +1317,15 @@ impl Ui {
                 paint_wake = Some(paint_wake.map_or(w, |a| a.min(w)));
             }
         }
+        if rebuild {
+            self.window_reads = (track_window && committed).then(velt_core::end_track);
+        } else if run_layout {
+            // Nach Scrollen können neue Zeilen Signale lesen, die im letzten
+            // Build fehlten. Beim nächsten Schreiben einmal vollständig erfassen.
+            self.window_reads = None;
+        }
         self.stats.paint_us = velt_core::clock::now().duration_since(t).as_micros() as u32;
+        self.stats.paint_replays = self.paint_cache.hits;
         self.stats.regions = self.regions.len() as u32;
         self.resized = false;
 
@@ -1199,11 +1424,23 @@ impl Ui {
     fn update_modal_focus(&mut self, modal: Option<(usize, u64)>) {
         self.modal_start = modal.map(|m| m.0);
         let id = modal.map(|m| m.1);
-        if id == self.modal_id {
+        if id == self.modal_id && !self.modal_focus_pending {
             return;
         }
+        let changed = id != self.modal_id;
         let was_open = self.modal_id.is_some();
         self.modal_id = id;
+        // Beim Einblenden kann der erste Paint noch keine fokussierbaren Regionen
+        // liefern. Den Erstfokus dann beim ersten sichtbaren Inhalt nachholen.
+        let has_focusable = modal.is_some_and(|(start, _)| self.regions[start..].iter().any(|r| r.focusable));
+        let pending_now = modal.is_some() && !has_focusable;
+        let pending_resolved = self.modal_focus_pending && !pending_now;
+        self.modal_focus_pending = pending_now;
+        if !changed && !pending_resolved {
+            // Modal unverändert und weiterhin nichts fokussierbar: kein Repaint anfordern,
+            // sonst rendert ein status-/ladeartiges Modal dauerhaft mit 100 % (Endlosschleife).
+            return;
+        }
         match modal {
             Some((start, _)) => {
                 if !was_open {
@@ -1313,11 +1550,7 @@ impl Ui {
 
     fn chain(&self, top: Option<usize>) -> Vec<usize> {
         let mut v = Vec::with_capacity(8);
-        let mut c = top;
-        while let Some(i) = c {
-            v.push(i);
-            c = self.regions[i].parent;
-        }
+        chain_into(&self.regions, top, &mut v);
         v
     }
 
@@ -1326,11 +1559,17 @@ impl Ui {
     }
 
     fn update_hover(&mut self) -> bool {
-        let chain = match self.pointer {
-            Some(p) => self.chain(self.hit(p)),
-            None => Vec::new(),
-        };
-        let ids: Vec<u64> = chain.iter().map(|&i| self.regions[i].id).collect();
+        let top = self.pointer.and_then(|p| self.hit(p));
+        self.update_hover_at(top)
+    }
+
+    fn update_hover_at(&mut self, top: Option<usize>) -> bool {
+        let mut chain = std::mem::take(&mut self.hover_chain);
+        let mut ids = std::mem::take(&mut self.hover_ids);
+        chain.clear();
+        ids.clear();
+        chain_into(&self.regions, top, &mut chain);
+        ids.extend(chain.iter().map(|&i| self.regions[i].id));
         self.cursor = chain.iter().find_map(|&i| self.regions[i].cursor).unwrap_or(Cursor::Default);
         // Über der Scrollleiste der normale Pfeil, auch über Textfeldern und Links darunter.
         if self.bar_hover.is_some() || self.scroll_drag.is_some() {
@@ -1360,6 +1599,8 @@ impl Ui {
             }
         }
         if ids == self.hovered {
+            self.hover_chain = chain;
+            self.hover_ids = ids;
             return false;
         }
         let mut calls: Vec<(crate::element::HoverFn, bool)> = Vec::new();
@@ -1378,7 +1619,10 @@ impl Ui {
                 calls.push((h, true));
             }
         }
-        self.hovered = ids;
+        // `ids` wird zu den neuen `hovered`; der alte Puffer bleibt als Scratch für den nächsten Frame.
+        std::mem::swap(&mut self.hovered, &mut ids);
+        self.hover_chain = chain;
+        self.hover_ids = ids;
         for (h, on) in calls {
             guard("Hover-Handler", || h(on));
         }
@@ -1431,7 +1675,9 @@ impl Ui {
             self.drag_scrollbar(target, grab, p);
             return;
         }
-        self.hover_scrollbar(p);
+        // Einmal suchen; Leiste, Hover und `on_pointer_move` teilen sich das Ergebnis.
+        let top = self.hit(p);
+        self.hover_scrollbar(p, top);
         if let Some(pr) = &self.pressed {
             let region = pr.region.clone();
             let (start, last, clicks, id) = (pr.start, pr.last, pr.clicks, pr.id);
@@ -1450,12 +1696,14 @@ impl Ui {
             }
             self.needs_paint = true;
         }
-        if self.update_hover() {
+        if self.update_hover_at(top) {
             self.needs_paint = true;
         }
         // Mausbewegung an Regionen mit `on_pointer_move` zustellen (z. B. interaktives Chart-Scrubbing).
-        let chain = self.chain(self.hit(p));
-        for i in chain {
+        let mut chain = std::mem::take(&mut self.hover_chain);
+        chain.clear();
+        chain_into(&self.regions, top, &mut chain);
+        for &i in &chain {
             let r = &self.regions[i];
             if let Some(f) = r.handlers.pointer_move.clone() {
                 let ev = self.event(r, p, Point::ZERO, Point::ZERO, DragPhase::Move, 0);
@@ -1467,6 +1715,7 @@ impl Ui {
                 break;
             }
         }
+        self.hover_chain = chain;
     }
 
     pub fn pointer_leave(&mut self) {
@@ -1505,12 +1754,13 @@ impl Ui {
         if button != MouseButton::Left {
             return;
         }
+        let top = self.hit(p);
         // Scrollleisten liegen über dem Inhalt: Daumen ziehen oder in die Leiste klicken.
-        if let Some((target, thumb)) = self.scrollbar_at(p) {
+        if let Some((target, thumb)) = self.scrollbar_at(p, top) {
             self.press_scrollbar(target, thumb, p);
             return;
         }
-        let chain = self.chain(self.hit(p));
+        let chain = self.chain(top);
         let mut target = None;
         for &i in &chain {
             let r = &self.regions[i];
@@ -1544,7 +1794,15 @@ impl Ui {
             let idx = info.hit(p);
             let shift = self.modifiers.shift;
             let st = self.store.input(region.id);
-            if clicks >= 2 {
+            if clicks == 2 && !info.secure && len != 0 {
+                use unicode_segmentation::UnicodeSegmentation;
+                (st.anchor, st.cursor) = info.value.with(|s| {
+                    let pos = idx.min(len - 1);
+                    s.split_word_bound_indices()
+                        .find(|(i, part)| i + part.len() > pos)
+                        .map_or((idx, idx), |(i, part)| (i, i + part.len()))
+                });
+            } else if clicks >= 2 {
                 st.anchor = 0;
                 st.cursor = len;
             } else {
@@ -1576,8 +1834,9 @@ impl Ui {
             st.last_input = Some(velt_core::clock::now());
             self.needs_paint = true;
             if let Some(p) = self.pointer {
-                self.hover_scrollbar(p);
-                self.update_hover();
+                let top = self.hit(p);
+                self.hover_scrollbar(p, top);
+                self.update_hover_at(top);
             }
             return;
         }
@@ -1665,8 +1924,9 @@ impl Ui {
 
     /// Scrollleiste unter `p`: Bereich und Daumen (pt). Der innerste Bereich mit Leiste gewinnt;
     /// über einem undurchlässigen Element (Dialog, Menü) gibt es keine.
-    fn scrollbar_at(&self, p: Point) -> Option<(ScrollTarget, Rect)> {
-        for i in self.chain(self.hit(p)) {
+    fn scrollbar_at(&self, p: Point, top: Option<usize>) -> Option<(ScrollTarget, Rect)> {
+        let mut c = top;
+        while let Some(i) = c {
             let r = &self.regions[i];
             if r.scroll {
                 let horizontal = r.scroll_x;
@@ -1690,6 +1950,7 @@ impl Ui {
             if r.opaque {
                 return None;
             }
+            c = r.parent;
         }
         None
     }
@@ -1726,8 +1987,8 @@ impl Ui {
 
     /// Zeiger bewegt: Leiste darunter hervorheben; unter Windows/Linux zeigt ein Scrollbereich
     /// seine Leiste kurz, sobald sich der Zeiger über ihm bewegt (macOS: nur beim Scrollen).
-    fn hover_scrollbar(&mut self, p: Point) {
-        let over = self.scrollbar_at(p).map(|(t, _)| t.id);
+    fn hover_scrollbar(&mut self, p: Point, top: Option<usize>) {
+        let over = self.scrollbar_at(p, top).map(|(t, _)| t.id);
         if over != self.bar_hover {
             self.set_bar_hover(over);
         }
@@ -1735,7 +1996,8 @@ impl Ui {
             return;
         }
         let mut area = None;
-        for i in self.chain(self.hit(p)) {
+        let mut c = top;
+        while let Some(i) = c {
             let r = &self.regions[i];
             if r.scroll {
                 area = Some(r.id);
@@ -1744,6 +2006,7 @@ impl Ui {
             if r.opaque {
                 break;
             }
+            c = r.parent;
         }
         if let Some(id) = area
             && self.store.peek(id).and_then(|e| e.scroll.as_ref()).is_some_and(|s| s.max > 0.5)
@@ -1830,9 +2093,36 @@ impl Ui {
         {
             self.focused = None;
         }
-        if let Some(fid) = self.focused
-            && self.edit_input(fid, &ev)
+        let focus_before = self.focused;
+        if let Some(fid) = self.focused {
+            if let Some(h) = self.region_by_id(fid).and_then(|r| r.custom_input.clone()) {
+                if guard("Eingabe", || h.borrow_mut().key(&ev)).unwrap_or(false) {
+                    self.needs_paint = true;
+                    return true;
+                }
+            } else if self.edit_input(fid, &ev) {
+                return true;
+            }
+        }
+        if let Some(adjust) = self.focused.and_then(|id| self.region_by_id(id)).and_then(|r| r.handlers.adjust.clone())
         {
+            let one = if m.shift { 10 } else { 1 };
+            let steps = match ev.key {
+                Key::Left | Key::Down => -one,
+                Key::Right | Key::Up => one,
+                Key::PageDown => -10,
+                Key::PageUp => 10,
+                _ => 0,
+            };
+            if steps != 0 {
+                guard("Regler", || adjust(steps));
+                self.needs_paint = true;
+                return true;
+            }
+        }
+        // Benannte Actions aus der Keymap – nach der Textbearbeitung (Tippen gehört ins Feld),
+        // vor eingebauter Enter/Leertaste-Auslösung und freien `on_key`-Handlern.
+        if self.dispatch_action(&ev, focus_before) {
             return true;
         }
         if ev.key == Key::Tab {
@@ -1885,6 +2175,67 @@ impl Ui {
         false
     }
 
+    /// Keymap-Action zustellen: Kontextkette des Fokus sammeln, Bindung auflösen, Handler vom
+    /// fokussierten Element nach außen suchen und ausführen.
+    fn dispatch_action(&mut self, ev: &KeyEvent, focus: Option<u64>) -> bool {
+        let focus_idx = focus.and_then(|fid| self.regions.iter().rposition(|r| r.id == fid));
+        let mut contexts: Vec<Rc<str>> = Vec::new();
+        if let Some(mut idx) = focus_idx {
+            while let Some(r) = self.regions.get(idx) {
+                if let Some(c) = &r.key_context {
+                    contexts.push(c.clone());
+                }
+                match r.parent {
+                    Some(p) => idx = p,
+                    None => break,
+                }
+            }
+        } else {
+            // Ohne Fokus gelten die Kontexte der Wurzelbereiche (z. B. `.key_context` am Root).
+            for r in &self.regions {
+                if let Some(c) = &r.key_context
+                    && !contexts.iter().any(|x| x == c)
+                {
+                    contexts.push(c.clone());
+                }
+            }
+        }
+        let Some(action) = crate::actions::resolve(ev, &contexts) else { return false };
+        let find = |r: &HitRegion| -> Option<crate::actions::ActionFn> {
+            let list = r.handlers.actions.as_ref()?;
+            list.iter().find(|(name, _)| name.as_ref() == action.as_ref()).map(|(_, f)| f.clone())
+        };
+        let handler = if let Some(idx) = focus_idx {
+            let mut cur = Some(idx);
+            let mut found = None;
+            while let Some(i) = cur {
+                let r = &self.regions[i];
+                if let Some(f) = find(r) {
+                    found = Some(f);
+                    break;
+                }
+                cur = r.parent;
+            }
+            found
+        } else {
+            let mut found = None;
+            for r in self.regions.iter().rev() {
+                if r.parent.is_none()
+                    && let Some(f) = find(r)
+                {
+                    found = Some(f);
+                    break;
+                }
+            }
+            found
+        };
+        let Some(h) = handler else { return false };
+        let ae = crate::actions::ActionEvent { action, key: ev.clone() };
+        guard("Action", || h(&ae));
+        self.needs_paint = true;
+        true
+    }
+
     fn edit_input(&mut self, id: u64, ev: &KeyEvent) -> bool {
         let Some(region) = self.region_by_id(id) else {
             // Fokussiertes Element ist verschwunden.
@@ -1904,13 +2255,11 @@ impl Ui {
         let mut text = original.clone();
         let len = text.len();
         let st = self.store.input(id);
-        let mut cur = st.cursor.min(len);
-        let mut anc = st.anchor.min(len);
+        let mut cur = grapheme_floor(&text, st.cursor);
+        let mut anc = grapheme_floor(&text, st.anchor);
         let orig_cur = cur;
         let (a, b) = (cur.min(anc), cur.max(anc));
         let has_sel = a != b;
-        let prev = |s: &str, i: usize| s[..i].char_indices().next_back().map(|(j, _)| j).unwrap_or(0);
-        let next = |s: &str, i: usize| s[i..].chars().next().map(|c| i + c.len_utf8()).unwrap_or(s.len());
         // Passwortfelder verraten keine Wortgrenzen: Wortsprünge gehen an Anfang/Ende.
         let secure = info.secure;
         let word_start = |s: &str, i: usize| {
@@ -1918,7 +2267,7 @@ impl Ui {
                 return 0;
             }
             let t = s[..i].trim_end();
-            t.rfind(|c: char| c.is_whitespace()).map(|j| j + 1).unwrap_or(0)
+            t.char_indices().rev().find(|(_, c)| c.is_whitespace()).map(|(j, c)| j + c.len_utf8()).unwrap_or(0)
         };
         let word_end = |s: &str, i: usize| {
             if secure {
@@ -1977,7 +2326,7 @@ impl Ui {
                         cur = a;
                     } else if line_mod {
                         let ls = line_start(&text, cur);
-                        let from = if ls == cur && cur > 0 { prev(&text, cur) } else { ls };
+                        let from = if ls == cur && cur > 0 { prev_grapheme(&text, cur) } else { ls };
                         text.replace_range(from..cur, "");
                         cur = from;
                     } else if word_mod {
@@ -1985,7 +2334,7 @@ impl Ui {
                         text.replace_range(w..cur, "");
                         cur = w;
                     } else if cur > 0 {
-                        let p = prev(&text, cur);
+                        let p = prev_grapheme(&text, cur);
                         text.replace_range(p..cur, "");
                         cur = p;
                     }
@@ -2005,7 +2354,7 @@ impl Ui {
                         let e = word_end(&text, cur);
                         text.replace_range(cur..e, "");
                     } else if cur < len {
-                        let n = next(&text, cur);
+                        let n = next_grapheme(&text, cur);
                         text.replace_range(cur..n, "");
                     }
                     anc = cur;
@@ -2021,7 +2370,7 @@ impl Ui {
                     } else if word_mod {
                         word_start(&text, cur)
                     } else {
-                        prev(&text, cur)
+                        prev_grapheme(&text, cur)
                     };
                     if !m.shift {
                         anc = cur;
@@ -2035,7 +2384,7 @@ impl Ui {
                     } else if word_mod {
                         word_end(&text, cur)
                     } else {
-                        next(&text, cur)
+                        next_grapheme(&text, cur)
                     };
                     if !m.shift {
                         anc = cur;
@@ -2125,8 +2474,8 @@ impl Ui {
         if !keep_goal {
             st.goal_x = None;
         }
-        st.cursor = cur;
-        st.anchor = anc;
+        st.cursor = grapheme_floor(&text, cur);
+        st.anchor = grapheme_floor(&text, anc);
         st.blink_start = velt_core::clock::now();
         if changed && !history {
             // Rückgängig: zusammenhängendes Tippen/Löschen ist ein Schritt.
@@ -2145,26 +2494,26 @@ impl Ui {
             st.last_edit = None;
         }
         if changed {
-            if let Some(f) = &info.on_change {
-                guard("on_change", || f(&text));
-            }
-            info.value.set(text);
+            commit_input(&info, text);
         }
         self.needs_paint = true;
         handled
     }
 
-    /// Wird ein Textfeld bearbeitet? (Shell aktiviert dann IME.)
+    /// Wird ein Eingabefeld bearbeitet (Textfeld oder eigenes Element mit `InputHandler`)?
+    /// (Die Shell aktiviert dann IME.)
     pub fn has_focus(&self) -> bool {
-        self.focused.and_then(|f| self.region_by_id(f)).is_some_and(|r| r.input.is_some())
+        self.focused.and_then(|f| self.region_by_id(f)).is_some_and(|r| r.input.is_some() || r.custom_input.is_some())
     }
 
     /// IME-Vorschau (z. B. Japanisch/Chinesisch, noch nicht bestätigt) am Cursor zeigen.
     pub fn ime_preedit(&mut self, s: &str) {
         let _scope = self.scope();
-        if let Some(id) = self.focused
-            && self.region_by_id(id).is_some_and(|r| r.input.is_some())
-        {
+        let Some(id) = self.focused else { return };
+        if let Some(h) = self.region_by_id(id).and_then(|r| r.custom_input.clone()) {
+            guard("Eingabe", || h.borrow_mut().ime_preedit(s));
+            self.needs_paint = true;
+        } else if self.region_by_id(id).is_some_and(|r| r.input.is_some()) {
             self.store.input(id).preedit = s.to_string();
             self.needs_paint = true;
         }
@@ -2173,7 +2522,12 @@ impl Ui {
     /// Wo das IME-Kandidatenfenster erscheinen soll (Cursor-Rechteck des fokussierten Feldes, pt).
     pub fn ime_cursor_area(&mut self) -> Option<Rect> {
         let id = self.focused?;
-        let info = self.region_by_id(id)?.input.clone()?;
+        let region = self.region_by_id(id)?;
+        if let Some(h) = region.custom_input.clone() {
+            let rect = region.rect;
+            return h.borrow().ime_cursor_area(rect);
+        }
+        let info = region.input.clone()?;
         let st = self.store.input(id);
         let cur = st.cursor.min(info.value.with(|v| v.len()));
         let (x, top, h) = if info.empty {
@@ -2191,7 +2545,11 @@ impl Ui {
     /// Text aus der IME (z. B. Japanisch) einfügen.
     pub fn ime_commit(&mut self, s: &str) {
         let _scope = self.scope();
-        if let Some(id) = self.focused {
+        let Some(id) = self.focused else { return };
+        if let Some(h) = self.region_by_id(id).and_then(|r| r.custom_input.clone()) {
+            guard("Eingabe", || h.borrow_mut().ime_commit(s));
+            self.needs_paint = true;
+        } else if self.region_by_id(id).is_some_and(|r| r.input.is_some()) {
             self.store.input(id).preedit.clear();
             let ev =
                 KeyEvent { key: Key::Other, text: Some(s.to_string()), modifiers: Modifiers::default(), repeat: false };
@@ -2273,6 +2631,7 @@ impl Ui {
             expanded: None,
             disabled: false,
             range: None,
+            adjustable: false,
             modal: false,
         };
         win.children.dedup();
@@ -2285,7 +2644,14 @@ impl Ui {
         let _scope = self.scope();
         use crate::a11y::A11yAction;
         let Some(r) = self.region_by_id(id).cloned() else { return false };
+        if !self.in_focus_scope(id) && action != A11yAction::Blur {
+            return false;
+        }
         match action {
+            A11yAction::Increment | A11yAction::Decrement => {
+                let Some(adjust) = r.handlers.adjust else { return false };
+                guard("Regler", || adjust(if action == A11yAction::Increment { 1 } else { -1 }));
+            }
             A11yAction::Click => {
                 if r.input.is_some() {
                     self.focused = Some(id);
@@ -2309,10 +2675,7 @@ impl Ui {
             }
             A11yAction::SetValue(v) => {
                 let Some(info) = r.input else { return false };
-                if let Some(f) = &info.on_change {
-                    guard("on_change", || f(&v));
-                }
-                info.value.set(v);
+                commit_input(&info, v);
             }
         }
         self.needs_paint = true;
@@ -2431,7 +2794,7 @@ fn dump_node_json(ui: &Ui, el: &Element, focused: Option<u64>, out: &mut String)
         out.push_str(",\"test_id\":");
         json_escape(t, out);
     }
-    if let Some(n) = el.name {
+    if let Some(n) = el.extra.as_deref().and_then(|e| e.name) {
         out.push_str(",\"name\":");
         json_escape(n, out);
     }
@@ -2563,6 +2926,41 @@ mod tests {
     use velt_core::{Signal, hot};
 
     static HOT_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    struct TestEditor {
+        text: Signal<String>,
+        preedit: Signal<String>,
+        committed: Signal<String>,
+    }
+
+    impl crate::input_protocol::InputHandler for TestEditor {
+        fn key(&mut self, ev: &KeyEvent) -> bool {
+            match &ev.key {
+                Key::Char(c) if !ev.modifiers.primary() => {
+                    self.text.update(|t| t.push_str(c));
+                    true
+                }
+                Key::Backspace => {
+                    self.text.update(|t| {
+                        t.pop();
+                    });
+                    true
+                }
+                _ => false,
+            }
+        }
+        fn ime_preedit(&mut self, text: &str) {
+            self.preedit.set(text.to_string());
+        }
+        fn ime_commit(&mut self, text: &str) {
+            self.preedit.set(String::new());
+            self.committed.update(|c| c.push_str(text));
+            self.text.update(|t| t.push_str(text));
+        }
+        fn ime_cursor_area(&self, rect: Rect) -> Option<Rect> {
+            Some(Rect::new(rect.x + 4.0, rect.y + 2.0, 2.0, rect.h - 4.0))
+        }
+    }
 
     #[test]
     fn ergonomic_macros_and_signal_helpers() {
@@ -2875,10 +3273,390 @@ mod tests {
     }
 
     #[test]
-    fn dialog_traps_tab_focus_and_restores_it_on_close() {
+    fn virtuelles_scrollen_baut_nur_neue_zeilen() {
         let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut ui = Ui::new(TextSystem::new_fast());
-        ui.fixed_dt = Some(1.0 / 20.0);
+        ui.set_viewport(Size::new(500., 320.), 1.);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let mut view = |_: &mut Cx| crate::virtual_list(1000, 32., |i| crate::text(format!("Zeile {i}"))).full();
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(ui.stats.rows_built, 12);
+        ui.pointer_move(Point::new(20., 20.));
+        for (i, (dy, built, first)) in [(-1., 1, 0), (-1., 0, 0), (-96., 3, 1), (32., 1, 0)].into_iter().enumerate() {
+            ui.scroll(Point::new(0., dy), true, if i == 0 { ScrollPhase::Started } else { ScrollPhase::Moved });
+            ui.frame(&mut view, &mut scene, &mut atlas);
+            assert_eq!(ui.stats.rows_built, built);
+            for (j, c) in ui.root.as_ref().unwrap().children.iter().enumerate() {
+                assert_eq!(c.key, Some(first + j as u64));
+            }
+        }
+        velt_core::mark_dirty();
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert!(ui.stats.rows_built >= 12);
+    }
+
+    #[test]
+    fn keymap_actions_bubbeln_und_achten_auf_den_key_context() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::actions::clear_keymap();
+        crate::actions::set_keymap(
+            crate::Keymap::new()
+                .bind("mod-s", "file.save")
+                .bind_in("editor", "mod-k", "editor.kill")
+                .bind("mod-shift-u", "nobody.handles"),
+        );
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.set_viewport(Size::new(500.0, 300.0), 1.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let value = Signal::new(String::new());
+        let log: Rc<std::cell::RefCell<Vec<String>>> = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let (l1, l2, l3) = (log.clone(), log.clone(), log.clone());
+        let mut view = move |_: &mut Cx| {
+            let l1 = l1.clone();
+            let l2 = l2.clone();
+            let l3 = l3.clone();
+            crate::element::col()
+                .full()
+                .on_action("file.save", move |_| l1.borrow_mut().push("save".into()))
+                .on_action("editor.kill", move |_| l2.borrow_mut().push("kill".into()))
+                .on_action("file.save", move |_| l3.borrow_mut().push("save2".into()))
+                .child(crate::element::col().key_context("editor").child(input(value, "Name").test_id("a").autofocus()))
+                .child(
+                    // Fokus außerhalb des Editors, gleicher Handler auf Wurzel.
+                    crate::element::raw_input(Signal::new(String::new()), "außen".to_string()).test_id("b"),
+                )
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert!(ui.focused.is_some(), "Textfeld A autofokussiert");
+        let primary = if KeyScheme::current() == KeyScheme::Mac {
+            Modifiers { cmd: true, ..Default::default() }
+        } else {
+            Modifiers { ctrl: true, ..Default::default() }
+        };
+        let ev = |key: Key, modifiers: Modifiers| KeyEvent { key, text: None, modifiers, repeat: false };
+        // ⌘S tippt nicht ins Feld, sondern läuft zur Action; das erste passende Element (Editor)
+        // verbraucht sie.
+        assert!(ui.key(ev(Key::Char("s".into()), primary)));
+        assert_eq!(*log.borrow(), vec!["save".to_string()]);
+        assert_eq!(value.get(), "");
+        // Kontextgebundene Bindung greift nur im Editor.
+        assert!(ui.key(ev(Key::Char("k".into()), primary)));
+        assert_eq!(log.borrow().last().unwrap(), "kill");
+        // Bindung ohne Handler wird nicht verbraucht.
+        let unused = Modifiers { shift: true, ..primary };
+        assert!(!ui.key(ev(Key::Char("u".into()), unused)));
+        // Fokus nach außen (Klick auf Feld B): Editor-Kontext ist nicht mehr aktiv.
+        let b = ui.find_by_test_id("b").unwrap();
+        ui.pointer_move(b.center());
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        ui.pointer_down(MouseButton::Left);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        ui.pointer_up(MouseButton::Left);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert!(!ui.key(ev(Key::Char("k".into()), primary)), "editor.kill gilt nur im Editor");
+        assert_eq!(log.borrow().last().unwrap(), "kill");
+        // Globale Bindung gilt weiterhin, auch von außerhalb.
+        assert!(ui.key(ev(Key::Char("s".into()), primary)));
+        assert!(log.borrow().len() >= 2);
+        crate::actions::clear_keymap();
+    }
+
+    #[test]
+    fn eigenes_eingabefeld_bekommt_tasten_ime_und_fokus() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.set_viewport(Size::new(400.0, 200.0), 1.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let text = Signal::new(String::new());
+        let preedit = Signal::new(String::new());
+        let committed = Signal::new(String::new());
+        let handler = crate::shared_input(TestEditor { text, preedit, committed });
+        let v = text;
+        let mut view = move |_: &mut Cx| {
+            crate::element::col()
+                .size(320.0, 80.0)
+                .p(8.0)
+                .child(crate::canvas(|_| {}).size(200.0, 40.0).autofocus().input_handler(handler.clone()))
+                .child(crate::widgets::button_primary("OK").focusable())
+                .child(text_of(v))
+        };
+        fn text_of(v: Signal<String>) -> Element {
+            crate::element::text(v)
+        }
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert!(ui.has_focus(), "eigenes Eingabefeld hat Fokus");
+        let ev = |key: Key, text: Option<&str>| KeyEvent {
+            key,
+            text: text.map(|s| s.to_string()),
+            modifiers: Modifiers::default(),
+            repeat: false,
+        };
+        assert!(ui.key(ev(Key::Char("a".into()), Some("a"))));
+        assert!(ui.key(ev(Key::Char("b".into()), Some("b"))));
+        assert!(ui.key(ev(Key::Backspace, None)));
+        assert_eq!(text.get(), "a");
+        assert!(!ui.key(ev(Key::Escape, None)), "unbehandelte Taste geht weiter");
+        ui.ime_preedit("にほ");
+        assert_eq!(preedit.get(), "にほ");
+        let area = ui.ime_cursor_area().expect("IME-Position");
+        assert!(area.x > 0.0 && area.h > 0.0);
+        ui.ime_commit("日本");
+        assert_eq!(committed.get(), "日本");
+        assert_eq!(preedit.get(), "");
+        assert_eq!(text.get(), "a日本");
+        // Tab wechselt den Fokus weg: kein Eingabefeld mehr.
+        assert!(ui.key(ev(Key::Tab, None)));
+        assert!(!ui.has_focus());
+    }
+
+    #[test]
+    fn paint_replay_wiederholt_unveraenderte_teilbaeume_und_invalidiert_bei_aenderung() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.set_viewport(Size::new(400.0, 200.0), 1.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let tint = Signal::new(velt_core::Color::rgba(0.9, 0.1, 0.1, 1.0));
+        let mut view = move |_: &mut Cx| {
+            crate::element::col().full().child(crate::element::col().size(200.0, 80.0).bg(tint.get()).children(
+                (0..8).map(|i| {
+                    if i == 0 {
+                        crate::element::text("Unverändert")
+                    } else {
+                        crate::element::text(format!("Zeile {i}"))
+                    }
+                }),
+            ))
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let first: Vec<_> = scene.instances.iter().map(|i| i.color).collect();
+        assert!(!first.is_empty());
+        assert_eq!(ui.stats.paint_replays, 0, "erster Frame baut und merkt sich den Teilbaum");
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(ui.stats.paint_replays, 1, "zweiter Frame wiederholt den rein darstellenden Baum");
+        let second: Vec<_> = scene.instances.iter().map(|i| i.color).collect();
+        assert_eq!(first, second, "wiederholte Szene ist identisch");
+
+        // Nur die Farbe ändert sich (Layout bleibt gleich): Hash/Key müssen den Cache verwerfen.
+        tint.set(velt_core::Color::rgba(0.1, 0.2, 0.9, 1.0));
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(ui.stats.paint_replays, 0, "geänderte Farbe wird neu gezeichnet");
+        let changed: Vec<_> = scene.instances.iter().map(|i| i.color).collect();
+        assert_ne!(first, changed, "neue Farbe steht in der Szene");
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(ui.stats.paint_replays, 1, "danach wieder Cache-Treffer");
+        let again: Vec<_> = scene.instances.iter().map(|i| i.color).collect();
+        assert_eq!(changed, again);
+
+        // `invalidate` (z. B. Atlas geleert) leert den Cache.
+        ui.invalidate();
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(ui.stats.paint_replays, 0);
+        let after: Vec<_> = scene.instances.iter().map(|i| i.color).collect();
+        assert_eq!(changed, after);
+    }
+
+    #[test]
+    fn paint_replay_ueberspringt_interaktive_nachbarn() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.set_viewport(Size::new(400.0, 200.0), 1.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let clicks = Signal::new(0u32);
+        let mut view = move |_: &mut Cx| {
+            crate::element::row()
+                .full()
+                .gap(8.0)
+                .child(
+                    crate::widgets::button_primary("Klick")
+                        .test_id("btn")
+                        .on_click(move |_| clicks.update(|c| *c += 1)),
+                )
+                .child(
+                    crate::element::col()
+                        .gap(2.0)
+                        .children((0..8).map(|i| crate::element::text(format!("Statische Zeile {i}")))),
+                )
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert!(ui.stats.paint_replays >= 1, "statischer Textblock wird wiederholt");
+        let btn = ui.find_by_test_id("btn").expect("Button");
+        ui.pointer_move(btn.center());
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        ui.pointer_down(MouseButton::Left);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        ui.pointer_up(MouseButton::Left);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert_eq!(clicks.get(), 1, "Button bleibt interaktiv");
+        assert!(ui.stats.paint_replays >= 1, "Text daneben kommt weiter aus dem Cache");
+    }
+
+    #[test]
+    fn exit_animation_zeichnet_geist_und_raeumt_ihn_auf() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 60.0);
+        ui.set_viewport(Size::new(300.0, 200.0), 1.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let show = Signal::new(true);
+        let mut view = move |_: &mut Cx| {
+            let panel = show.get().then(|| {
+                div()
+                    .size(100.0, 50.0)
+                    .bg(velt_core::Color::rgba(0.9, 0.2, 0.2, 1.0))
+                    .test_id("panel")
+                    .exit(velt_core::Spring::new(0.18, 1.0))
+            });
+            crate::element::col().full().child_opt(panel).child(crate::element::text("Rest"))
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert!(ui.find_by_test_id("panel").is_some());
+        let with_panel = scene.len();
+        show.set(false);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        assert!(ui.find_by_test_id("panel").is_none(), "Element ist aus dem Baum");
+        assert!(scene.len() >= with_panel, "Geist wird noch gezeichnet: {} vs {with_panel}", scene.len());
+        assert!(ui.regions.iter().all(|r| r.id != 0), "Geist erzeugt keine neuen Regionen");
+        // Nach genug Frames ist der Geist ausgeblendet und verschwindet.
+        for _ in 0..90 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        assert!(ui.ghosts.is_empty(), "Geist blendet aus und wird abgeräumt");
+        let rest = scene.len();
+        assert!(rest < with_panel, "Panel-Geist ist weg: {rest} vs {with_panel}");
+        for _ in 0..10 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        assert_eq!(scene.len(), rest, "nur noch der Rest-Text");
+    }
+
+    #[test]
+    fn variable_liste_misst_zeilen_und_haelt_den_scroll_anker() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.set_viewport(Size::new(500., 300.), 1.);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let grow = Signal::new(false);
+        let mut view = move |_: &mut Cx| {
+            let big = grow.get();
+            crate::virtual_list_measured(50, 32.0, move |i| {
+                let h = if i == 2 && big {
+                    100.0
+                } else if i % 3 == 0 {
+                    60.0
+                } else {
+                    24.0
+                };
+                crate::col().h(h).w_full().child(crate::text(format!("Zeile {i}")))
+            })
+            .full()
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let root = ui.root.as_ref().unwrap();
+        assert!(root.children.len() >= 6, "sichtbare Zeilen gebaut: {}", root.children.len());
+        assert_eq!(root.children[0].rect.h, 60.0);
+        assert_eq!(root.children[1].rect.h, 24.0);
+        assert_eq!(root.children[0].rect.y, 0.0);
+        assert_eq!(root.children[1].rect.y, 60.0);
+        assert_eq!(root.children[2].rect.y, 84.0);
+        // Scrollen: Zeile 4 wird oberste sichtbare Zeile (60+24+24+60 = 168).
+        ui.pointer_move(Point::new(20., 20.));
+        ui.scroll(Point::new(0., -180.), true, ScrollPhase::Started);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let anchor_y = |ui: &Ui, key: u64| {
+            ui.root.as_ref().unwrap().children.iter().find(|c| c.key == Some(key)).map(|c| c.rect.y)
+        };
+        let before = anchor_y(&ui, 4).expect("Zeile 4 sichtbar");
+        assert!(before < 0.0 && before > -40.0, "y4={before}");
+        // Zeile 2 (oberhalb des Ankers, im Overscan gebaut) wächst: Anker bleibt an seiner Stelle.
+        grow.set(true);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let after = anchor_y(&ui, 4).expect("Zeile 4 sichtbar");
+        assert!((after - before).abs() < 0.01, "Anker verschoben: {before} -> {after}");
+        // Näher ans Ende scrollen: die letzten Zeilen erscheinen, nichts läuft über.
+        ui.scroll(Point::new(0., -5000.), true, ScrollPhase::Moved);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let root = ui.root.as_ref().unwrap();
+        assert_eq!(root.children.last().unwrap().key, Some(49));
+        assert!(root.children.last().unwrap().rect.bottom() <= 300.01);
+    }
+
+    #[test]
+    fn regler_reagiert_auf_fokus_und_screenreader() {
+        use crate::a11y::A11yAction;
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.set_viewport(Size::new(500., 320.), 1.);
+        ui.set_a11y_active(true);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let value = Signal::new(0.5);
+        let mut view = |_: &mut Cx| crate::widgets::slider(value);
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        let tree = ui.a11y_tree("Regler");
+        let id = tree.nodes.iter().find(|n| n.adjustable).unwrap().id;
+        assert!(ui.a11y_action(id, A11yAction::Increment));
+        assert_eq!(value.get(), 0.51);
+        assert!(ui.a11y_action(id, A11yAction::Decrement));
+        assert_eq!(value.get(), 0.5);
+        key(&mut ui, Key::Tab, false);
+        key(&mut ui, Key::Right, true);
+        assert_eq!(value.get(), 0.6);
+    }
+
+    #[test]
+    fn eingabe_meldet_neuen_wert_und_loescht_ganze_grapheme() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.set_viewport(Size::new(500.0, 300.0), 1.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let value = Signal::new(String::new());
+        let seen = Signal::new(Vec::new());
+        let mut view = move |_: &mut Cx| {
+            input(value, "Name").autofocus().on_change(move |v| {
+                seen.update(|log| log.push((v.to_owned(), value.get())));
+                if v == "abc" {
+                    value.set("ABC".into());
+                }
+            })
+        };
+        ui.frame(&mut view, &mut scene, &mut atlas);
+        for g in ["👍🏽", "e\u{301}", "🇩🇪", "👩‍👩‍👧‍👦"] {
+            ui.ime_commit(g);
+            key(&mut ui, Key::Left, false);
+            assert_eq!(ui.store.input(ui.focused.unwrap()).cursor, 0);
+            key(&mut ui, Key::Right, false);
+            key(&mut ui, Key::Backspace, false);
+            assert_eq!(value.get(), "");
+        }
+        ui.ime_commit("abc");
+        assert_eq!(value.get(), "ABC");
+        assert_eq!(seen.get().len(), 9);
+        assert!(seen.get().iter().all(|(v, s)| v == s));
+        value.set("🙂".into());
+        key(&mut ui, Key::Delete, false);
+        assert_eq!(value.get(), "");
+    }
+
+    #[test]
+    fn dialog_traps_tab_focus_and_restores_it_on_close() {
+        for hz in [20., 60., 120., 144.] {
+            dialog_focus_at(hz);
+        }
+    }
+
+    fn dialog_focus_at(hz: f32) {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / hz);
         ui.set_viewport(Size::new(900.0, 700.0), 2.0);
         let mut scene = Scene::new();
         let mut atlas = GlyphAtlas::new();
@@ -2910,7 +3688,7 @@ mod tests {
         key(&mut ui, Key::Tab, false);
         let behind = ui.focused.expect("Button fokussiert");
         open.set(true);
-        for _ in 0..4 {
+        for _ in 0..20 {
             ui.frame(&mut view, &mut scene, &mut atlas);
         }
         // Beim Öffnen springt der Fokus ins erste Textfeld des Dialogs.
@@ -3764,6 +4542,23 @@ mod tests {
     }
 
     #[test]
+    fn modal_without_focusable_content_does_not_request_frames_forever() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        use crate::viewport_portal;
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(1.0 / 60.0);
+        ui.set_viewport(Size::new(420.0, 320.0), 1.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let mut view =
+            |_cx: &mut Cx| col().full().child(viewport_portal(col().p(16.0).modal(true).child(text("Lädt …"))));
+        for _ in 0..6 {
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        }
+        assert!(!ui.needs_frame(), "Modal ohne fokussierbare Inhalte darf nicht dauerhaft Frames anfordern");
+    }
+
+    #[test]
     fn a11y_tree_names_roles_states_and_respects_modal() {
         use crate::a11y::{A11yAction, Role};
         use crate::widgets::{checkbox, icon_button_vec, title};
@@ -3941,8 +4736,8 @@ mod tests {
             ui.frame(&mut view, &mut scene, &mut atlas);
         }
         let list = &ui.root.as_ref().expect("Baum").children[0].children[0];
-        assert_eq!(list.sorted, crate::layout::SORTED_Y, "200 Zeilen untereinander: geordnet");
-        assert_eq!(list.children[0].children[1].sorted, crate::layout::SORTED_X, "120 Kästchen nebeneinander");
+        assert_eq!(list.sorted & 0x03, crate::layout::SORTED_Y, "200 Zeilen untereinander: geordnet");
+        assert_eq!(list.children[0].children[1].sorted & 0x03, crate::layout::SORTED_X, "120 Kästchen nebeneinander");
         ui.frame(&mut view, &mut scene, &mut atlas);
         let culled = format!("{:?}", scene.instances);
 

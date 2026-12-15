@@ -12,6 +12,64 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use velt_update::PublicKey;
+
+/// Fest verankerter öffentlicher Ed25519-Schlüssel der Velt-Releases (geheimer Schlüssel nur
+/// in GitHub Actions `VELT_RELEASE_KEY`). `velt self-update` prüft damit `install.sh.sig` bzw.
+/// `install.ps1.sig`, bevor ein Installer-Skript ausgeführt wird.
+pub const RELEASE_PUBLIC_KEY: &str = "o9OuXPCLNtr91dxvqEibTPUYPqH7ob7S8bTyOfJ/WN0=";
+
+/// Größte akzeptierte Installer-Skriptdatei.
+const INSTALLER_LIMIT: usize = 4 << 20;
+
+/// Signatur des Installer-Skripts prüfen (Base64-Ed25519 aus `<script>.sig`).
+pub fn verify_installer_script(script: &[u8], sig: &[u8], key: &PublicKey) -> Result<(), String> {
+    key.verify(script, sig).map_err(|e| format!("Signatur des Installer-Skripts ungültig: {e}"))
+}
+
+/// Lädt eine kleine Datei per `curl` (HTTPS oder file://; lokal/Probe auch loopback-HTTP).
+fn fetch(url: &str) -> Result<Vec<u8>, String> {
+    let out = Command::new("curl")
+        .args(["-fsSL", "--max-time", "30", "-A", "velt-self-update", url])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|e| format!("curl nicht startbar: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("{} konnte nicht geladen werden", url));
+    }
+    if out.stdout.len() > INSTALLER_LIMIT {
+        return Err(format!("{} ist zu groß ({})", url, out.stdout.len()));
+    }
+    Ok(out.stdout)
+}
+
+struct TempDir(PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Installer-Skript und Signatur laden, gegen den verankerten Schlüssel prüfen und in einem
+/// privaten Temp-Ordner ablegen. Gibt (Temp-Ordnerwächter, Skriptpfad) zurück.
+fn fetch_verified_installer(base: &str, name: &str, key: &PublicKey) -> Result<(TempDir, PathBuf), String> {
+    let script_url = format!("{base}/{name}");
+    let sig_url = format!("{base}/{name}.sig");
+    let script = fetch(&script_url)?;
+    let sig = fetch(&sig_url).map_err(|e| format!("{e} – Installer-Signatur fehlt; Aktualisierung verweigert"))?;
+    verify_installer_script(&script, &sig, key)?;
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let dir = env::temp_dir().join(format!("velt-installer-{}-{nanos}", std::process::id()));
+    fs::create_dir(&dir).map_err(|e| format!("Temp-Ordner anlegen: {e}"))?;
+    let tmp = TempDir(dir);
+    let path = tmp.0.join(name);
+    fs::write(&path, &script).map_err(|e| format!("Installer schreiben: {e}"))?;
+    Ok((tmp, path))
+}
 
 /// `owner/name` aus `repository` in Cargo.toml – die eine Stelle für den Repo-Namen.
 pub fn default_repo() -> String {
@@ -34,6 +92,59 @@ pub fn release_base(install_base: Option<&str>, repo: &str, version: Option<&str
         (None, Some(v)) => format!("https://github.com/{repo}/releases/download/v{}", v.trim_start_matches('v')),
         (None, None) => format!("https://github.com/{repo}/releases/latest/download"),
     }
+}
+
+/// Prüft die Basis-URL für Release-Dateien: nur HTTPS (oder Datei/loopback-HTTP für lokale
+/// Proben). Remote-HTTP würde Installer-Skripte ungeschützt über das Netz laden und ausführen.
+pub fn check_release_base(base: &str) -> Result<(), String> {
+    let b = base.trim();
+    if b.starts_with("https://") && b.len() > "https://".len() {
+        return Ok(());
+    }
+    if let Some(rest) = b.strip_prefix("file://") {
+        return if rest.starts_with('/') { Ok(()) } else { Err("file://-Basis braucht einen absoluten Pfad".into()) };
+    }
+    if let Some(rest) = b.strip_prefix("http://") {
+        // Authority strikt parsen: Userinfo (`user@host`) und Nicht-Port-Suffixe sind tabu.
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+        if authority.is_empty() || authority.contains('@') {
+            return Err(format!("VELT_INSTALL_BASE '{b}' ist unsicher: keine Zugangsdaten in der URL"));
+        }
+        let (host, port) = if let Some(after) = authority.strip_prefix('[') {
+            let Some((h, tail)) = after.split_once(']') else {
+                return Err(format!("VELT_INSTALL_BASE '{b}' ist unsicher: kaputter IPv6-Host"));
+            };
+            let port = if tail.is_empty() {
+                None
+            } else if let Some(p) = tail.strip_prefix(':') {
+                Some(p)
+            } else {
+                return Err(format!("VELT_INSTALL_BASE '{b}' ist unsicher: ungültiger Host"));
+            };
+            (format!("[{h}]"), port)
+        } else {
+            let (h, port) = match authority.rsplit_once(':') {
+                Some((h, p)) => (h, Some(p)),
+                None => (authority, None),
+            };
+            if h.contains(':') {
+                return Err(format!("VELT_INSTALL_BASE '{b}' ist unsicher: ungültiger Host"));
+            }
+            (h.to_string(), port)
+        };
+        if let Some(p) = port {
+            let ok = !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit()) && p.parse::<u16>().is_ok_and(|n| n > 0);
+            if !ok {
+                return Err(format!("VELT_INSTALL_BASE '{b}' ist unsicher: ungültiger Port"));
+            }
+        }
+        if matches!(host.as_str(), "127.0.0.1" | "localhost" | "[::1]") {
+            return Ok(());
+        }
+    }
+    Err(format!(
+        "VELT_INSTALL_BASE '{b}' ist unsicher: nur https:// (oder file:// bzw. http://127.0.0.1 für lokale Tests)"
+    ))
 }
 
 /// Wie diese `velt` installiert wurde.
@@ -184,6 +295,7 @@ pub fn cmd_self_update(args: &[String]) -> Result<(), String> {
     let repo = env::var("VELT_REPO").ok().filter(|r| !r.is_empty()).unwrap_or_else(default_repo);
     let install_base = env::var("VELT_INSTALL_BASE").ok();
     let base = release_base(install_base.as_deref(), &repo, opts.version.as_deref());
+    check_release_base(&base)?;
 
     let latest =
         if opts.version.is_some() { opts.version.clone() } else { latest_version(&base, install_base.is_none()) };
@@ -203,6 +315,7 @@ pub fn cmd_self_update(args: &[String]) -> Result<(), String> {
     }
 
     let dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
+    let mut installer_tmp: Option<TempDir> = None;
     let mut cmd = match &method {
         Method::Checkout(root) => {
             let script = if cfg!(windows) { r".\install.ps1 -FromSource" } else { "./install.sh --from-source" };
@@ -220,7 +333,7 @@ pub fn cmd_self_update(args: &[String]) -> Result<(), String> {
             }
             c
         }
-        Method::Installer if cfg!(windows) => {
+        Method::Installer if opts.dry_run && cfg!(windows) => {
             let mut c = Command::new("powershell");
             c.args([
                 "-NoProfile",
@@ -232,10 +345,29 @@ pub fn cmd_self_update(args: &[String]) -> Result<(), String> {
             c.env("VELT_INSTALLER_URL", format!("{base}/install.ps1"));
             c
         }
-        Method::Installer => {
+        Method::Installer if opts.dry_run => {
             let mut c = Command::new("sh");
             c.args(["-c", "curl -fsSL \"$VELT_INSTALLER_URL\" | sh -s -- -y"]);
             c.env("VELT_INSTALLER_URL", format!("{base}/install.sh"));
+            c
+        }
+        Method::Installer if cfg!(windows) => {
+            let key = PublicKey::from_base64(RELEASE_PUBLIC_KEY).map_err(|e| e.to_string())?;
+            let (tmp, script) = fetch_verified_installer(&base, "install.ps1", &key)?;
+            installer_tmp = Some(tmp);
+            let mut c = Command::new("powershell");
+            c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]);
+            c.arg(&script);
+            c.arg("-Yes");
+            c
+        }
+        Method::Installer => {
+            let key = PublicKey::from_base64(RELEASE_PUBLIC_KEY).map_err(|e| e.to_string())?;
+            let (tmp, script) = fetch_verified_installer(&base, "install.sh", &key)?;
+            installer_tmp = Some(tmp);
+            let mut c = Command::new("sh");
+            c.arg(&script);
+            c.arg("-y");
             c
         }
     };
@@ -265,6 +397,7 @@ pub fn cmd_self_update(args: &[String]) -> Result<(), String> {
     println!("→ {shown}");
     let aside = move_running_exe_aside(&exe);
     let result = run(&mut cmd, "Aktualisieren");
+    drop(installer_tmp);
     if let (Err(_), Some(old)) = (&result, &aside)
         && !exe.exists()
     {
@@ -309,6 +442,65 @@ mod tests {
         assert_eq!(release_base(None, "o/r", Some("v0.2.0")), "https://github.com/o/r/releases/download/v0.2.0");
         assert_eq!(release_base(Some("http://127.0.0.1:8000/"), "o/r", Some("0.2.0")), "http://127.0.0.1:8000");
         assert_eq!(release_base(Some(""), "o/r", None), "https://github.com/o/r/releases/latest/download");
+    }
+
+    #[test]
+    fn release_base_must_be_https_or_loopback() {
+        assert!(check_release_base("https://github.com/o/r/releases/latest/download").is_ok());
+        assert!(check_release_base("http://127.0.0.1:8765").is_ok());
+        assert!(check_release_base("http://localhost:8765/").is_ok());
+        assert!(check_release_base("http://[::1]:8765").is_ok());
+        assert!(check_release_base("file:///tmp/release").is_ok());
+        assert!(check_release_base("http://example.com/release").is_err());
+        assert!(check_release_base("http://127.0.0.1.evil.example/").is_err());
+        assert!(check_release_base("http://127.0.0.1@evil.example/").is_err());
+        assert!(check_release_base("http://localhost:pass@evil.example/").is_err());
+        assert!(check_release_base("http://127.0.0.1:80@evil.example/").is_err());
+        assert!(check_release_base("http://127.0.0.1:abc/").is_err());
+        assert!(check_release_base("ftp://example.com/").is_err());
+    }
+
+    #[test]
+    fn installer_script_signature_must_match_pinned_key() {
+        // install.sh pinnt denselben Schlüssel (OpenSSH-Zeile passt zum Base64-Key).
+        let sh = include_str!("../../../install.sh");
+        let line = sh.lines().find(|l| l.starts_with("RELEASE_PUBKEY=")).unwrap();
+        assert_eq!(line, format!("RELEASE_PUBKEY=\"{RELEASE_PUBLIC_KEY}\""));
+        let pk = PublicKey::from_base64(RELEASE_PUBLIC_KEY).unwrap();
+        assert!(sh.contains(&format!("RELEASE_PUBKEY_SSH=\"{} velt-release\"", pk.to_openssh())));
+        let key = velt_update::SigningKey::from_seed([9u8; 32]);
+        let other = velt_update::SigningKey::from_seed([8u8; 32]);
+        let script = b"#!/bin/sh\necho installiert\n";
+        let sig = key.sign_to_file_contents(script);
+        assert!(verify_installer_script(script, sig.as_bytes(), &key.public_key()).is_ok());
+        assert!(verify_installer_script(b"#!/bin/sh\necho boese\n", sig.as_bytes(), &key.public_key()).is_err());
+        assert!(verify_installer_script(script, sig.as_bytes(), &other.public_key()).is_err());
+        assert!(verify_installer_script(script, b"kaputt", &key.public_key()).is_err());
+        assert!(PublicKey::from_base64(RELEASE_PUBLIC_KEY).is_ok(), "verankerter Schlüssel ist gültig");
+    }
+
+    #[test]
+    fn verified_installer_fetch_checks_signature_before_running() {
+        let dir = env::temp_dir().join(format!("velt-selfupdate-sig-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let key = velt_update::SigningKey::from_seed([4u8; 32]);
+        let script = b"#!/bin/sh\nexit 0\n";
+        fs::write(dir.join("install.sh"), script).unwrap();
+        fs::write(dir.join("install.sh.sig"), key.sign_to_file_contents(script)).unwrap();
+        let base = format!("file://{}", dir.display());
+        // Mit passendem Schlüssel lädt und akzeptiert der Helfer die Datei.
+        let (tmp, path) = fetch_verified_installer(&base, "install.sh", &key.public_key()).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), script);
+        drop(tmp);
+        assert!(!path.exists(), "Temp-Ordner wird aufgeräumt");
+        // Mit anderem Schlüssel (wie beim fest verankerten) wird abgelehnt.
+        let other = velt_update::SigningKey::from_seed([5u8; 32]);
+        assert!(fetch_verified_installer(&base, "install.sh", &other.public_key()).is_err());
+        // Fehlende Signatur wird abgelehnt.
+        fs::remove_file(dir.join("install.sh.sig")).unwrap();
+        assert!(fetch_verified_installer(&base, "install.sh", &key.public_key()).is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

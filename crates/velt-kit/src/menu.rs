@@ -204,7 +204,7 @@ fn entry_row(
                 .child(text(e.text.clone()).font_size(13.0).nowrap()),
         )
         .child_opt(e.shortcut.clone().map(|s| {
-            text(s)
+            text(velt_ui::shortcut_text(&s))
                 .font_size(11.5)
                 .tracking(0.06)
                 .color(if active { hi_fg.fade(0.7) } else { t.muted_foreground })

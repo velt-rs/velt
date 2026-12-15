@@ -300,6 +300,7 @@ fn sv_area(p: Picker, t: Theme) -> Element {
         })
         .squircle(8.0)
         .role(Role::Slider)
+        .aria_range(s, 0.0, 1.0)
         .aria_label(crate::tr("kit.color_area"))
         .aria_value(format!(
             "{} {:.0} %, {} {:.0} %",
@@ -359,6 +360,7 @@ fn bar(
         })
         .rounded_full()
         .role(Role::Slider)
+        .aria_range(value.clamp(0.0, 1.0), 0.0, 1.0)
         .aria_label(label)
         .aria_value(aria)
         .child(canvas(paint).size(AREA_W, BAR_H))

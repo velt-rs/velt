@@ -591,7 +591,7 @@ fn visual_json(v: &Visual) -> Json {
 fn element_json(ui: &Ui, el: &Element) -> Json {
     let ex = el.extra.as_deref();
     let mut o = Json::obj().with("node", short_id(el.id)).with("kind", kind_name(&el.kind));
-    if let Some(n) = el.name {
+    if let Some(n) = ex.and_then(|e| e.name) {
         o.set("component", n);
     }
     if let Some(t) = ex.and_then(|e| e.test_id.as_deref()) {
@@ -601,7 +601,8 @@ fn element_json(ui: &Ui, el: &Element) -> Json {
     if let Some(r) = ui.painted.get(&el.id) {
         o.set("visible_rect", json::rect(*r));
     }
-    o.set("content_size", Json::Arr(vec![r1(el.content.w).into(), r1(el.content.h).into()]));
+    let content = ex.map_or(velt_core::Size::ZERO, |e| e.content);
+    o.set("content_size", Json::Arr(vec![r1(content.w).into(), r1(content.h).into()]));
     o.set("layout", layout_json(&el.layout));
     let style = visual_json(&el.full_visual());
     if style != Json::obj() {

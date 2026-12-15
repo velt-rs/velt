@@ -9,19 +9,20 @@
 //! }
 //! ```
 //!
-//! Die Arbeit läuft auf einem eigenen Thread (keine Async-Laufzeit nötig). Das Ergebnis kommt über
+//! Die Arbeit läuft in einem kleinen Worker-Pool je Ressource (höchstens zwei laufende Aufträge,
+//! ein weiterer wartender wird ersetzt; keine Async-Laufzeit nötig). Das Ergebnis kommt über
 //! `velt_core::wake` zurück: es weckt den UI-Thread (Fenster und headless) und steht vor dem
 //! nächsten Build im Signal der Resource. Neuer Schlüssel oder `refetch()` starten einen neuen
 //! Lauf; Ergebnisse überholter Läufe werden verworfen (Generation). Die Arbeit eines überholten
 //! Laufs kann mit [`resource_cancelled`] früh aufhören: der gewünschte Lauf steht zusätzlich in
 //! einem Atomic, das der Hintergrund-Thread mit seiner eigenen Nummer vergleicht.
 
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, RefCell};
 use std::hash::Hash;
 use std::panic::{AssertUnwindSafe, Location};
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use velt_core::{Signal, hash_of};
 
@@ -153,11 +154,12 @@ impl<T: 'static, E: 'static> Resource<T, E> {
 struct Hook<T: 'static, E: 'static> {
     state: Signal<Inner<T, E>>,
     run: Rc<Cell<Run>>,
+    queue: Arc<Mutex<Queue>>,
 }
 
 impl<T: 'static, E: 'static> Clone for Hook<T, E> {
     fn clone(&self) -> Self {
-        Hook { state: self.state, run: self.run.clone() }
+        Hook { state: self.state, run: self.run.clone(), queue: self.queue.clone() }
     }
 }
 
@@ -172,6 +174,8 @@ struct Run {
 fn dispose_hook<T: 'static, E: 'static>(v: &dyn std::any::Any) {
     if let Some(h) = v.downcast_ref::<Hook<T, E>>() {
         h.state.dispose();
+        let pending = h.queue.lock().unwrap().pending.take();
+        drop(pending);
     }
 }
 
@@ -179,13 +183,14 @@ fn dispose_hook<T: 'static, E: 'static>(v: &dyn std::any::Any) {
 type Outcome<T, E> = Result<Result<T, E>, String>;
 
 /// Lädt Daten im Hintergrund: `work` ist eine blockierende Closure (HTTP, Datei, Rechnen), die
-/// auf einem eigenen Thread läuft – keine Async-Laufzeit nötig. Liefert sofort eine [`Resource`]:
+/// auf einem Worker-Thread läuft (höchstens zwei aktive Läufe je Ressource; schnelle Wechsel
+/// ersetzen nur den wartenden Auftrag) – keine Async-Laufzeit nötig. Liefert sofort eine [`Resource`]:
 /// erst [`ResourceState::Loading`], dann `Ready` oder `Error`. Kommt das Ergebnis an, wacht die
 /// UI auf und baut neu (im Fenster wie headless).
 ///
 /// Ändert sich `key` (Hash), startet ein neuer Lauf; der vorige Wert bleibt bis dahin sichtbar.
-/// Ergebnisse überholter Läufe werden verworfen; ihr Thread läuft weiter, bis `work` endet – lange
-/// Arbeit fragt zwischendurch [`resource_cancelled`] und hört früh auf. `work` jedes Builds wird
+/// Ergebnisse überholter Läufe werden verworfen; ein bereits laufender Auftrag läuft weiter, bis
+/// `work` endet – lange Arbeit fragt zwischendurch [`resource_cancelled`] und hört früh auf. `work` jedes Builds wird
 /// nur genutzt, wenn ein Lauf startet. Identität wie `use_state`: Aufrufstelle + Reihenfolge +
 /// `with_key`.
 ///
@@ -212,6 +217,7 @@ where
                 shared: Wanted(Arc::new(AtomicU64::new(1))),
             }),
             run: Rc::new(Cell::new(Run { key, started: 0 })),
+            queue: Arc::default(),
         },
         dispose_hook::<T, E>,
     );
@@ -226,7 +232,7 @@ where
     if run.started != wanted {
         run.started = wanted;
         let shared = hook.state.with(|s| s.shared.0.clone());
-        start(hook.state, Running { wanted: shared, generation: wanted }, work);
+        start(hook.queue, hook.state, Running { wanted: shared, generation: wanted }, work);
     }
     hook.run.set(run);
     Resource { state: hook.state }
@@ -239,8 +245,8 @@ struct Running {
 }
 
 thread_local! {
-    /// Nur auf den Threads von `use_resource` gesetzt (je Lauf ein eigener Thread).
-    static RUNNING: OnceCell<Running> = const { OnceCell::new() };
+    /// Nur während eines Auftrags auf dem jeweiligen Hintergrund-Thread gesetzt.
+    static RUNNING: RefCell<Option<Running>> = const { RefCell::new(None) };
 }
 
 /// In der Arbeit von [`use_resource`]: Wird ihr Ergebnis noch gebraucht? `true`, sobald der Lauf
@@ -250,11 +256,58 @@ thread_local! {
 /// darf also in engen Schleifen stehen. Gilt auf dem Thread, der `work` ausführt; überall sonst
 /// (UI-Thread, eigene Threads) `false`.
 pub fn resource_cancelled() -> bool {
-    RUNNING.try_with(|r| r.get().is_some_and(|r| r.wanted.load(Ordering::Acquire) != r.generation)).unwrap_or(false)
+    RUNNING
+        .try_with(|r| r.borrow().as_ref().is_some_and(|r| r.wanted.load(Ordering::Acquire) != r.generation))
+        .unwrap_or(false)
 }
 
-fn start<T, E>(state: Signal<Inner<T, E>>, run: Running, work: impl FnOnce() -> Result<T, E> + Send + 'static)
-where
+type Job = Box<dyn FnOnce() + Send>;
+
+/// Pro Hook dürfen ein langsamer und ein neuerer Lauf parallel arbeiten.
+/// Weitere Tastendrücke ersetzen nur den wartenden Auftrag.
+#[derive(Default)]
+struct Queue {
+    active: u8,
+    pending: Option<Job>,
+}
+
+fn schedule(queue: Arc<Mutex<Queue>>, job: Job) {
+    {
+        let mut q = queue.lock().unwrap();
+        if q.active >= 2 {
+            let replaced = q.pending.replace(job);
+            drop(q);
+            drop(replaced);
+            return;
+        }
+        q.active += 1;
+    }
+    let worker = queue.clone();
+    let spawned = std::thread::Builder::new().name("velt-resource".into()).spawn(move || {
+        let mut next = job;
+        loop {
+            next();
+            let mut q = worker.lock().unwrap();
+            if let Some(job) = q.pending.take() {
+                next = job;
+            } else {
+                q.active -= 1;
+                return;
+            }
+        }
+    });
+    if let Err(e) = spawned {
+        queue.lock().unwrap().active -= 1;
+        crate::report_error(&format!("use_resource: Thread nicht gestartet: {e}"));
+    }
+}
+
+fn start<T, E>(
+    queue: Arc<Mutex<Queue>>,
+    state: Signal<Inner<T, E>>,
+    run: Running,
+    work: impl FnOnce() -> Result<T, E> + Send + 'static,
+) where
     T: Send + 'static,
     E: Send + 'static,
 {
@@ -279,19 +332,18 @@ where
             Err(panic) => crate::report_error(&format!("use_resource: Hintergrund-Arbeit abgestürzt: {panic}")),
         }
     });
-    let spawned = std::thread::Builder::new().name("velt-resource".into()).spawn(move || {
-        RUNNING.with(|r| {
-            let _ = r.set(run);
-        });
-        let outcome = std::panic::catch_unwind(AssertUnwindSafe(work)).map_err(|p| {
-            p.downcast_ref::<&str>()
-                .map(|s| s.to_string())
-                .or_else(|| p.downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "unbekannter Fehler".into())
-        });
-        ticket.send(outcome);
-    });
-    if let Err(e) = spawned {
-        crate::report_error(&format!("use_resource: Thread nicht gestartet: {e}"));
-    }
+    schedule(
+        queue,
+        Box::new(move || {
+            RUNNING.with(|r| r.replace(Some(run)));
+            let outcome = std::panic::catch_unwind(AssertUnwindSafe(work)).map_err(|p| {
+                p.downcast_ref::<&str>()
+                    .map(|s| s.to_string())
+                    .or_else(|| p.downcast_ref::<String>().cloned())
+                    .unwrap_or_else(|| "unbekannter Fehler".into())
+            });
+            RUNNING.with(|r| r.take());
+            ticket.send(outcome);
+        }),
+    );
 }

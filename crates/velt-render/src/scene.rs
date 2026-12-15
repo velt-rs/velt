@@ -203,6 +203,21 @@ impl Scene {
         });
     }
 
+    /// Bereits gerenderte Instanzen (z. B. ein unveränderter UI-Teilbaum) wieder anhängen.
+    /// `backdrops` sind Indizes relativ zum Anfang von `instances`.
+    pub fn replay(&mut self, instances: &[Instance], backdrops: &[u32], stats: SceneStats) {
+        if instances.is_empty() {
+            return;
+        }
+        let base = self.instances.len() as u32;
+        self.instances.extend_from_slice(instances);
+        self.backdrops.extend(backdrops.iter().map(|&b| b + base));
+        self.stats.quads += stats.quads;
+        self.stats.shadows += stats.shadows;
+        self.stats.glyphs += stats.glyphs;
+        self.stats.backdrops += stats.backdrops;
+    }
+
     /// Einfarbige Fläche – Kurzform.
     pub fn rect(&mut self, rect: Rect, radius: f32, color: Color, clip: Clip) {
         self.quad(rect, Corners::all(radius), 0.0, Fill::Solid(color), 0.0, Color::TRANSPARENT, clip);

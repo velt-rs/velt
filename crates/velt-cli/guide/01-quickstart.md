@@ -48,7 +48,9 @@ inputs and dialogs. For menus, date pickers, toasts and other kit components, ru
 
 ## Your first app
 
-Replace `src/main.rs` with:
+The generated app includes a counter, a theme switcher and UI tests. Run `cargo test` once locally and commit the reference trees in `tests/snapshots/` before pushing. CI rejects missing references.
+
+Here is a smaller version of the same counter. If you replace `src/main.rs` with it, review and refresh the tree snapshots with `VELT_UPDATE_SNAPSHOTS=1 cargo test`.
 
 ```rust
 use velt::prelude::*;
@@ -65,12 +67,12 @@ fn main() {
             .gap(12.0)
             .child(titlebar_spacer())
             .child(title("Counter"))
-            .child(text(count).font_size(48.0).bold().tabular())
+            .child(text(format!("Klicks: {}", count.get())).font_size(48.0).bold().tabular())
             .child(
                 row()
                     .gap(8.0)
-                    .child(button("-1").test_id("dec").on_click(move |_| count.update(|n| *n -= 1)))
-                    .child(button_primary("+1").test_id("inc").on_click(move |_| count.update(|n| *n += 1))),
+                    .child(button_outline("Reset").test_id("reset-btn").on_click(move |_| count.set(0)))
+                    .child(button_primary("+1").test_id("inc-btn").on_click(move |_| count.update(|n| *n += 1))),
             )
     })
     .title("Counter")
@@ -87,7 +89,7 @@ What happens here:
    from the current state. It is not called every frame — only when something changed.
 3. `count.update(..)` in the click handler changes the value and marks the UI dirty; the next
    frame calls the view again and the label shows the new number.
-4. `.test_id("inc")` gives the button a stable name for scripts and agents.
+4. `.test_id("inc-btn")` gives the button a stable name for scripts and agents.
 5. `titlebar_spacer()` keeps content clear of the macOS traffic lights (Velt draws under the
    transparent title bar; on Windows/Linux the spacer has zero height).
 
@@ -113,7 +115,7 @@ window — which is how agents and CI look at a UI:
 cargo run -- --screenshot shot.png --size 480x320
 
 # Click through a script with assertions; the exit code is 0 only if every step passed
-cargo run -- --script "click-id inc; click-id inc; assert-text 2" --screenshot after.png
+cargo run -- --script "click-id inc-btn; click-id inc-btn; assert-text Klicks: 2" --screenshot after.png
 
 # The whole UI tree as JSON (texts, test ids, roles, rectangles)
 cargo run -- --dump-tree tree.json

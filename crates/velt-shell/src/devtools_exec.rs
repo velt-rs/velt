@@ -947,6 +947,12 @@ impl Exec {
                 self.finish(host, Json::obj().with("target", found.to_json()))
             }
             Command::Type { text, target, clear, submit } => {
+                if text.chars().count() > 65_536 {
+                    return Ok(Poll::Ready(Err(CmdError::new(
+                        "bad_request",
+                        "type text is too large (max 65,536 characters)",
+                    ))));
+                }
                 let mut r = Json::obj();
                 if let Some(sel) = &target {
                     let found = self.find_for_action(host, sel)?;

@@ -621,6 +621,7 @@ pub fn progress_circle(value: f32, size: f32) -> Element {
         .center()
         .name("ProgressCircle")
         .role(Role::ProgressBar)
+        .aria_label(crate::tr("kit.progress"))
         .aria_range(v, 0.0, 1.0)
         .aria_value(pct.clone())
         .child(ring)

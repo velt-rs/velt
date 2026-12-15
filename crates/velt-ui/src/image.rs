@@ -275,9 +275,9 @@ pub fn image_file(path: impl AsRef<Path>) -> Element {
     let key = hash_of(&(TAG_FILE, p.to_string_lossy().as_ref(), format!("{stamp:?}")));
     let m = meta(key, || read_head(&p).map(|b| meta_of(&b)).unwrap_or(Meta { format: Format::Unknown, size: None }));
     if m.format == Format::Svg {
-        return match std::fs::read(&p) {
+        return match decode::read_limited(&p) {
             Ok(b) => svg_or_broken(key, &b),
-            Err(e) => broken(&format!("{}: {e}", p.display())),
+            Err(e) => broken(&e),
         };
     }
     raster(key, Input::File(p), m.size)
@@ -299,8 +299,17 @@ fn read_head(p: &Path) -> Option<Vec<u8>> {
 /// der Schlüssel – neue Pixel zeigen sich von selbst. Größer als [`MAX_IMAGE_PX`] wird verkleinert.
 pub fn image_rgba(width: u32, height: u32, rgba: impl Into<Arc<[u8]>>) -> Element {
     let px: Arc<[u8]> = rgba.into();
-    let need = width as usize * height as usize * 4;
-    if width == 0 || height == 0 || px.len() < need {
+    let need = match (width as u64).checked_mul(height as u64).and_then(|n| n.checked_mul(4)) {
+        Some(n) if n <= usize::MAX as u64 => n as usize,
+        _ => return broken(&format!("image_rgba: {width}×{height} ist zu groß")),
+    };
+    if width == 0 || height == 0 || width as u64 * height as u64 > decode::MAX_DECODE_PIXELS {
+        return broken(&format!(
+            "image_rgba: {width}×{height} überschreitet die Grenze von {} Pixeln",
+            decode::MAX_DECODE_PIXELS
+        ));
+    }
+    if px.len() < need {
         return broken(&format!("image_rgba: {width}×{height} braucht {need} Bytes, bekommen {}", px.len()));
     }
     let key = hash_of(&(TAG_RGBA, content_key(TAG_RGBA, &px), width, height));

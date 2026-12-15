@@ -33,7 +33,7 @@ use velt::prelude::*;
 let article = col()
     .gap(6.0)
     .child(title("Release notes"))
-    .child(muted("Version 0.2 — December 2026"))
+    .child(muted("Version 0.3 — December 2026"))
     .child(body("Velt now ships a complete guide."))
     .child(row().gap(4.0).child(text("Run")).child(code_inline("velt docs")).child(text("to read it.")))
     .child(markdown("## Highlights\n- **Doc-tested** samples\n- `llms-full.txt` for agents"));
@@ -342,7 +342,7 @@ let status = col()
 | `spinner(size)` | loading indicator, animated on the GPU (no rebuilds) |
 | `skeleton(w, h)` | pulsing placeholder |
 | `avatar(initials, hue, size)` | round avatar; `hue` in OKLCH degrees |
-| `kbd(keys)` | keyboard shortcut cap |
+| `kbd(keys)` | keyboard shortcut cap; write Mac symbols (`⌘K`), Windows and Linux show `Ctrl+K` / `Strg+K` |
 | `empty_state(Icon, title, description)` *kit* | empty list / no results |
 | `progress_circle(f32, size)` *kit* | circular progress, `0.0..=1.0`; shows the percentage from 40 pt |
 | `avatar_group(&[(initials, hue)], size, max)` *kit* | overlapping avatars, "+N" beyond `max` |

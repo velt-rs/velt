@@ -237,6 +237,10 @@ pub fn window_closed(handle: WindowHandle) {
     }
 }
 
+pub(crate) fn multiple() -> bool {
+    REGISTRY.with(|r| !r.borrow().open.is_empty())
+}
+
 /// Offene weitere Fenster mit Kennung und Titel (ohne das Hauptfenster).
 #[doc(hidden)]
 pub fn open_windows() -> Vec<(WindowHandle, Option<String>, String)> {

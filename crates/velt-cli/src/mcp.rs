@@ -13,7 +13,7 @@ mod cargo;
 mod session;
 mod tools;
 
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -27,6 +27,8 @@ const LEGACY: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"
 const META_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
 const META_CAPS: &str = "io.modelcontextprotocol/clientCapabilities";
 const META_SERVER: &str = "io.modelcontextprotocol/serverInfo";
+/// Größte eingehende JSON-RPC-Zeile (schützt den Server vor Speicher-DoS).
+const MAX_LINE: usize = 4 * 1024 * 1024;
 
 /// JSON-RPC-Fehlercodes.
 const PARSE_ERROR: i64 = -32700;
@@ -95,12 +97,28 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
     let mut server = Server::new(project, headless);
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
-    for line in stdin.lock().lines() {
-        let Ok(line) = line else { break };
-        if line.trim().is_empty() {
+    let mut input = stdin.lock();
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        match (&mut input).take(MAX_LINE as u64 + 1).read_until(b'\n', &mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        if buf.len() > MAX_LINE {
+            let reply =
+                error(Value::Null, PARSE_ERROR, &format!("request line too large (max {} MiB)", MAX_LINE >> 20), None)
+                    .to_string();
+            let mut out = stdout.lock();
+            let _ = writeln!(out, "{reply}").and_then(|_| out.flush());
+            break;
+        }
+        let line = String::from_utf8_lossy(&buf);
+        let line = line.trim();
+        if line.is_empty() {
             continue;
         }
-        if let Some(reply) = server.handle_line(&line) {
+        if let Some(reply) = server.handle_line(line) {
             let mut out = stdout.lock();
             if writeln!(out, "{reply}").and_then(|_| out.flush()).is_err() {
                 break;

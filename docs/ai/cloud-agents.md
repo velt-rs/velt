@@ -69,7 +69,7 @@ screenshots and drive apps with nothing else to install:
 - the `velt` CLI and the Velt sources in `/opt/velt`: `velt new` inside the image depends on them
   by path – exactly the crates that are pre-compiled. For a project you commit and build
   elsewhere pick a portable source: `velt new app --velt-git <url>` or, once Velt is on crates.io,
-  `--velt-version 0.2`
+  `--velt-version 0.3`
 - a pre-warmed cargo registry and **pre-compiled dependencies** (debug profile): the first build of
   a new Velt app compiles only the app itself
 - linux/amd64 and linux/arm64; user `root` by default, plus `velt` (uid 1000, password-less sudo)
@@ -92,7 +92,7 @@ container point it at `/opt/velt/crates/velt` (or at the crates.io release once 
 published).
 
 Published tags (`.github/workflows/docker.yml`, GHCR, built natively per architecture):
-`main`, `sha-<commit>`, and for releases `0.2.0`, `0.2` and `latest`.
+`main`, `sha-<commit>`, and for releases `0.3.0`, `0.3` and `latest`.
 
 **Measured** (Apple M1, 8 cores, linux/arm64, OrbStack; machine shared with other jobs, so
 treat times as upper bounds):
@@ -212,7 +212,7 @@ Alternatively run the job inside the dev image (no apt step, third-party crates 
 jobs:
   ui:
     runs-on: ubuntu-latest
-    container: ghcr.io/velt-rs/velt-dev:0.2
+    container: ghcr.io/velt-rs/velt-dev:0.3
     steps:
       - uses: actions/checkout@v4
       - run: cargo test

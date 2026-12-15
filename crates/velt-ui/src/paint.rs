@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use velt_core::{Color, Corners, FxHashMap, Point, Rect, Transform, hash_of};
-use velt_render::{Clip, Fill, GlyphAtlas, GlyphBitmap, Scene};
+use velt_render::{Clip, Fill, GlyphAtlas, GlyphBitmap, Scene, SceneStats};
 use velt_text::cosmic_text::CacheKey;
 use velt_text::{GlyphSprite, TextLayout, TextSystem};
 
@@ -200,6 +200,14 @@ pub(crate) struct PaintCx<'a> {
     pub theme: Theme,
     /// `.autofocus()`-Elemente dieses Frames: (Element, erste fokussierbare Region darin).
     pub autofocus: &'a mut Vec<(u64, Option<u64>)>,
+    /// Exit-Geist zeichnen: nur Bild, keine Hit-Regionen, keine Tastenhändler, keine A11y-Rechtecke.
+    pub ghost: bool,
+    /// Zusätzliche Exit-Animation am Wurzelelement: (Deckkraft, Skalierung, Versatz).
+    pub ghost_visual: Option<(f32, f32, Point)>,
+    /// Kontext (Transform/Clip/Deckkraft) aller sichtbaren Elemente mit `.exit(..)` – für den Geist.
+    pub exit_env: &'a mut FxHashMap<u64, Ctx>,
+    /// Automatische Paint-Replay-Grenzen (unveränderte, rein darstellende Teilbäume).
+    pub cache: &'a mut crate::paint_cache::PaintCache,
 }
 
 impl PaintCx<'_> {
@@ -247,9 +255,52 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
     if el.layout.hidden || el.is_portal() {
         return;
     }
+    // Automatische Paint-Replay-Grenze: unveränderter, rein darstellender Teilbaum?
+    let record = if !cx.ghost && el.sorted & crate::paint_cache::ROOT_BIT != 0 {
+        if let Some(hash) = cx.cache.root_hash(el.id)
+            && let Some(key) = crate::paint_cache::PaintKey::new(&ctx, cx)
+        {
+            if cx.cache.replay(el.id, hash, &key, cx.scene) {
+                cx.cache.hits += 1;
+                return;
+            }
+            Some((el.id, hash, key))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let base_instances = cx.scene.instances.len();
+    let base_backdrops = cx.scene.backdrops.len();
+    let stats0 = cx.scene.stats;
+    paint_inner(el, cx, ctx);
+    if let Some((id, hash, key)) = record {
+        let stats = SceneStats {
+            quads: cx.scene.stats.quads - stats0.quads,
+            shadows: cx.scene.stats.shadows - stats0.shadows,
+            glyphs: cx.scene.stats.glyphs - stats0.glyphs,
+            backdrops: cx.scene.stats.backdrops - stats0.backdrops,
+        };
+        cx.cache.store(
+            id,
+            hash,
+            key,
+            &cx.scene.instances[base_instances..],
+            &cx.scene.backdrops[base_backdrops..],
+            stats,
+            base_instances as u32,
+        );
+    }
+}
+
+fn paint_inner(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
     let id = el.id;
-    let mut v: Visual = el.full_visual();
     let rare = el.rare();
+    if !cx.ghost && rare.exit.is_some() {
+        cx.exit_env.insert(id, Ctx { parent_region: None, ..ctx });
+    }
+    let mut v: Visual = el.full_visual();
     let ex = el.extra.as_deref();
     if el.disabled {
         if let Some(f) = ex.and_then(|e| e.disabled_style.as_ref()) {
@@ -306,6 +357,12 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
         rect = Rect::new(ctx.parent_origin.x + r.x, ctx.parent_origin.y + r.y, r.w, r.h);
     }
 
+    if let Some((go, gs, gp)) = cx.ghost_visual {
+        v.opacity *= go;
+        v.scale *= gs;
+        v.offset += gp;
+    }
+
     let opacity = ctx.opacity * v.opacity;
     if opacity <= 0.002 {
         return;
@@ -331,10 +388,10 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
     let radii = v.radius.scale(k);
     let clip = phys_clip(&ctx, s);
 
-    if el.has_portal {
+    if !cx.ghost && el.has_portal {
         cx.portal_anchors.insert(id, screen);
     }
-    if cx.capture_all || ex.is_some_and(|e| e.test_id.is_some()) {
+    if !cx.ghost && (cx.capture_all || ex.is_some_and(|e| e.test_id.is_some())) {
         let vis = if ctx.clip == Rect::EVERYTHING { screen } else { screen.intersect(&ctx.clip) };
         cx.painted.insert(id, vis);
     }
@@ -342,9 +399,16 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
     let regions_from = cx.regions.len();
     // --- Hit-Region (vor den Kindern → Kinder liegen „oben“) ---------------------
     let ex_interactive = ex.is_some_and(|e| {
-        e.handlers.any() || e.hover.is_some() || e.active.is_some() || e.focus.is_some() || e.tooltip.is_some()
+        e.handlers.any()
+            || e.hover.is_some()
+            || e.active.is_some()
+            || e.focus.is_some()
+            || e.tooltip.is_some()
+            || e.input_handler.is_some()
+            || e.key_context.is_some()
     });
-    let interactive = !el.disabled
+    let interactive = !cx.ghost
+        && !el.disabled
         && (ex_interactive
             || el.group
             || el.focusable
@@ -356,6 +420,8 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
     if interactive {
         let handlers = ex.map(|e| e.handlers.clone()).unwrap_or_default();
         let tooltip = ex.and_then(|e| e.tooltip.clone());
+        let key_context = ex.and_then(|e| e.key_context.clone());
+        let custom_input = ex.and_then(|e| e.input_handler.clone());
         let has_key = handlers.key.clone();
         cx.regions.push(HitRegion {
             id,
@@ -372,6 +438,8 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
             focusable: el.focusable,
             tooltip,
             input: None,
+            key_context,
+            custom_input,
         });
         region = Some(cx.regions.len() - 1);
         if let Some(h) = has_key {
@@ -560,7 +628,7 @@ pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
     if is_scroll || is_list {
         paint_scrollbar(cx, id, screen, horizontal, opacity, clip);
     }
-    if ex.is_some_and(|e| e.autofocus) {
+    if !cx.ghost && ex.is_some_and(|e| e.autofocus) {
         let target = cx.regions[regions_from..].iter().find(|r| r.focusable || r.input.is_some()).map(|r| r.id);
         cx.autofocus.push((id, target));
     }
@@ -575,10 +643,11 @@ const CULL_MARGIN: f32 = 64.0;
 /// geordnet ist, entscheidet das Layout (`Element::sorted`); die genaue Prüfung macht `paint`.
 fn visible_children(el: &Element, cctx: &Ctx) -> (usize, usize) {
     let n = el.children.len();
-    if el.sorted == 0 || cctx.clip == Rect::EVERYTHING || cctx.xf.scale <= 0.0 {
+    let sorted = el.sorted & 0x03;
+    if sorted == 0 || cctx.clip == Rect::EVERYTHING || cctx.xf.scale <= 0.0 {
         return (0, n);
     }
-    let (xf, clip, y) = (cctx.xf, cctx.clip, el.sorted == crate::layout::SORTED_Y);
+    let (xf, clip, y) = (cctx.xf, cctx.clip, sorted == crate::layout::SORTED_Y);
     let (lo, hi) = if y {
         (clip.y - CULL_MARGIN, clip.bottom() + CULL_MARGIN)
     } else {

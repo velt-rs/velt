@@ -4,12 +4,12 @@
 //! mit Measure-Cache je Knoten. Portale (Menüs, Dialoge) werden eingesammelt und
 //! später über allem gelayoutet.
 
-use velt_core::{Edges, Rect, Size, combine};
+use velt_core::{Edges, FxHashMap, Rect, Size, combine};
 use velt_text::{TextAlign, TextSystem};
 
-use crate::element::{Element, Kind, TextSpec, resolve_text};
+use crate::element::{Element, Kind, TextSpec, resolve_text, resolve_text_node};
 use crate::state::StateStore;
-use crate::style::{Align, Direction, Justify, Length, sides};
+use crate::style::{Align, Direction, Justify, Length, TextProps, sides};
 
 /// Verweis auf ein Portal im Baum (Index-Pfad ab der Wurzel).
 #[derive(Clone, Debug)]
@@ -23,14 +23,27 @@ pub(crate) struct LayoutCx<'a> {
     pub text: &'a mut TextSystem,
     pub store: &'a mut StateStore,
     pub count: usize,
+    pub keep_rows: bool,
+    pub rows_built: u32,
     pub path: Vec<u32>,
     pub portals: Vec<PortalRef>,
+    /// Wiederverwendeter Puffer für die Kürzung mit „…“ (spart Allokationen je Suchschritt).
+    pub trunc_buf: String,
 }
 
 impl<'a> LayoutCx<'a> {
     pub fn new(text: &'a mut TextSystem, store: &'a mut StateStore) -> Self {
         // Ohne Vorab-Kapazität: der Frame legt den Kontext auch an, wenn gar nicht gelayoutet wird.
-        Self { text, store, count: 0, path: Vec::new(), portals: Vec::new() }
+        Self {
+            text,
+            store,
+            count: 0,
+            keep_rows: false,
+            rows_built: 0,
+            path: Vec::new(),
+            portals: Vec::new(),
+            trunc_buf: String::new(),
+        }
     }
 }
 
@@ -72,11 +85,14 @@ fn text_layout(spec: &TextSpec, avail_w: f32, cx: &mut LayoutCx) -> std::sync::A
 fn truncated(spec: &TextSpec, avail_w: f32, cx: &mut LayoutCx) -> std::sync::Arc<velt_text::TextLayout> {
     let bounds: Vec<usize> = spec.text.char_indices().map(|(i, _)| i).chain(std::iter::once(spec.text.len())).collect();
     let (mut lo, mut hi) = (0usize, bounds.len() - 1);
-    let mut best = cx.text.layout("…", &spec.style, None);
+    let LayoutCx { text, trunc_buf, .. } = cx;
+    let mut best = text.layout("…", &spec.style, None);
     while lo <= hi {
         let mid = (lo + hi) / 2;
-        let candidate = format!("{}…", spec.text[..bounds[mid]].trim_end());
-        let l = cx.text.layout(&candidate, &spec.style, None);
+        trunc_buf.clear();
+        trunc_buf.push_str(spec.text[..bounds[mid]].trim_end());
+        trunc_buf.push('…');
+        let l = text.layout(trunc_buf, &spec.style, None);
         if l.size.w <= avail_w + 0.5 {
             best = l;
             lo = mid + 1;
@@ -243,12 +259,10 @@ fn flex_sizes(el: &mut Element, inner: Size, cx: &mut LayoutCx) -> (Vec<FlexItem
     let inner_main = if row { inner.w } else { inner.h };
     let gap = el.layout.gap;
     let mut items = Vec::with_capacity(el.children.len());
-    let mut grows = Vec::with_capacity(el.children.len());
     let (mut fixed, mut grow_total, mut n) = (0.0f32, 0.0f32, 0usize);
     for c in el.children.iter_mut() {
         if c.out_of_flow() {
             items.push(FlexItem { main: 0.0, cross: 0.0 });
-            grows.push(0.0);
             continue;
         }
         n += 1;
@@ -268,13 +282,17 @@ fn flex_sizes(el: &mut Element, inner: Size, cx: &mut LayoutCx) -> (Vec<FlexItem
             fixed += mm + mb + ma;
         }
         items.push(FlexItem { main: mm + mb + ma, cross: mc + cb + ca });
-        grows.push(g);
     }
     if grow_total > 0.0 && inner_main.is_finite() {
         let gaps = gap * n.saturating_sub(1) as f32;
         let free = (inner_main - fixed - gaps).max(0.0);
         for (i, c) in el.children.iter_mut().enumerate() {
-            let g = grows[i];
+            if c.out_of_flow() {
+                continue;
+            }
+            // Zweite Abfrage statt einer eigenen `grows`-Liste: spart eine Allokation je
+            // Flex-Container und Layout-Pass.
+            let g = effective_grow(c, row);
             if g <= 0.0 {
                 continue;
             }
@@ -822,11 +840,11 @@ fn arrange_grid(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
 fn arrange_scroll(el: &mut Element, inner: Rect, horizontal: bool, cx: &mut LayoutCx) {
     let (content, area) = if horizontal {
         let c = measure_stack(el, Size::new(f32::INFINITY, inner.h), cx);
-        el.content = Size::new(c.w, inner.h);
+        el.extra_mut().content = Size::new(c.w, inner.h);
         (c, Rect::new(inner.x, inner.y, c.w.max(inner.w), inner.h))
     } else {
         let c = measure_stack(el, Size::new(inner.w, f32::INFINITY), cx);
-        el.content = Size::new(inner.w, c.h);
+        el.extra_mut().content = Size::new(inner.w, c.h);
         (c, Rect::new(inner.x, inner.y, inner.w, c.h.max(inner.h)))
     };
     let mut saved = el.layout.direction;
@@ -867,10 +885,14 @@ fn arrange_scroll(el: &mut Element, inner: Rect, horizontal: bool, cx: &mut Layo
 }
 
 fn arrange_virtual(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
-    let (count, row_h, builder) = match &el.kind {
-        Kind::VirtualList { count, row_height, builder } => (*count, *row_height, builder.clone()),
+    let (count, row_h, measured, builder) = match &el.kind {
+        Kind::VirtualList { count, row_height, measured, builder } => (*count, *row_height, *measured, builder.clone()),
         _ => return,
     };
+    if measured {
+        arrange_virtual_measured(el, inner, count, row_h, builder, cx);
+        return;
+    }
     let total = count as f64 * row_h as f64;
     let handle = el.extra.as_ref().and_then(|e| e.scroll_handle);
     let st = cx.store.scroll(el.id);
@@ -898,18 +920,16 @@ fn arrange_virtual(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
     let offset = st.offset;
     let first = ((offset / row_h as f64).floor() as i64 - 2).max(0) as usize;
     let last = (((offset + inner.h as f64) / row_h as f64).ceil() as usize + 2).min(count);
-    el.children.clear();
+    // Beim Scrollen bleibt der Builder derselbe. Nur die beiden Ränder ändern sich.
+    // Nach jedem View-Build müssen dagegen auch die Hooks der Zeilen erneut laufen.
+    if cx.keep_rows {
+        el.children.retain(|r| r.key.is_some_and(|k| (first..last).contains(&(k as usize))));
+    } else {
+        el.children.clear();
+    }
     let inherited = el.text_props;
     let list_id = el.id;
-    // Zeilen entstehen hier statt im View-Build – für die Lecksuche (`Signal::new`) zählen sie als Build.
-    velt_core::signal::build_scope(|| {
-        for i in first..last {
-            let mut r = crate::component::with_key((list_id, i as u64), || builder(i));
-            r.key = Some(i as u64);
-            resolve_text(&mut r, &inherited);
-            el.children.push(r);
-        }
-    });
+    fill_virtual_rows(el, list_id, first, last, &builder, &inherited, cx);
     assign_ids(el);
     for k in 0..el.children.len() {
         let i = first + k;
@@ -917,12 +937,431 @@ fn arrange_virtual(el: &mut Element, inner: Rect, cx: &mut LayoutCx) {
         let y = (i as f64 * row_h as f64 - offset) as f32;
         arrange_child(el, k, Rect::new(inner.x, inner.y + y, inner.w, row_h), cx);
     }
-    el.content = Size::new(inner.w, total as f32);
+    el.extra_mut().content = Size::new(inner.w, total as f32);
+}
+
+/// Fehlende Zeilen im Bereich `first..last` bauen und die vorhandenen (nach Schlüssel
+/// fortbestehenden) in Reihenfolge `first..last` einsortieren.
+fn fill_virtual_rows(
+    el: &mut Element,
+    list_id: u64,
+    first: usize,
+    last: usize,
+    builder: &crate::element::RowFn,
+    inherited: &TextProps,
+    cx: &mut LayoutCx,
+) {
+    let kept_start = el.children.first().and_then(|r| r.key).map_or(first, |k| k as usize);
+    let kept = el.children.len();
+    // Zeilen entstehen hier statt im View-Build – für die Lecksuche (`Signal::new`) zählen sie als Build.
+    velt_core::signal::build_scope(|| {
+        for i in (first..kept_start).chain(kept_start + kept..last) {
+            cx.rows_built += 1;
+            let mut r = crate::component::with_key((list_id, i as u64), || builder(i));
+            r.key = Some(i as u64);
+            resolve_text(&mut r, inherited);
+            el.children.push(r);
+        }
+    });
+    if kept_start > first && kept > 0 {
+        let n = (kept + kept_start - first).min(el.children.len());
+        el.children[..n].rotate_right(kept_start - first);
+    }
+}
+
+/// Variable Höhen: sichtbare Zeilen bauen, messen und im Fensterbaum (`ListState`) merken.
+/// Der Scroll-Anker (oberste sichtbare Zeile) bleibt beim Ändern von Höhen darüber stehen.
+fn arrange_virtual_measured(
+    el: &mut Element,
+    inner: Rect,
+    count: usize,
+    estimate: f32,
+    builder: crate::element::RowFn,
+    cx: &mut LayoutCx,
+) {
+    let handle = el.extra.as_ref().and_then(|e| e.scroll_handle);
+    let list_id = el.id;
+    let total0 = cx.store.list(list_id, count, estimate).total();
+    let max0 = (total0 - inner.h as f64).max(0.0);
+    {
+        let st = cx.store.scroll(list_id);
+        st.is_virtual = true;
+        st.max = max0;
+        st.viewport = inner.h;
+        st.content = total0 as f32;
+        if st.max <= 0.5 {
+            st.offset = 0.0;
+            st.target = None;
+            st.velocity = 0.0;
+        } else {
+            let over = crate::state::MAX_OVERSCROLL;
+            st.offset = st.offset.clamp(-over, st.max + over);
+            if !st.gesture && st.target.is_none() && st.offset > st.max {
+                st.offset = st.max;
+            }
+            if let Some(t) = st.target.as_mut() {
+                *t = t.clamp(0.0, st.max);
+            }
+        }
+    }
+    if let Some(h) = handle {
+        if let Some(row) = crate::scroll_handle::take_row(h)
+            && count > 0
+        {
+            let row = row.min(count - 1);
+            let (top, height) = {
+                let ls = cx.store.list(list_id, count, estimate);
+                (ls.prefix(row), ls.height_at(row) as f64)
+            };
+            let st = cx.store.scroll(list_id);
+            let off = st.offset.clamp(0.0, st.max.max(0.0));
+            let next = if top < off {
+                top
+            } else if top + height > off + inner.h as f64 {
+                (top + height - inner.h as f64).min(top)
+            } else {
+                off
+            };
+            st.offset = next.clamp(0.0, st.max.max(0.0));
+            st.target = None;
+            st.velocity = 0.0;
+        }
+        let st = cx.store.scroll(list_id);
+        crate::scroll_handle::sync(h, st, Some(estimate));
+    }
+    let offset0 = cx.store.peek(list_id).and_then(|e| e.scroll.as_ref()).map(|s| s.offset).unwrap_or(0.0);
+    let at_bottom = max0 > 0.5 && offset0 >= max0 - 0.5;
+    let (anchor_idx, anchor_delta) = {
+        let ls = cx.store.list(list_id, count, estimate);
+        let ai = ls.index_at(offset0);
+        (ai, offset0 - ls.prefix(ai))
+    };
+    let first = anchor_idx.saturating_sub(2);
+    let mut last = if count == 0 {
+        0
+    } else {
+        let ls = cx.store.list(list_id, count, estimate);
+        (ls.index_at(offset0 + inner.h as f64) + 3).min(count)
+    };
+    if cx.keep_rows {
+        el.children.retain(|r| r.key.is_some_and(|k| (first..last).contains(&(k as usize))));
+    } else {
+        el.children.clear();
+    }
+    let inherited = el.text_props;
+    let mut guard_iters = 0;
+    loop {
+        fill_virtual_rows(el, list_id, first, last, &builder, &inherited, cx);
+        for k in 0..el.children.len() {
+            let i = first + k;
+            let h = measure(&mut el.children[k], Size::new(inner.w, f32::INFINITY), cx).h;
+            cx.store.list(list_id, count, estimate).set_height(i, h);
+        }
+        let (covered, avg) = {
+            let ls = cx.store.list(list_id, count, estimate);
+            let end = ls.prefix(last);
+            let span = (last - first).max(1) as f64;
+            (end, (end - ls.prefix(first)) / span)
+        };
+        let need = offset0 + inner.h as f64 + 2.0 * estimate as f64;
+        guard_iters += 1;
+        if last >= count || covered >= need || guard_iters >= 32 {
+            break;
+        }
+        let extra = (((need - covered) / avg.max(1.0)).ceil() as usize).clamp(1, 128);
+        last = (last + extra).min(count);
+    }
+    assign_ids(el);
+    let (total, offset) = {
+        let ls = cx.store.list(list_id, count, estimate);
+        let total = ls.total();
+        let max = (total - inner.h as f64).max(0.0);
+        let off = if at_bottom {
+            max
+        } else if offset0 <= 0.001 {
+            0.0
+        } else {
+            (ls.prefix(anchor_idx) + anchor_delta).clamp(0.0, max)
+        };
+        (total, off)
+    };
+    {
+        let st = cx.store.scroll(list_id);
+        let max = (total - inner.h as f64).max(0.0);
+        st.max = max;
+        st.viewport = inner.h;
+        st.content = total as f32;
+        st.offset = offset;
+        if let Some(t) = st.target.as_mut() {
+            *t = t.clamp(0.0, max);
+        }
+    }
+    let offset = {
+        let st = cx.store.scroll(list_id);
+        st.offset
+    };
+    if let Some(h) = handle {
+        let st = cx.store.scroll(list_id);
+        crate::scroll_handle::sync(h, st, Some(estimate));
+    }
+    let offset = cx.store.peek(list_id).and_then(|e| e.scroll.as_ref()).map(|s| s.offset).unwrap_or(offset);
+    for k in 0..el.children.len() {
+        let i = first + k;
+        let (y, h) = {
+            let ls = cx.store.list(list_id, count, estimate);
+            ((ls.prefix(i) - offset) as f32, ls.height_at(i))
+        };
+        arrange_child(el, k, Rect::new(inner.x, inner.y + y, inner.w, h), cx);
+    }
+    el.extra_mut().content = Size::new(inner.w, total as f32);
 }
 
 /// Portal-Inhalt (Kind 0 des Portals) für gegebene Größe layouten.
 pub(crate) fn measure_free(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> Size {
     measure(el, avail, cx)
+}
+
+/// Erst ab der ersten Verschiebung nötig. Einfügen und Entfernen am Anfang
+/// oder in der Mitte brauchen dank gemeinsamem Ende meist keinen Index.
+fn reuse_moved(new: &mut [Element], old: &mut [Element], inherited: Option<&TextProps>) {
+    if new.is_empty() {
+        return;
+    }
+    if old.is_empty() {
+        if let Some(inh) = inherited {
+            for n in new {
+                resolve_text(n, inh);
+            }
+        }
+        return;
+    }
+    let mut matched = inherited.map(|_| vec![false; new.len()]);
+    let mut end = 0;
+    for (n, o) in new.iter_mut().rev().zip(old.iter_mut().rev()) {
+        if n.key.is_none() || n.key != o.key {
+            break;
+        }
+        reuse_layout_inner(n, o, inherited);
+        end += 1;
+    }
+    if let Some(m) = matched.as_mut() {
+        for slot in &mut m[new.len() - end..] {
+            *slot = true;
+        }
+    }
+    let limit = new.len() - end;
+    let limit_old = old.len() - end;
+    {
+        let new_part = &mut new[..limit];
+        let old_part = &mut old[..limit_old];
+        let mut by_key = FxHashMap::default();
+        by_key.reserve(old_part.len());
+        for (i, o) in old_part.iter().enumerate() {
+            if let Some(key) = o.key {
+                by_key.insert(key, i);
+            }
+        }
+        for (i, n) in new_part.iter_mut().enumerate() {
+            let index = match n.key {
+                Some(k) => by_key.remove(&k),
+                None => old_part.get(i).filter(|o| o.key.is_none()).map(|_| i),
+            };
+            if let Some(j) = index {
+                reuse_layout_inner(n, &mut old_part[j], inherited);
+                if let Some(m) = matched.as_mut() {
+                    m[i] = true;
+                }
+            }
+        }
+    }
+    if let (Some(inh), Some(m)) = (inherited, matched.as_ref()) {
+        for (i, n) in new.iter_mut().enumerate() {
+            if !m[i] {
+                resolve_text(n, inh);
+            }
+        }
+    }
+}
+
+fn reuse_layout_inner(new: &mut Element, old: &mut Element, inherited: Option<&TextProps>) -> bool {
+    let inherited_children = inherited.map(|inh| resolve_text_node(new, inh));
+    if matches!(new.kind, Kind::Portal(_)) {
+        // Portal-Inhalt bekommt seine Id vom Portal: Layout nicht übernehmen, aber Text auflösen.
+        if let Some(inh) = inherited_children.as_ref() {
+            for c in &mut new.children {
+                resolve_text(c, inh);
+            }
+        }
+        return false;
+    }
+    let mut same = new.layout == old.layout && new.key == old.key && new.children.len() == old.children.len();
+    match (&new.kind, &old.kind) {
+        (Kind::Container, Kind::Container) | (Kind::Canvas(_), Kind::Canvas(_)) => {}
+        (Kind::Icon(a), Kind::Icon(b)) => same &= a == b,
+        (Kind::Text(a), Kind::Text(b)) => {
+            same &= a.text == b.text
+                && a.style == b.style
+                && a.wrap == b.wrap
+                && a.truncate == b.truncate
+                && old.text_layout.is_some();
+        }
+        _ => same = false,
+    }
+    let old_len = old.children.len();
+    let mut moved = false;
+    for (i, (n, o)) in new.children.iter_mut().zip(old.children.iter_mut()).enumerate() {
+        if n.key != o.key {
+            reuse_moved(&mut new.children[i..], &mut old.children[i..], inherited_children.as_ref());
+            same = false;
+            moved = true;
+            break;
+        }
+        same &= reuse_layout_inner(n, o, inherited_children.as_ref());
+    }
+    if !moved && let Some(inh) = inherited_children.as_ref() {
+        let start = old_len.min(new.children.len());
+        for n in &mut new.children[start..] {
+            resolve_text(n, inh);
+        }
+    }
+    drop(std::mem::take(&mut old.children));
+    if same {
+        new.measure_cache = old.measure_cache.take();
+        new.text_layout = old.text_layout.take();
+        new.rect = old.rect;
+        new.id = old.id;
+        if let Some(c) = old.extra.as_deref().map(|e| e.content)
+            && c != Size::ZERO
+        {
+            new.extra_mut().content = c;
+        }
+        new.subtree = old.subtree;
+        new.sorted = sort_axis(new);
+        new.reused = true;
+    } else if new.measure_cache.is_none()
+        && let Some(mut cache) = old.measure_cache.take()
+    {
+        cache.clear();
+        new.measure_cache = Some(cache);
+    }
+    same
+}
+
+fn reuse_moved_collect(
+    new: &mut [Element],
+    old: &mut [Element],
+    inherited: Option<&TextProps>,
+    mut exits: Option<&mut Vec<Element>>,
+) {
+    let mut old_matched = exits.as_ref().map(|_| vec![false; old.len()]);
+    if new.is_empty() {
+        if let Some(ex) = exits.as_deref_mut() {
+            for o in old.iter_mut() {
+                take_exits(o, ex);
+            }
+        }
+        return;
+    }
+    if old.is_empty() {
+        if let Some(inh) = inherited {
+            for n in new {
+                resolve_text(n, inh);
+            }
+        }
+        return;
+    }
+    let mut matched = inherited.map(|_| vec![false; new.len()]);
+    let mut end = 0;
+    for (n, o) in new.iter_mut().rev().zip(old.iter_mut().rev()) {
+        if n.key.is_none() || n.key != o.key {
+            break;
+        }
+        reuse_layout_inner_collect(n, o, inherited, exits.as_deref_mut());
+        end += 1;
+    }
+    if let Some(m) = matched.as_mut() {
+        for slot in &mut m[new.len() - end..] {
+            *slot = true;
+        }
+    }
+    if let Some(m) = old_matched.as_mut() {
+        for slot in &mut m[old.len() - end..] {
+            *slot = true;
+        }
+    }
+    let limit = new.len() - end;
+    let limit_old = old.len() - end;
+    {
+        let new_part = &mut new[..limit];
+        let old_part = &mut old[..limit_old];
+        let mut by_key = FxHashMap::default();
+        by_key.reserve(old_part.len());
+        for (i, o) in old_part.iter().enumerate() {
+            if let Some(key) = o.key {
+                by_key.insert(key, i);
+            }
+        }
+        for (i, n) in new_part.iter_mut().enumerate() {
+            let index = match n.key {
+                Some(k) => by_key.remove(&k),
+                None => old_part.get(i).filter(|o| o.key.is_none()).map(|_| i),
+            };
+            if let Some(j) = index {
+                reuse_layout_inner_collect(n, &mut old_part[j], inherited, exits.as_deref_mut());
+                if let Some(m) = matched.as_mut() {
+                    m[i] = true;
+                }
+                if let Some(m) = old_matched.as_mut() {
+                    m[j] = true;
+                }
+            }
+        }
+    }
+    if let (Some(inh), Some(m)) = (inherited, matched.as_ref()) {
+        for (i, n) in new.iter_mut().enumerate() {
+            if !m[i] {
+                resolve_text(n, inh);
+            }
+        }
+    }
+    if let Some(ex) = exits
+        && let Some(m) = old_matched
+    {
+        for (i, o) in old.iter_mut().enumerate() {
+            if !m[i] {
+                take_exits(o, ex);
+            }
+        }
+    }
+}
+
+/// Alle Elemente mit `.exit(..)` aus einem entfernten Teilbaum herausnehmen (der Rest wird
+/// normal abgeräumt). Das erste solche Element nimmt seinen ganzen Teilbaum mit.
+pub(crate) fn take_exits(el: &mut Element, out: &mut Vec<Element>) {
+    if el.rare().exit.is_some() {
+        let taken = std::mem::replace(el, Element::new(Kind::Container));
+        out.push(taken);
+    } else {
+        for c in &mut el.children {
+            take_exits(c, out);
+        }
+    }
+}
+
+fn kind_variant_same(a: &Kind, b: &Kind) -> bool {
+    matches!(
+        (a, b),
+        (Kind::Container, Kind::Container)
+            | (Kind::Text(_), Kind::Text(_))
+            | (Kind::Scroll { .. }, Kind::Scroll { .. })
+            | (Kind::VirtualList { .. }, Kind::VirtualList { .. })
+            | (Kind::TextInput(_), Kind::TextInput(_))
+            | (Kind::Canvas(_), Kind::Canvas(_))
+            | (Kind::Portal(_), Kind::Portal(_))
+            | (Kind::Icon(_), Kind::Icon(_))
+            | (Kind::Image(_), Kind::Image(_))
+            | (Kind::Memo(_), Kind::Memo(_))
+    )
 }
 
 /// Nach einem Rebuild: Teilbäume, die für das Layout gleich geblieben sind (gleiche Art, gleicher
@@ -931,7 +1370,53 @@ pub(crate) fn measure_free(el: &mut Element, avail: Size, cx: &mut LayoutCx) -> 
 /// Tippen in ein Suchfeld vermisst nicht mehr die ganze Liste daneben. Gibt zurück, ob der ganze
 /// Teilbaum gleich ist. Räumt den alten Baum dabei ab: verglichene Kinder werden gleich freigegeben,
 /// solange sie noch im Cache liegen, und Text-Layouts wandern ohne Referenzzählung herüber.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn reuse_layout(new: &mut Element, old: &mut Element) -> bool {
+    reuse_layout_inner(new, old, None)
+}
+
+/// Wie [`reuse_layout`], aber für einen frisch gebauten, noch nicht aufgelösten Baum: löst in
+/// demselben Durchgang die Text-Vererbung auf (`resolve_text_node`) und übernimmt unveränderte
+/// Teilbäume. Ersetzt `resolve_text` + `reuse_layout` in `Ui::frame`.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn reuse_layout_resolved(new: &mut Element, old: &mut Element) -> bool {
+    reuse_layout_inner(new, old, Some(&TextProps::default()))
+}
+
+/// Wie [`reuse_layout_resolved`], sammelt aber verschwundene Elemente mit `.exit(..)` in `exits`
+/// (für die Exit-Animation).
+pub(crate) fn reuse_layout_resolved_exits(new: &mut Element, old: &mut Element, exits: &mut Vec<Element>) -> bool {
+    reuse_layout_inner_collect(new, old, Some(&TextProps::default()), Some(exits))
+}
+
+fn reuse_layout_inner_collect(
+    new: &mut Element,
+    old: &mut Element,
+    inherited: Option<&TextProps>,
+    mut exits: Option<&mut Vec<Element>>,
+) -> bool {
+    let inherited_children = inherited.map(|inh| resolve_text_node(new, inh));
+    if matches!(new.kind, Kind::Portal(_)) {
+        // Portal-Inhalt bekommt seine Id vom Portal: Layout nicht übernehmen, aber Text auflösen.
+        if let Some(inh) = inherited_children.as_ref() {
+            for c in &mut new.children {
+                resolve_text(c, inh);
+            }
+        }
+        return false;
+    }
+    if !kind_variant_same(&new.kind, &old.kind) {
+        // Element durch eine andere Art ersetzt (z. B. bedingter Inhalt): der alte Teilbaum ist weg.
+        if let Some(inh) = inherited_children.as_ref() {
+            for c in &mut new.children {
+                resolve_text(c, inh);
+            }
+        }
+        if let Some(ex) = exits.as_deref_mut() {
+            take_exits(old, ex);
+        }
+        return false;
+    }
     let mut same = new.layout == old.layout && new.key == old.key && new.children.len() == old.children.len();
     match (&new.kind, &old.kind) {
         (Kind::Container, Kind::Container) | (Kind::Canvas(_), Kind::Canvas(_)) => {}
@@ -944,16 +1429,45 @@ pub(crate) fn reuse_layout(new: &mut Element, old: &mut Element) -> bool {
                 && a.truncate == b.truncate
                 && old.text_layout.is_some();
         }
-        // Portal-Inhalt bekommt seine Id vom Portal, nicht vom Elternelement: gar nichts übernehmen.
-        (Kind::Portal(_), _) => return false,
         // Scroll-Container (Zustand im Store, den `arrange` pflegt), Eingabefeld (Signalwert), Bild
         // (Ladezustand), virtuelle Liste (Zeilen-Builder) und Memo (eigener Cache) hängen an Zustand
         // außerhalb des Elements: selbst immer neu layouten – ihr Inhalt darf übernommen werden.
         _ => same = false,
     }
     // Auch unter einem geänderten Element bleiben gleiche Teilbäume erhalten.
-    for (n, o) in new.children.iter_mut().zip(old.children.iter_mut()) {
-        same &= reuse_layout(n, o);
+    let old_len = old.children.len();
+    let mut moved = false;
+    for (i, (n, o)) in new.children.iter_mut().zip(old.children.iter_mut()).enumerate() {
+        if n.key != o.key {
+            reuse_moved_collect(
+                &mut new.children[i..],
+                &mut old.children[i..],
+                inherited_children.as_ref(),
+                exits.as_deref_mut(),
+            );
+            same = false;
+            moved = true;
+            break;
+        }
+        same &= reuse_layout_inner_collect(n, o, inherited_children.as_ref(), exits.as_deref_mut());
+    }
+    if !moved {
+        // Kinder, die es im alten Baum nicht gab (neuer Baum länger) oder die nicht gepaart
+        // wurden, brauchen ebenfalls ihre aufgelösten Text-Eigenschaften.
+        if let Some(inh) = inherited_children.as_ref() {
+            let start = old_len.min(new.children.len());
+            for n in &mut new.children[start..] {
+                resolve_text(n, inh);
+            }
+        }
+        // Überzählige alte Kinder am Ende sind entfernt.
+        if let Some(ex) = exits
+            && old_len > new.children.len()
+        {
+            for o in &mut old.children[new.children.len()..] {
+                take_exits(o, ex);
+            }
+        }
     }
     // Die Rekursion hat die Enkel schon freigegeben – jetzt die verglichenen Kinder, solange sie warm sind.
     drop(std::mem::take(&mut old.children));
@@ -962,7 +1476,11 @@ pub(crate) fn reuse_layout(new: &mut Element, old: &mut Element) -> bool {
         new.text_layout = old.text_layout.take();
         new.rect = old.rect;
         new.id = old.id;
-        new.content = old.content;
+        if let Some(c) = old.extra.as_deref().map(|e| e.content)
+            && c != Size::ZERO
+        {
+            new.extra_mut().content = c;
+        }
         new.subtree = old.subtree;
         new.sorted = sort_axis(new);
         new.reused = true;
@@ -995,6 +1513,38 @@ mod tests {
         out.push(el.rect);
         for c in &el.children {
             rects(c, out);
+        }
+    }
+
+    #[test]
+    fn verschobene_zeilen_behalten_messungen_und_ids() {
+        let tree = |ids: &[u32]| {
+            let mut root = col().children(ids.iter().map(|i| row().key(i).child(text(format!("Artikel {i}")))));
+            resolve_text(&mut root, &crate::style::TextProps::default());
+            root
+        };
+        let mut ts = TextSystem::new_fast();
+        let mut store = StateStore::default();
+        let mut old = tree(&[1, 2, 3]);
+        let mut lay = |root: &mut Element, ts: &mut TextSystem| {
+            layout_root(root, Size::new(400., 400.), 42, &mut LayoutCx::new(ts, &mut store));
+            let mut out = vec![];
+            rects(root, &mut out);
+            out
+        };
+        lay(&mut old, &mut ts);
+        let id = old.children[1].id;
+        for ids in [&[0, 1, 2, 3][..], &[3, 2, 1, 0], &[2, 1], &[1, 2]] {
+            let mut new = tree(ids);
+            assert!(!reuse_layout(&mut new, &mut old));
+            ts.reset_stats();
+            let rects = lay(&mut new, &mut ts);
+            if ids[0] != 0 {
+                assert_eq!(ts.stats.hits + ts.stats.misses, 0);
+            }
+            assert_eq!(new.children[ids.iter().position(|i| *i == 2).unwrap()].id, id);
+            assert_eq!(rects, lay(&mut tree(ids), &mut ts));
+            old = new;
         }
     }
 
@@ -1069,6 +1619,42 @@ mod tests {
         assert_eq!(lay(&mut next, &mut ts, 220.0), got);
         assert_eq!(lines(&next), lines(&fresh));
         assert!(next.children[0].children[1].text_layout.is_some(), "Text nach Schriftwechsel ohne Layout");
+    }
+
+    #[test]
+    fn resolved_reuse_follows_inherited_style_and_text_transforms() {
+        let tree = |size: f32| {
+            col()
+                .font_size(size)
+                .child(text("Hallo").uppercase())
+                .child(col().child(text("geerbt")))
+                .child(text("eigene größe").font_size(17.0))
+        };
+        let mut ts = TextSystem::new_fast();
+        let mut store = StateStore::default();
+        let mut old = tree(24.0);
+        resolve_text(&mut old, &crate::style::TextProps::default());
+        layout_root(&mut old, Size::new(400.0, 400.0), 1, &mut LayoutCx::new(&mut ts, &mut store));
+        let mut new = tree(12.0);
+        assert!(!reuse_layout_resolved(&mut new, &mut old));
+        layout_root(&mut new, Size::new(400.0, 400.0), 1, &mut LayoutCx::new(&mut ts, &mut store));
+        let mut fresh = tree(12.0);
+        resolve_text(&mut fresh, &crate::style::TextProps::default());
+        layout_root(&mut fresh, Size::new(400.0, 400.0), 1, &mut LayoutCx::new(&mut ts, &mut store));
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        rects(&new, &mut a);
+        rects(&fresh, &mut b);
+        assert_eq!(a, b);
+        assert_eq!(new.children[0].text_props.size, Some(12.0));
+        assert_eq!(new.children[1].children[0].text_props.size, Some(12.0));
+        assert_eq!(new.children[2].text_props.size, Some(17.0));
+        // Fusion löst Text genau einmal auf (keine doppelte Großschreibung/ kein leerer Text).
+        if let Kind::Text(spec) = &new.children[0].kind {
+            assert_eq!(spec.text, "HALLO");
+            assert_eq!(spec.style.size, 12.0);
+        } else {
+            panic!("Text erwartet");
+        }
     }
 
     #[test]

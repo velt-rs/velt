@@ -429,6 +429,10 @@ fn sleep_until(t: Instant) {
 }
 
 pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32)) {
+    // Snapshots sehen auf jedem System gleich aus; `VELT_KEYS=pc` zeigt die Windows-Schreibweise.
+    if std::env::var_os("VELT_KEYS").is_none() {
+        velt_ui::default_key_style_if_unset(velt_ui::KeyStyle::Mac);
+    }
     // Erst das ganze Script prüfen – kein Frame, keine GPU, solange etwas nicht stimmt.
     let steps = match parse_script(&o.script) {
         Ok(steps) => steps,

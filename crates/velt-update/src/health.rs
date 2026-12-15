@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::Config;
-use crate::bundle::{bundle_executable, recover_swap, remove_tree, swap};
+use crate::bundle::{bundle_executable, recover_swap, remove_tree, sibling, swap};
 use crate::error::{Error, IoContext, Result};
 use crate::util::now_unix;
 
@@ -82,14 +82,32 @@ pub(crate) fn state_file(cfg: &Config) -> Result<PathBuf> {
 
 /// Zustand lesen (fehlend oder kaputt → leerer Zustand).
 pub fn load_state(cfg: &Config) -> State {
+    const MAX_STATE_BYTES: u64 = 1 << 20;
     let Ok(path) = state_file(cfg) else { return State::default() };
-    match fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
-            eprintln!("velt-update: Zustand {} unlesbar ({e}) – fange neu an", path.display());
-            State::default()
-        }),
-        Err(_) => State::default(),
+    let Ok(file) = fs::File::open(&path) else { return State::default() };
+    if file.metadata().map(|m| m.len() > MAX_STATE_BYTES).unwrap_or(true) {
+        eprintln!("velt-update: Zustand {} ist zu groß – ignoriert", path.display());
+        return State::default();
     }
+    let mut bytes = Vec::new();
+    {
+        use std::io::Read;
+        if file.take(MAX_STATE_BYTES + 1).read_to_end(&mut bytes).is_err() || bytes.len() as u64 > MAX_STATE_BYTES {
+            eprintln!("velt-update: Zustand {} unlesbar – fange neu an", path.display());
+            return State::default();
+        }
+    }
+    serde_json::from_slice(&bytes).unwrap_or_else(|e| {
+        eprintln!("velt-update: Zustand {} unlesbar ({e}) – fange neu an", path.display());
+        State::default()
+    })
+}
+
+/// `pending` muss auf das eigene Bundle und dessen `.velt-old`-Nachbarn zeigen – eine
+/// manipulierte Zustandsdatei darf keine beliebigen Pfade tauschen/löschen lassen.
+fn pending_paths_valid(cfg: &Config, p: &Pending) -> bool {
+    let Ok(bundle) = cfg.bundle() else { return false };
+    p.bundle == bundle && p.backup == sibling(&bundle, ".velt-old")
 }
 
 /// Zustand atomar schreiben (temporäre Datei + rename + fsync).
@@ -97,16 +115,21 @@ pub(crate) fn save_state(cfg: &Config, st: &State) -> Result<()> {
     let path = state_file(cfg)?;
     let dir = path.parent().expect("Zustandsdatei hat einen Ordner");
     fs::create_dir_all(dir).ctx("Zustandsordner anlegen", dir)?;
-    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let tmp = path.with_extension(format!("json.{}.{}.tmp", std::process::id(), nanos));
     let mut json = serde_json::to_vec_pretty(st).expect("Zustand serialisierbar");
     json.push(b'\n');
     {
         use std::io::Write;
-        let mut f = fs::File::create(&tmp).ctx("Zustand schreiben", &tmp)?;
+        let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&tmp).ctx("Zustand schreiben", &tmp)?;
         f.write_all(&json).ctx("Zustand schreiben", &tmp)?;
         f.sync_all().ctx("Zustand schreiben", &tmp)?;
     }
-    fs::rename(&tmp, &path).ctx("Zustand schreiben", &path)
+    if let Err(e) = fs::rename(&tmp, &path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e).ctx("Zustand schreiben", &path);
+    }
+    Ok(())
 }
 
 /// **Als Erstes in `main` aufrufen.** Zählt Starts einer frisch installierten Version und
@@ -127,6 +150,12 @@ pub fn startup_guard(cfg: &Config) -> Startup {
 fn guard(cfg: &Config) -> Result<Startup> {
     let mut st = load_state(cfg);
     let Some(p) = st.pending.clone() else { return Ok(Startup::Normal) };
+    if !pending_paths_valid(cfg, &p) {
+        eprintln!("velt-update: Zustand enthält fremde Bundle-Pfade – Probezeit verworfen");
+        st.pending = None;
+        save_state(cfg, &st)?;
+        return Ok(Startup::Normal);
+    }
     // Ein Tausch ohne Systemunterstützung (exFAT, Netzlaufwerk …), der mitten in der
     // Installation oder im Rollback endete, wird zuerst zu Ende gebracht oder zurückgenommen.
     if let Err(e) = recover_swap(&p.bundle) {
@@ -217,6 +246,11 @@ pub fn mark_healthy(cfg: &Config) -> Result<()> {
     let Some(p) = st.pending.clone() else { return Ok(()) };
     if p.version != cfg.current_version {
         return Ok(());
+    }
+    if !pending_paths_valid(cfg, &p) {
+        st.pending = None;
+        save_state(cfg, &st)?;
+        return Err(Error::Install("Zustand enthält fremde Bundle-Pfade – Backup nicht gelöscht".into()));
     }
     remove_tree(&p.backup)?;
     st.pending = None;

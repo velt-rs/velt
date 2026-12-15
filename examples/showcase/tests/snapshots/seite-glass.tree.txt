@@ -1,7 +1,7 @@
 window "Velt" 1320x3000
   label "Velt UI"
   label "shadcn · GPU-native"
-  label "v0.2.0"
+  label "v0.3.0"
   label "WORKSPACE"
   button "Overview"
   button "Components"
@@ -25,7 +25,7 @@ window "Velt" 1320x3000
   button "Rose"
   button "Orange"
   label "Dark mode"
-  switch [checked]
+  switch "Dark mode" [checked]
   label "⌘K"
   label "Commands"
   label "⌘⇧I"
@@ -43,6 +43,6 @@ window "Velt" 1320x3000
     button "Toast"
     heading "Frame Perfect"
     label "Velt GPU Engine"
-    progressbar value="42 %" range=0.42/0..1
+    progressbar "Playback progress" value="42 %" range=0.42/0..1
     label "1:24"
     label "3:42"

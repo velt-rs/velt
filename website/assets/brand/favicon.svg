@@ -1,1 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="14.57 -247.6 1495.2 1495.2"><style>path{fill:#3260fe}@media (prefers-color-scheme:dark){path{fill:#7a9eff}}</style><path d="M450 250C697.18 44.02 817.63 0 1050 0L1450 0C1567.78 0 1490.58 35.71 1398 100C1086 316.67 886.67 533.33 800 750C715.52 961.2 759.69 1000 500 1000L250 1000C81.12 1000 -51.66 1004.16 50 750C116.67 583.33 250 416.67 450 250Z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <style>
+    .v-ink { fill: #111111; }
+    .v-accent { fill: #1a4be0; }
+    @media (prefers-color-scheme: dark) {
+      .v-ink { fill: #ffffff; }
+      .v-accent { fill: #6b93ff; }
+    }
+  </style>
+  <path class="v-ink" d="M2.5 5.5H10.3L15.4 16.6L11.8 26.5L2.5 5.5Z"/>
+  <path class="v-accent" d="M21.9 5.5H29.5L19.8 26.5H14.2L21.9 5.5Z"/>
+</svg>

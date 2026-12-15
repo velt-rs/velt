@@ -23,9 +23,9 @@ opt in:
 
 ```toml
 [dependencies]
-velt = { version = "0.2", features = ["tray", "notifications", "single-instance"] }
+velt = { version = "0.3", features = ["tray", "notifications", "single-instance"] }
 # or everything at once:
-# velt = { version = "0.2", features = ["desktop"] }
+# velt = { version = "0.3", features = ["desktop"] }
 ```
 
 None of them pulls in GTK or a WebView. `full` includes `desktop`.

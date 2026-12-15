@@ -215,13 +215,34 @@ pub fn find_iscc() -> Option<PathBuf> {
 
 // ====================================================================== Ablauf
 
+fn sign(signer: &Path, file: &Path) -> Result<(), String> {
+    let status =
+        Command::new(signer).arg(file).status().map_err(|e| format!("Signierprogramm {}: {e}", signer.display()))?;
+    if !status.success() {
+        return Err(format!("Signieren von {} fehlgeschlagen ({status})", file.display()));
+    }
+    Ok(())
+}
+
 pub fn bundle(ctx: &Ctx) -> Result<Vec<PathBuf>, String> {
     let meta = ctx.meta;
-    let exe = fs::read(ctx.exe).map_err(|e| format!("{}: {e}", ctx.exe.display()))?;
+    let signer = env::var_os("VELT_WINDOWS_SIGNER").map(PathBuf::from);
     let win_dir = ctx.dist.join("windows");
     let root = meta.file_name();
 
     println!("2/3 Portables ZIP …");
+    let mut exe = fs::read(ctx.exe).map_err(|e| format!("{}: {e}", ctx.exe.display()))?;
+    if let Some(program) = &signer {
+        if !program.is_absolute() {
+            return Err("VELT_WINDOWS_SIGNER muss ein absoluter Programmpfad sein".into());
+        }
+        // Nur eine Kopie signieren. ZIP, install und Inno Setup bekommen dieselben Bytes.
+        let copy = win_dir.join(format!("{}.sign-{}.exe", meta.bin, std::process::id()));
+        write(&copy, &exe)?;
+        let result = sign(program, &copy).and_then(|()| fs::read(&copy).map_err(|e| e.to_string()));
+        let _ = fs::remove_file(&copy);
+        exe = result?;
+    }
     let entries = portable_entries(meta, exe);
     let zip = ctx.dist.join(zip_name(meta));
     write(&zip, archive::zip(&entries, ctx.mtime)?)?;
@@ -251,6 +272,9 @@ pub fn bundle(ctx: &Ctx) -> Result<Vec<PathBuf>, String> {
             let ok = Command::new(&iscc).arg("/Q").arg(&iss).status().map(|s| s.success()).unwrap_or(false);
             let out = ctx.dist.join(format!("{}.exe", setup_base_name(meta)));
             if ok && out.is_file() {
+                if let Some(program) = &signer {
+                    sign(program, &out)?;
+                }
                 outputs.push(out.clone());
                 setup = Some(out);
             } else {
@@ -262,8 +286,10 @@ pub fn bundle(ctx: &Ctx) -> Result<Vec<PathBuf>, String> {
             eprintln!("    Danach erneut `velt bundle` oder direkt: iscc \"{}\"", iss.display());
         }
     }
-    eprintln!("  Hinweis: unsigniert – SmartScreen warnt beim ersten Start. Signieren mit signtool, siehe");
-    eprintln!("    `velt docs packaging` (Windows).");
+    if signer.is_none() {
+        eprintln!("  Hinweis: unsigniert – SmartScreen warnt beim ersten Start. Signieren mit signtool, siehe");
+        eprintln!("    `velt docs packaging` (Windows).");
+    }
     if meta.url_scheme.is_some() && setup.is_none() {
         eprintln!("  Hinweis: --url-scheme trägt der Installer ein; die portable App meldet es selbst an");
         eprintln!("    (os::register_url_scheme beim Start).");

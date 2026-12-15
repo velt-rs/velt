@@ -170,3 +170,7 @@ Measuring: the inspector (⌘⇧I / Ctrl+Shift+I / F12) shows fps, CPU time per 
 `VELT_TRACE=1` prints startup timings (in the app: `startup_phases()`, also on Windows where a GUI app has no console); `VELT_BENCH=5` runs the app for five seconds and prints
 frame statistics (`VELT_BENCH_REBUILD=1` forces a rebuild every frame, `VELT_BENCH_GPU=1` adds
 GPU times). Headless runs print element counts and layout/paint times on stderr.
+Resizing that feels sluggish: `resize_stats()` holds the last 256 window resizes with the time to
+reconfigure the swapchain, draw and present each one, and the interval between them while
+dragging; `VELT_BENCH_RESIZE=1` resizes the main window 40 times by itself after the first frame,
+prints `velt-resize-step:` lines and exits (compare `WGPU_BACKEND=vulkan` and `dx12` on Windows).

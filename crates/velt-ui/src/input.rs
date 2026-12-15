@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
+use unicode_segmentation::GraphemeCursor;
 use velt_core::{Color, Point, Rect, Signal};
 use velt_text::TextLayout;
 
@@ -322,6 +323,28 @@ pub(crate) fn mask_to_value(v: &str, i: usize) -> usize {
     v.char_indices().nth(n).map(|(j, _)| j).unwrap_or(v.len())
 }
 
+/// Auch nach externen Änderungen und bei Treffern mitten in einer Ligatur nur
+/// vollständige Grapheme auswählen. Der Cursor bekommt den ganzen Text als Chunk.
+pub(crate) fn grapheme_floor(s: &str, at: usize) -> usize {
+    let mut i = at.min(s.len());
+    while !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    if i == 0 || i == s.len() || GraphemeCursor::new(i, s.len(), true).is_boundary(s, 0).unwrap() {
+        i
+    } else {
+        prev_grapheme(s, i)
+    }
+}
+
+pub(crate) fn prev_grapheme(s: &str, at: usize) -> usize {
+    GraphemeCursor::new(at, s.len(), true).prev_boundary(s, 0).unwrap().unwrap_or(0)
+}
+
+pub(crate) fn next_grapheme(s: &str, at: usize) -> usize {
+    GraphemeCursor::new(at, s.len(), true).next_boundary(s, 0).unwrap().unwrap_or(s.len())
+}
+
 impl InputInfo {
     /// Cursor-Index (im Klartext) für eine Bildschirm-Position.
     pub fn hit(&self, p: velt_core::Point) -> usize {
@@ -333,7 +356,7 @@ impl InputInfo {
         } else {
             self.layout.hit_index(p.x - self.text_origin_x)
         };
-        if self.secure { self.value.with(|v| mask_to_value(v, i)) } else { i }
+        self.value.with(|v| grapheme_floor(v, if self.secure { mask_to_value(v, i) } else { i }))
     }
 }
 
@@ -355,6 +378,10 @@ pub(crate) struct HitRegion {
     pub focusable: bool,
     pub tooltip: Option<Rc<str>>,
     pub input: Option<InputInfo>,
+    /// Key-Context (`.key_context(..)`), gilt für dieses Element und seine Kinder.
+    pub key_context: Option<Rc<str>>,
+    /// Offenes Eingabe-Protokoll (`.on_input(..)`), fokussiertes Custom-Widget.
+    pub custom_input: Option<crate::input_protocol::InputHandlerRef>,
 }
 
 impl HitRegion {
@@ -362,7 +389,9 @@ impl HitRegion {
         self.handlers.click.is_some()
             || self.handlers.press.is_some()
             || self.handlers.drag.is_some()
+            || self.handlers.actions.is_some()
             || self.input.is_some()
+            || self.custom_input.is_some()
             || self.drag_window
     }
 }

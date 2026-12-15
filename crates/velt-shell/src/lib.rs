@@ -72,6 +72,7 @@ mod wake_tests;
 #[cfg(feature = "window-state")]
 mod window_state;
 mod windows;
+mod winsys;
 
 use windows::{FirstFrame, Slot};
 
@@ -378,7 +379,7 @@ impl App {
             modifiers: Modifiers::default(),
             system_dark,
             #[cfg(target_os = "macos")]
-            menu_installed: false,
+            menu_locale: None,
             #[cfg(all(feature = "a11y", not(target_os = "macos")))]
             main_a11y: None,
             last_focused: WindowHandle::MAIN,
@@ -891,7 +892,7 @@ struct Runner {
     modifiers: Modifiers,
     system_dark: bool,
     #[cfg(target_os = "macos")]
-    menu_installed: bool,
+    menu_locale: Option<u64>,
     /// Screenreader-Brücke des Hauptfensters (Windows/Linux): entsteht in `resumed`, vor dem Fenster-Slot.
     #[cfg(all(feature = "a11y", not(target_os = "macos")))]
     main_a11y: Option<a11y::A11y>,
@@ -1221,8 +1222,8 @@ impl ApplicationHandler<UserEvent> for Runner {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if !self.windows.is_empty() {
             #[cfg(target_os = "macos")]
-            if !self.menu_installed {
-                self.menu_installed = true;
+            if self.menu_locale.is_none() {
+                self.menu_locale = Some(velt_ui::i18n::locale_rev());
                 let t = Instant::now();
                 macos::install_menu_bar(&self.title);
                 // Nach AppKit-Start einmal nachmessen (Traffic-Light-Frames finalisieren bei Aktivierung).
@@ -1243,8 +1244,8 @@ impl ApplicationHandler<UserEvent> for Runner {
         }
         self.attach_window(window, mark);
         #[cfg(target_os = "macos")]
-        if !self.menu_installed {
-            self.menu_installed = true;
+        if self.menu_locale.is_none() {
+            self.menu_locale = Some(velt_ui::i18n::locale_rev());
             macos::install_menu_bar(&self.title);
             let system_dark = self.system_dark;
             self.windows[0].sync_metrics(system_dark);
@@ -1427,6 +1428,11 @@ impl ApplicationHandler<UserEvent> for Runner {
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         desktop::pump(el);
+        #[cfg(target_os = "macos")]
+        if self.menu_locale.is_some_and(|rev| rev != velt_ui::i18n::locale_rev()) {
+            macos::install_menu_bar(&self.title);
+            self.menu_locale = Some(velt_ui::i18n::locale_rev());
+        }
         if let Some(db) = take_loaded(&mut self.full_fonts) {
             let t = Instant::now();
             // In jedes Fenster dieselbe Datenbank in derselben Reihenfolge: gleiche Font-IDs, der

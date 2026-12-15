@@ -381,6 +381,13 @@ pub fn slider(value: Signal<f32>) -> Element {
     const K: f32 = 16.0;
     let changed = ChangeSlot::new();
     let ch = changed.clone();
+    let update = move |x: f32| {
+        if value.get() != x {
+            value.set(x);
+            ch.emit(&x.to_string());
+        }
+    };
+    let adjust = update.clone();
     stack()
         .h(22.0)
         .w_full()
@@ -388,12 +395,10 @@ pub fn slider(value: Signal<f32>) -> Element {
         .role(crate::a11y::Role::Slider)
         .aria_range(v, 0.0, 1.0)
         .aria_value(format!("{:.0} %", v * 100.0))
+        .on_adjust(move |steps| adjust(((value.get() * 100.0).round() + steps as f32).clamp(0.0, 100.0) / 100.0))
+        .focused(move |v| v.ring(2.0, t.ring))
         .on_drag(move |e| {
-            let x = ((e.local.x - K * 0.5) / (e.rect.w - K).max(1.0)).clamp(0.0, 1.0);
-            if value.get() != x {
-                value.set(x);
-                ch.emit(&x.to_string());
-            }
+            update(((e.local.x - K * 0.5) / (e.rect.w - K).max(1.0)).clamp(0.0, 1.0));
         })
         .change_slot(&changed)
         .child(row().w_full().px(K * 0.5).child(div().h(5.0).w_full().rounded_full().bg(t.muted)))
@@ -701,14 +706,9 @@ pub fn alert_destructive(heading_text: &str, description: &str) -> Element {
 /// Tastenkürzel-Kappe (shadcn `kbd`).
 pub fn kbd(keys: &str) -> Element {
     let t = theme();
-    row()
-        .h(20.0)
-        .px(6.0)
-        .center()
-        .squircle(4.5)
-        .bg(t.muted)
-        .hairline(t.border)
-        .child(text(keys).mono().font_size(10.5).medium().color(t.muted_foreground).nowrap())
+    row().h(20.0).px(6.0).center().squircle(4.5).bg(t.muted).hairline(t.border).child(
+        text(crate::keys::shortcut_text(keys)).mono().font_size(10.5).medium().color(t.muted_foreground).nowrap(),
+    )
 }
 
 /// Rundes Avatar mit Initialen.

@@ -291,7 +291,9 @@ let ui = profile(user_id);
 | `is_loading()` | a run is in flight (first load or reload) |
 | `refetch()` | load again, with the closure of the next build (a "Retry" or "Refresh" button) |
 
-- A new key starts a new run. Results of runs that were overtaken — by a newer key or
+- Each resource runs at most two jobs at a time. When both are busy, a new key replaces
+  the pending job. Give blocking I/O a timeout and check `resource_cancelled()` in long loops.
+  A new key requests a new run. Results of runs that were overtaken — by a newer key or
   `refetch()` — are dropped, so a slow old response never overwrites a newer one. The old
   thread keeps running until `work` returns; long work can stop early (see below).
 - `Resource` is `Copy` like a signal: move it into handlers. It is a hook — same identity
@@ -427,7 +429,7 @@ spawn_bg(|| {
 });
 ```
 
-Enable with `velt = { version = "0.2", features = ["cloud"] }`. Both functions are blocking
+Enable with `velt = { version = "0.3", features = ["cloud"] }`. Both functions are blocking
 (30 s timeout, rustls with the platform's root certificates) — call them from a background
 thread only. Responses are `Result<String, String>`; parse JSON with `serde_json` yourself.
 

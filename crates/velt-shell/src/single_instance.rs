@@ -120,7 +120,7 @@ mod imp {
     use crate::desktop::{Event, post};
     use std::fs::{File, OpenOptions, Permissions};
     use std::io::{Read, Write};
-    use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+    use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
     use std::os::unix::io::AsRawFd;
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::{Path, PathBuf};
@@ -140,10 +140,25 @@ mod imp {
     /// Erst die Sperre versuchen, sonst an die laufende Instanz senden – so lange, bis eins
     /// klappt (die erste Instanz kann gerade starten oder gerade enden).
     pub(super) fn claim_at(lock_path: &Path, sock_path: &Path, args: &[String]) -> Claim {
-        let lock = match OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(lock_path) {
+        // O_NOFOLLOW: eine vorbereitete Symlink-Sperre darf nicht auf eine fremde Datei zeigen.
+        let lock = match OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(lock_path)
+        {
             Ok(f) => f,
             Err(e) => return Claim::Failed(format!("Sperrdatei {}: {e}", lock_path.display())),
         };
+        // Sicherstellen, dass es eine reguläre, nur für uns lesbare Datei ist.
+        // SAFETY: getuid hat keine Vorbedingungen.
+        let uid = unsafe { libc::getuid() };
+        let ok_meta = lock.metadata().is_ok_and(|m| m.is_file() && m.uid() == uid);
+        if !ok_meta || lock.set_permissions(Permissions::from_mode(0o600)).is_err() {
+            return Claim::Failed(format!("Sperrdatei {} ist keine private reguläre Datei", lock_path.display()));
+        }
         let payload = encode(args);
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
@@ -162,18 +177,30 @@ mod imp {
     }
 
     fn become_primary(lock: File, sock_path: &Path) -> Claim {
-        let _ = LOCK.set(lock); // Sperre halten, bis der Prozess endet
-        let _ = std::fs::remove_file(sock_path); // Rest eines abgestürzten Laufs
+        // Nur einen echten alten Socket entfernen – niemals einen Symlink oder eine fremde Datei.
+        if let Ok(meta) = std::fs::symlink_metadata(sock_path) {
+            if !meta.file_type().is_socket() {
+                return Claim::Failed(format!(
+                    "Socket-Pfad {} existiert, ist aber kein Socket – wird nicht angefasst",
+                    sock_path.display()
+                ));
+            }
+            if std::fs::remove_file(sock_path).is_err() {
+                return Claim::Failed(format!("alter Socket {} lässt sich nicht entfernen", sock_path.display()));
+            }
+        }
         match UnixListener::bind(sock_path) {
             Ok(listener) => {
                 let _ = std::fs::set_permissions(sock_path, Permissions::from_mode(0o600));
+                let _ = LOCK.set(lock); // Sperre halten, bis der Prozess endet
                 let _ = SOCKET.set(sock_path.to_path_buf());
                 let spawned =
                     std::thread::Builder::new().name("velt-single-instance".into()).spawn(move || serve(listener));
-                match spawned {
-                    Ok(_) => Claim::Primary,
-                    Err(e) => Claim::Failed(format!("Thread: {e}")),
+                if let Err(e) = spawned {
+                    let _ = std::fs::remove_file(sock_path);
+                    return Claim::Failed(format!("Thread: {e}"));
                 }
+                Claim::Primary
             }
             Err(e) => Claim::Failed(format!("Socket {}: {e}", sock_path.display())),
         }
@@ -213,7 +240,9 @@ mod imp {
     pub(super) fn release() {
         // Erst den Socket entfernen, dann die Sperre freigeben – sonst könnte eine neue erste
         // Instanz ihren frisch angelegten Socket verlieren.
-        if let Some(p) = SOCKET.get() {
+        if let Some(p) = SOCKET.get()
+            && std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_socket())
+        {
             let _ = std::fs::remove_file(p);
         }
         if let Some(lock) = LOCK.get() {
@@ -234,16 +263,20 @@ mod imp {
     }
 
     fn runtime_dir() -> Result<PathBuf, String> {
+        // SAFETY: getuid hat keine Vorbedingungen.
+        let uid = unsafe { libc::getuid() };
+        let private = |p: &Path| {
+            p.is_absolute()
+                && std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && m.uid() == uid && m.mode() & 0o077 == 0)
+        };
         #[cfg(target_os = "macos")]
         let candidates = [std::env::var_os("TMPDIR").map(PathBuf::from), darwin_user_temp_dir()];
         #[cfg(not(target_os = "macos"))]
         let candidates = [flatpak_dir(), std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)];
-        if let Some(dir) = candidates.into_iter().flatten().find(|p| p.is_absolute() && p.is_dir()) {
+        if let Some(dir) = candidates.into_iter().flatten().find(|p| private(p)) {
             return Ok(dir);
         }
         // Rückfall: eigener Ordner unter /tmp, nur für diesen Nutzer.
-        // SAFETY: getuid hat keine Vorbedingungen.
-        let uid = unsafe { libc::getuid() };
         let dir = PathBuf::from(format!("/tmp/velt-{uid}"));
         if let Err(e) = std::fs::DirBuilder::new().mode(0o700).create(&dir)
             && e.kind() != std::io::ErrorKind::AlreadyExists
@@ -288,6 +321,7 @@ mod imp {
     use super::{Claim, MAX_PAYLOAD, decode, encode};
     use crate::desktop::{Event, post};
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
     use windows_sys::Win32::Foundation::{
         CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, WPARAM,
@@ -297,8 +331,8 @@ mod imp {
     use windows_sys::Win32::System::Threading::CreateMutexW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, FindWindowExW,
-        GetWindowThreadProcessId, HWND_MESSAGE, RegisterClassW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_COPYDATA,
-        WNDCLASSW,
+        GetWindowThreadProcessId, HWND_MESSAGE, PostMessageW, RegisterClassW, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
+        WM_CLOSE, WM_COPYDATA, WNDCLASSW,
     };
 
     /// `dwData` unserer `WM_COPYDATA`-Nachrichten ("velt").
@@ -313,6 +347,9 @@ mod imp {
     }
 
     static PRIMARY: Mutex<Option<Primary>> = Mutex::new(None);
+    /// Beim Beenden gesetzt: der Fenster-Prozedur jede Bestätigung verweigern, damit ein
+    /// gleichzeitig startender zweiter Prozess nicht bei einer sterbenden Instanz „anhängt".
+    static CLOSING: AtomicBool = AtomicBool::new(false);
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(Some(0)).collect()
@@ -335,6 +372,7 @@ mod imp {
             // SAFETY: liest nur den Fehlercode dieses Threads, direkt nach CreateMutexW.
             if unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
                 // Das Nachrichtenfenster folgt in `listen`, nach `EventLoop::build`.
+                CLOSING.store(false, Ordering::Release);
                 if let Ok(mut p) = PRIMARY.lock() {
                     *p = Some(Primary { mutex, class, hwnd: 0 });
                 }
@@ -379,7 +417,16 @@ mod imp {
         let Some(p) = guard.as_mut().filter(|p| p.hwnd == 0) else { return };
         match create_listener(&p.class) {
             Ok(hwnd) => p.hwnd = hwnd,
-            Err(e) => eprintln!("velt: Single-Instance: {e} – ein zweiter Start läuft eigenständig"),
+            Err(e) => {
+                // Ohne Fenster wäre der Mutex für andere Starts eine Sackgasse: Anspruch freigeben.
+                let dead = guard.take();
+                drop(guard);
+                if let Some(p) = dead {
+                    // SAFETY: eigenes Handle; wird danach nicht mehr benutzt.
+                    unsafe { CloseHandle(p.mutex) };
+                }
+                eprintln!("velt: Single-Instance: {e} – ein zweiter Start läuft eigenständig");
+            }
         }
     }
 
@@ -417,7 +464,16 @@ mod imp {
     }
 
     unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if msg == WM_CLOSE {
+            // DestroyWindow muss auf dem Thread laufen, der das Fenster angelegt hat.
+            // SAFETY: gültiges Fenster-Handle, das gerade diese Nachricht empfängt.
+            unsafe { DestroyWindow(hwnd) };
+            return 0;
+        }
         if msg == WM_COPYDATA && lparam != 0 {
+            if CLOSING.load(Ordering::Acquire) {
+                return 0;
+            }
             // SAFETY: Windows übergibt bei WM_COPYDATA einen gültigen COPYDATASTRUCT-Zeiger,
             // dessen Daten bis zur Rückkehr gelten.
             let cds = unsafe { &*(lparam as *const COPYDATASTRUCT) };
@@ -435,12 +491,14 @@ mod imp {
     }
 
     pub(super) fn release() {
+        CLOSING.store(true, Ordering::Release);
         let Some(p) = PRIMARY.lock().ok().and_then(|mut p| p.take()) else { return };
-        // SAFETY: eigene Handles, danach vergessen. DestroyWindow wirkt nur auf dem UI-Thread, der
-        // das Fenster angelegt hat – anderswo räumt Windows es mit dem Prozess ab.
+        // SAFETY: eigene Handles. Das Fenster wird per WM_CLOSE auf seinem eigenen Thread zerstört
+        // (DestroyWindow darf nicht aus einem fremden Thread kommen); bis dahin verweigert die
+        // Fenster-Prozedur Bestätigungen, damit keine Argumente verloren gehen.
         unsafe {
-            if p.hwnd != 0 {
-                DestroyWindow(p.hwnd);
+            if p.hwnd != 0 && PostMessageW(p.hwnd, WM_CLOSE, 0, 0) == 0 {
+                // Fallback: Prozessende räumt das Fenster ohnehin ab.
             }
             CloseHandle(p.mutex);
         }

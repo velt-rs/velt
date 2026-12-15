@@ -144,19 +144,26 @@ fn icons_card() -> Element {
 fn svg_card() -> Element {
     let t = theme();
     demo_card(&t!("media.svg"), &t!("media.svg_desc"))
-        .child(row().gap(14.0).items_end().child(svg(LOGO).w(72.0)).child(svg(LOGO).w(44.0)).child(svg(LOGO).w(24.0)))
+        .child(
+            row()
+                .gap(14.0)
+                .items_end()
+                .child(svg(LOGO).w(72.0).aria_hidden())
+                .child(svg(LOGO).w(44.0).aria_hidden())
+                .child(svg(LOGO).w(24.0).aria_hidden()),
+        )
         .child(caption(t!("media.svg_sizes")))
         .child(
             row()
                 .gap(14.0)
                 .items_center()
-                .child(svg(STAR).w(36.0))
-                .child(svg(STAR).w(36.0).tint(t.foreground))
-                .child(svg(STAR).w(36.0).tint(palette("sky", 400).unwrap_or(t.primary))),
+                .child(svg(STAR).w(36.0).aria_hidden())
+                .child(svg(STAR).w(36.0).tint(t.foreground).aria_hidden())
+                .child(svg(STAR).w(36.0).tint(palette("sky", 400).unwrap_or(t.primary)).aria_hidden()),
         )
         .child(caption(t!("media.tinted")))
         .child(separator())
-        .child(svg(CHART).w(220.0))
+        .child(svg(CHART).w(220.0).aria_hidden())
         .child(caption(t!("media.current_color")))
 }
 
@@ -164,7 +171,7 @@ fn svg_card() -> Element {
 
 fn formats_card() -> Element {
     let t = theme();
-    let thumb = |bytes: &'static [u8]| image_bytes(bytes).size(84.0, 58.0).radius(10.0);
+    let thumb = |bytes: &'static [u8]| image_bytes(bytes).size(84.0, 58.0).radius(10.0).aria_hidden();
     demo_card(&t!("media.formats"), &t!("media.formats_desc"))
         .child(
             row()
@@ -174,27 +181,42 @@ fn formats_card() -> Element {
                 .child(labeled("WebP", thumb(LAKE)))
                 .child(labeled(
                     "WebP + Alpha",
-                    div().size(84.0, 58.0).radius(10.0).bg(t.muted).center().child(image_bytes(BADGE).size(48.0, 48.0)),
+                    div()
+                        .size(84.0, 58.0)
+                        .radius(10.0)
+                        .bg(t.muted)
+                        .center()
+                        .child(image_bytes(BADGE).size(48.0, 48.0).aria_hidden()),
                 )),
         )
-        .child(image_bytes(DUSK).w_full().h(120.0).radius(12.0))
+        .child(image_bytes(DUSK).w_full().h(120.0).radius(12.0).aria_hidden())
 }
 
 // ---------------------------------------------------------------------- Animationen
 
 fn animated_card(playing: Signal<bool>) -> Element {
     let on = playing.get();
-    let frames =
-        (0..6).fold(row().gap(6.0), |r, i| r.child(image_bytes(ORBIT).size(40.0, 28.0).radius(6.0).image_frame(i * 6)));
+    let frames = (0..6).fold(row().gap(6.0), |r, i| {
+        r.child(image_bytes(ORBIT).size(40.0, 28.0).radius(6.0).image_frame(i * 6).aria_hidden())
+    });
     demo_card(&t!("media.animated"), &t!("media.animated_desc"))
         .child(
             row()
                 .gap(10.0)
                 .items_center()
-                .child(labeled("GIF", image_bytes(ORBIT).size(126.0, 90.0).radius(10.0).playing(on)))
-                .child(labeled("WebP", image_bytes(EQUALIZER).size(126.0, 88.0).fit(ImageFit::Contain).playing(on))),
+                .child(labeled("GIF", image_bytes(ORBIT).size(126.0, 90.0).radius(10.0).playing(on).aria_hidden()))
+                .child(labeled(
+                    "WebP",
+                    image_bytes(EQUALIZER).size(126.0, 88.0).fit(ImageFit::Contain).playing(on).aria_hidden(),
+                )),
         )
-        .child(row().gap(10.0).items_center().child(switch(playing)).child(label(t!("media.play"))))
+        .child(
+            row()
+                .gap(10.0)
+                .items_center()
+                .child(switch(playing).aria_label(t!("media.play")))
+                .child(label(t!("media.play"))),
+        )
         .child(separator())
         .child(labeled(&t!("media.frames"), frames))
 }
@@ -203,8 +225,9 @@ fn animated_card(playing: Signal<bool>) -> Element {
 
 fn fit_card() -> Element {
     let t = theme();
-    let boxed =
-        |fit: ImageFit| image_bytes(DUSK).size(80.0, 80.0).fit(fit).radius(12.0).border(1.0, t.border).bg(t.muted);
+    let boxed = |fit: ImageFit| {
+        image_bytes(DUSK).size(80.0, 80.0).fit(fit).radius(12.0).border(1.0, t.border).bg(t.muted).aria_hidden()
+    };
     demo_card(&t!("media.fit"), &t!("media.fit_desc")).child(
         row()
             .gap(12.0)
@@ -225,15 +248,17 @@ fn loading_card(reloads: Signal<u32>) -> Element {
     });
     let (count, bytes) = velt::ui::image_cache_usage();
     let mb = format_number(bytes as f64 / (1024.0 * 1024.0), 1);
-    demo_card(&t!("media.loading"), &t!("media.loading_desc")).child(slow.w_full().h(132.0).radius(12.0)).child(
-        row()
-            .gap(10.0)
-            .items_center()
-            .w_full()
-            .child(button_outline(&t!("media.reload")).on_click(move |_| reloads.update(|n| *n += 1)))
-            .child(spacer())
-            .child(caption(t!("media.cache", count = count, mb = mb))),
-    )
+    demo_card(&t!("media.loading"), &t!("media.loading_desc"))
+        .child(slow.w_full().h(132.0).radius(12.0).aria_hidden())
+        .child(
+            row()
+                .gap(10.0)
+                .items_center()
+                .w_full()
+                .child(button_outline(&t!("media.reload")).on_click(move |_| reloads.update(|n| *n += 1)))
+                .child(spacer())
+                .child(caption(t!("media.cache", count = count, mb = mb))),
+        )
 }
 
 // ---------------------------------------------------------------------- Canvas
@@ -304,6 +329,6 @@ fn plasma(w: u32, h: u32, seed: u32) -> Vec<u8> {
 fn pixels_card(seed: Signal<u32>) -> Element {
     let px = plasma(96, 64, seed.get());
     demo_card(&t!("media.pixels"), &t!("media.pixels_desc"))
-        .child(image_rgba(96, 64, px).w_full().h(118.0).radius(12.0))
+        .child(image_rgba(96, 64, px).w_full().h(118.0).radius(12.0).aria_hidden())
         .child(button_outline(&t!("media.shuffle")).on_click(move |_| seed.update(|s| *s += 1)))
 }

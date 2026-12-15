@@ -43,7 +43,7 @@ velt new charts-pro --template plugin # a reusable UI package (crate velt-charts
 | `--no-git` | do not run `git init` |
 
 Without an option, `velt` comes from the environment variable `VELT_SOURCE`
-(`path:<dir>`, `git:<url>[#tag=v0.2.0]`, `crates[:<req>]`), else from a Velt checkout around the
+(`path:<dir>`, `git:<url>[#tag=v0.3.0]`, `crates[:<req>]`), else from a Velt checkout around the
 current directory, else from the checkout the CLI was built from (`install.sh --from-source`),
 else from crates.io.
 
@@ -215,6 +215,18 @@ velt release --app dist/Notes.app --version 1.1.0 --key keys/velt-signing.key \
 The output (`manifest.json`, `manifest.json.sig`, `files/`, `patches/`) is uploaded as-is to
 any static host.
 
+## `velt sign`
+
+```sh
+velt sign --key keys/velt-release.key dist/SHA256SUMS dist/install.sh dist/install.ps1
+```
+
+Signs release files with the same Ed25519 key format. For each file it writes two detached
+signatures: `<file>.sig` (Base64 Ed25519, checked by `velt self-update` before it runs
+`install.sh`/`install.ps1`) and `<file>.sig.ssh` (OpenSSH SSHSIG in namespace `velt`, checked by
+`install.sh` with the system `ssh-keygen`). The public release key is pinned in `install.sh` and
+`velt self-update`; CI signs with the `VELT_RELEASE_KEY` secret (see `docs/release.md`).
+
 ## `velt devtools`
 
 Sees and drives a running app – in a window or headless – from the terminal or a script. The
@@ -269,13 +281,15 @@ something blocks building or running; warnings keep it at `0`.
 ```sh
 velt self-update            # update to the newest release
 velt self-update --check    # only report whether there is a newer version
-velt self-update --version 0.2.0 --force
+velt self-update --version 0.3.0 --force
 velt self-update --dry-run  # show what it would run
 ```
 
 Updates the same way `velt` was installed: the installer again (into the same folder),
 `cargo install velt-cli` for cargo installs, and for a build from a checkout it prints the
-command to rebuild.
+command to rebuild. The installer script is downloaded together with its Ed25519 signature and
+verified against the pinned release key before it is started; release archives are checked
+against the signed `SHA256SUMS`.
 
 ## Not a CLI command: app flags
 

@@ -31,6 +31,12 @@ use crate::util::is_sha256_hex;
 /// Aktuelle Formatversion. Ältere Updater lehnen neuere Formate ab, statt zu raten.
 pub const FORMAT: u32 = 1;
 
+/// Obergrenzen gegen OOM/Overflow aus einem fehlerhaften (wenn auch signierten) Manifest.
+const MAX_FILES: usize = 100_000;
+const MAX_FILE_SIZE: u64 = 2 << 30;
+const MAX_PATCH_SIZE: u64 = 512 << 20;
+const MAX_TOTAL_SIZE: u64 = 8 << 30;
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Manifest {
     pub format: u32,
@@ -176,8 +182,15 @@ impl Manifest {
         if self.app_id.trim().is_empty() || self.version.trim().is_empty() {
             return Err(Error::Manifest("app_id oder version fehlt".into()));
         }
+        if self.files.len() > MAX_FILES {
+            return Err(Error::Manifest(format!(
+                "zu viele Dateien im Manifest ({}, max {MAX_FILES})",
+                self.files.len()
+            )));
+        }
         // Pfad → Art aller bisher gesehenen Einträge (Eltern stehen immer vor ihren Kindern).
         let mut seen: HashMap<&str, EntryKind> = HashMap::new();
+        let mut total = 0u64;
         for e in &self.files {
             check_rel_path(&e.path)?;
             if seen.contains_key(e.path.as_str()) {
@@ -210,9 +223,25 @@ impl Manifest {
                     if e.url.as_deref().is_none_or(str::is_empty) {
                         return Err(Error::Manifest(format!("Download-URL fehlt bei {}", e.path)));
                     }
+                    if e.size > MAX_FILE_SIZE {
+                        return Err(Error::Manifest(format!(
+                            "Datei {} ist zu groß ({} Bytes, max {MAX_FILE_SIZE})",
+                            e.path, e.size
+                        )));
+                    }
+                    total = total
+                        .checked_add(e.size)
+                        .filter(|t| *t <= MAX_TOTAL_SIZE)
+                        .ok_or_else(|| Error::Manifest(format!("Gesamtgröße überschreitet {MAX_TOTAL_SIZE} Bytes")))?;
                     for p in &e.patches {
                         if !is_sha256_hex(&p.from_sha256) || !is_sha256_hex(&p.sha256) || p.url.is_empty() {
                             return Err(Error::Manifest(format!("Patch-Eintrag unvollständig bei {}", e.path)));
+                        }
+                        if p.size > MAX_PATCH_SIZE {
+                            return Err(Error::Manifest(format!(
+                                "Patch für {} ist zu groß ({} Bytes, max {MAX_PATCH_SIZE})",
+                                e.path, p.size
+                            )));
                         }
                     }
                 }
@@ -227,7 +256,7 @@ impl Manifest {
 
     /// Summe aller Dateigrößen (= Voll-Download des Bundles).
     pub fn total_size(&self) -> u64 {
-        self.files.iter().filter(|e| e.kind == EntryKind::File).map(|e| e.size).sum()
+        self.files.iter().filter(|e| e.kind == EntryKind::File).fold(0u64, |total, e| total.saturating_add(e.size))
     }
 }
 
@@ -373,6 +402,28 @@ mod tests {
                 FileEntry::symlink("Contents/MacOS/link", "demo"),
             ],
         }
+    }
+
+    #[test]
+    fn rejects_declared_sizes_above_the_budget() {
+        let mut m = sample();
+        m.files[2].size = MAX_FILE_SIZE + 1;
+        assert!(matches!(m.validate(), Err(Error::Manifest(_))));
+        let mut m = sample();
+        m.files[2].size = MAX_FILE_SIZE;
+        let sha = m.files[2].sha256.clone();
+        m.files[2].patches.push(PatchEntry {
+            from_version: "0.9.0".into(),
+            from_sha256: sha,
+            url: "patches/x.bsdiff".into(),
+            sha256: crate::util::sha256_hex(b"p"),
+            size: MAX_PATCH_SIZE + 1,
+        });
+        assert!(matches!(m.validate(), Err(Error::Manifest(_))));
+        let mut m = sample();
+        m.files[2].size = u64::MAX;
+        assert!(matches!(m.validate(), Err(Error::Manifest(_))));
+        assert_eq!(sample().total_size(), 1);
     }
 
     #[test]

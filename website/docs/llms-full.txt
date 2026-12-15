@@ -91,7 +91,7 @@ cargo run        # the first build downloads and compiles 150-250 crates: a few 
 
 [Section titled “What the installer does”](#what-the-installer-does)
 
-1. Detects your platform and downloads the matching `velt` archive from the latest [GitHub Release](https://github.com/velt-rs/velt/releases), together with `SHA256SUMS`. It refuses to install if the checksum does not match.
+1. Detects your platform and downloads the matching `velt` archive from the latest [GitHub Release](https://github.com/velt-rs/velt/releases), together with `SHA256SUMS` and its Ed25519 signature (`SHA256SUMS.sig.ssh`, or `SHA256SUMS.sig`). It verifies the signature against the release public key pinned in `install.sh` (with `ssh-keygen -Y verify` or OpenSSL) before trusting any checksum, then refuses to install if the archive checksum does not match.
 2. If there is no prebuilt binary for your platform (or it does not start), it builds `velt` with `cargo install velt-cli --locked` instead.
 3. If Rust is missing, it asks whether to install it with [rustup](https://rustup.rs). Rust is needed to build Velt apps. With `-y` it installs Rust without asking.
 4. Puts `velt` into `~/.cargo/bin` (Windows: `%USERPROFILE%\.cargo\bin`), next to `cargo`, and makes sure that folder is on your `PATH`: on macOS and Linux it adds one line to your shell profile (`~/.profile`, `~/.zshrc`, `~/.bashrc`, or fish’s `conf.d`) if needed; on Windows it adds the folder to your user `PATH`. Open a new terminal afterwards.
@@ -103,26 +103,26 @@ Running the installer again is safe: it replaces `velt` and never adds a `PATH` 
 
 [Section titled “Options”](#options)
 
-| `install.sh`            | `install.ps1`                    | Environment               | Meaning                                                             |
-| ----------------------- | -------------------------------- | ------------------------- | ------------------------------------------------------------------- |
-| `-y`, `--yes`           | `-Yes`                           | `VELT_YES=1`              | Never ask; install Rust if it is missing                            |
-| `--version 0.2.0`       | `-Version 0.2.0`                 | `VELT_VERSION`            | Install this version instead of the latest                          |
-| `--dir <folder>`        | `-Dir <folder>`                  | `VELT_INSTALL_DIR`        | Install `velt` into another folder                                  |
-| `--no-modify-path`      | `-NoModifyPath`                  | `VELT_NO_MODIFY_PATH=1`   | Do not touch shell profiles or the user `PATH`                      |
-| `--no-rustup`           | `-NoRustup`                      |                           | Never install Rust                                                  |
-| `--from-source [<dir>]` | `-FromSource [-SourceDir <dir>]` |                           | Build from a Velt checkout instead of downloading                   |
-|                         |                                  | `VELT_REPO=owner/name`    | Download from another GitHub repository (forks)                     |
-|                         |                                  | `VELT_INSTALL_BASE=<url>` | Download all files from this URL instead of GitHub (mirrors, tests) |
-|                         |                                  | `VELT_NO_DOCTOR=1`        | Skip `velt doctor` at the end                                       |
+| `install.sh`            | `install.ps1`                    | Environment               | Meaning                                                                                                                                       |
+| ----------------------- | -------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `-y`, `--yes`           | `-Yes`                           | `VELT_YES=1`              | Never ask; install Rust if it is missing                                                                                                      |
+| `--version 0.3.0`       | `-Version 0.3.0`                 | `VELT_VERSION`            | Install this version instead of the latest                                                                                                    |
+| `--dir <folder>`        | `-Dir <folder>`                  | `VELT_INSTALL_DIR`        | Install `velt` into another folder                                                                                                            |
+| `--no-modify-path`      | `-NoModifyPath`                  | `VELT_NO_MODIFY_PATH=1`   | Do not touch shell profiles or the user `PATH`                                                                                                |
+| `--no-rustup`           | `-NoRustup`                      |                           | Never install Rust                                                                                                                            |
+| `--from-source [<dir>]` | `-FromSource [-SourceDir <dir>]` |                           | Build from a Velt checkout instead of downloading                                                                                             |
+|                         |                                  | `VELT_REPO=owner/name`    | Download from another GitHub repository (forks)                                                                                               |
+|                         |                                  | `VELT_INSTALL_BASE=<url>` | Download all files from this URL instead of GitHub (mirrors, tests; must be `https://`, or `http://127.0.0.1`/`file://` for local rehearsals) |
+|                         |                                  | `VELT_NO_DOCTOR=1`        | Skip `velt doctor` at the end                                                                                                                 |
 
 Options through a pipe:
 
 ```sh
-curl -fsSL https://github.com/velt-rs/velt/releases/latest/download/install.sh | sh -s -- -y --version 0.2.0
+curl -fsSL https://github.com/velt-rs/velt/releases/latest/download/install.sh | sh -s -- -y --version 0.3.0
 ```
 
 ```powershell
-$env:VELT_YES = '1'; $env:VELT_VERSION = '0.2.0'
+$env:VELT_YES = '1'; $env:VELT_VERSION = '0.3.0'
 irm https://github.com/velt-rs/velt/releases/latest/download/install.ps1 | iex
 ```
 
@@ -154,7 +154,7 @@ cargo install velt-cli --locked
 | Linux aarch64 (any distribution, statically linked) | `velt-aarch64-unknown-linux-musl.tar.gz` |
 | Windows x86_64 (also runs on Windows 11 ARM)        | `velt-x86_64-pc-windows-msvc.zip`        |
 
-Verify and unpack:
+Verify and unpack (signatures `SHA256SUMS.sig.ssh` / `SHA256SUMS.sig` are signed with the same Ed25519 release key that `install.sh` pins):
 
 ```sh
 shasum -a 256 -c SHA256SUMS --ignore-missing      # Linux: sha256sum -c SHA256SUMS --ignore-missing
@@ -487,7 +487,9 @@ The standard dependency includes layout, styling, signals and basic widgets such
 
 [Section titled “Your first app”](#your-first-app)
 
-Replace `src/main.rs` with:
+The generated app includes a counter, a theme switcher and UI tests. Run `cargo test` once locally and commit the reference trees in `tests/snapshots/` before pushing. CI rejects missing references.
+
+Here is a smaller version of the same counter. If you replace `src/main.rs` with it, review and refresh the tree snapshots with `VELT_UPDATE_SNAPSHOTS=1 cargo test`.
 
 ```rust
 use velt::prelude::*;
@@ -506,12 +508,12 @@ fn main() {
             .gap(12.0)
             .child(titlebar_spacer())
             .child(title("Counter"))
-            .child(text(count).font_size(48.0).bold().tabular())
+            .child(text(format!("Klicks: {}", count.get())).font_size(48.0).bold().tabular())
             .child(
                 row()
                     .gap(8.0)
-                    .child(button("-1").test_id("dec").on_click(move |_| count.update(|n| *n -= 1)))
-                    .child(button_primary("+1").test_id("inc").on_click(move |_| count.update(|n| *n += 1))),
+                    .child(button_outline("Reset").test_id("reset-btn").on_click(move |_| count.set(0)))
+                    .child(button_primary("+1").test_id("inc-btn").on_click(move |_| count.update(|n| *n += 1))),
             )
     })
     .title("Counter")
@@ -525,7 +527,7 @@ What happens here:
 1. `Signal::new(0)` creates a reactive value. A `Signal` is a tiny `Copy` handle, so the `move` closures can all capture it without `clone()`.
 2. `App::new(view)` takes the *view function*: it builds the whole UI as a tree of `Element`s from the current state. It is not called every frame — only when something changed.
 3. `count.update(..)` in the click handler changes the value and marks the UI dirty; the next frame calls the view again and the label shows the new number.
-4. `.test_id("inc")` gives the button a stable name for scripts and agents.
+4. `.test_id("inc-btn")` gives the button a stable name for scripts and agents.
 5. `titlebar_spacer()` keeps content clear of the macOS traffic lights (Velt draws under the transparent title bar; on Windows/Linux the spacer has zero height).
 
 ## Run it
@@ -552,7 +554,7 @@ cargo run -- --screenshot shot.png --size 480x320
 
 
 # Click through a script with assertions; the exit code is 0 only if every step passed
-cargo run -- --script "click-id inc; click-id inc; assert-text 2" --screenshot after.png
+cargo run -- --script "click-id inc-btn; click-id inc-btn; assert-text Klicks: 2" --screenshot after.png
 
 
 # The whole UI tree as JSON (texts, test ids, roles, rectangles)
@@ -862,7 +864,7 @@ It runs as root or with password-less `sudo`, uses an existing rustup installati
 * Ubuntu 24.04, Rust stable with rustfmt, clippy and rust-src
 * Mesa 25 software rendering (lavapipe + llvmpipe), `vulkaninfo`
 * the fonts and Linux build dependencies listed above, `git`, `jq`; on arm64 `mold` as linker (x86_64 already links with Rust’s bundled lld)
-* the `velt` CLI and the Velt sources in `/opt/velt`: `velt new` inside the image depends on them by path – exactly the crates that are pre-compiled. For a project you commit and build elsewhere pick a portable source: `velt new app --velt-git <url>` or, once Velt is on crates.io, `--velt-version 0.2`
+* the `velt` CLI and the Velt sources in `/opt/velt`: `velt new` inside the image depends on them by path – exactly the crates that are pre-compiled. For a project you commit and build elsewhere pick a portable source: `velt new app --velt-git <url>` or, once Velt is on crates.io, `--velt-version 0.3`
 * a pre-warmed cargo registry and **pre-compiled dependencies** (debug profile): the first build of a new Velt app compiles only the app itself
 * linux/amd64 and linux/arm64; user `root` by default, plus `velt` (uid 1000, password-less sudo) for dev containers
 * the setup script as `/usr/local/share/velt/cloud-setup.sh` – `--check` reports what the container provides
@@ -878,7 +880,7 @@ docker run --rm -v "$PWD":/workspace velt-dev cargo run -- --screenshot shot.png
 
 On a Linux host add `--user "$(id -u):$(id -g)" -e HOME=/tmp`, otherwise files created in the mounted project belong to root (`HOME` gives Mesa a writable shader cache). A project created with `velt new` on another machine depends on Velt through a path on that machine; inside the container point it at `/opt/velt/crates/velt` (or at the crates.io release once Velt is published).
 
-Published tags (`.github/workflows/docker.yml`, GHCR, built natively per architecture): `main`, `sha-<commit>`, and for releases `0.2.0`, `0.2` and `latest`.
+Published tags (`.github/workflows/docker.yml`, GHCR, built natively per architecture): `main`, `sha-<commit>`, and for releases `0.3.0`, `0.3` and `latest`.
 
 **Measured** (Apple M1, 8 cores, linux/arm64, OrbStack; machine shared with other jobs, so treat times as upper bounds):
 
@@ -969,7 +971,7 @@ Alternatively run the job inside the dev image (no apt step, third-party crates 
 jobs:
   ui:
     runs-on: ubuntu-latest
-    container: ghcr.io/velt-rs/velt-dev:0.2
+    container: ghcr.io/velt-rs/velt-dev:0.3
     steps:
       - uses: actions/checkout@v4
       - run: cargo test
@@ -1052,7 +1054,9 @@ Scripts and live commands run on **one shared executor** (`velt-shell/src/devtoo
 
 Release builds never open the endpoint unless `VELT_DEVTOOLS=1` is set explicitly (this also applies to `--headless`). When it is off nothing runs: no thread, no socket, no file; the hooks in the UI runtime are a flag check.
 
-Headless mode uses the app’s window size (`App::new(…).size(w, h)`) unless `--size 1280x800` is given; `--scale`, `--locale` and `--fullscreen` work as for screenshots. `--screenshot`, `--dump-tree` and `--script` keep their one-shot meaning and take precedence over serving.
+The first request on a new connection must arrive within 5 seconds; malformed or unauthenticated requests are answered once and close the connection. JSON objects are limited to 256 fields.
+
+Headless mode uses the app’s window size (`App::new(…).size(w, h)`) unless `--size 1280x820` is given; `--scale`, `--locale` and `--fullscreen` work as for screenshots. `--screenshot`, `--dump-tree` and `--script` keep their one-shot meaning and take precedence over serving.
 
 ```sh
 VELT_HEADLESS=1 cargo run &           # app without a window
@@ -1341,7 +1345,7 @@ Requirements: `velt` on `PATH`, and cargo – found via `$CARGO`, `PATH` or `~/.
 Every app tool works on one app session:
 
 1. **Attach.** If an app of this project already runs with devtools – typically the developer’s `velt dev` window – the server attaches to it (`velt dev` windows first, then the newest app). The agent then sees and drives the same window the developer sees, and `velt dev`’s hot patching keeps working.
-2. **Start.** Otherwise the server builds the app and starts it with `VELT_DEVTOOLS=1`: in a window when a display is available (macOS, Windows, Linux with X11/Wayland), else **headless** (offscreen, identical rendering). `velt_run` chooses explicitly: `{"headless": true}`, `{"size": "1280x800"}`, `{"bin": "showcase"}`, `{"args": ["--page", "kit"]}`.
+2. **Start.** Otherwise the server builds the app and starts it with `VELT_DEVTOOLS=1`: in a window when a display is available (macOS, Windows, Linux with X11/Wayland), else **headless** (offscreen, identical rendering). `velt_run` chooses explicitly: `{"headless": true}`, `{"size": "1280x820"}`, `{"bin": "showcase"}`, `{"args": ["--page", "kit"]}`.
 3. **Auto-start.** Any app tool (`velt_tree`, `velt_click`, …) attaches or starts the app if no session exists, so `velt_run` is only needed to pick options. In a workspace with several apps the error lists them – then call `velt_run {"bin": "…"}`. A UI package without a binary (`velt new --template plugin`) runs its demo, `examples/demo.rs`.
 
 An app started by the server has its stdout/stderr captured (last 2000 lines); `velt_logs` shows new lines together with the app’s log, and a crash report includes the last lines of output. After a code change `velt_run {"restart": true}` rebuilds and restarts it; an attached `velt dev` window is reloaded instead (it restarts on its own after Rust changes).
@@ -1361,7 +1365,7 @@ Selectors are the same for all element tools: `id` (test_id – most robust), `t
 | Tool              | Does                                                                                                                             | Example arguments                                                                                |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | `velt_build`      | `cargo build`, compact errors/warnings (`file:line:col` + snippet), executable paths                                             | `{}` · `{"bin": "showcase"}` · `{"release": true}`                                               |
-| `velt_run`        | attach or build + start; returns app info and the UI tree                                                                        | `{}` · `{"headless": true, "size": "1280x800"}` · `{"restart": true}`                            |
+| `velt_run`        | attach or build + start; returns app info and the UI tree                                                                        | `{}` · `{"headless": true, "size": "1280x820"}` · `{"restart": true}`                            |
 | `velt_stop`       | stop (own app) or detach (attached app)                                                                                          | `{}` · `{"quit": true}`                                                                          |
 | `velt_screenshot` | PNG image (default max. 1280 px wide), optionally cropped to an element and saved                                                | `{}` · `{"id": "settings-dialog", "pad": 16}` · `{"path": "shots/home.png"}`                     |
 | `velt_tree`       | the visible UI as text: role, name, `#test_id`, value, states, bounds                                                            | `{}` · `{"format": "json"}` · `{"max_nodes": 1000}`                                              |
@@ -1748,7 +1752,7 @@ A memo is rebuilt when:
 
 Plain values captured from outside are *not* tracked. If the subtree depends on such a value, put it into the key: `memo(("chart", range_days), || ..)`. Text from `tr(..)` depends on the locale — include `i18n::locale_rev()` in the key of memos with translated text.
 
-For very long lists, `virtual_list(count, row_height, |i| ..)` builds only the visible rows and is usually the better tool.
+For very long lists, `virtual_list(count, row_height, |i| ..)` builds only the visible rows and is usually the better tool. When rows have different heights, use `virtual_list_measured(count, estimate, |i| ..)`: it measures visible rows and keeps the scroll anchor stable when heights change (see [Layout and styling](/docs/guide/layout-and-styling/)).
 
 ## `use_id`
 
@@ -1793,9 +1797,9 @@ Every piece is a Cargo feature of `velt`. Two are on by default because nearly e
 
 ```toml
 [dependencies]
-velt = { version = "0.2", features = ["tray", "notifications", "single-instance"] }
+velt = { version = "0.3", features = ["tray", "notifications", "single-instance"] }
 # or everything at once:
-# velt = { version = "0.2", features = ["desktop"] }
+# velt = { version = "0.3", features = ["desktop"] }
 ```
 
 None of them pulls in GTK or a WebView. `full` includes `desktop`.
@@ -2162,7 +2166,7 @@ Everything here is drawn by the GPU renderer: pixels go into a texture atlas onc
 
 ```toml
 [dependencies]
-velt = { version = "0.2", features = ["media"] } # svg + icons + gif + webp
+velt = { version = "0.3", features = ["media"] } # svg + icons + gif + webp
 ```
 
 | Feature  | Adds                                                                            | Release binary                |
@@ -2441,17 +2445,18 @@ All sizes are in points (pt). Every method below exists on every `Element`, so c
 
 [Section titled “Containers”](#containers)
 
-| Function                               | Lays out children                   | Notes                                                                        |
-| -------------------------------------- | ----------------------------------- | ---------------------------------------------------------------------------- |
-| `col()`                                | top to bottom                       | default cross alignment: stretch                                             |
-| `row()`                                | left to right                       | default cross alignment: center                                              |
-| `stack()`                              | on top of each other (z-stack)      | later children are drawn on top                                              |
-| `grid(n)`                              | `n` equal columns, then wraps       | `.col_span(k)` on a child spans `k` columns                                  |
-| `scroll()`                             | top to bottom, scrolls vertically   | needs a bounded height (`.grow(1.0)`, `.h(..)`)                              |
-| `scroll_x()`                           | left to right, scrolls horizontally | needs a bounded width (`.w_full()`, `.w(..)`); height comes from the content |
-| `virtual_list(count, row_h, \|i\| ..)` | only the visible rows               | fixed row height, millions of rows                                           |
-| `div()`                                | same as `col()`                     |                                                                              |
-| `spacer()`                             | —                                   | takes all free space along the parent’s main axis                            |
+| Function                                           | Lays out children                   | Notes                                                                        |
+| -------------------------------------------------- | ----------------------------------- | ---------------------------------------------------------------------------- |
+| `col()`                                            | top to bottom                       | default cross alignment: stretch                                             |
+| `row()`                                            | left to right                       | default cross alignment: center                                              |
+| `stack()`                                          | on top of each other (z-stack)      | later children are drawn on top                                              |
+| `grid(n)`                                          | `n` equal columns, then wraps       | `.col_span(k)` on a child spans `k` columns                                  |
+| `scroll()`                                         | top to bottom, scrolls vertically   | needs a bounded height (`.grow(1.0)`, `.h(..)`)                              |
+| `scroll_x()`                                       | left to right, scrolls horizontally | needs a bounded width (`.w_full()`, `.w(..)`); height comes from the content |
+| `virtual_list(count, row_h, \|i\| ..)`             | only the visible rows               | fixed row height, millions of rows                                           |
+| `virtual_list_measured(count, estimate, \|i\| ..)` | only the visible rows               | variable row heights (measured, scroll anchor kept), needs a bounded height  |
+| `div()`                                            | same as `col()`                     |                                                                              |
+| `spacer()`                                         | —                                   | takes all free space along the parent’s main axis                            |
 
 ```rust
 use velt::prelude::*;
@@ -2480,6 +2485,20 @@ let strip = scroll_x()
     .w_full()
     .gap(12.0)
     .children((1..=20).map(|i| card().w(160.0).child(text(format!("Card {i}")))));
+```
+
+For rows of **varying height** (wrapped text, cards, expandable items), use `virtual_list_measured(count, estimate, |i| ..)`: each built row is measured at the list’s width, its height is remembered, and rows not seen yet use `estimate` until measured. When heights above the viewport change, the top visible row stays anchored at its screen position; scrolling to the end keeps the last row visible. It needs a bounded height like `scroll()` and costs O(log n) per row; keep `virtual_list` for large fixed-height lists.
+
+```rust
+use velt::prelude::*;
+
+
+let messages = Signal::new((0..500).map(|i| format!("Message {i} with some wrapping text that may span two lines.")).collect::<Vec<_>>());
+let list = virtual_list_measured(500, 48.0, move |i| {
+    card().w_full().child(body(messages.with(|m| m.get(i).cloned().unwrap_or_default())))
+})
+.grow(1.0)
+.w_full();
 ```
 
 The macros `vstack![a, b, c]`, `hstack![..]`, `zstack![..]` and `card_box![..]` are shorthands for `col()`, `row()`, `stack()` and `card()` with those children:
@@ -2675,6 +2694,8 @@ Fixed colors: `Color::hex(0x7C5CFF)`, `Color::hexa(0x7C5CFF80)`, `Color::rgb(r, 
 | `.disabled(true)` (+ `.disabled_style(\|v\| ..)`)     | no clicks, no hover, half opacity by default |
 
 The closures map a `Visual` (background, border color, opacity, scale, offset, text color, shadows, ring) to the variant’s look. Add `.transition(Spring::SNAPPY)` to animate between states; without it the change is instant.
+
+Small scales (a press at 0.97, a pop-in at 0.95, a hover at 1.04) shrink the box but keep text and icons at full size on whole pixels: only their center follows, so labels stay sharp at 100 % display scaling and don’t jitter while the spring runs. From about ±12 % on, the content scales along smoothly (a checkmark growing from 0.45 to 1 scales as a whole).
 
 ```rust
 use velt::prelude::*;
@@ -2876,7 +2897,7 @@ All windows run on the same UI thread and in the same reactive world:
 | GPU device, render pipelines, glyph atlas, fonts                          | dialogs, menus, popovers and tooltips it opens                      |
 | the app’s tray, shortcuts and single-instance lock                        | its screen-reader tree and the inspector (⌘⇧I / Ctrl+Shift+I / F12) |
 
-A signal change rebuilds every open window once; resizing a window rebuilds only that window. Opening or closing a window rebuilds all views once too, so a view that reads `is_open()` always shows the current state. `memo` and `virtual_list` keep big views cheap as before.
+With several windows open, Velt tracks signals read by each window. A change to a local signal can skip unrelated windows. Shared signals refresh their readers. A layout pass without a build (such as scrolling a virtual list) can reveal new dependencies, so the next signal write refreshes that window conservatively. For external data that changes outside signals call `request_rebuild()`. Resizing a window rebuilds only that window. Opening or closing a window rebuilds all views once too, so a view that reads `is_open()` always shows the current state. `memo` and `virtual_list` keep big views cheap as before.
 
 The toast queue of the kit is app-wide: toasts appear in every window whose view contains `toaster()` — usually only the main window.
 
@@ -3144,7 +3165,7 @@ velt bundle --id com.example.notes   # dist\Notes-1.0.0-windows-x64.zip (+ ...-s
 
   ```toml
   [build-dependencies]
-  velt-build = "0.2"
+  velt-build = "0.3"
   ```
 
   build.rs
@@ -3157,7 +3178,7 @@ velt bundle --id com.example.notes   # dist\Notes-1.0.0-windows-x64.zip (+ ...-s
 
   `velt bundle` passes the name, version and icon through. A plain `cargo build` takes the version from `Cargo.toml` and `assets/icon.ico` if there is one. On macOS and Linux it does nothing. It needs an MSVC target (the default on Windows); with `*-windows-gnu` it prints a warning and leaves the `.exe` as it is.
 
-* **Signing** — `velt bundle` does not sign on Windows yet, so SmartScreen warns on first start. To sign, use `signtool sign /fd SHA256 /tr <timestamp-url> /td SHA256 …` with your certificate on `dist\windows\Notes\notes.exe`, then run `iscc dist\windows\Notes.iss` again and sign the new `-setup.exe`. The `.zip` still contains the unsigned `.exe`, so pack it again yourself.
+* **Signing** is optional. Set `VELT_WINDOWS_SIGNER` to the absolute path of an executable that accepts a single file path, signs the file in place, verifies the result and exits with a nonzero status on failure. Velt passes a copy of the app before packing the ZIP and building the installer, then the installer itself when Inno Setup produced one. A signer failure stops the bundle command. The original Cargo output stays untouched. Without the variable the Windows outputs remain unsigned.
 
 ## Linux: `.tar.gz`, `.deb`, AppImage
 
@@ -3210,14 +3231,14 @@ jobs:
 
 [Section titled “Delta updates (feature updater)”](#delta-updates-feature-updater)
 
-The updater checks a static **feed** (any HTTPS host, or `file://` for tests). In a macOS `.app` it also downloads only what changed (bsdiff patches against the installed version), verifies everything and swaps the app atomically. Enable it with `velt = { version = "0.2", features = ["updater"] }`.
+The updater checks a static **feed** (any HTTPS host, or `file://` for tests). In a macOS `.app` it also downloads only what changed (bsdiff patches against the installed version), verifies everything and swaps the app atomically. Enable it with `velt = { version = "0.3", features = ["updater"] }`.
 
 |                                                                            | macOS (`.app` bundle) | Windows, Linux                                             |
 | -------------------------------------------------------------------------- | --------------------- | ---------------------------------------------------------- |
 | check: signed feed, new version, release notes (`UpdateStatus::Available`) | yes                   | yes                                                        |
 | download, install, restart, rollback (`install_update()`)                  | yes                   | no — users install the new `-setup.exe`, `.deb` or archive |
 
-On Windows and Linux, Velt 0.2 only tells you that there is a new version. `install_update()` ends in `UpdateStatus::Error` with a message that says so, and with `auto_download_updates(true)` the status stays at `Available` instead of downloading. Show a hint where to get the new version instead of an “Update” button (example below). Installing in place on those systems is planned for a later release.
+On Windows and Linux, Velt 0.3 only tells you that there is a new version. `install_update()` ends in `UpdateStatus::Error` with a message that says so, and with `auto_download_updates(true)` the status stays at `Available` instead of downloading. Show a hint where to get the new version instead of an “Update” button (example below). Installing in place on those systems is planned for a later release.
 
 ### 1. Create a signing key (once)
 
@@ -3239,7 +3260,7 @@ use velt::prelude::*;
 
 fn update_banner() -> Element {
     match update_status() {
-        // Windows and Linux: Velt 0.2 cannot install in place – point to the new download.
+        // Windows and Linux: Velt 0.3 cannot install in place – point to the new download.
         UpdateStatus::Available { version, .. } if !cfg!(target_os = "macos") => {
             text(format!("Version {version} is available on example.com/notes"))
         }
@@ -3317,7 +3338,7 @@ Keep a copy of every shipped `.app` — `--prev` needs it to compute the patches
 * **Atomic** — the new bundle is assembled next to the old one and swapped in one step; the old version stays as a backup. On a file system that cannot swap atomically (exFAT, some network drives) the swap takes three renames with a journal: a failed step is undone, and an interrupted swap is repaired at the next start.
 * **Rollback** — a new version is on probation until its first frame renders. If it fails to start twice, the backup is restored automatically.
 
-Download, swap and rollback need a macOS `.app` bundle in Velt 0.2. For local testing point the app at a release directory with `VELT_UPDATE_URL=file:///path/to/release/manifest.json`; the public key can only be overridden (`VELT_UPDATE_PUBKEY`) in debug builds.
+Download, swap and rollback need a macOS `.app` bundle in Velt 0.3. For local testing point the app at a release directory with `VELT_UPDATE_URL=file:///path/to/release/manifest.json`; the public key can only be overridden (`VELT_UPDATE_PUBKEY`) in debug builds.
 
 # Recipes
 
@@ -4834,7 +4855,7 @@ let ui = profile(user_id);
 | `is_loading()`                | a run is in flight (first load or reload)                                      |
 | `refetch()`                   | load again, with the closure of the next build (a “Retry” or “Refresh” button) |
 
-* A new key starts a new run. Results of runs that were overtaken — by a newer key or `refetch()` — are dropped, so a slow old response never overwrites a newer one. The old thread keeps running until `work` returns; long work can stop early (see below).
+* Each resource runs at most two jobs at a time. When both are busy, a new key replaces the pending job. Give blocking I/O a timeout and check `resource_cancelled()` in long loops. A new key requests a new run. Results of runs that were overtaken — by a newer key or `refetch()` — are dropped, so a slow old response never overwrites a newer one. The old thread keeps running until `work` returns; long work can stop early (see below).
 * `Resource` is `Copy` like a signal: move it into handlers. It is a hook — same identity rules as `use_state` — and goes away with its component; a result that arrives afterwards is ignored.
 * `work` must be `Send + 'static`: capture owned data (ids, strings, `Arc`s), never a `Signal`. A panic inside `work` is reported like any other error and leaves the resource loading.
 
@@ -4961,7 +4982,7 @@ spawn_bg(|| {
 });
 ```
 
-Enable with `velt = { version = "0.2", features = ["cloud"] }`. Both functions are blocking (30 s timeout, rustls with the platform’s root certificates) — call them from a background thread only. Responses are `Result<String, String>`; parse JSON with `serde_json` yourself.
+Enable with `velt = { version = "0.3", features = ["cloud"] }`. Both functions are blocking (30 s timeout, rustls with the platform’s root certificates) — call them from a background thread only. Responses are `Result<String, String>`; parse JSON with `serde_json` yourself.
 
 ## Settings (feature `cloud`)
 
@@ -5072,7 +5093,7 @@ Turn it on for tests only:
 
 ```toml
 [dev-dependencies]
-velt = { version = "0.2", features = ["testing"] }
+velt = { version = "0.3", features = ["testing"] }
 ```
 
 `velt new` writes this line and a `tests/ui.rs` that clicks the counter of the starter app. The feature only adds the small `velt-testing` crate, so `cargo test` after `cargo build` does not rebuild the rest of Velt.
@@ -5208,13 +5229,16 @@ app.assert_focused("#email").assert_text("#email", "ada@example.org");
 assert_eq!(app.find_all("role:button").len(), 1);
 ```
 
-| Assertion                             | Fails unless                                              |
-| ------------------------------------- | --------------------------------------------------------- |
-| `assert_text(t, "…")`                 | the target shows exactly this text (trimmed)              |
-| `assert_text_contains(t, "…")`        | the target’s text contains it                             |
-| `assert_visible(t)`, `assert_gone(t)` | the target is painted / not painted                       |
-| `assert_focused(t)`                   | the target has keyboard focus                             |
-| `assert_no_errors()`                  | no panic was caught and no error reported since the start |
+| Assertion                             | Fails unless                                                                                        |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `assert_text(t, "…")`                 | the target shows exactly this text (trimmed)                                                        |
+| `assert_text_contains(t, "…")`        | the target’s text contains it                                                                       |
+| `assert_visible(t)`, `assert_gone(t)` | the target is painted / not painted                                                                 |
+| `assert_focused(t)`                   | the target has keyboard focus                                                                       |
+| `assert_no_errors()`                  | no panic was caught and no error reported since the start                                           |
+| `assert_accessibility()`              | the semantic tree has no unnamed controls, unnamed images/dialogs or invalid slider/progress ranges |
+
+Accessibility: `a11y_tree()` returns the semantic tree (roles, names, values, states, bounds) and `a11y_issues()` lists the problems `assert_accessibility()` checks, so a test can inspect exactly what screen readers see. Images that are purely decorative should be marked `.aria_hidden()`.
 
 More queries: `text(t)`, `exists(t)`, `try_find(t)`, `focused()`, `tree()` (the `velt devtools` tree), `tree_text()`, `state()` (as `velt devtools state`), `inspect(t)` (layout, colors, handlers), `errors()` and `screenshot()`.
 
@@ -5330,7 +5354,7 @@ Apps that need these flag names themselves can opt out with `App::new(..).cli_fl
 
 `--headless` (or the environment variable `VELT_HEADLESS=1`, which also works with `cli_flags(false)`) is the long-running variant: the app stays offscreen and serves its devtools until it is told to `quit`, so `velt devtools` or `velt mcp` can drive it step by step – see [The `velt` CLI](/docs/reference/cli/).
 
-Headless runs on the same GPU code path as the window and needs a GPU adapter – a software one is enough. On machines without a GPU (CI runners, containers, cloud agents) Velt picks Mesa’s lavapipe or llvmpipe by itself (Debian/Ubuntu: `mesa-vulkan-drivers`, plus fonts such as `fonts-inter` and `fonts-noto-core`); `VELT_GPU=software` forces software rendering so screenshots look the same on every machine. Velt’s own CI renders its screenshots on macOS (Metal) and on Linux without a GPU this way.
+Headless runs on the same GPU code path as the window and needs a GPU adapter – a software one is enough. On machines without a GPU (CI runners, containers, cloud agents) Velt picks Mesa’s lavapipe or llvmpipe by itself (Debian/Ubuntu: `mesa-vulkan-drivers`, plus fonts such as `fonts-inter` and `fonts-noto-core`); `VELT_GPU=software` forces software rendering so screenshots look the same on every machine. Headless runs and `TestApp` show keyboard shortcuts in the Mac spelling (`⌘K`) on every system, so snapshots match everywhere; set `VELT_KEYS=pc` to see the Windows spelling (`Ctrl+K`). Velt’s own CI renders its screenshots on macOS (Metal) and on Linux without a GPU this way.
 
 ## Make your UI scriptable
 
@@ -5547,7 +5571,7 @@ let composer = row()
 * `.submit_on_enter()`: chat-style multi-line field — Enter submits, Shift+Enter inserts a line break (⌘Enter / Ctrl+Enter submits as well).
 * These five work on the field (`input`, `text_input`, `textarea`, `raw_input`) and on elements that contain one (`search_input`, `form.field`, an `input_group`): there they go to the first text field inside. On an element without a text field they do nothing, and debug builds log a warning with the call site.
 
-Editing follows the platform’s conventions: selection with mouse and Shift+arrows, double-click selects all, and IME composition (Japanese, Chinese, Korean) with the candidate window at the cursor.
+Editing follows the platform’s conventions: selection with mouse and Shift+arrows, arrow keys and deletion respect extended grapheme clusters, double-click selects a word (all in password fields), triple-click selects all, and IME composition (Japanese, Chinese, Korean) with the candidate window at the cursor.
 
 | Action                       | macOS                 | Windows / Linux                                  |
 | ---------------------------- | --------------------- | ------------------------------------------------ |
@@ -5574,6 +5598,80 @@ let filter = row()
     .child(icon(Icon::Search))
     .child(raw_input(query, "Filter …".into()).grow(1.0));
 ```
+
+## Custom input widgets and IME
+
+[Section titled “Custom input widgets and IME”](#custom-input-widgets-and-ime)
+
+`raw_input` already speaks the full editing protocol, but you can build any other input widget (hex fields, code editors, command palettes, search bars with custom drawing) by implementing `InputHandler` and attaching it with `.input_handler(shared)` or `.on_input(handler)`. The element becomes focusable and receives keys and IME composition through the same routing as text fields; `Ui::has_focus()`, `Ui::ime_preedit(..)`, `Ui::ime_commit(..)` and `Ui::ime_cursor_area()` (used by the shells and the headless `TestApp`) work for it as well.
+
+```rust
+use velt::prelude::*;
+
+
+struct HexField {
+    value: Signal<String>,
+}
+
+
+impl InputHandler for HexField {
+    fn key(&mut self, ev: &KeyEvent) -> bool {
+        match &ev.key {
+            Key::Char(c) if c.chars().all(|ch| ch.is_ascii_hexdigit()) => {
+                self.value.update(|v| v.push_str(c));
+                true
+            }
+            Key::Backspace => {
+                self.value.update(|v| {
+                    v.pop();
+                });
+                true
+            }
+            _ => false,
+        }
+    }
+    fn ime_preedit(&mut self, _text: &str) {}
+    fn ime_commit(&mut self, text: &str) {
+        self.value.update(|v| v.push_str(text));
+    }
+}
+
+
+let field = shared_input(HexField { value: Signal::new(String::new()) });
+let editor = canvas(|_| {})
+    .size(220.0, 36.0)
+    .cursor(Cursor::Text)
+    .focused(|v| v.ring(2.5, theme().ring.fade(0.4)))
+    .input_handler(field);
+```
+
+Keep the handler in a `Signal`/`use_state` (via `shared_input(..)`) so its state survives rebuilds; `.on_input(Handler { .. })` is convenient only for stateless handlers because it creates a fresh handler on every build. Return `true` from `key` for consumed keys; unhandled keys fall through to keymap actions and global shortcuts. Combine it with `.key_context("editor")` and `.on_action(..)` to bind shortcuts.
+
+## Keymaps and actions
+
+[Section titled “Keymaps and actions”](#keymaps-and-actions)
+
+Instead of checking shortcuts in one global `.on_key` handler, name them as **actions** and bind them in a `Keymap`. A binding only fires in its `key_context` (or everywhere without a context); the focused element and its ancestors receive the action, and the first matching `.on_action(..)` consumes it. Text fields see typing keys first; shortcuts they do not use fall through to the keymap.
+
+```rust
+use velt::prelude::*;
+
+
+let saved = Signal::new(0_u32);
+set_keymap(
+    Keymap::new()
+        .bind("mod-s", "file.save")                         // ⌘S on macOS, Ctrl+S elsewhere
+        .bind_in("editor", "mod-shift-k", "editor.kill-line"),
+);
+let root = col()
+    .full()
+    .key_context("editor")
+    .on_action("file.save", move |_| saved.update(|n| *n += 1))
+    .on_action("editor.kill-line", |_| {})
+    .child(raw_input(Signal::new(String::new()), "Text".into()));
+```
+
+`Keymap::new().bind("mod-s", "file.save").bind_in("editor", "mod-shift-k", "editor.kill-line")` builds bindings; `set_keymap(map)`, `bind_action(chord, action)`, `bind_action_in(context, chord, action)` and `clear_keymap()` change the thread-local map at runtime (call them at startup, not on every build). Chords use `+`/`-` separators and the tokens `mod`/`primary` (⌘ on macOS, Ctrl elsewhere), `cmd`, `ctrl`, `alt`/`opt`, `shift`, plus key names like `enter`, `escape`, `tab`, `space`, `left`, `f1` or a single character; `Chord::parse` accepts the same syntax. `.key_context("name")` applies to an element and its descendants while focus is inside; `.on_action("name", |e: &ActionEvent| ..)` receives the matching `ActionEvent` with the `KeyEvent`. A focused slider, text field or custom input keeps its own editing keys; bindings such as `mod-s` or function keys work regardless. Global `.on_key(..)` handlers still exist as a lower-level escape hatch.
 
 ## Focus and Tab order
 
@@ -5891,7 +5989,30 @@ let fresh = col()
     .child(card().appear().child(text("default: fade, scale 0.96, 6 pt up")));
 ```
 
-There is no automatic exit animation for removed elements. To animate something out, keep it in the tree and animate it to invisible (`.opacity(0.0)`, `.offset(..)`, `.transition(..)`), then stop rendering it later. Kit overlays (sheet, drawer, toasts, hover card) already do this.
+## Exit animations
+
+[Section titled “Exit animations”](#exit-animations)
+
+Give an element `.exit(spring)` (or `.exit_to(spring, Enter { .. })` for custom target values) and it no longer disappears abruptly when it leaves the tree: Velt keeps it as a short-lived ghost that fades (or shrinks/slides to `Enter`) with that spring, drawn above the tree and below portals/dialogs. It works for removed children, list items and elements replaced by another kind.
+
+```rust
+use velt::prelude::*;
+
+
+let visible = Signal::new(true);
+let actions = col().gap(8.0).child_if(visible.get(), || {
+    row()
+        .gap(8.0)
+        .px(12.0)
+        .py(8.0)
+        .bg(theme().card)
+        .squircle(theme().radius_md())
+        .exit(Spring::SMOOTH)
+        .child(text("Saved"))
+});
+```
+
+`Enter::FADE` is the default target (opacity 0); a custom target such as `Enter { opacity: 0.0, scale: 0.92, offset: Point::new(0.0, -6.0) }` lets items shrink and slide away. Ghosts are visual only (no clicks, focus or screen-reader entries) and are skipped when “reduce motion” is on. Kit overlays (sheet, drawer, toasts, hover card) already animate their own exit.
 
 ## Effects without rebuilds
 
@@ -5901,11 +6022,17 @@ There is no automatic exit animation for removed elements. To animate something 
 * In a `canvas`, use `c.time` (seconds) and call `c.request_frame()` to keep animating.
 * In the view, `cx.time()` gives seconds since start; combined with `request_rebuild()` it animates via rebuilds — use this only for small subtrees.
 
+## Automatic paint replay
+
+[Section titled “Automatic paint replay”](#automatic-paint-replay)
+
+Unchanged subtrees that only draw (containers, backgrounds, shadows and text — no handlers, hover/focus/active variants, animations, inputs, scroll areas, images, canvases or portals) are cached automatically in a frame: after the first paint Velt copies their GPU instances from the previous frame instead of walking the tree and resolving glyphs again. Any change to geometry, text, colors, font set or atlas generation invalidates the cache entry; layout-animated or stateful elements are never cached. `FrameStats::paint_replays` reports how many subtrees were replayed in the last frame. No API is required; keeping purely visual parts free of hover handlers is all it takes to benefit.
+
 ## Reduced motion
 
 [Section titled “Reduced motion”](#reduced-motion)
 
-When the OS setting “reduce motion” is on, theme changes switch instantly. Check `window_metrics().reduce_motion` to tone down your own animations.
+When the OS setting “reduce motion” is on, theme changes switch instantly. Check `window_metrics().reduce_motion` to tone down your own animations. On macOS and Windows this follows the system setting (Windows: “Animation effects”); `window_metrics().system_accent` holds the user’s accent colour there too.
 
 # Widgets catalog
 
@@ -5941,7 +6068,7 @@ use velt::prelude::*;
 let article = col()
     .gap(6.0)
     .child(title("Release notes"))
-    .child(muted("Version 0.2 — December 2026"))
+    .child(muted("Version 0.3 — December 2026"))
     .child(body("Velt now ships a complete guide."))
     .child(row().gap(4.0).child(text("Run")).child(code_inline("velt docs")).child(text("to read it.")))
     .child(markdown("## Highlights\n- **Doc-tested** samples\n- `llms-full.txt` for agents"));
@@ -6241,22 +6368,22 @@ let status = col()
     .child(row().gap(8.0).child(avatar("AL", 250.0, 32.0)).child(kbd("⌘K")));
 ```
 
-| Function                                                                           | Purpose                                                         |
-| ---------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `badge_primary` / `badge_secondary` / `badge_outline` / `badge_destructive(label)` | shadcn badges                                                   |
-| `badge(label, color)`                                                              | tinted status badge in any color                                |
-| `alert(Icon, title, description)` / `alert_destructive(title, description)`        | callout card                                                    |
-| `progress(f32)`                                                                    | progress bar, `0.0..=1.0`                                       |
-| `spinner(size)`                                                                    | loading indicator, animated on the GPU (no rebuilds)            |
-| `skeleton(w, h)`                                                                   | pulsing placeholder                                             |
-| `avatar(initials, hue, size)`                                                      | round avatar; `hue` in OKLCH degrees                            |
-| `kbd(keys)`                                                                        | keyboard shortcut cap                                           |
-| `empty_state(Icon, title, description)` *kit*                                      | empty list / no results                                         |
-| `progress_circle(f32, size)` *kit*                                                 | circular progress, `0.0..=1.0`; shows the percentage from 40 pt |
-| `avatar_group(&[(initials, hue)], size, max)` *kit*                                | overlapping avatars, “+N” beyond `max`                          |
-| `kbd_group(&[&str])` *kit*                                                         | key sequence from single caps                                   |
-| `separator_vertical()` *kit*                                                       | vertical hairline; give it a height                             |
-| `drop_zone(title, description)` *kit*                                              | dashed target for dropped files (below)                         |
+| Function                                                                           | Purpose                                                                                     |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `badge_primary` / `badge_secondary` / `badge_outline` / `badge_destructive(label)` | shadcn badges                                                                               |
+| `badge(label, color)`                                                              | tinted status badge in any color                                                            |
+| `alert(Icon, title, description)` / `alert_destructive(title, description)`        | callout card                                                                                |
+| `progress(f32)`                                                                    | progress bar, `0.0..=1.0`                                                                   |
+| `spinner(size)`                                                                    | loading indicator, animated on the GPU (no rebuilds)                                        |
+| `skeleton(w, h)`                                                                   | pulsing placeholder                                                                         |
+| `avatar(initials, hue, size)`                                                      | round avatar; `hue` in OKLCH degrees                                                        |
+| `kbd(keys)`                                                                        | keyboard shortcut cap; write Mac symbols (`⌘K`), Windows and Linux show `Ctrl+K` / `Strg+K` |
+| `empty_state(Icon, title, description)` *kit*                                      | empty list / no results                                                                     |
+| `progress_circle(f32, size)` *kit*                                                 | circular progress, `0.0..=1.0`; shows the percentage from 40 pt                             |
+| `avatar_group(&[(initials, hue)], size, max)` *kit*                                | overlapping avatars, “+N” beyond `max`                                                      |
+| `kbd_group(&[&str])` *kit*                                                         | key sequence from single caps                                                               |
+| `separator_vertical()` *kit*                                                       | vertical hairline; give it a height                                                         |
+| `drop_zone(title, description)` *kit*                                              | dashed target for dropped files (below)                                                     |
 
 ```rust
 use velt::prelude::*;
@@ -6949,12 +7076,13 @@ let gauge = canvas(move |c| {
 | `Window`                    | settings for `open_window`: `new(title)`, `size(w, h)`, `min_size(w, h)`, `resizable(bool)`, `id("settings")` (at most one, remembered state)  |
 | `WindowHandle`              | `Copy` handle of a window: `close()`, `focus()`, `set_title(..)`, `is_open()`, `is_main()`; `WindowHandle::MAIN`                               |
 | `current_window()`          | the window whose view, handler or timer is running: `current_window().close()`                                                                 |
-| `FrameStats`                | timings of the last frame (build, layout, paint, fps)                                                                                          |
+| `FrameStats`                | timings of the last frame (build, layout, paint, fps, rows built by virtual lists, `paint_replays`)                                            |
 | `report_error(msg)`         | show an error banner and pass the message to the error hook                                                                                    |
 | `set_error_hook(f)`         | receive caught panics, reported errors and fatal startup errors                                                                                |
 | `gpu_info()`                | the GPU the app draws with (`GpuInfo`), `None` before the first window has one                                                                 |
 | `GpuInfo`                   | adapter name, backend (`Vulkan`, `Dx12`, `Metal`, `Gl`), device type, driver, PCI ids, present mode(s), surface format                         |
 | `startup_phases()`          | where the app start spent its time: one `StartupPhase` (name, ms, end, background thread or not) per step up to the first visible frame        |
+| `resize_stats()`            | the last 256 window resizes: one `ResizeSample` (swapchain configure, draw + present, acquire, present, interval to the previous resize) each  |
 | `StartupPhase`              | `name`, `ms`, `end_ms` (since `App::run`), `background`                                                                                        |
 | `cloud`                     | module: `spawn_bg` (same as above), and with feature `cloud`: `http_get`, `http_get_bytes`, `http_post_json`, `image_url`, `pref_*`, `prefs_*` |
 | `os`                        | module: native dialogs, window control, `open_path`, dropped files, `haptic` and the desktop integration below                                 |
@@ -6982,35 +7110,36 @@ let gauge = canvas(move |c| {
 
 [Section titled “Layout and elements”](#layout-and-elements)
 
-| Item                                        | Description                                                                                                                                              |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `row()`                                     | horizontal flex container                                                                                                                                |
-| `col()`                                     | vertical flex container                                                                                                                                  |
-| `stack()`                                   | children on top of each other (z-axis)                                                                                                                   |
-| `grid(cols)`                                | grid with `cols` equal columns                                                                                                                           |
-| `div()`                                     | plain container (vertical); also the empty element                                                                                                       |
-| `scroll()`                                  | vertical scroll area with momentum                                                                                                                       |
-| `scroll_x()`                                | horizontal scroll area (children in a row)                                                                                                               |
-| `virtual_list(count, row_h, build)`         | scroll list that builds only visible rows                                                                                                                |
-| `ScrollHandle`                              | scroll a `scroll()`, `scroll_x()` or `virtual_list` from code (`.scroll_handle(h)`): `scroll_to`, `scroll_to_bottom`, `reveal`, `reveal_row`, `offset` … |
-| `use_scroll_handle()`                       | component-local `ScrollHandle`                                                                                                                           |
-| `spacer()`                                  | flexible empty space                                                                                                                                     |
-| `vstack![..]`, `hstack![..]`, `zstack![..]` | `col()`, `row()`, `stack()` with children                                                                                                                |
-| `card_box![..]`                             | `card()` with children                                                                                                                                   |
-| `canvas(draw)`                              | custom drawing with a `CanvasCx`                                                                                                                         |
-| `CanvasCx`                                  | drawing API: `fill`, `circle`, `line`, `arc`, `smooth_curve`, `time`, `request_frame` …                                                                  |
-| `Element`                                   | the UI node; all builder methods live here                                                                                                               |
-| `IntoText`                                  | anything usable as text: `&str`, `String`, `Cow`, `Signal<T: Display>`                                                                                   |
-| `Visual`                                    | style patch used in `.hover(..)`, `.active(..)`, `.focused(..)` closures                                                                                 |
-| `Length`                                    | axis size: `Auto`, `Px`, `Fill`, `Percent`                                                                                                               |
-| `Direction`                                 | how children are laid out: `Column` (default), `Row`, `Stack`, grid                                                                                      |
-| `Align`                                     | cross-axis alignment                                                                                                                                     |
-| `Justify`                                   | main-axis distribution                                                                                                                                   |
-| `Edges`                                     | per-side values (`.padding(Edges)`, safe area)                                                                                                           |
-| `Corners`                                   | per-corner radii (`.radii(Corners)`)                                                                                                                     |
-| `sides`                                     | bit flags `TOP`, `RIGHT`, `BOTTOM`, `LEFT`, `ALL` (for `.border_sides(..)`, `.border_only(..)`)                                                          |
-| `Point`, `Size`, `Rect`                     | geometry in pt                                                                                                                                           |
-| `HAIRLINE`                                  | border width meaning “exactly one physical pixel”                                                                                                        |
+| Item                                            | Description                                                                                                                                              |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `row()`                                         | horizontal flex container                                                                                                                                |
+| `col()`                                         | vertical flex container                                                                                                                                  |
+| `stack()`                                       | children on top of each other (z-axis)                                                                                                                   |
+| `grid(cols)`                                    | grid with `cols` equal columns                                                                                                                           |
+| `div()`                                         | plain container (vertical); also the empty element                                                                                                       |
+| `scroll()`                                      | vertical scroll area with momentum                                                                                                                       |
+| `scroll_x()`                                    | horizontal scroll area (children in a row)                                                                                                               |
+| `virtual_list(count, row_h, build)`             | scroll list that builds only visible rows (fixed row height)                                                                                             |
+| `virtual_list_measured(count, estimate, build)` | variable-height virtual list: measures visible rows, remembers heights, keeps the scroll anchor; `estimate` for unmeasured rows                          |
+| `ScrollHandle`                                  | scroll a `scroll()`, `scroll_x()` or `virtual_list` from code (`.scroll_handle(h)`): `scroll_to`, `scroll_to_bottom`, `reveal`, `reveal_row`, `offset` … |
+| `use_scroll_handle()`                           | component-local `ScrollHandle`                                                                                                                           |
+| `spacer()`                                      | flexible empty space                                                                                                                                     |
+| `vstack![..]`, `hstack![..]`, `zstack![..]`     | `col()`, `row()`, `stack()` with children                                                                                                                |
+| `card_box![..]`                                 | `card()` with children                                                                                                                                   |
+| `canvas(draw)`                                  | custom drawing with a `CanvasCx`                                                                                                                         |
+| `CanvasCx`                                      | drawing API: `fill`, `circle`, `line`, `arc`, `smooth_curve`, `time`, `request_frame` …                                                                  |
+| `Element`                                       | the UI node; all builder methods live here                                                                                                               |
+| `IntoText`                                      | anything usable as text: `&str`, `String`, `Cow`, `Signal<T: Display>`                                                                                   |
+| `Visual`                                        | style patch used in `.hover(..)`, `.active(..)`, `.focused(..)` closures                                                                                 |
+| `Length`                                        | axis size: `Auto`, `Px`, `Fill`, `Percent`                                                                                                               |
+| `Direction`                                     | how children are laid out: `Column` (default), `Row`, `Stack`, grid                                                                                      |
+| `Align`                                         | cross-axis alignment                                                                                                                                     |
+| `Justify`                                       | main-axis distribution                                                                                                                                   |
+| `Edges`                                         | per-side values (`.padding(Edges)`, safe area)                                                                                                           |
+| `Corners`                                       | per-corner radii (`.radii(Corners)`)                                                                                                                     |
+| `sides`                                         | bit flags `TOP`, `RIGHT`, `BOTTOM`, `LEFT`, `ALL` (for `.border_sides(..)`, `.border_only(..)`)                                                          |
+| `Point`, `Size`, `Rect`                         | geometry in pt                                                                                                                                           |
+| `HAIRLINE`                                      | border width meaning “exactly one physical pixel”                                                                                                        |
 
 ## Styling
 
@@ -7031,32 +7160,34 @@ let gauge = canvas(move |c| {
 
 [Section titled “Theme”](#theme)
 
-| Item                                    | Description                                                                                |
-| --------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `Theme`                                 | all shadcn tokens plus helpers (`radius_lg()`, `shadow_md()`, `token(..)`, `from_css(..)`) |
-| `theme()`                               | the current (possibly fading) theme                                                        |
-| `target_theme()`                        | the theme a running fade ends at                                                           |
-| `ThemeMode`                             | `System`, `Light`, `Dark`                                                                  |
-| `theme_mode()` / `set_theme_mode(m)`    | read / set the mode (animated)                                                             |
-| `is_dark()` / `set_dark(bool)`          | dark mode shortcut                                                                         |
-| `set_system_dark(bool)`                 | report the OS appearance (the shells call this)                                            |
-| `set_theme(t)` / `set_theme_instant(t)` | apply one fixed theme (animated / immediately)                                             |
-| `set_theme_recipe(f)`                   | build the theme for light and dark from a function (survives mode switches)                |
-| `BaseColor`                             | shadcn base scheme: `Neutral`, `Zinc`, `Slate`, `Stone`, `Gray`                            |
-| `base_color()` / `set_base_color(b)`    | read / switch the base scheme                                                              |
-| `watch_theme_file(path)`                | reload a shadcn CSS theme file on change                                                   |
-| `theme_switcher()`                      | System / Light / Dark segmented control                                                    |
-| `theme_switcher_width(cell_w)`          | the same with a custom cell width                                                          |
-| `theme_toggle()`                        | compact light/dark icon button                                                             |
+| Item                                                                      | Description                                                                                |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `Theme`                                                                   | all shadcn tokens plus helpers (`radius_lg()`, `shadow_md()`, `token(..)`, `from_css(..)`) |
+| `theme()`                                                                 | the current (possibly fading) theme                                                        |
+| `target_theme()`                                                          | the theme a running fade ends at                                                           |
+| `ThemeMode`                                                               | `System`, `Light`, `Dark`                                                                  |
+| `theme_mode()` / `set_theme_mode(m)`                                      | read / set the mode (animated)                                                             |
+| `is_dark()` / `set_dark(bool)`                                            | dark mode shortcut                                                                         |
+| `set_system_dark(bool)`                                                   | report the OS appearance (the shells call this)                                            |
+| `shortcut_text(&str)` / `key_style()` / `set_key_style(Option<KeyStyle>)` | shortcut display: `⌘⇧P` → `Ctrl+Shift+P` off macOS (`VELT_KEYS=mac\|pc`)                   |
+| `set_theme(t)` / `set_theme_instant(t)`                                   | apply one fixed theme (animated / immediately)                                             |
+| `set_theme_recipe(f)`                                                     | build the theme for light and dark from a function (survives mode switches)                |
+| `BaseColor`                                                               | shadcn base scheme: `Neutral`, `Zinc`, `Slate`, `Stone`, `Gray`                            |
+| `base_color()` / `set_base_color(b)`                                      | read / switch the base scheme                                                              |
+| `watch_theme_file(path)`                                                  | reload a shadcn CSS theme file on change                                                   |
+| `theme_switcher()`                                                        | System / Light / Dark segmented control                                                    |
+| `theme_switcher_width(cell_w)`                                            | the same with a custom cell width                                                          |
+| `theme_toggle()`                                                          | compact light/dark icon button                                                             |
 
 ## Motion
 
 [Section titled “Motion”](#motion)
 
-| Item     | Description                                                                                        |
-| -------- | -------------------------------------------------------------------------------------------------- |
-| `Spring` | spring parameters: `SNAPPY`, `SMOOTH`, `BOUNCY`, `GENTLE`, `INTERACTIVE`, `new(response, damping)` |
-| `Enter`  | enter animation: `FADE`, `POP`, `slide(dx, dy)` or custom opacity/scale/offset                     |
+| Item     | Description                                                                                                              |
+| -------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `Spring` | spring parameters: `SNAPPY`, `SMOOTH`, `BOUNCY`, `GENTLE`, `INTERACTIVE`, `new(response, damping)`                       |
+| `Enter`  | enter animation: `FADE`, `POP`, `slide(dx, dy)` or custom opacity/scale/offset                                           |
+| `Exit`   | exit animation target: `Exit::FADE` plus `spring` and `to: Enter`; set with `.exit(spring)` / `.exit_to(spring, target)` |
 
 ## Text
 
@@ -7109,55 +7240,59 @@ let gauge = canvas(move |c| {
 
 [Section titled “Inputs and selection”](#inputs-and-selection)
 
-| Item                                       | Description                                                                                                                                                                                                                                     |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `input(value, placeholder)`                | single-line text field bound to `Signal<String>`                                                                                                                                                                                                |
-| `text_input(value, placeholder)`           | same as `input`                                                                                                                                                                                                                                 |
-| `textarea(value, placeholder)`             | multi-line text field                                                                                                                                                                                                                           |
-| `search_input(value, placeholder)`         | text field with a search icon                                                                                                                                                                                                                   |
-| `input_group(value, placeholder)`          | *kit* text field with addons (icon, text, button) inside the border                                                                                                                                                                             |
-| `InputGroup`                               | *kit* builder: `leading`, `trailing`, `leading_icon`, `leading_text`, `trailing_text`, `secure`, `on_submit`                                                                                                                                    |
-| `input_otp(value, length)`                 | *kit* one-time code boxes over a real text field                                                                                                                                                                                                |
-| `InputOtp`                                 | *kit* builder: `groups`, `alphanumeric`, `invalid`, `label`, `on_complete`                                                                                                                                                                      |
-| `raw_input(value, placeholder: String)`    | unstyled text field, the base for your own input widgets                                                                                                                                                                                        |
-| `checkbox(checked, label)`                 | checkbox with label (`Signal<bool>`)                                                                                                                                                                                                            |
-| `switch(on)`                               | on/off switch (`Signal<bool>`)                                                                                                                                                                                                                  |
-| `toggle(on)`                               | same as `switch`                                                                                                                                                                                                                                |
-| `slider(value)`                            | slider for `Signal<f32>` in 0.0–1.0                                                                                                                                                                                                             |
-| `slider_with(value, min, max, step)`       | *kit* slider over your own range, snapping to `step`                                                                                                                                                                                            |
-| `slider_range(value, min, max, step)`      | *kit* slider with two thumbs (`Signal<(f32, f32)>`)                                                                                                                                                                                             |
-| `select(options, selected)`                | dropdown select (`Signal<usize>`, or `Signal<Option<usize>>` to start empty)                                                                                                                                                                    |
-| `segmented(options, selected)`             | segmented control (`Signal<usize>`)                                                                                                                                                                                                             |
-| `tabs(options, selected)`                  | tab bar (`Signal<usize>`)                                                                                                                                                                                                                       |
-| `combobox(options, selected, placeholder)` | *kit* searchable select (`Signal<Option<usize>>`, or `Signal<usize>` that never clears)                                                                                                                                                         |
-| `SelectedIndex`                            | what `select` and `combobox` accept: `Signal<usize>` or `Signal<Option<usize>>`                                                                                                                                                                 |
-| `number_input(value, min, max, step)`      | *kit* number field with − / + (`Signal<f64>`)                                                                                                                                                                                                   |
-| `stepper(value, min, max, step)`           | *kit* same as `number_input`                                                                                                                                                                                                                    |
-| `radio_group(options, selected)`           | *kit* radio buttons (`Signal<usize>`)                                                                                                                                                                                                           |
-| `radio_cards(options, selected)`           | *kit* radio choices as cards with title and description                                                                                                                                                                                         |
-| `toggle_group(options, selected)`          | *kit* single-choice toggle buttons                                                                                                                                                                                                              |
-| `toggle_group_icons(icons, selected)`      | *kit* single-choice toggle buttons with icons                                                                                                                                                                                                   |
-| `toggle_group_multi(options, selected)`    | *kit* multi-choice toggle buttons (`Signal<Vec<usize>>`)                                                                                                                                                                                        |
-| `rating(value, max)`                       | *kit* clickable stars (`Signal<u8>`)                                                                                                                                                                                                            |
-| `rating_display(value, max)`               | *kit* read-only stars, half stars allowed                                                                                                                                                                                                       |
-| `star(size, fill, on, off)`                | *kit* one star shape (fill 0–1)                                                                                                                                                                                                                 |
-| `tag_input(tags, placeholder)`             | *kit* tag entry with removable chips (`Signal<Vec<String>>`)                                                                                                                                                                                    |
-| `date_picker(selected, placeholder)`       | *kit* date field with calendar popover                                                                                                                                                                                                          |
-| `calendar(selected)`                       | *kit* month calendar (`Signal<Option<Date>>`)                                                                                                                                                                                                   |
-| `Date`                                     | *kit* calendar date: `ymd`, `today`, `add_days`, `iso`, `weekday` …                                                                                                                                                                             |
-| `calendar_range(range)`                    | *kit* two-month calendar for a `Signal<Option<DateRange>>`                                                                                                                                                                                      |
-| `date_range_picker(range, placeholder)`    | *kit* date range field with calendar popover and presets                                                                                                                                                                                        |
-| `DateRange`                                | *kit* `start ..= end`: `new`, `days`, `contains`, `format_short`, `format_long`                                                                                                                                                                 |
-| `time_picker(value)`                       | *kit* time field with hour and minute columns (`Signal<Option<Time>>`)                                                                                                                                                                          |
-| `TimePicker`                               | *kit* builder: `placeholder`, `step`, `hour12`                                                                                                                                                                                                  |
-| `Time`                                     | *kit* time of day: `new`, `hm`, `parse`, `add_minutes`, `format_24h`, `format_12h`, `iso`                                                                                                                                                       |
-| `color_picker(value)`                      | *kit* color field with picker popover (`Signal<Color>`)                                                                                                                                                                                         |
-| `color_panel(value)`                       | *kit* inline color picker: area, hue, alpha, text field, swatches                                                                                                                                                                               |
-| `color_panel_with(value, swatches, alpha)` | *kit* inline picker with your own swatches and optional alpha                                                                                                                                                                                   |
-| `color_input(value)`                       | *kit* text field for a CSS color with preview                                                                                                                                                                                                   |
-| `color_swatches(value, colors)`            | *kit* clickable color swatches                                                                                                                                                                                                                  |
-| `color_swatch(color, size)`                | *kit* static color square                                                                                                                                                                                                                       |
-| `.on_change(\|value\| ..)`                 | after the user changed a text field or a selection widget (`switch`, `checkbox`, `slider`, `select`, `tabs`, `segmented`, `radio_group`, `toggle_group`, `combobox` …); `value` is the text, the chosen label, `"true"`/`"false"` or the number |
+| Item                                            | Description                                                                                                                                                                                                                                     |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `input(value, placeholder)`                     | single-line text field bound to `Signal<String>`                                                                                                                                                                                                |
+| `text_input(value, placeholder)`                | same as `input`                                                                                                                                                                                                                                 |
+| `textarea(value, placeholder)`                  | multi-line text field                                                                                                                                                                                                                           |
+| `search_input(value, placeholder)`              | text field with a search icon                                                                                                                                                                                                                   |
+| `input_group(value, placeholder)`               | *kit* text field with addons (icon, text, button) inside the border                                                                                                                                                                             |
+| `InputGroup`                                    | *kit* builder: `leading`, `trailing`, `leading_icon`, `leading_text`, `trailing_text`, `secure`, `on_submit`                                                                                                                                    |
+| `input_otp(value, length)`                      | *kit* one-time code boxes over a real text field                                                                                                                                                                                                |
+| `InputOtp`                                      | *kit* builder: `groups`, `alphanumeric`, `invalid`, `label`, `on_complete`                                                                                                                                                                      |
+| `raw_input(value, placeholder: String)`         | unstyled text field, the base for your own input widgets                                                                                                                                                                                        |
+| `InputHandler`                                  | open input/IME protocol for custom widgets: `key(&KeyEvent) -> bool`, `ime_preedit`, `ime_commit`, `ime_cursor_area`                                                                                                                            |
+| `InputHandlerRef` / `shared_input(handler)`     | shared `Rc<RefCell<dyn InputHandler>>` for `.input_handler(..)` / `.on_input(..)`                                                                                                                                                               |
+| `.input_handler(shared)` / `.on_input(handler)` | make an element focusable and route keys and IME to the handler                                                                                                                                                                                 |
+| `.key_context(name)` / `.on_action(name, f)`    | key context and action handler for Keymap bindings                                                                                                                                                                                              |
+| `checkbox(checked, label)`                      | checkbox with label (`Signal<bool>`)                                                                                                                                                                                                            |
+| `switch(on)`                                    | on/off switch (`Signal<bool>`)                                                                                                                                                                                                                  |
+| `toggle(on)`                                    | same as `switch`                                                                                                                                                                                                                                |
+| `slider(value)`                                 | slider for `Signal<f32>` in 0.0–1.0                                                                                                                                                                                                             |
+| `slider_with(value, min, max, step)`            | *kit* slider over your own range, snapping to `step`                                                                                                                                                                                            |
+| `slider_range(value, min, max, step)`           | *kit* slider with two thumbs (`Signal<(f32, f32)>`)                                                                                                                                                                                             |
+| `select(options, selected)`                     | dropdown select (`Signal<usize>`, or `Signal<Option<usize>>` to start empty)                                                                                                                                                                    |
+| `segmented(options, selected)`                  | segmented control (`Signal<usize>`)                                                                                                                                                                                                             |
+| `tabs(options, selected)`                       | tab bar (`Signal<usize>`)                                                                                                                                                                                                                       |
+| `combobox(options, selected, placeholder)`      | *kit* searchable select (`Signal<Option<usize>>`, or `Signal<usize>` that never clears)                                                                                                                                                         |
+| `SelectedIndex`                                 | what `select` and `combobox` accept: `Signal<usize>` or `Signal<Option<usize>>`                                                                                                                                                                 |
+| `number_input(value, min, max, step)`           | *kit* number field with − / + (`Signal<f64>`)                                                                                                                                                                                                   |
+| `stepper(value, min, max, step)`                | *kit* same as `number_input`                                                                                                                                                                                                                    |
+| `radio_group(options, selected)`                | *kit* radio buttons (`Signal<usize>`)                                                                                                                                                                                                           |
+| `radio_cards(options, selected)`                | *kit* radio choices as cards with title and description                                                                                                                                                                                         |
+| `toggle_group(options, selected)`               | *kit* single-choice toggle buttons                                                                                                                                                                                                              |
+| `toggle_group_icons(icons, selected)`           | *kit* single-choice toggle buttons with icons                                                                                                                                                                                                   |
+| `toggle_group_multi(options, selected)`         | *kit* multi-choice toggle buttons (`Signal<Vec<usize>>`)                                                                                                                                                                                        |
+| `rating(value, max)`                            | *kit* clickable stars (`Signal<u8>`)                                                                                                                                                                                                            |
+| `rating_display(value, max)`                    | *kit* read-only stars, half stars allowed                                                                                                                                                                                                       |
+| `star(size, fill, on, off)`                     | *kit* one star shape (fill 0–1)                                                                                                                                                                                                                 |
+| `tag_input(tags, placeholder)`                  | *kit* tag entry with removable chips (`Signal<Vec<String>>`)                                                                                                                                                                                    |
+| `date_picker(selected, placeholder)`            | *kit* date field with calendar popover                                                                                                                                                                                                          |
+| `calendar(selected)`                            | *kit* month calendar (`Signal<Option<Date>>`)                                                                                                                                                                                                   |
+| `Date`                                          | *kit* calendar date: `ymd`, `today`, `add_days`, `iso`, `weekday` …                                                                                                                                                                             |
+| `calendar_range(range)`                         | *kit* two-month calendar for a `Signal<Option<DateRange>>`                                                                                                                                                                                      |
+| `date_range_picker(range, placeholder)`         | *kit* date range field with calendar popover and presets                                                                                                                                                                                        |
+| `DateRange`                                     | *kit* `start ..= end`: `new`, `days`, `contains`, `format_short`, `format_long`                                                                                                                                                                 |
+| `time_picker(value)`                            | *kit* time field with hour and minute columns (`Signal<Option<Time>>`)                                                                                                                                                                          |
+| `TimePicker`                                    | *kit* builder: `placeholder`, `step`, `hour12`                                                                                                                                                                                                  |
+| `Time`                                          | *kit* time of day: `new`, `hm`, `parse`, `add_minutes`, `format_24h`, `format_12h`, `iso`                                                                                                                                                       |
+| `color_picker(value)`                           | *kit* color field with picker popover (`Signal<Color>`)                                                                                                                                                                                         |
+| `color_panel(value)`                            | *kit* inline color picker: area, hue, alpha, text field, swatches                                                                                                                                                                               |
+| `color_panel_with(value, swatches, alpha)`      | *kit* inline picker with your own swatches and optional alpha                                                                                                                                                                                   |
+| `color_input(value)`                            | *kit* text field for a CSS color with preview                                                                                                                                                                                                   |
+| `color_swatches(value, colors)`                 | *kit* clickable color swatches                                                                                                                                                                                                                  |
+| `color_swatch(color, size)`                     | *kit* static color square                                                                                                                                                                                                                       |
+| `.on_change(\|value\| ..)`                      | after the user changed a text field or a selection widget (`switch`, `checkbox`, `slider`, `select`, `tabs`, `segmented`, `radio_group`, `toggle_group`, `combobox` …); `value` is the text, the chosen label, `"true"`/`"false"` or the number |
 
 ## Display and feedback
 
@@ -7362,6 +7497,19 @@ let gauge = canvas(move |c| {
 | `locale()` / `set_locale(tag)`   | read / switch the UI language (rebuilds)                                       |
 | `format_number(value, decimals)` | number with the locale’s separators                                            |
 
+## Keymaps and actions
+
+[Section titled “Keymaps and actions”](#keymaps-and-actions)
+
+| Item                                                                    | Description                                                                                 |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `Keymap`                                                                | `Keymap::new().bind(chord, action).bind_in(context, chord, action)` – named action bindings |
+| `KeyBinding`                                                            | one binding: `chord`, `action`, optional `context`                                          |
+| `Chord` / `ChordKey`                                                    | parsed shortcut (`Chord::parse("mod-shift-p")`, `.matches(&KeyEvent)`); key names or chars  |
+| `set_keymap(map)` / `keymap()` / `clear_keymap()`                       | replace, read or clear the thread-local keymap                                              |
+| `bind_action(chord, action)` / `bind_action_in(context, chord, action)` | add a single binding at runtime                                                             |
+| `ActionEvent`                                                           | passed to `.on_action(..)`: `action` and the triggering `key: KeyEvent`                     |
+
 ## Input events
 
 [Section titled “Input events”](#input-events)
@@ -7374,6 +7522,7 @@ let gauge = canvas(move |c| {
 | `Key`            | `Char(String)`, `Enter`, `Escape`, arrows, `Tab`, `F(n)` …                                                                                                              |
 | `Modifiers`      | `shift`, `ctrl`, `alt`, `cmd`; `primary()` = ⌘ on macOS, Ctrl elsewhere; `word()`, `types_text()`                                                                       |
 | `KeyScheme`      | `Mac` / `Pc` keyboard conventions: `current()`, `shortcut_label(shift, key)`, `set_for_thread(..)`                                                                      |
+| `Keymap`         | named key bindings with contexts; see [Keymaps and actions](#keymaps-and-actions) and `.key_context(..)` / `.on_action(..)`                                             |
 | `focus(test_id)` | move keyboard focus to the element with that `.test_id(..)` (or the first focusable one inside it) on the next frame; `.autofocus()` focuses an element when it appears |
 
 ## Accessibility
@@ -7384,8 +7533,8 @@ let gauge = canvas(move |c| {
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Role`       | semantic role for `.role(..)` (`Button`, `CheckBox`, `Dialog`, `Heading`, `Grid`, `Row`, `ColumnHeader`, `MenuBar`, `Toolbar`, `Splitter`, `Status`, `Navigation`, `SpinButton`, `ColorWell` …) |
 | `A11yTree`   | the semantic tree of a window (built while a screen reader runs)                                                                                                                                |
-| `A11yNode`   | one node of that tree                                                                                                                                                                           |
-| `A11yAction` | action requested by assistive technology (click, focus …)                                                                                                                                       |
+| `A11yNode`   | one node of that tree (role, label, value, states, `adjustable` flag, bounds)                                                                                                                   |
+| `A11yAction` | action requested by assistive technology (click, focus, increment, decrement …)                                                                                                                 |
 
 ## Desktop integration
 
@@ -7449,7 +7598,7 @@ Not in the prelude: `use velt::testing::{TestApp, assert_snapshot, assert_tree_s
 | `TestApp` waiting                    | `settle`, `wait_frames`, `wait_ms` (virtual time), `wait_for`, `wait_gone`, `wait_until`, `try_wait_until`                                                                                          |
 | `TestApp` queries                    | `find`, `try_find`, `exists`, `find_all`, `text`, `focused`, `tree`, `tree_text`, `state`, `inspect`, `errors`, `screenshot`, `viewport`, `closed`                                                  |
 | `TestApp` windows                    | `window(target)`, `main_window()` pick the window for actions and queries; `windows()`, `has_window(target)`                                                                                        |
-| `TestApp` assertions                 | `assert_text`, `assert_text_contains`, `assert_visible`, `assert_gone`, `assert_focused`, `assert_no_errors`                                                                                        |
+| `TestApp` assertions                 | `assert_text`, `assert_text_contains`, `assert_visible`, `assert_gone`, `assert_focused`, `assert_no_errors`, `assert_accessibility`; queries include `a11y_tree()` and `a11y_issues()`             |
 | `assert_snapshot!(app, "name", ..)`  | PNG golden in `tests/snapshots/` with a perceptual diff and tolerance                                                                                                                               |
 | `assert_tree_snapshot!(app, "name")` | the semantic tree as a text golden, the same on every system                                                                                                                                        |
 | `SnapshotOptions`                    | `threshold`, `max_diff_ratio`, `count_antialiasing`, `per_os`, `skip_without_gpu`, `same_renderer_only`                                                                                             |
@@ -7506,7 +7655,7 @@ velt new charts-pro --template plugin # a reusable UI package (crate velt-charts
 | `--velt-path <dir>`    | take `velt` from a local checkout (repository root or `crates/velt`)                                                                                                                                        |
 | `--no-git`             | do not run `git init`                                                                                                                                                                                       |
 
-Without an option, `velt` comes from the environment variable `VELT_SOURCE` (`path:<dir>`, `git:<url>[#tag=v0.2.0]`, `crates[:<req>]`), else from a Velt checkout around the current directory, else from the checkout the CLI was built from (`install.sh --from-source`), else from crates.io.
+Without an option, `velt` comes from the environment variable `VELT_SOURCE` (`path:<dir>`, `git:<url>[#tag=v0.3.0]`, `crates[:<req>]`), else from a Velt checkout around the current directory, else from the checkout the CLI was built from (`install.sh --from-source`), else from crates.io.
 
 Names follow Cargo’s rules: lowercase letters, digits, `-` and `_`, starting with a letter. Names of Velt’s own crates and Rust’s reserved crate names are rejected. The project gets:
 
@@ -7666,6 +7815,16 @@ velt release --app dist/Notes.app --version 1.1.0 --key keys/velt-signing.key \
 
 The output (`manifest.json`, `manifest.json.sig`, `files/`, `patches/`) is uploaded as-is to any static host.
 
+## `velt sign`
+
+[Section titled “velt sign”](#velt-sign)
+
+```sh
+velt sign --key keys/velt-release.key dist/SHA256SUMS dist/install.sh dist/install.ps1
+```
+
+Signs release files with the same Ed25519 key format. For each file it writes two detached signatures: `<file>.sig` (Base64 Ed25519, checked by `velt self-update` before it runs `install.sh`/`install.ps1`) and `<file>.sig.ssh` (OpenSSH SSHSIG in namespace `velt`, checked by `install.sh` with the system `ssh-keygen`). The public release key is pinned in `install.sh` and `velt self-update`; CI signs with the `VELT_RELEASE_KEY` secret (see `docs/release.md`).
+
 ## `velt devtools`
 
 [Section titled “velt devtools”](#velt-devtools)
@@ -7705,11 +7864,11 @@ Checks what building and running Velt apps needs and prints a fix for every prob
 ```sh
 velt self-update            # update to the newest release
 velt self-update --check    # only report whether there is a newer version
-velt self-update --version 0.2.0 --force
+velt self-update --version 0.3.0 --force
 velt self-update --dry-run  # show what it would run
 ```
 
-Updates the same way `velt` was installed: the installer again (into the same folder), `cargo install velt-cli` for cargo installs, and for a build from a checkout it prints the command to rebuild.
+Updates the same way `velt` was installed: the installer again (into the same folder), `cargo install velt-cli` for cargo installs, and for a build from a checkout it prints the command to rebuild. The installer script is downloaded together with its Ed25519 signature and verified against the pinned release key before it is started; release archives are checked against the signed `SHA256SUMS`.
 
 ## Not a CLI command: app flags
 
@@ -7894,7 +8053,7 @@ Velt rebuilds the whole view on every state change, which is fast for normal UIs
 * **Images**: images decode once in the background and stay cached. `image_rgba` and `image_data` use their content as the key: passing the same `Arc<[u8]>` again is free, a new `Vec` with the same bytes costs one hash per build — keep large buffers in an `Arc`. Animated GIF/WebP wake the UI only when a frame changes; `.playing(false)` stops them.
 * **Animated vector paths**: a `VectorPath` that changes every frame is rasterized every frame. For charts with many points, `c.polyline` / `c.smooth_curve` are cheaper.
 
-Measuring: the inspector (⌘⇧I / Ctrl+Shift+I / F12) shows fps, CPU time per frame and the build/layout/paint split; `VELT_TRACE=1` prints startup timings (in the app: `startup_phases()`, also on Windows where a GUI app has no console); `VELT_BENCH=5` runs the app for five seconds and prints frame statistics (`VELT_BENCH_REBUILD=1` forces a rebuild every frame, `VELT_BENCH_GPU=1` adds GPU times). Headless runs print element counts and layout/paint times on stderr.
+Measuring: the inspector (⌘⇧I / Ctrl+Shift+I / F12) shows fps, CPU time per frame and the build/layout/paint split; `VELT_TRACE=1` prints startup timings (in the app: `startup_phases()`, also on Windows where a GUI app has no console); `VELT_BENCH=5` runs the app for five seconds and prints frame statistics (`VELT_BENCH_REBUILD=1` forces a rebuild every frame, `VELT_BENCH_GPU=1` adds GPU times). Headless runs print element counts and layout/paint times on stderr. Resizing that feels sluggish: `resize_stats()` holds the last 256 window resizes with the time to reconfigure the swapchain, draw and present each one, and the interval between them while dragging; `VELT_BENCH_RESIZE=1` resizes the main window 40 times by itself after the first frame, prints `velt-resize-step:` lines and exits (compare `WGPU_BACKEND=vulkan` and `dx12` on Windows).
 
 # Docs for LLMs
 
