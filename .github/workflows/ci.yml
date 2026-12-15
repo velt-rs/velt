@@ -158,4 +158,5 @@ jobs:
       - name: Doku-Website bauen (sync-guide, Astro, Linkprüfung)
         run: cd docs-site && npm ci && npm run build
       - name: website/docs ist auf dem Stand der Quellen
-        run: git diff --exit-code -- website/docs
+        # pagefind indiziert plattformabhängig (andere Hashes/Index-Dateien auf macOS vs. Linux).
+        run: git diff --exit-code -- website/docs ':(exclude)website/docs/pagefind' 
