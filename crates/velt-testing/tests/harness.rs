@@ -44,9 +44,13 @@ fn location(dir: &Path) -> __Location {
     __Location { manifest_dir: dir, file: "ui.rs" }
 }
 
-/// `VELT_UPDATE_SNAPSHOTS` ändert, was bei Abweichungen passiert – diese Prüfungen nur ohne.
-fn default_update_mode() -> bool {
-    std::env::var("VELT_UPDATE_SNAPSHOTS").map(|v| v.trim().is_empty()).unwrap_or(true)
+/// CI setzt `VELT_UPDATE_SNAPSHOTS=no`: Dann legt der Snapshot-Check kein Golden an, sondern
+/// meldet es als fehlend. Die Tests prüfen in dem Fall genau das und legen das Golden selbst an.
+fn strict_update_mode() -> bool {
+    matches!(
+        std::env::var("VELT_UPDATE_SNAPSHOTS").unwrap_or_default().trim().to_ascii_lowercase().as_str(),
+        "no" | "none" | "never" | "0" | "false"
+    )
 }
 
 #[test]
@@ -311,21 +315,28 @@ fn baum_snapshot() {
     let dir = temp_dir("baum");
     let at = location(&dir);
     let mut app = counter();
-    app.__assert_tree_snapshot("start", at);
     let golden = dir.join("snapshots/start.tree.txt");
+    if strict_update_mode() {
+        let msg = failure(|| app.__assert_tree_snapshot("start", at));
+        assert!(msg.contains("golden missing"), "{msg}");
+        let actual = dir.join("snapshots/start.tree.actual.txt");
+        let text = std::fs::read_to_string(&actual).expect("actual angelegt");
+        let _ = std::fs::create_dir_all(golden.parent().unwrap());
+        std::fs::write(&golden, text).unwrap();
+    } else {
+        app.__assert_tree_snapshot("start", at);
+    }
     let text = std::fs::read_to_string(&golden).expect("Golden angelegt");
     assert!(text.starts_with("window \"Velt\" 800x600\n"), "{text}");
     assert!(text.contains("label \"Klicks: 0\" #count"), "{text}");
     assert!(!text.contains('@'), "keine Koordinaten:\n{text}");
     app.__assert_tree_snapshot("start", at);
 
-    if default_update_mode() {
-        app.click("#inc");
-        let msg = failure(|| app.__assert_tree_snapshot("start", at));
-        assert!(msg.contains("-   label \"Klicks: 0\" #count\n  +   label \"Klicks: 1\" #count"), "{msg}");
-        assert!(dir.join("snapshots/start.tree.actual.txt").exists());
-        assert!(dir.join("snapshots/.gitignore").exists());
-    }
+    app.click("#inc");
+    let msg = failure(|| app.__assert_tree_snapshot("start", at));
+    assert!(msg.contains("-   label \"Klicks: 0\" #count\n  +   label \"Klicks: 1\" #count"), "{msg}");
+    assert!(dir.join("snapshots/start.tree.actual.txt").exists());
+    assert!(dir.join("snapshots/.gitignore").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -357,21 +368,29 @@ fn bild_snapshot() {
     assert!(r > 200 && g < 80 && b < 80, "rotes Kästchen: {r} {g} {b}");
 
     let opts = SnapshotOptions { per_os: false, ..Default::default() };
-    app.__assert_snapshot("kaesten", &opts, at);
-    assert!(dir.join("snapshots/kaesten.png").exists());
+    let golden = dir.join("snapshots/kaesten.png");
+    if strict_update_mode() {
+        let msg = failure(|| app.__assert_snapshot("kaesten", &opts, at));
+        assert!(msg.contains("golden missing"), "{msg}");
+        let actual = dir.join("snapshots/kaesten.actual.png");
+        assert!(actual.exists());
+        let _ = std::fs::create_dir_all(golden.parent().unwrap());
+        std::fs::copy(&actual, &golden).unwrap();
+    } else {
+        app.__assert_snapshot("kaesten", &opts, at);
+    }
+    assert!(golden.exists());
     app.__assert_snapshot("kaesten", &opts, at);
 
-    if default_update_mode() {
-        color.set(Color::rgb(0.16, 0.16, 0.86));
-        let msg = failure(|| app.__assert_snapshot("kaesten", &opts, at));
-        assert!(msg.contains("image differs from the golden"), "{msg}");
-        assert!(dir.join("snapshots/kaesten.actual.png").exists());
-        assert!(dir.join("snapshots/kaesten.diff.png").exists());
-        // Großzügige Toleranz lässt die Änderung durch.
-        let loose = SnapshotOptions { max_diff_ratio: 0.2, ..opts.clone() };
-        app.__assert_snapshot("kaesten", &loose, at);
-        assert!(!dir.join("snapshots/kaesten.actual.png").exists(), "alte Ergebnisse aufgeräumt");
-    }
+    color.set(Color::rgb(0.16, 0.16, 0.86));
+    let msg = failure(|| app.__assert_snapshot("kaesten", &opts, at));
+    assert!(msg.contains("image differs from the golden"), "{msg}");
+    assert!(dir.join("snapshots/kaesten.actual.png").exists());
+    assert!(dir.join("snapshots/kaesten.diff.png").exists());
+    // Großzügige Toleranz lässt die Änderung durch.
+    let loose = SnapshotOptions { max_diff_ratio: 0.2, ..opts.clone() };
+    app.__assert_snapshot("kaesten", &loose, at);
+    assert!(!dir.join("snapshots/kaesten.actual.png").exists(), "alte Ergebnisse aufgeräumt");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
