@@ -289,9 +289,17 @@ pub(crate) fn in_live_resize(window: &Window) -> bool {
     }
 }
 
-/// Findet den `CAMetalLayer` des Content-Views (von wgpu angelegt) und optimiert ihn für
-/// flackerfreies, flüssiges Live-Resizing (Top-Left-Gravity + `presentsWithTransaction` nur beim Ziehen).
-pub(crate) fn sync_metal_layer_resize(window: &Window, live_resize: bool) {
+/// Findet die `CAMetalLayer` des Content-Views (von wgpu angelegt) und optimiert sie für
+/// flackerfreies, flüssiges Live-Resizing: `contentsGravity = topLeft` auf allen Ebenen, damit der
+/// WindowServer alte Bilder beim Größenändern beschneidet statt sie zu strecken.
+///
+/// Bewusst **ohne** `presentsWithTransaction`: wgpu wartet dann in `present()` auf
+/// `waitUntilScheduled()` und zeigt erst im nächsten CoreAnimation-Transaction-Commit. Während
+/// AppKits Live-Resize-Schleife wird die Transaktion aber erst beim Loslassen der Maus committet –
+/// das Fenster wächst dann mit eingefrorenem, altem Inhalt und springt erst am Ende auf die neue
+/// Größe. Ohne die Transaktion presentiert jedes neu gezeichnete Bild sofort und der Inhalt folgt
+/// dem Fensterrahmen live.
+pub(crate) fn sync_metal_layer_resize(window: &Window) {
     let Some((view, _)) = ns_view_and_window(window) else { return };
     unsafe {
         let layer: *mut AnyObject = msg_send![&*view, layer];
@@ -299,28 +307,28 @@ pub(crate) fn sync_metal_layer_resize(window: &Window, live_resize: bool) {
             return;
         }
         // Alle Ebenen (auch die CAMetalLayer als Sublayer): oben links verankern, damit der
-        // WindowServer alte Bilder beim Größenändern beschneidet statt sie zu strecken, und
-        // während des Ziehens/der Zoom-Folge mit der Fenster-Transaktion zeigen.
+        // WindowServer alte Bilder beim Größenändern beschneidet statt sie zu strecken.
         let gravity = NSString::from_str("topLeft");
-        unsafe fn configure(layer: *mut AnyObject, live_resize: bool, gravity: &NSString) {
+        let mut stack = vec![layer];
+        while let Some(layer) = stack.pop() {
             if layer.is_null() {
-                return;
+                continue;
             }
-            let _: () = msg_send![layer, setContentsGravity: gravity];
+            let _: () = msg_send![layer, setContentsGravity: &*gravity];
+            // Falls eine andere Stelle die Transaktion eingeschaltet hat, wieder aus: sie hielte
+            // das Bild während AppKits Live-Resize-Schleife bis zum Loslassen der Maus fest.
             let ok: Bool = msg_send![layer, respondsToSelector: sel!(setPresentsWithTransaction:)];
             if ok.as_bool() {
-                let _: () = msg_send![layer, setPresentsWithTransaction: Bool::new(live_resize)];
+                let _: () = msg_send![layer, setPresentsWithTransaction: Bool::new(false)];
             }
             let sublayers: *mut AnyObject = msg_send![layer, sublayers];
             if !sublayers.is_null() {
                 let count: usize = msg_send![sublayers, count];
                 for i in 0..count {
-                    let sub: *mut AnyObject = msg_send![sublayers, objectAtIndex: i];
-                    configure(sub, live_resize, gravity);
+                    stack.push(msg_send![sublayers, objectAtIndex: i]);
                 }
             }
         }
-        configure(layer, live_resize, &gravity);
     }
 }
 

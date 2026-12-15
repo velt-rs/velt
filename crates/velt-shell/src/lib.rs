@@ -984,7 +984,7 @@ impl Runner {
         window_options::created(WindowHandle::MAIN, &window, &self.spec.parts());
         desktop::window_created(&window);
         #[cfg(target_os = "macos")]
-        macos::sync_metal_layer_resize(&window, false);
+        macos::sync_metal_layer_resize(&window);
         // Erst den ersten Frame auf der CPU (Build, Layout, Paint, Glyphen rastern), dann auf die GPU
         // warten: Device und Pipelines entstehen solange weiter im Hintergrund – unter Windows
         // übersetzt FXC/DXC die Shader, unter Linux startet der Vulkan-Treiber.

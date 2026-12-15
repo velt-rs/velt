@@ -42,8 +42,8 @@ pub(crate) struct Slot {
     /// Zuletzt gemeldeter Maximiert-Zustand (Änderung → Fenstermaße neu).
     last_maximized: bool,
     pub(crate) last_live_resize: bool,
-    /// Letzte Größenänderung. Die Zoom-Animation (Doppelklick auf die Titelleiste, grüner Knopf)
-    /// ist kein `inLiveResize`, braucht aber genauso das Zeichnen im Takt der Fenster-Transaktion.
+    /// Letzte Größenänderung (Ziehen an der Kante, Zoom-/Kachel-Folge): solange gilt sie als
+    /// laufend für Nachfassen und frische Bilder.
     pub(crate) last_resize_at: Option<std::time::Instant>,
     /// Ein gezeichneter Frame kam nicht auf den Bildschirm (Fenster verdeckt – macOS liefert dann
     /// keine Zeichenfläche). Wird das Fenster wieder sichtbar, zeichnet es neu, sonst bliebe der
@@ -59,10 +59,9 @@ pub(crate) struct Slot {
     pub(crate) a11y: Option<crate::a11y::A11y>,
 }
 
-/// So lange nach dem letzten `Resized` gilt eine Zoom-Animation noch als laufend. Die Schritte
+/// So lange nach dem letzten `Resized` gilt eine Größenänderung noch als laufend. Die Schritte
 /// einer Zoom- oder Kachel-Animation kommen alle 8–16 ms; 40 ms Ruhe (zwei bis drei Schritte)
-/// heißt: sie ist vorbei. Länger zu warten kostet sichtbar – bis dahin kann das gestreckte Bild
-/// von macOS stehen, bevor der erste Frame ohne Transaktion gezeigt wird.
+/// heißt: sie ist vorbei.
 const RESIZE_SETTLE: Duration = Duration::from_millis(40);
 
 /// Im Takt eines Bildes nachfassen, wenn macOS während einer Größenänderung keine Zeichenfläche
@@ -140,8 +139,8 @@ impl Slot {
     }
 
     /// Größenänderung läuft: Ziehen an Ecke/Kante oder eine animierte Zoom-Folge (`resized`: gerade
-    /// kam ein `Resized`). Solange zeigt Metal jedes Bild mit der Fenster-Transaktion – Rahmen und
-    /// Inhalt bewegen sich zusammen statt gegeneinander zu ruckeln.
+    /// kam ein `Resized`). Die Metal-Ebenen sind oben links verankert, damit alte Bilder beschnitten
+    /// statt gestreckt werden; jedes `Resized` zeichnet sofort neu und presentiert ohne Transaktion.
     pub(crate) fn sync_live_resize(&mut self, system_dark: bool, resized: bool) {
         #[cfg(target_os = "macos")]
         {
@@ -151,14 +150,12 @@ impl Slot {
             let recent = self.resize_settles_at().is_some_and(|t| std::time::Instant::now() < t);
             let live = recent || crate::macos::in_live_resize(&self.window);
             if live != self.last_live_resize {
-                crate::macos::sync_metal_layer_resize(&self.window, live);
+                crate::macos::sync_metal_layer_resize(&self.window);
                 self.last_live_resize = live;
                 if !live {
-                    // Immer ein frisches Bild ohne Transaktion zeigen: Während einer Zoom- oder
-                    // Kachel-Animation (Fenster an den Bildschirmrand gezogen) zeigt macOS einen
-                    // gestreckten Schnappschuss und verwirft mit der Transaktion gezeigte Bilder
-                    // teils oder meldet das Fenster als verdeckt. Nur bei `missed_frame` neu zu
-                    // zeichnen ließ das gestreckte Bild stehen, bis zufällig etwas anderes zeichnete.
+                    // Am Ende immer ein frisches Bild zeigen: Während einer Zoom- oder
+                    // Kachel-Animation meldet macOS das Fenster teils als verdeckt; ohne Redraw
+                    // bliebe der letzte ausgefallene Frame stehen, bis zufällig etwas anderes zeichnet.
                     self.window.request_redraw();
                     self.sync_metrics(system_dark);
                 }
@@ -167,7 +164,7 @@ impl Slot {
         let _ = (system_dark, resized);
     }
 
-    /// Bis wann eine Größenänderung als laufend gilt (danach zeigt Metal wieder ohne Transaktion).
+    /// Bis wann eine Größenänderung als laufend gilt.
     pub(crate) fn resize_settles_at(&self) -> Option<std::time::Instant> {
         self.last_resize_at.map(|t| t + RESIZE_SETTLE)
     }
@@ -497,7 +494,7 @@ impl Runner {
         }
         desktop::extra_window_created(handle, slot.key.as_deref(), &window);
         #[cfg(target_os = "macos")]
-        crate::macos::sync_metal_layer_resize(&window, false);
+        crate::macos::sync_metal_layer_resize(&window);
         slot.sync_appearance();
         slot.sync_viewport(self.system_dark, true);
         self.windows.push(slot);

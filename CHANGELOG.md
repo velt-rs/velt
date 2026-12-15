@@ -193,6 +193,11 @@ All crates in this repository (`velt`, `velt-cli`, `velt-core`, `velt-render`, `
   and redraws sharply, like maximizing in a browser; an explicit user preference still wins.
   Top-left gravity is applied to every layer (including the Metal sublayer) against stretched
   frames during live resize.
+- **macOS: content follows live window resizing immediately.** During edge drags the Metal layers
+  had `presentsWithTransaction` enabled; wgpu then waits in `present()` for the Core Animation
+  transaction commit, which AppKit only performs when the mouse is released. The old frame stayed
+  pinned while the window grew and jumped to the new size only at the end. The layers now stay
+  without the transaction (top-left gravity only), so every `Resized` renders and presents at once.
 - **Wheel and trackpad scroll over fixed areas scrolls the page.** When the pointer sits over a
   sidebar, title bar or other fixed surface without its own scroll area, the largest visible
   vertical scroll area of the page takes the gesture – like a browser. Dialogs and opaque surfaces
