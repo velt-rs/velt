@@ -236,12 +236,12 @@ pub(crate) fn warn_once(text: TextFont) {
     let msg = match text {
         TextFont::System => return,
         TextFont::Builtin => {
-            "velt: keine passende Systemschrift gefunden – Text nutzt die eingebaute Ersatzschrift Inter \
-             (Latein, Griechisch, Kyrillisch)"
+            "velt: no suitable system font found – text uses the built-in fallback font Inter \
+             (Latin, Greek, Cyrillic)"
         }
         TextFont::Missing => {
-            "velt: keine Textschrift gefunden – Text bleibt unsichtbar; Schriften installieren \
-             (z. B. fonts-dejavu-core) oder das Feature `fallback-font` einschalten"
+            "velt: no text font found – text stays invisible; install fonts \
+             (e.g. fonts-dejavu-core) or enable the feature `fallback-font`"
         }
     };
     if !WARNED.swap(true, Ordering::Relaxed) {

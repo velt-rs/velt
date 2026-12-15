@@ -76,6 +76,11 @@ pub trait Probe {
     /// Dateinamen in einem Ordner (leer, wenn es ihn nicht gibt).
     fn list(&self, dir: &str) -> Vec<String>;
     fn env(&self, key: &str) -> Option<String>;
+    /// Windows: Ausgabe von `velt doctor --vulkan-probe` (Vulkan-Grafikkarten) aus einem eigenen
+    /// Prozess; `None` = nicht abgefragt.
+    fn vulkan_probe(&self) -> Option<CmdOut> {
+        None
+    }
 }
 
 pub struct SystemProbe;
@@ -102,6 +107,48 @@ impl Probe for SystemProbe {
     }
     fn env(&self, key: &str) -> Option<String> {
         env::var(key).ok().filter(|v| !v.is_empty())
+    }
+    fn vulkan_probe(&self) -> Option<CmdOut> {
+        if !cfg!(windows) {
+            return None;
+        }
+        // Eigener Prozess mit Frist: ein hängender oder abstürzender Treiber nimmt den Bericht nicht mit.
+        let mut child = Command::new(env::current_exe().ok()?)
+            .args(["doctor", "--vulkan-probe"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let mut stdout = child.stdout.take()?;
+        let reader = std::thread::spawn(move || {
+            let mut s = String::new();
+            let _ = std::io::Read::read_to_string(&mut stdout, &mut s);
+            s
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(20))
+                }
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
+                }
+            }
+        };
+        let stdout = reader.join().unwrap_or_default();
+        Some(match status {
+            Some(st) => CmdOut {
+                success: st.success(),
+                stdout,
+                stderr: if st.success() { String::new() } else { format!("probe crashed ({st})") },
+            },
+            None => CmdOut { success: false, stdout, stderr: "no answer after 15 s".into() },
+        })
     }
 }
 
@@ -139,7 +186,7 @@ fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
 
 fn rustup_install_hint(os: Os) -> String {
     match os {
-        Os::Windows => "winget install Rustlang.Rustup   (oder https://rustup.rs)".into(),
+        Os::Windows => "winget install Rustlang.Rustup   (or https://rustup.rs)".into(),
         _ => "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh".into(),
     }
 }
@@ -155,33 +202,33 @@ pub fn check_rust(p: &dyn Probe, os: Os, msrv: &str) -> Vec<Check> {
                 Some(have) if have < need => out.push(Check::error(
                     "rust",
                     "Rust",
-                    format!("{line} – Velt braucht mindestens {msrv}"),
+                    format!("{line} – Velt needs at least {msrv}"),
                     if has_rustup {
                         "rustup update stable".to_string()
                     } else {
-                        format!("Rust über rustup installieren: {}", rustup_install_hint(os))
+                        format!("install Rust with rustup: {}", rustup_install_hint(os))
                     },
                 )),
-                _ => out.push(Check::ok("rust", "Rust", format!("{line} (mindestens {msrv})"))),
+                _ => out.push(Check::ok("rust", "Rust", format!("{line} (at least {msrv})"))),
             }
         }
         Some(o) => out.push(Check::error(
             "rust",
             "Rust",
-            format!("rustc startet nicht: {}", first_line(&o.stderr)),
+            format!("rustc does not start: {}", first_line(&o.stderr)),
             "rustup default stable",
         )),
-        None => out.push(Check::error("rust", "Rust", "nicht installiert", rustup_install_hint(os))),
+        None => out.push(Check::error("rust", "Rust", "not installed", rustup_install_hint(os))),
     }
     match p.run("cargo", &["--version"]) {
         Some(o) if o.success => out.push(Check::ok("cargo", "Cargo", first_line(&o.stdout))),
-        _ => out.push(Check::error("cargo", "Cargo", "nicht gefunden", rustup_install_hint(os))),
+        _ => out.push(Check::error("cargo", "Cargo", "not found", rustup_install_hint(os))),
     }
     if !has_rustup && out.iter().all(|c| c.level == Level::Ok) {
         out.push(Check::warn(
             "rustup",
             "rustup",
-            "Rust ist nicht über rustup installiert – Updates und Ziele gehen dann über den Paketmanager",
+            "Rust is not installed with rustup – updates and targets then go through the package manager",
             rustup_install_hint(os),
         ));
     }
@@ -216,18 +263,18 @@ pub fn check_macos(p: &dyn Probe) -> Vec<Check> {
             if cc.as_ref().is_some_and(|o| !o.success && format!("{}{}", o.stdout, o.stderr).contains("license")) {
                 out.push(Check::error(
                     "xcode-clt",
-                    "Xcode-Tools",
-                    "Xcode-Lizenz noch nicht akzeptiert – der Linker startet nicht",
+                    "Xcode tools",
+                    "Xcode license not accepted yet – the linker does not start",
                     "sudo xcodebuild -license accept",
                 ));
             } else {
-                out.push(Check::ok("xcode-clt", "Xcode-Tools", dir.clone()));
+                out.push(Check::ok("xcode-clt", "Xcode tools", dir.clone()));
             }
         }
         _ => out.push(Check::error(
             "xcode-clt",
-            "Xcode-Tools",
-            "Command Line Tools fehlen (Linker & SDK für jeden Rust-Build)",
+            "Xcode tools",
+            "Command Line Tools missing (linker & SDK for every Rust build)",
             "xcode-select --install",
         )),
     }
@@ -235,7 +282,7 @@ pub fn check_macos(p: &dyn Probe) -> Vec<Check> {
     // Nur für `velt bundle`: echte Programme unter /usr/bin, keine Xcode-Platzhalter.
     let mut missing = Vec::new();
     for (tool, args, used) in
-        [("codesign", &[][..], "Signieren"), ("iconutil", &[][..], "App-Icon"), ("hdiutil", &["info"][..], "--dmg")]
+        [("codesign", &[][..], "signing"), ("iconutil", &[][..], "app icon"), ("hdiutil", &["info"][..], "--dmg")]
     {
         if p.run(tool, args).is_none() {
             missing.push(format!("{tool} ({used})"));
@@ -250,7 +297,7 @@ pub fn check_macos(p: &dyn Probe) -> Vec<Check> {
         Check::warn(
             "bundle-tools",
             "velt bundle",
-            format!("fehlt: {} – nur `velt bundle` betroffen", missing.join(", ")),
+            format!("missing: {} – affects only `velt bundle`", missing.join(", ")),
             "xcode-select --install",
         )
     });
@@ -263,7 +310,7 @@ fn gpu_macos(p: &dyn Probe) -> Check {
         return Check::warn(
             "gpu",
             "GPU",
-            "nicht feststellbar (system_profiler)",
+            "cannot be determined (system_profiler)",
             "velt new probe && cd probe && cargo run",
         );
     };
@@ -286,7 +333,7 @@ fn gpu_macos(p: &dyn Probe) -> Check {
         })
         .unwrap_or_default();
     if gpus.is_empty() {
-        Check::warn("gpu", "GPU", "keine GPU gemeldet", "Velt braucht Metal (jeder Mac ab 2012 mit macOS 13+)")
+        Check::warn("gpu", "GPU", "no GPU reported", "Velt needs Metal (every Mac from 2012 on with macOS 13+)")
     } else {
         Check::ok("gpu", "GPU", gpus.join(", "))
     }
@@ -302,12 +349,12 @@ pub fn check_windows(p: &dyn Probe) -> Vec<Check> {
     let host = rust_host(p).unwrap_or_default();
     if host.ends_with("-gnu") {
         out.push(match p.run("gcc", &["--version"]) {
-            Some(o) if o.success => Check::ok("msvc", "C-Toolchain", format!("MinGW: {}", first_line(&o.stdout))),
+            Some(o) if o.success => Check::ok("msvc", "C toolchain", format!("MinGW: {}", first_line(&o.stdout))),
             _ => Check::error(
                 "msvc",
-                "C-Toolchain",
-                format!("Rust-Host {host} braucht MinGW-gcc"),
-                "rustup set default-host x86_64-pc-windows-msvc  (empfohlen) – dann Build Tools installieren",
+                "C toolchain",
+                format!("Rust host {host} needs MinGW gcc"),
+                "rustup set default-host x86_64-pc-windows-msvc  (recommended) – then install the Build Tools",
             ),
         });
     } else {
@@ -328,7 +375,7 @@ pub fn check_windows(p: &dyn Probe) -> Vec<Check> {
             None => Check::error(
                 "msvc",
                 "MSVC Build Tools",
-                "C++-Build-Tools fehlen (link.exe & Windows SDK für jeden Rust-Build)",
+                "C++ build tools missing (link.exe & Windows SDK for every Rust build)",
                 VS_BUILD_TOOLS,
             ),
         });
@@ -337,39 +384,127 @@ pub fn check_windows(p: &dyn Probe) -> Vec<Check> {
     out
 }
 
+/// Welche Schnittstelle nimmt eine Velt-App auf diesem Rechner – und warum? Spiegelt die Wahl in
+/// velt-shell (`backend_order`): Vulkan allein zuerst, DirectX 12 nur ohne nutzbaren Vulkan-Treiber
+/// (fehlt, zu alt oder nur Software), `WGPU_BACKEND` legt fest, `VELT_GPU=high` nimmt die dedizierte Karte.
 fn gpu_windows(p: &dyn Probe) -> Check {
+    use crate::doctor_vulkan::{self as vk, Kind, Vulkan};
     let system_root = p.env("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-    if !p.exists(&format!(r"{system_root}\System32\d3d12.dll")) {
-        return Check::error("gpu", "GPU", "DirectX 12 fehlt (d3d12.dll)", "Windows 10 1909 oder neuer nötig");
+    let has_dx12 = p.exists(&format!(r"{system_root}\System32\d3d12.dll"));
+    let forced = p.env("WGPU_BACKEND");
+    let (want_vk, want_dx12, want_gl) = forced.as_deref().map_or((true, true, true), wanted_backends);
+    let high = p.env("VELT_GPU").as_deref() == Some("high");
+    let why_forced = forced.as_ref().map(|v| format!("WGPU_BACKEND={v}"));
+
+    // 1. Vulkan – nur abfragen, wenn die App es auch versucht.
+    let vulkan = if want_vk { vk::parse(p.vulkan_probe().as_ref()) } else { Vulkan::Gpus(Vec::new()) };
+    if want_vk {
+        match &vulkan {
+            Vulkan::Gpus(gpus) => {
+                if let Some(best) = vk::pick(gpus, high).filter(|g| g.kind != Kind::Cpu) {
+                    let why = why_forced.clone().unwrap_or_else(|| "Velt prefers Vulkan on Windows".into());
+                    let mut detail = format!("{} – Vulkan {}.{} ({why})", best.name, best.api.0, best.api.1);
+                    if !high
+                        && best.kind == Kind::Integrated
+                        && let Some(d) = gpus.iter().find(|g| g.usable() && g.kind == Kind::Discrete)
+                    {
+                        detail.push_str(&format!("; {} stays idle (VELT_GPU=high uses it)", d.name));
+                    }
+                    return Check::ok("gpu", "GPU", detail);
+                }
+            }
+            Vulkan::Failed(e) => {
+                return Check::warn(
+                    "gpu",
+                    "GPU",
+                    format!(
+                        "Vulkan driver does not respond ({e}) – Velt apps start with Vulkan and may hang \
+                         or crash"
+                    ),
+                    "update the graphics driver – or set WGPU_BACKEND=dx12 (DirectX 12 instead of Vulkan)",
+                );
+            }
+            Vulkan::NoLoader | Vulkan::NoInstance(_) | Vulkan::Unknown => {}
+        }
     }
-    let names: Vec<String> = p
-        .run(
-            "powershell",
-            &[
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }",
-            ],
-        )
-        .filter(|o| o.success)
-        .map(|o| o.stdout.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect())
-        .unwrap_or_default();
-    let real: Vec<&String> = names.iter().filter(|n| !n.starts_with("Microsoft Basic")).collect();
-    match (names.is_empty(), real.is_empty()) {
-        (true, _) => Check::ok("gpu", "GPU", "DirectX 12 vorhanden (Grafikkarte nicht abfragbar)"),
-        (false, true) => Check::warn(
+    // Warum nicht Vulkan?
+    let no_vulkan = match (&vulkan, &why_forced) {
+        (_, Some(f)) if !want_vk => f.clone(),
+        (Vulkan::NoLoader, _) => "Vulkan not installed".into(),
+        (Vulkan::NoInstance(_), _) => "no Vulkan driver".into(),
+        (Vulkan::Gpus(g), _) => match vk::pick(g, high) {
+            Some(soft) => format!("Vulkan only in software: {}", soft.name),
+            None if g.is_empty() => "no Vulkan device".into(),
+            None => "Vulkan driver too old (1.0)".into(),
+        },
+        (Vulkan::Unknown, _) => "Vulkan not queryable".into(),
+        (Vulkan::Failed(_), _) => String::new(),
+    };
+
+    // 2. DirectX 12
+    if want_dx12 && has_dx12 {
+        let names: Vec<String> = p
+            .run(
+                "powershell",
+                &[
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    "Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }",
+                ],
+            )
+            .filter(|o| o.success)
+            .map(|o| o.stdout.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect())
+            .unwrap_or_default();
+        let real: Vec<&String> = names.iter().filter(|n| !n.starts_with("Microsoft Basic")).collect();
+        return match (names.is_empty(), real.is_empty()) {
+            (true, _) => Check::ok("gpu", "GPU", format!("DirectX 12 ({no_vulkan}; graphics card not queryable)")),
+            (false, true) => Check::warn(
+                "gpu",
+                "GPU",
+                format!("only {} – no graphics driver installed", names.join(", ")),
+                "install the vendor's graphics driver (Windows Update → Optional updates)",
+            ),
+            (false, false) => Check::ok(
+                "gpu",
+                "GPU",
+                format!(
+                    "{} – DirectX 12 ({no_vulkan})",
+                    real.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+                ),
+            ),
+        };
+    }
+    // 3. OpenGL bzw. gar nichts
+    match &why_forced {
+        Some(f) if want_gl => Check::ok("gpu", "GPU", format!("OpenGL ({f})")),
+        Some(f) => Check::error(
             "gpu",
             "GPU",
-            format!("nur {} – kein Grafiktreiber installiert", names.join(", ")),
-            "Grafiktreiber des Herstellers installieren (Windows Update → Optionale Updates)",
+            format!("{f} leaves no usable graphics API ({no_vulkan})"),
+            "remove WGPU_BACKEND (or use vulkan, dx12, gl)",
         ),
-        (false, false) => Check::ok(
+        None => Check::error(
             "gpu",
             "GPU",
-            format!("{} (DirectX 12)", real.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")),
+            format!("DirectX 12 missing (d3d12.dll) and {no_vulkan}"),
+            "Windows 10 1909 or newer needed – and install the vendor's graphics driver",
         ),
     }
+}
+
+/// `WGPU_BACKEND` wie wgpu (`Backends::from_comma_list`): (Vulkan, DirectX 12, OpenGL) erlaubt?
+fn wanted_backends(list: &str) -> (bool, bool, bool) {
+    let mut w = (false, false, false);
+    for b in list.to_lowercase().split(',') {
+        match b.trim() {
+            "vulkan" | "vk" => w.0 = true,
+            "dx12" | "d3d12" => w.1 = true,
+            "opengl" | "gles" | "gl" => w.2 = true,
+            _ => {}
+        }
+    }
+    w
 }
 
 // ---------------------------------------------------------------- Linux
@@ -471,7 +606,7 @@ pub fn install_command(family: Family, packages: &[&str]) -> String {
         Family::Debian => format!("sudo apt install {list}"),
         Family::Fedora => format!("sudo dnf install {list}"),
         Family::Arch => format!("sudo pacman -S --needed {list}"),
-        Family::Other => format!("Bitte über den Paketmanager installieren: {list}"),
+        Family::Other => format!("install with your package manager: {list}"),
     }
 }
 
@@ -491,7 +626,7 @@ pub fn check_linux(p: &dyn Probe) -> Vec<Check> {
     // C-Linker: rustc linkt unter Linux über `cc`.
     let has_cc = ["cc", "gcc", "clang"].iter().any(|c| p.run(c, &["--version"]).is_some_and(|o| o.success));
     out.push(if has_cc {
-        Check::ok("linker", "C-Linker (cc)", "vorhanden")
+        Check::ok("linker", "C linker (cc)", "present")
     } else {
         let pkg = match family {
             Family::Debian => "build-essential",
@@ -501,8 +636,8 @@ pub fn check_linux(p: &dyn Probe) -> Vec<Check> {
         };
         Check::error(
             "linker",
-            "C-Linker (cc)",
-            "fehlt – rustc kann ohne `cc` nicht linken",
+            "C linker (cc)",
+            "missing – rustc cannot link without `cc`",
             install_command(family, &[pkg]),
         )
     });
@@ -521,15 +656,15 @@ pub fn check_linux(p: &dyn Probe) -> Vec<Check> {
     // NixOS & Co. legen Bibliotheken nicht in die Standardordner – dort nur ein Hinweis.
     let unsure = family == Family::Other && ldconfig.is_empty();
     out.push(if missing.is_empty() {
-        Check::ok("linux-libs", "Fenster-Bibliotheken", format!("{distro}: xkbcommon, Wayland/X11 vorhanden"))
+        Check::ok("linux-libs", "Window libraries", format!("{distro}: xkbcommon, Wayland/X11 present"))
     } else {
         let names: Vec<&str> = missing.iter().map(|l| l.soname).collect();
         let pkgs: Vec<&str> = missing.iter().map(|l| package_name(l, family)).collect();
-        let detail = format!("{distro}: fehlt {}", names.join(", "));
+        let detail = format!("{distro}: missing {}", names.join(", "));
         if unsure {
-            Check::warn("linux-libs", "Fenster-Bibliotheken", detail, install_command(family, &pkgs))
+            Check::warn("linux-libs", "Window libraries", detail, install_command(family, &pkgs))
         } else {
-            Check::error("linux-libs", "Fenster-Bibliotheken", detail, install_command(family, &pkgs))
+            Check::error("linux-libs", "Window libraries", detail, install_command(family, &pkgs))
         }
     });
 
@@ -540,18 +675,20 @@ pub fn check_linux(p: &dyn Probe) -> Vec<Check> {
     let driver_pkg = match family {
         Family::Debian | Family::Fedora => "mesa-vulkan-drivers",
         Family::Arch => "vulkan-radeon",
-        Family::Other => "Vulkan-Treiber (Mesa)",
+        Family::Other => "a Vulkan driver (Mesa)",
     };
     let wsl = p.read("/proc/version").is_some_and(|v| v.to_lowercase().contains("microsoft"));
     out.push(match (vulkan && icds > 0, egl) {
-        (true, _) => Check::ok("gpu", "GPU", format!("Vulkan ({icds} Treiber)")),
+        (true, _) => {
+            Check::ok("gpu", "GPU", format!("Vulkan ({icds} {})", if icds == 1 { "driver" } else { "drivers" }))
+        }
         (false, true) => Check::warn(
             "gpu",
             "GPU",
             if wsl {
-                "kein Vulkan-Treiber – Velt zeichnet über OpenGL ES (WSLg)".to_string()
+                "no Vulkan driver – Velt draws with OpenGL ES (WSLg)".to_string()
             } else {
-                "kein Vulkan-Treiber – Velt zeichnet ersatzweise über OpenGL ES".to_string()
+                "no Vulkan driver – Velt falls back to OpenGL ES".to_string()
             },
             if family == Family::Arch {
                 "sudo pacman -S --needed vulkan-icd-loader vulkan-radeon   (Intel: vulkan-intel, NVIDIA: nvidia-utils)"
@@ -563,7 +700,7 @@ pub fn check_linux(p: &dyn Probe) -> Vec<Check> {
         (false, false) => Check::error(
             "gpu",
             "GPU",
-            "weder Vulkan noch EGL gefunden – Velt kann nicht zeichnen",
+            "neither Vulkan nor EGL found – Velt cannot draw",
             install_command(family, &[package_name(&VULKAN, family), driver_pkg, package_name(&EGL, family)]),
         ),
     });
@@ -571,9 +708,9 @@ pub fn check_linux(p: &dyn Probe) -> Vec<Check> {
     if !wayland && !x11 {
         out.push(Check::warn(
             "display",
-            "Bildschirm",
-            "weder WAYLAND_DISPLAY noch DISPLAY gesetzt – Fenster gehen nicht (headless `--screenshot` schon)",
-            "in einer grafischen Sitzung starten (oder per SSH: ssh -X)",
+            "Display",
+            "neither WAYLAND_DISPLAY nor DISPLAY is set – no windows (headless `--screenshot` works)",
+            "start it in a graphical session (or over SSH: ssh -X)",
         ));
     }
     let bus_socket = p.env("XDG_RUNTIME_DIR").is_some_and(|d| p.exists(&format!("{d}/bus")));
@@ -581,8 +718,8 @@ pub fn check_linux(p: &dyn Probe) -> Vec<Check> {
         out.push(Check::warn(
             "dbus",
             "D-Bus",
-            "keine Session-Bus-Adresse – Screenreader & `velt::secrets` gehen dann nicht",
-            "in einer Desktop-Sitzung starten (dbus-run-session)",
+            "no session bus address – screen readers & `velt::secrets` will not work",
+            "start it in a desktop session (dbus-run-session)",
         ));
     }
     out
@@ -598,24 +735,24 @@ pub fn check_bundle_tools(p: &dyn Probe, os: Os) -> Option<Check> {
             let in_path = p.run("iscc", &["/?"]).is_some();
             let found = in_path || crate::bundle::iscc_candidates(|k| p.env(k)).iter().any(|c| p.exists(c));
             Some(if found {
-                Check::ok("bundle-tools", "velt bundle", ".zip und Installer (Inno Setup)")
+                Check::ok("bundle-tools", "velt bundle", ".zip and installer (Inno Setup)")
             } else {
                 Check::warn(
                     "bundle-tools",
                     "velt bundle",
-                    "Inno Setup fehlt – `velt bundle` baut nur das portable .zip, keinen Installer",
+                    "Inno Setup missing – `velt bundle` builds only the portable .zip, no installer",
                     "winget install JRSoftware.InnoSetup",
                 )
             })
         }
         Os::Linux => Some(if p.run("appimagetool", &["--version"]).is_some() {
-            Check::ok("bundle-tools", "velt bundle", ".tar.gz, .deb und AppImage (appimagetool)")
+            Check::ok("bundle-tools", "velt bundle", ".tar.gz, .deb and AppImage (appimagetool)")
         } else {
             Check::warn(
                 "bundle-tools",
                 "velt bundle",
-                "appimagetool fehlt – `velt bundle` baut .tar.gz und .deb, aber kein AppImage",
-                "https://github.com/AppImage/appimagetool/releases herunterladen, ausführbar machen, in den PATH legen",
+                "appimagetool missing – `velt bundle` builds .tar.gz and .deb, but no AppImage",
+                "download it from https://github.com/AppImage/appimagetool/releases, make it executable, put it on the PATH",
             )
         }),
         Os::Macos | Os::Other => None,
@@ -630,11 +767,11 @@ fn check_git(p: &dyn Probe, os: Os) -> Check {
         _ => Check::warn(
             "git",
             "git",
-            "nicht gefunden – `velt new` legt dann kein Repository an",
+            "not found – `velt new` will not create a repository",
             match os {
                 Os::Macos => "xcode-select --install",
                 Os::Windows => "winget install --id Git.Git -e",
-                _ => "über den Paketmanager installieren (Paket git)",
+                _ => "install it with your package manager (package git)",
             },
         ),
     }
@@ -652,26 +789,26 @@ fn check_path(p: &dyn Probe, os: Os, current_exe: Option<PathBuf>) -> Check {
         .find(|c| p.exists(&c.to_string_lossy()));
     let canon = |pb: &Path| std::fs::canonicalize(pb).unwrap_or_else(|_| pb.to_path_buf());
     let Some(exe) = current_exe else {
-        return Check::ok("path", "velt im PATH", first.map(|f| f.display().to_string()).unwrap_or_default());
+        return Check::ok("path", "velt on the PATH", first.map(|f| f.display().to_string()).unwrap_or_default());
     };
     let dir = exe.parent().map(|d| d.display().to_string()).unwrap_or_default();
     match first {
-        Some(f) if canon(&f) == canon(&exe) => Check::ok("path", "velt im PATH", f.display().to_string()),
+        Some(f) if canon(&f) == canon(&exe) => Check::ok("path", "velt on the PATH", f.display().to_string()),
         Some(f) => Check::warn(
             "path",
-            "velt im PATH",
-            format!("`velt` startet {} – nicht diese ({})", f.display(), exe.display()),
-            format!("alte Fassung entfernen oder PATH-Reihenfolge ändern ({dir} nach vorn)"),
+            "velt on the PATH",
+            format!("`velt` starts {} – not this one ({})", f.display(), exe.display()),
+            format!("remove the old version or change the PATH order ({dir} first)"),
         ),
         None => Check::warn(
             "path",
-            "velt im PATH",
-            format!("{dir} fehlt im PATH"),
+            "velt on the PATH",
+            format!("{dir} is not on the PATH"),
             match os {
                 Os::Windows => format!(
                     "[Environment]::SetEnvironmentVariable('Path', \"{dir};\" + [Environment]::GetEnvironmentVariable('Path','User'), 'User')"
                 ),
-                _ => format!("export PATH=\"{dir}:$PATH\"   (in ~/.zshrc bzw. ~/.bashrc eintragen)"),
+                _ => format!("export PATH=\"{dir}:$PATH\"   (add it to ~/.zshrc or ~/.bashrc)"),
             },
         ),
     }
@@ -687,22 +824,20 @@ fn check_disk(p: &dyn Probe, os: Os) -> Option<Check> {
     Some(if gb < 3.0 {
         Check::warn(
             "disk",
-            "Speicherplatz",
-            format!("{gb:.1} GB frei – der erste Build braucht etwa 2–3 GB"),
-            "Platz schaffen, z. B. alte target/-Ordner löschen (cargo clean)",
+            "Disk space",
+            format!("{gb:.1} GB free – the first build needs about 2–3 GB"),
+            "free up space, e.g. delete old target/ folders (cargo clean)",
         )
     } else {
-        Check::ok("disk", "Speicherplatz", format!("{gb:.0} GB frei"))
+        Check::ok("disk", "Disk space", format!("{gb:.0} GB free"))
     })
 }
 
 fn check_source(p: &dyn Probe) -> Check {
     let cwd = env::current_dir().unwrap_or_default();
     match new::resolve_source(None, p.env(new::SOURCE_ENV), &cwd, option_env!("VELT_BUILD_CHECKOUT")) {
-        Ok(r) => Check::ok("velt-source", "Neue Projekte", format!("{} – {}", r.source.describe(), r.origin)),
-        Err(e) => {
-            Check::error("velt-source", "Neue Projekte", e, format!("{} korrigieren oder entfernen", new::SOURCE_ENV))
-        }
+        Ok(r) => Check::ok("velt-source", "New projects", format!("{} – {}", r.source.describe(), r.origin)),
+        Err(e) => Check::error("velt-source", "New projects", e, format!("fix or remove {}", new::SOURCE_ENV)),
     }
 }
 
@@ -758,20 +893,20 @@ pub fn to_json(checks: &[Check], os: &str) -> serde_json::Value {
 /// Hilfe für `velt doctor --help`.
 pub fn print_help() {
     println!(
-        r#"velt doctor – prüfen, ob dieses System Velt-Apps bauen und starten kann
+        r#"velt doctor – check whether this system can build and run Velt apps
 
-AUFRUF:
+USAGE:
   velt doctor [--json]
 
-  --json   Bericht als JSON (für Skripte und KI-Agents)
+  --json   report as JSON (for scripts and AI agents)
 
-Geprüft werden Rust (mindestens {MSRV}) und Cargo, C-Toolchain und Linker (Xcode Command Line
-Tools, MSVC Build Tools), Systembibliotheken unter Linux, GPU bzw. Software-Rendering, git,
-freier Platz, PATH und woher `velt new` die Crate velt nimmt – dazu die Werkzeuge für
-`velt bundle` (macOS: codesign, iconutil, hdiutil, notarytool; Windows: Inno Setup; Linux:
-appimagetool). Jede Warnung nennt die Lösung.
+Checks Rust (at least {MSRV}) and Cargo, the C toolchain and linker (Xcode Command Line Tools,
+MSVC Build Tools), system libraries on Linux, GPU or software rendering, git, free disk space,
+PATH and where `velt new` takes the velt crate from – plus the tools for `velt bundle` (macOS:
+codesign, iconutil, hdiutil, notarytool; Windows: Inno Setup; Linux: appimagetool). Every
+warning names the fix.
 
-Exit-Code: 0 bereit (Warnungen möglich) · 1 etwas blockiert das Bauen oder Starten"#
+Exit code: 0 ready (warnings possible) · 1 something blocks building or running"#
     );
 }
 
@@ -779,7 +914,12 @@ pub fn cmd_doctor(args: &[String]) -> Result<(), String> {
     let json = match args {
         [] => false,
         [a] if a == "--json" => true,
-        _ => return Err(format!("Unbekannte Option '{}' – erlaubt: --json", args.join(" "))),
+        // Child process of `velt doctor` on Windows (see `Probe::vulkan_probe`).
+        [a] if a == "--vulkan-probe" => {
+            crate::doctor_vulkan::print_probe();
+            return Ok(());
+        }
+        _ => return Err(format!("unknown option '{}' – allowed: --json", args.join(" "))),
     };
     let probe = SystemProbe;
     let os = Os::current();
@@ -804,14 +944,12 @@ pub fn cmd_doctor(args: &[String]) -> Result<(), String> {
         }
         println!();
         if blockers == 0 {
-            let hint = if warnings == 0 { String::new() } else { format!(" ({warnings} Hinweis(e) oben mit !)") };
-            println!("Bereit{hint}: velt new meine-app && cd meine-app && cargo run");
+            let hint = if warnings == 0 { String::new() } else { format!(" ({warnings} note(s) above, marked !)") };
+            println!("Ready{hint}: velt new my-app && cd my-app && cargo run");
         }
     }
     if blockers > 0 {
-        return Err(format!(
-            "Nicht bereit – {blockers} Problem(e) blockieren Bauen oder Starten (✗, Lösung jeweils hinter →)"
-        ));
+        return Err(format!("Not ready – {blockers} problem(s) block building or running (✗, the fix follows →)"));
     }
     Ok(())
 }
@@ -829,6 +967,7 @@ mod tests {
         texts: HashMap<String, String>,
         dirs: HashMap<String, Vec<String>>,
         env: HashMap<String, String>,
+        vulkan: Option<CmdOut>,
     }
 
     impl Fake {
@@ -856,6 +995,11 @@ mod tests {
             self.env.insert(k.into(), v.into());
             self
         }
+        /// Ausgabe von `velt doctor --vulkan-probe`.
+        fn vulkan(mut self, stdout: &str) -> Fake {
+            self.vulkan = Some(CmdOut { success: true, stdout: stdout.into(), stderr: String::new() });
+            self
+        }
     }
 
     impl Probe for Fake {
@@ -874,6 +1018,9 @@ mod tests {
         }
         fn env(&self, key: &str) -> Option<String> {
             self.env.get(key).cloned()
+        }
+        fn vulkan_probe(&self) -> Option<CmdOut> {
+            self.vulkan.clone()
         }
     }
 
@@ -983,6 +1130,7 @@ mod tests {
             Fake::default()
                 .cmd("rustc -vV", "rustc 1.95.0\nhost: x86_64-pc-windows-msvc\n")
                 .file(r"C:\Windows\System32\d3d12.dll")
+                .vulkan("loader\tmissing\n")
         };
         let c = check_windows(&base());
         let msvc = find(&c, "msvc");
@@ -992,10 +1140,62 @@ mod tests {
         let with_tools = base().cmd(vswhere, "C:\\BuildTools\n").cmd("powershell", "NVIDIA GeForce RTX 4070\n");
         let c = check_windows(&with_tools);
         assert_eq!(find(&c, "msvc").level, Level::Ok);
-        assert_eq!(find(&c, "gpu").detail, "NVIDIA GeForce RTX 4070 (DirectX 12)");
+        assert_eq!(find(&c, "gpu").detail, "NVIDIA GeForce RTX 4070 – DirectX 12 (Vulkan not installed)");
 
         let basic = base().cmd(vswhere, "C:\\BuildTools\n").cmd("powershell", "Microsoft Basic Display Adapter\n");
         assert_eq!(find(&check_windows(&basic), "gpu").level, Level::Warn);
+    }
+
+    /// `doctor` meldet die Schnittstelle, die velt-shell wirklich nimmt: Vulkan zuerst.
+    #[test]
+    fn windows_gpu_matches_the_apps_backend_choice() {
+        let gpu = |f: Fake| find(&check_windows(&f), "gpu").clone();
+        let base = || {
+            Fake::default()
+                .cmd("rustc -vV", "rustc 1.95.0\nhost: x86_64-pc-windows-msvc\n")
+                .file(r"C:\Windows\System32\d3d12.dll")
+                .cmd("powershell", "AMD Radeon(TM) Graphics\nNVIDIA GeForce RTX 4070\n")
+        };
+        let both = "gpu\tdiscrete\t1.3.277\tNVIDIA GeForce RTX 4070\ngpu\tintegrated\t1.3.260\tAMD Radeon(TM) Graphics\ndone\n";
+        let c = gpu(base().vulkan(both));
+        assert_eq!(c.level, Level::Ok);
+        assert_eq!(
+            c.detail,
+            "AMD Radeon(TM) Graphics – Vulkan 1.3 (Velt prefers Vulkan on Windows); \
+             NVIDIA GeForce RTX 4070 stays idle (VELT_GPU=high uses it)"
+        );
+        assert!(
+            gpu(base().vulkan(both).var("VELT_GPU", "high")).detail.starts_with("NVIDIA GeForce RTX 4070 – Vulkan 1.3")
+        );
+        // WGPU_BACKEND legt fest.
+        assert_eq!(
+            gpu(base().vulkan(both).var("WGPU_BACKEND", "dx12")).detail,
+            "AMD Radeon(TM) Graphics, NVIDIA GeForce RTX 4070 – DirectX 12 (WGPU_BACKEND=dx12)"
+        );
+        assert!(
+            gpu(base().vulkan(both).var("WGPU_BACKEND", "vulkan")).detail.contains("Vulkan 1.3 (WGPU_BACKEND=vulkan)")
+        );
+        assert_eq!(gpu(base().vulkan(both).var("WGPU_BACKEND", "metal")).level, Level::Error);
+        // Ohne brauchbaren Vulkan-Treiber: DirectX 12 mit Grund.
+        let soft = gpu(base().vulkan("gpu\tcpu\t1.3.0\tllvmpipe\ndone\n"));
+        assert_eq!(
+            soft.detail,
+            "AMD Radeon(TM) Graphics, NVIDIA GeForce RTX 4070 – DirectX 12 (Vulkan only in software: llvmpipe)"
+        );
+        assert!(gpu(base().vulkan("instance\t-9\n")).detail.ends_with("DirectX 12 (no Vulkan driver)"));
+        assert!(
+            gpu(base().vulkan("gpu\tintegrated\t1.0.5\tIntel HD 4000\ndone\n"))
+                .detail
+                .ends_with("(Vulkan driver too old (1.0))")
+        );
+        // Abfrage abgestürzt: Warnung mit Ausweg.
+        let crashed = Fake {
+            vulkan: Some(CmdOut { success: false, stdout: String::new(), stderr: "no answer after 15 s".into() }),
+            ..base()
+        };
+        let c = gpu(crashed);
+        assert_eq!(c.level, Level::Warn);
+        assert!(c.fix.unwrap().contains("WGPU_BACKEND=dx12"));
     }
 
     const UBUNTU: &str = "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nID=ubuntu\nID_LIKE=debian\n";
@@ -1040,7 +1240,7 @@ mod tests {
         let p = ubuntu_desktop().cmd("ldconfig -p", &all).dir("/usr/share/vulkan/icd.d", &["radeon_icd.x86_64.json"]);
         let c = check_linux(&p);
         assert!(c.iter().all(|c| c.level == Level::Ok), "{c:#?}");
-        assert_eq!(find(&c, "gpu").detail, "Vulkan (1 Treiber)");
+        assert_eq!(find(&c, "gpu").detail, "Vulkan (1 driver)");
     }
 
     #[test]

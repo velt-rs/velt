@@ -29,8 +29,9 @@ struct CliConfig {
     swarm_count: usize,
     force_theme: Option<bool>,
     run_suite: bool,
-    /// `--scene stress`: nur die Stresstest-Szene, ohne App-Rahmen und ohne HUD-Timer (für Messungen).
-    stress_scene: bool,
+    /// `--scene stress` (`stress-insert`, `stress-filter`): nur die Stresstest-Szene, ohne App-Rahmen
+    /// und ohne HUD-Timer (für Messungen).
+    stress_scene: Option<stress::ListMode>,
 }
 
 impl CliConfig {
@@ -56,7 +57,7 @@ impl CliConfig {
             None
         };
         let run_suite = args.iter().any(|a| a == "--run-suite");
-        let stress_scene = val("--scene").as_deref() == Some("stress");
+        let stress_scene = val("--scene").as_deref().and_then(stress::ListMode::from_scene);
         Self { arena, swarm_count, force_theme, run_suite, stress_scene }
     }
 }
@@ -464,9 +465,9 @@ fn main() {
     }
 
     // Messszene: ohne `ps`-Sampler im Hintergrund, damit nichts Fremdes mitmisst.
-    if cfg.stress_scene {
+    if let Some(mode) = cfg.stress_scene {
         let query = Signal::new(String::new());
-        App::new(move |_| stress::stress_scene(query)).title("Velt Stresstest").size(1280.0, 820.0).run();
+        App::new(move |_| stress::stress_scene(query, mode)).title("Velt Stresstest").size(1280.0, 820.0).run();
         return;
     }
 

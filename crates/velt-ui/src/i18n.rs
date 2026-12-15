@@ -146,11 +146,11 @@ fn parse_catalog(locale: &str, src: &str) -> Result<Vec<(String, String)>, Strin
             continue;
         }
         let Some((k, v)) = line.split_once('=') else {
-            return Err(format!("Übersetzung {locale}, Zeile {}: `=` fehlt in „{line}“", i + 1));
+            return Err(format!("translation {locale}, line {}: `=` missing in \"{line}\"", i + 1));
         };
         let k = k.trim();
         if k.is_empty() {
-            return Err(format!("Übersetzung {locale}, Zeile {}: Schlüssel fehlt", i + 1));
+            return Err(format!("translation {locale}, line {}: key missing", i + 1));
         }
         pairs.push((k.to_string(), v.trim().replace("\\n", "\n")));
     }
@@ -395,7 +395,7 @@ mod tests {
     fn bad_catalog_lines_are_reported() {
         reset();
         let err = load_translations("de", "ok = gut\nkaputt\n").unwrap_err();
-        assert!(err.contains("Zeile 2"), "{err}");
+        assert!(err.contains("line 2"), "{err}");
     }
 
     #[test]

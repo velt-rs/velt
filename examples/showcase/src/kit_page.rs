@@ -112,8 +112,14 @@ pub fn kit_page() -> Element {
                         .child(
                             row()
                                 .gap(16.0)
-                                .child(field(&t!("kit.guests"), number_input(guests, 1.0, 12.0, 1.0)))
-                                .child(field(&t!("kit.quantity"), stepper(qty, 0.0, 5.0, 0.5))),
+                                .child(field(
+                                    &t!("kit.guests"),
+                                    number_input_labeled(guests, 1.0, 12.0, 1.0, t!("kit.guests")),
+                                ))
+                                .child(field(
+                                    &t!("kit.quantity"),
+                                    stepper_labeled(qty, 0.0, 5.0, 0.5, t!("kit.quantity")),
+                                )),
                         )
                         .child(separator())
                         .child(field(
@@ -216,7 +222,7 @@ pub fn kit_page() -> Element {
                         .child(
                             text(format!("{} h", hours(goal.get()))).font_size(40.0).bold().tabular().tracking(-0.03),
                         )
-                        .child(number_input(goal, 1.0, 12.0, 0.5))
+                        .child(number_input_labeled(goal, 1.0, 12.0, 0.5, t!("kit.daily_goal")))
                         .child(caption(t!("kit.recommended"))),
                 )
                 .footer(

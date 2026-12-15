@@ -43,12 +43,12 @@ mod imp {
     }
 
     fn plist_path() -> Result<PathBuf, String> {
-        Ok(home().ok_or("kein Home-Verzeichnis")?.join("Library/LaunchAgents").join(format!("{}.plist", label())))
+        Ok(home().ok_or("no home directory")?.join("Library/LaunchAgents").join(format!("{}.plist", label())))
     }
 
     pub(super) fn enable() -> Result<(), String> {
         let exe = launch_path()?;
-        let exe = exe.to_str().ok_or("Pfad der App ist kein UTF-8")?;
+        let exe = exe.to_str().ok_or("app path is not UTF-8")?;
         write_atomic(&plist_path()?, super::launch_agent(&label(), exe).as_bytes())
     }
 
@@ -130,23 +130,23 @@ mod imp {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod imp {
-    use crate::desktop::{app_id, app_title, home, launch_path, write_atomic};
+    use crate::desktop::{app_id, app_name, home, launch_path, write_atomic};
     use std::path::{Path, PathBuf};
 
     fn file() -> Result<PathBuf, String> {
         let base = match std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from) {
             Some(p) if p.is_absolute() => p,
-            _ => home().ok_or("kein Home-Verzeichnis")?.join(".config"),
+            _ => home().ok_or("no home directory")?.join(".config"),
         };
         Ok(base.join("autostart").join(format!("{}.desktop", app_id())))
     }
 
     fn sandboxed() -> Result<(), String> {
         if std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").exists() {
-            return Err("Flatpak: Autostart läuft über das Background-Portal bzw. das Manifest".into());
+            return Err("Flatpak: autostart goes through the Background portal or the manifest".into());
         }
         if std::env::var_os("SNAP").is_some() {
-            return Err("Snap: Autostart gehört ins snapcraft.yaml (`autostart:`)".into());
+            return Err("Snap: autostart belongs in snapcraft.yaml (`autostart:`)".into());
         }
         Ok(())
     }
@@ -154,8 +154,8 @@ mod imp {
     pub(super) fn enable() -> Result<(), String> {
         sandboxed()?;
         let exe = launch_path()?;
-        let exe = exe.to_str().ok_or("Pfad der App ist kein UTF-8")?;
-        write_atomic(&file()?, super::autostart_entry(&app_title(), exe)?.as_bytes())
+        let exe = exe.to_str().ok_or("app path is not UTF-8")?;
+        write_atomic(&file()?, super::autostart_entry(&app_name(), exe)?.as_bytes())
     }
 
     pub(super) fn disable() -> Result<(), String> {
@@ -175,7 +175,7 @@ mod imp {
 #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
 fn autostart_entry(name: &str, exe: &str) -> Result<String, String> {
     if exe.contains(['\n', '\r']) {
-        return Err("Pfad der App enthält einen Zeilenumbruch".into());
+        return Err("app path contains a line break".into());
     }
     let name: String = name.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     Ok(format!(

@@ -32,7 +32,7 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       publish: ${{ steps.meta.outputs.publish }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Version und Modus
         id: meta
@@ -94,7 +94,7 @@ jobs:
       TARGET: ${{ matrix.target }}
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -132,7 +132,7 @@ jobs:
         shell: bash
         run: scripts/release-package.sh archive "$TARGET" "$EXE" dist
       # Installer-Probe: der Einzeiler wie beim Nutzer, gegen dieses Archiv auf einem lokalen Server,
-      # danach `velt self-update --check` gegen denselben Server (muss „ist aktuell“ melden).
+      # danach `velt self-update --check` gegen denselben Server (muss „is up to date“ melden).
       # x86_64-apple-darwin entsteht auf einem arm64-Runner – der Installer holte dort das arm64-Archiv.
       - name: Installer-Probe (install.sh)
         if: runner.os != 'Windows' && matrix.target != 'x86_64-apple-darwin'
@@ -157,7 +157,7 @@ jobs:
           [ "$got" = "velt $VERSION" ] || { echo "::error::Installer-Probe: erwartet velt $VERSION, erhalten: $got"; exit 1; }
           upd=$("$VELT_INSTALL_DIR/velt" self-update --check)
           echo "$upd"
-          case "$upd" in *"ist aktuell"*) ;; *) echo "::error::velt self-update --check: erwartet 'ist aktuell', erhalten: $upd"; exit 1 ;; esac
+          case "$upd" in *"is up to date"*) ;; *) echo "::error::velt self-update --check: expected 'is up to date', got: $upd"; exit 1 ;; esac
           echo "Installer-Probe ok: $got"
       - name: Installer-Probe (install.ps1, Windows PowerShell 5.1, irm | iex)
         if: runner.os == 'Windows'
@@ -183,9 +183,9 @@ jobs:
           if ($got -ne "velt $env:VERSION") { throw "Installer-Probe: erwartet velt $env:VERSION, erhalten: $got" }
           $upd = (& $velt self-update --check) -join ' '
           Write-Host $upd
-          if ($upd -notmatch 'ist aktuell') { throw "velt self-update --check: erwartet 'ist aktuell', erhalten: $upd" }
+          if ($upd -notmatch 'is up to date') { throw "velt self-update --check: expected 'is up to date', got: $upd" }
           Write-Host "Installer-Probe ok: $got"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: velt-${{ matrix.target }}
           path: dist/*
@@ -196,7 +196,7 @@ jobs:
     needs: prepare
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Linux-Systempakete (wie CI)
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libdbus-1-dev pkg-config
@@ -227,7 +227,7 @@ jobs:
       CARGO_PROFILE_DIST_LTO: "false"
       CARGO_PROFILE_DIST_CODEGEN_UNITS: "16"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Linux-Systempakete (wie CI), desktop-file-utils, Mesa (Headless-Start ohne GPU)
         if: runner.os == 'Linux'
@@ -328,7 +328,7 @@ jobs:
         run: |
           & (Join-Path $env:RUNNER_TEMP 'smoke-zip\Smoke\smoke.exe') --screenshot (Join-Path $env:RUNNER_TEMP 'shots\smoke-windows.png')
           if ($LASTEXITCODE -ne 0) { throw "smoke.exe --screenshot: Exit-Code $LASTEXITCODE" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: bundle-smoke-${{ runner.os }}
@@ -351,7 +351,7 @@ jobs:
     environment: crates-io
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Linux-Systempakete (wie CI)
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libdbus-1-dev pkg-config
@@ -377,8 +377,8 @@ jobs:
       REPO: ${{ github.repository }}
       RELEASE_KEY: ${{ secrets.VELT_RELEASE_KEY }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: velt-*
           path: dist
@@ -440,7 +440,7 @@ jobs:
           gh release create "v$VERSION" dist/* --title "Velt $VERSION" --notes-file release-notes.md --verify-tag $pre
       - name: Probelauf – Release als Artefakt
         if: env.PUBLISH != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-dry-run
           path: |

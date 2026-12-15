@@ -1211,16 +1211,16 @@ fn lexical_normalize(path: &std::path::Path) -> PathBuf {
 /// innerhalb von `root` liegt.
 fn resolve_existing_under(root: &Path, base: &Path, raw: &str) -> Result<PathBuf, String> {
     if raw.trim().is_empty() {
-        return Err("leerer Pfad".into());
+        return Err("empty path".into());
     }
     let joined = if Path::new(raw).is_absolute() { PathBuf::from(raw) } else { base.join(raw) };
     let norm = lexical_normalize(&joined);
     if !norm.starts_with(root) {
-        return Err(format!("liegt außerhalb des Projektordners {}", root.display()));
+        return Err(format!("is outside the project folder {}", root.display()));
     }
     let canon = norm.canonicalize().map_err(|e| e.to_string())?;
     if !canon.starts_with(root) {
-        return Err(format!("liegt außerhalb des Projektordners {}", root.display()));
+        return Err(format!("is outside the project folder {}", root.display()));
     }
     Ok(canon)
 }
@@ -1229,33 +1229,33 @@ fn resolve_existing_under(root: &Path, base: &Path, raw: &str) -> Result<PathBuf
 /// existierende Vorfahre wird kanonisiert, damit Symlinks nicht aus dem Projekt führen.
 fn resolve_new_under(root: &Path, base: &Path, raw: &str) -> Result<PathBuf, String> {
     if raw.trim().is_empty() {
-        return Err("leerer Pfad".into());
+        return Err("empty path".into());
     }
     let joined = if Path::new(raw).is_absolute() { PathBuf::from(raw) } else { base.join(raw) };
     let norm = lexical_normalize(&joined);
     if !norm.starts_with(root) {
-        return Err(format!("liegt außerhalb des Projektordners {}", root.display()));
+        return Err(format!("is outside the project folder {}", root.display()));
     }
     let mut existing = norm.clone();
     let mut tail: Vec<std::ffi::OsString> = Vec::new();
     while !existing.exists() {
         let Some(name) = existing.file_name().map(|n| n.to_os_string()) else {
-            return Err(format!("ungültiger Pfad '{}'", norm.display()));
+            return Err(format!("invalid path '{}'", norm.display()));
         };
         tail.push(name);
         if !existing.pop() {
-            return Err(format!("ungültiger Pfad '{}'", norm.display()));
+            return Err(format!("invalid path '{}'", norm.display()));
         }
     }
     let mut out = existing.canonicalize().map_err(|e| e.to_string())?;
     if !out.starts_with(root) {
-        return Err(format!("liegt außerhalb des Projektordners {}", root.display()));
+        return Err(format!("is outside the project folder {}", root.display()));
     }
     for part in tail.iter().rev() {
         out.push(part);
     }
     if !out.starts_with(root) {
-        return Err(format!("liegt außerhalb des Projektordners {}", root.display()));
+        return Err(format!("is outside the project folder {}", root.display()));
     }
     Ok(out)
 }
@@ -1266,7 +1266,7 @@ fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Ok(meta) = std::fs::symlink_metadata(path)
         && (meta.file_type().is_symlink() || !meta.is_file())
     {
-        return Err("Ziel ist ein Symlink oder kein reguläres File".into());
+        return Err("target is a symlink or not a regular file".into());
     }
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -1287,7 +1287,7 @@ fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
             e.to_string()
         })
     } else {
-        Err("Ziel hat keinen Ordner".into())
+        Err("target has no parent folder".into())
     }
 }
 

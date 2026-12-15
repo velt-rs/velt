@@ -16,7 +16,11 @@ pub(crate) struct TransitionState {
     pub opacity: Animated<f32>,
     pub scale: Animated<f32>,
     pub offset: Animated<Point>,
+    pub rotate: Animated<f32>,
     spring: Spring,
+    /// `.enter_delay(..)`: bis hierhin bleiben Deckkraft, Skalierung und Versatz auf den
+    /// `Enter`-Werten stehen.
+    pub hold_until: Option<Instant>,
 }
 
 pub(crate) fn solid_bg(v: &Visual) -> Option<Color> {
@@ -27,7 +31,7 @@ pub(crate) fn solid_bg(v: &Visual) -> Option<Color> {
 }
 
 impl TransitionState {
-    pub fn new(v: &Visual, rel: Rect, spring: Spring, enter: Option<Enter>) -> Self {
+    pub fn new(v: &Visual, rel: Rect, spring: Spring, enter: Option<Enter>, hold_until: Option<Instant>) -> Self {
         let mut s = Self {
             rel: Animated::new(rel, spring),
             bg: Animated::new(solid_bg(v).unwrap_or(Color::TRANSPARENT), spring),
@@ -36,7 +40,9 @@ impl TransitionState {
             opacity: Animated::new(v.opacity, spring),
             scale: Animated::new(v.scale, spring),
             offset: Animated::new(v.offset, spring),
+            rotate: Animated::new(v.rotate, spring),
             spring,
+            hold_until: None,
         };
         if let Some(e) = enter {
             s.opacity.snap_to(e.opacity);
@@ -45,6 +51,7 @@ impl TransitionState {
             s.opacity.set_target(v.opacity);
             s.scale.set_target(v.scale);
             s.offset.set_target(v.offset);
+            s.hold_until = hold_until;
         }
         s
     }
@@ -59,11 +66,12 @@ impl TransitionState {
             self.opacity.spring = spring;
             self.scale.spring = spring;
             self.offset.spring = spring;
+            self.rotate.spring = spring;
         }
     }
 
     /// Ziele setzen, einen Schritt simulieren. Rückgabe: noch in Bewegung?
-    pub fn update(&mut self, v: &Visual, rel: Rect, animate_layout: bool, dt: f32) -> bool {
+    pub fn update(&mut self, v: &Visual, rel: Rect, animate_layout: bool, dt: f32, now: Instant) -> bool {
         if animate_layout {
             self.rel.set_target(rel);
         } else {
@@ -76,13 +84,20 @@ impl TransitionState {
         if let Some(c) = v.text_color {
             self.text.set_target(c);
         }
-        self.opacity.set_target(v.opacity);
-        self.scale.set_target(v.scale);
-        self.offset.set_target(v.offset);
         let mut m = self.rel.step(dt);
         m |= self.bg.step(dt);
         m |= self.border.step(dt);
         m |= self.text.step(dt);
+        self.rotate.set_target(v.rotate);
+        m |= self.rotate.step(dt);
+        if self.hold_until.is_some_and(|t| now < t) {
+            // Verzögertes Erscheinen: steht still, bis der Weckruf zum Start kommt.
+            return m;
+        }
+        self.hold_until = None;
+        self.opacity.set_target(v.opacity);
+        self.scale.set_target(v.scale);
+        self.offset.set_target(v.offset);
         m |= self.opacity.step(dt);
         m |= self.scale.step(dt);
         m |= self.offset.step(dt);
@@ -101,6 +116,7 @@ impl TransitionState {
         v.opacity = self.opacity.value();
         v.scale = self.scale.value();
         v.offset = self.offset.value();
+        v.rotate = self.rotate.value();
     }
 }
 
@@ -116,12 +132,20 @@ pub(crate) struct ScrollState {
     pub last_input: Option<Instant>,
     pub gesture: bool,
     pub snap_now: bool,
+    /// Der Schwung dieser Geste ist verbraucht: an der Grenze abgeprallt oder schon beim Loslassen
+    /// überdehnt. Seine restlichen Deltas zählen nicht mehr.
+    pub momentum_spent: bool,
     pub is_virtual: bool,
     pub bar: Animated<f32>,
     /// Zeiger über der Scrollleiste: sie bleibt sichtbar und wird breiter.
     pub bar_hover: bool,
     /// Der Daumen der Leiste wird gezogen.
     pub bar_drag: bool,
+    /// Steht am Ende (oder passt ganz hinein) – mit `.stick_to_end()` wandert die Position dann mit
+    /// dem Ende. Nur Bewegung des Menschen oder ein Scroll-Wunsch lösen es, nie das Layout.
+    pub stuck: bool,
+    /// Griff, mit dem das Layout diese Fläche zuletzt verbunden hat (Werte live melden).
+    pub handle: Option<crate::scroll_handle::ScrollHandle>,
     /// Zeiger bewegte sich über dem Bereich (Windows/Linux zeigen die Leiste dann kurz).
     pub peek: Option<Instant>,
     /// 0 = schmale Leiste, 1 = breite (beim Überfahren und Ziehen).
@@ -130,12 +154,30 @@ pub(crate) struct ScrollState {
 
 const SCROLL_IDLE: Duration = Duration::from_millis(32);
 pub(crate) const SCROLLBAR_LINGER: Duration = Duration::from_millis(900);
-pub(crate) const MAX_OVERSCROLL: f64 = 44.0;
+/// Weiteste Überdehnung über eine Grenze (pt). Gemessen an `NSScrollView` auf macOS (GPUI
+/// `ScrollBounceMotion`): eine harte Geste endet höchstens ~36 pt außerhalb, nicht hunderte.
+pub(crate) const MAX_OVERSCROLL: f64 = 36.0;
+/// Gummiband wie `NSScrollView` auf macOS: `stretch = x·k / (1 + k·x/d)`, danach weich auf
+/// `MAX_OVERSCROLL` begrenzt. `x` ist der Fingerweg über die Grenze, `d` die sichtbare Höhe und
+/// `k = 0.075` die gemessene Nachgiebigkeit (rund 7,5 % des Wegs am Anfang, dann zäher).
+/// Zum Vergleich: iOS folgt dem Finger zu 55 % und kennt keine so enge Grenze.
+const RUBBER_TRACKING: f64 = 0.075;
+/// Rückstellung und Abprall wie `NSScrollView`: kritisch gedämpft, Abklingen mit 12,5/s
+/// (`response = 2π / 12,5 ≈ 0,503 s`).
+const BOUNCE_RESPONSE: f32 = 0.502_655;
+/// Ab hier gilt die Fläche als „am Ende“ (pt) – auch für das Mitwandern mit `stick_to_end`.
+pub(crate) const END_SLACK: f64 = 1.0;
 /// Scrollleiste: Abstand zum Rand, Dicke schmal und breit, Greifzone am Rand (alles pt).
 const BAR_EDGE: f32 = 2.5;
 const BAR_THIN: f32 = 5.0;
 const BAR_WIDE: f32 = 9.0;
 pub(crate) const BAR_HIT: f32 = 14.0;
+
+/// Feder des Gummibands (Zurückschnellen nach dem Überdehnen, Abprall des Schwungs).
+const BOUNCE: Spring = Spring::new(BOUNCE_RESPONSE, 1.0);
+/// Größte Geschwindigkeit (pt/s), mit der Schwung über die Grenze schießt: `BOUNCE` erreicht bei
+/// v₀ höchstens v₀ / (ω·e); so bleibt der Abprall bei `MAX_OVERSCROLL`.
+const MAX_BOUNCE_VELOCITY: f32 = MAX_OVERSCROLL as f32 * std::f32::consts::TAU / BOUNCE_RESPONSE * std::f32::consts::E;
 
 impl ScrollState {
     pub fn new() -> Self {
@@ -149,10 +191,13 @@ impl ScrollState {
             last_input: None,
             gesture: false,
             snap_now: false,
+            momentum_spent: false,
             is_virtual: false,
             bar: Animated::new(0.0, Spring::new(0.3, 1.0)),
             bar_hover: false,
             bar_drag: false,
+            stuck: true,
+            handle: None,
             peek: None,
             wide: Animated::new(0.0, Spring::new(0.18, 1.0)),
         }
@@ -202,24 +247,58 @@ impl ScrollState {
         self.velocity = 0.0;
         self.snap_now = false;
         self.last_input = Some(now);
+        self.note_move();
+    }
+
+    /// Ausdehnung `d` des Gummibands (pt): die sichtbare Länge, mindestens ein sinnvoller Wert.
+    pub fn band_extent(&self) -> f64 {
+        (self.viewport as f64).max(120.0)
+    }
+
+    /// Weiter als so (pt) dehnt nichts über eine Grenze.
+    pub fn band_limit(&self) -> f64 {
+        MAX_OVERSCROLL
+    }
+
+    /// Der Mensch hat bewegt: steht die Fläche danach (oder ihr Ziel) am Ende, wandert sie mit
+    /// neuem Inhalt mit; schon ein Punkt Richtung Anfang löst sie.
+    fn note_move(&mut self) {
+        let at = self.target.unwrap_or(self.offset);
+        self.stuck = at >= self.max - END_SLACK;
     }
 
     /// `dy` > 0 = weiter nach unten scrollen.
     pub fn input(&mut self, dy: f32, precise: bool, phase: crate::input::ScrollPhase, now: Instant) {
         use crate::input::ScrollPhase;
+        let since = self.last_input.map(|t| now.saturating_duration_since(t).as_secs_f32());
         self.last_input = Some(now);
         match phase {
             ScrollPhase::Started | ScrollPhase::Moved => {
                 self.gesture = precise;
                 self.snap_now = false;
+                self.momentum_spent = false;
             }
-            ScrollPhase::Ended => {
+            // Finger weg: das Gummiband federt sofort zurück, nicht erst, wenn kein Event mehr kommt.
+            ScrollPhase::Ended | ScrollPhase::Momentum => {
+                let finger_lift = self.gesture;
                 self.gesture = false;
                 if precise {
                     self.snap_now = true;
+                    // Wie `NSScrollView`: Eine überdehnte Kante läuft aus der Dehnung mit voller
+                    // Geschwindigkeit zurück (`x(t) = x₀·e^(−ωt)`), statt aus dem Stand träge
+                    // anzulaufen. Das ist bei kritischer Dämpfung `v₀ = −ω·x₀`. Nur beim
+                    // Loslassen der Finger – das Ende eines Schwungs lässt dessen Abprall laufen.
+                    if phase == ScrollPhase::Ended && finger_lift {
+                        let bound = self.offset.clamp(0.0, self.max.max(0.0));
+                        let x = (self.offset - bound) as f32;
+                        if x.abs() > 0.05 {
+                            let omega = std::f32::consts::TAU / BOUNCE_RESPONSE;
+                            self.velocity = -omega * x;
+                        }
+                    }
                 }
             }
-            ScrollPhase::None => {}
+            ScrollPhase::None => self.momentum_spent = false,
         }
         // Kein Überlauf (Inhalt passt in den Viewport) → niemals ins Leere scrollen.
         if self.max <= 0.5 {
@@ -231,47 +310,53 @@ impl ScrollState {
         }
         if precise {
             self.target = None;
-            self.velocity = 0.0;
             let delta = dy as f64;
+            if phase == ScrollPhase::Momentum {
+                self.momentum(delta, since);
+                return;
+            }
             if delta == 0.0 {
                 return;
             }
-            let rubber = |offset: f64, d: f64, max: f64| -> f64 {
-                let over = if offset <= 0.0 { -offset } else { (offset - max).max(0.0) };
-                let remain = (1.0 - over.clamp(0.0, MAX_OVERSCROLL) / MAX_OVERSCROLL).clamp(0.0, 1.0);
-                let factor = 0.22 * remain * remain;
-                d * factor
-            };
-            if delta < 0.0 {
-                if self.offset > 0.0 {
-                    let next = self.offset + delta;
-                    if next >= 0.0 {
-                        self.offset = next;
-                    } else {
-                        // Grenze sauber aufteilen: erst auf 0.0, Rest nur gedämpft als Gummiband.
-                        self.offset = 0.0;
-                        self.offset += rubber(0.0, next, self.max);
-                    }
-                } else {
-                    self.offset += rubber(self.offset, delta, self.max);
-                }
-            } else if self.offset < self.max {
-                let next = self.offset + delta;
-                if next <= self.max {
-                    self.offset = next;
-                } else {
-                    let excess = next - self.max;
-                    self.offset = self.max;
-                    self.offset += rubber(self.max, excess, self.max);
-                }
-            } else {
-                self.offset += rubber(self.offset, delta, self.max);
-            }
-            self.offset = self.offset.clamp(-MAX_OVERSCROLL, self.max + MAX_OVERSCROLL);
+            // Die Finger halten den Inhalt: ein laufendes Zurückfedern hört auf.
+            self.velocity = 0.0;
+            let limit = self.band_limit();
+            self.offset = drag(self.offset, delta, self.max, self.band_extent()).clamp(-limit, self.max + limit);
+            self.note_move();
         } else {
             let base = self.target.unwrap_or_else(|| self.offset.clamp(0.0, self.max));
             self.target = Some((base + dy as f64).clamp(0.0, self.max));
+            if dy != 0.0 {
+                self.note_move();
+            }
         }
+    }
+
+    /// Schwung nach dem Loslassen: bewegt innerhalb der Grenzen wie die Finger; überdehnt aber
+    /// nicht, sondern gibt seine Geschwindigkeit an der Grenze ans Gummiband ab (kurzer Abprall,
+    /// sofort zurück). Danach – oder wenn beim Loslassen schon überdehnt war – ist er verbraucht.
+    fn momentum(&mut self, delta: f64, since: Option<f32>) {
+        let inside = self.offset >= 0.0 && self.offset <= self.max;
+        if !inside {
+            self.momentum_spent = true;
+        }
+        if self.momentum_spent || delta == 0.0 {
+            return;
+        }
+        let next = self.offset + delta;
+        if (0.0..=self.max).contains(&next) {
+            self.offset = next;
+            self.velocity = 0.0;
+            self.note_move();
+            return;
+        }
+        // Abprall: Geschwindigkeit aus diesem Delta (Events kommen etwa im Bildtakt).
+        let dt = since.unwrap_or(1.0 / 60.0).clamp(1.0 / 240.0, 1.0 / 30.0);
+        let v = (delta as f32 / dt).clamp(-MAX_BOUNCE_VELOCITY, MAX_BOUNCE_VELOCITY);
+        self.offset = next.clamp(0.0, self.max);
+        self.velocity = v;
+        self.momentum_spent = true;
+        self.note_move();
     }
 
     /// Ein Frame Physik. Rückgabe: läuft noch eine Animation?
@@ -292,11 +377,17 @@ impl ScrollState {
         }
         let idle = self.last_input.is_none_or(|t| now.duration_since(t) >= SCROLL_IDLE);
         if !self.gesture && (self.snap_now || idle) && self.target.is_none() {
-            let bound = self.offset.clamp(0.0, self.max.max(0.0));
+            let max = self.max.max(0.0);
+            let bound = self.offset.clamp(0.0, max);
             let x = (self.offset - bound) as f32;
-            if x.abs() > 0.05 {
-                let (nx, nv) = Spring::new(0.20, 1.0).step(x, self.velocity, dt);
-                self.offset = bound + nx as f64;
+            // Abprall des Schwungs: steht noch auf der Grenze, ist aber schon nach außen unterwegs.
+            let launch = x == 0.0
+                && self.velocity.abs() > 2.0
+                && ((self.velocity > 0.0 && self.offset >= max) || (self.velocity < 0.0 && self.offset <= 0.0));
+            if x.abs() > 0.05 || launch {
+                let (nx, nv) = BOUNCE.step(x, self.velocity, dt);
+                let limit = self.band_limit();
+                self.offset = (bound + nx as f64).clamp(-limit, max + limit);
                 self.velocity = nv;
                 anim = true;
             } else {
@@ -316,6 +407,45 @@ impl ScrollState {
     }
 }
 
+/// Fingerweg `x` (pt über die Grenze hinaus) → Dehnung des Gummibands.
+///
+/// Wie an `NSScrollView` gemessen: am Anfang folgen rund 7,5 % des Wegs, mit zunehmendem Weg
+/// steigt der Widerstand und die Dehnung nähert sich weich der Höchstgrenze `MAX_OVERSCROLL`.
+fn band(x: f64, d: f64) -> f64 {
+    let x = x.max(0.0);
+    let stretch = x * RUBBER_TRACKING / (1.0 + RUBBER_TRACKING * x / d);
+    MAX_OVERSCROLL * (stretch / MAX_OVERSCROLL).tanh()
+}
+
+/// Dehnung → Fingerweg: Umkehrung von [`band`].
+fn unband(b: f64, d: f64) -> f64 {
+    let b = b.clamp(0.0, MAX_OVERSCROLL * 0.999);
+    let stretch = MAX_OVERSCROLL * (b / MAX_OVERSCROLL).atanh();
+    stretch / (RUBBER_TRACKING * (1.0 - stretch / d).max(0.01))
+}
+
+/// Finger bewegt `delta` (> 0 Richtung Ende) ab `offset`: innerhalb der Grenzen 1:1, darüber hinaus
+/// auf der Kurve des Gummibands – in beide Richtungen. Zurück zur Grenze braucht derselbe Weg wie
+/// hinaus; erst dann folgt der Inhalt wieder dem Finger.
+fn drag(offset: f64, delta: f64, max: f64, d: f64) -> f64 {
+    if offset < 0.0 || (offset <= 0.0 && delta < 0.0) {
+        let x = unband(-offset, d) - delta;
+        if x >= 0.0 { -band(x, d) } else { drag(0.0, -x, max, d) }
+    } else if offset > max || (offset >= max && delta > 0.0) {
+        let x = unband(offset - max, d) + delta;
+        if x >= 0.0 { max + band(x, d) } else { drag(max, x, max, d) }
+    } else {
+        let next = offset + delta;
+        if next < 0.0 {
+            drag(0.0, next, max, d)
+        } else if next > max {
+            drag(max, next - max, max, d)
+        } else {
+            next
+        }
+    }
+}
+
 pub(crate) struct InputState {
     pub cursor: usize,
     pub anchor: usize,
@@ -323,6 +453,12 @@ pub(crate) struct InputState {
     pub scroll_x: f32,
     /// Mehrzeilig: vertikaler Versatz, damit der Cursor sichtbar bleibt.
     pub scroll_y: f32,
+    /// Mehrzeilig: für welchen Stand (Cursor, Textlänge) die Ansicht zuletzt dem Cursor gefolgt
+    /// ist. Nur wenn er sich ändert, folgt sie wieder – sonst bleibt, wohin das Mausrad sie schob.
+    pub followed: (usize, usize),
+    /// Mehrzeilig: wie weit sich der Text verschieben lässt (Texthöhe minus Sichthöhe), Stand des
+    /// letzten Zeichnens.
+    pub scroll_max: f32,
     /// Rückgängig/Wiederholen: (Text, Cursor) vor jeder Änderung.
     pub undo: Vec<(String, usize)>,
     pub redo: Vec<(String, usize)>,
@@ -495,6 +631,8 @@ impl StateStore {
             blink_start: velt_core::clock::now(),
             scroll_x: 0.0,
             scroll_y: 0.0,
+            followed: (usize::MAX, usize::MAX),
+            scroll_max: 0.0,
             undo: Vec::new(),
             redo: Vec::new(),
             last_edit: None,
@@ -503,17 +641,29 @@ impl StateStore {
         })
     }
 
+    /// Stand der Fläche `id` an ihren Griff melden (nach einer Eingabe).
+    pub fn publish_scroll(&self, id: u64) {
+        if let Some(st) = self.map.get(&id).and_then(|e| e.scroll.as_ref())
+            && let Some(h) = st.handle
+        {
+            crate::scroll_handle::publish(h, id, st);
+        }
+    }
+
     /// Scroll-Physik aller Scroll-Container.
     /// Rückgabe: `(any_anim, virtual_anim, next_wake)`.
     pub fn step_scrolls(&mut self, dt: f32, now: Instant) -> (bool, bool, Option<Instant>) {
         let mut anim = false;
         let mut virtual_anim = false;
         let mut wake: Option<Instant> = None;
-        for e in self.map.values_mut() {
+        for (id, e) in self.map.iter_mut() {
             if let Some(s) = &mut e.scroll {
                 let prev = s.offset;
                 let a = s.step(dt, now);
                 anim |= a;
+                if let Some(h) = s.handle {
+                    crate::scroll_handle::publish(h, *id, s);
+                }
                 if s.is_virtual && (a || (s.offset - prev).abs() > 1e-4) {
                     virtual_anim = true;
                 }
@@ -635,7 +785,7 @@ mod tests {
         let now = Instant::now();
         for _ in 0..15 {
             st.input(-200.0, true, ScrollPhase::Moved, now);
-            assert!(st.offset >= -MAX_OVERSCROLL, "offset={}", st.offset);
+            assert!(st.offset >= -st.band_limit(), "offset={}", st.offset);
         }
         st.input(0.0, true, ScrollPhase::Ended, now);
         assert!(st.snap_now);
@@ -643,5 +793,169 @@ mod tests {
             st.step(1.0 / 120.0, now + Duration::from_millis(50));
         }
         assert!(st.offset.abs() < 0.1, "offset did not settle: {}", st.offset);
+    }
+
+    const FRAME: Duration = Duration::from_micros(8333);
+
+    /// Fingergeste über das Ende hinaus (bei 120 Hz), danach `Ended`. Rückgabe: Zeitpunkt des `Ended`.
+    fn drag_past_end(st: &mut ScrollState, t0: Instant) -> Instant {
+        let mut t = t0;
+        st.input(0.0, true, ScrollPhase::Started, t);
+        for _ in 0..12 {
+            t += FRAME;
+            st.input(30.0, true, ScrollPhase::Moved, t);
+            st.step(FRAME.as_secs_f32(), t);
+        }
+        assert!(st.offset > st.max + 10.0, "Geste überdehnt: {}", st.offset);
+        assert!(st.offset <= st.max + st.band_limit());
+        t += FRAME;
+        st.input(0.0, true, ScrollPhase::Ended, t);
+        t
+    }
+
+    /// Losgelassen, während überdehnt: das Gummiband federt sofort zurück – der Schwung, den das
+    /// System danach noch eine Weile liefert, hält es nicht fest und zieht nicht weiter.
+    #[test]
+    fn released_overscroll_springs_back_despite_momentum() {
+        let mut st = ScrollState::new();
+        st.max = 500.0;
+        st.offset = 460.0;
+        let mut t = drag_past_end(&mut st, Instant::now());
+        let released = t;
+        let mut prev = st.offset;
+        let mut back_at = None;
+        // ~0,8 s abklingender Schwung (Started … Moved … Ended), dazwischen Frames.
+        let mut d = 40.0_f32;
+        for _ in 0..100 {
+            t += FRAME;
+            st.input(d, true, ScrollPhase::Momentum, t);
+            d *= 0.95;
+            st.step(FRAME.as_secs_f32(), t);
+            assert!(st.offset <= prev + 1e-6, "keine Haltephase, kein Weiterziehen: {prev} → {}", st.offset);
+            assert!(st.offset >= st.max - 1e-6, "federt nicht unter die Grenze: {}", st.offset);
+            prev = st.offset;
+            if back_at.is_none() && st.offset - st.max < 0.5 {
+                back_at = Some(t - released);
+            }
+        }
+        st.input(0.0, true, ScrollPhase::Ended, t);
+        let back_at = back_at.expect("zurück an der Grenze");
+        assert!(back_at <= Duration::from_millis(350), "zurückgefedert nach {back_at:?}");
+        assert_eq!(st.offset, st.max);
+    }
+
+    /// Auch ohne Schwung (langsam losgelassen) federt es im ersten Frame nach `Ended` zurück.
+    #[test]
+    fn released_overscroll_moves_back_on_the_next_frame() {
+        let mut st = ScrollState::new();
+        st.max = 500.0;
+        st.offset = 460.0;
+        let t = drag_past_end(&mut st, Instant::now());
+        let before = st.offset;
+        st.step(FRAME.as_secs_f32(), t + FRAME);
+        assert!(before - st.offset > 0.5, "erster Frame nach dem Loslassen: {before} → {}", st.offset);
+    }
+
+    /// Schwung, der innerhalb der Grenzen beginnt und über das Ende schießt: kurzer Abprall
+    /// (begrenzt), dann zurück an die Grenze und dort bleiben – der Rest des Schwungs prallt nicht
+    /// ein zweites Mal ab.
+    #[test]
+    fn momentum_bounces_once_at_the_end() {
+        let mut st = ScrollState::new();
+        st.max = 500.0;
+        st.offset = 300.0;
+        let mut t = Instant::now();
+        st.input(0.0, true, ScrollPhase::Ended, t);
+        let mut d = 30.0_f32;
+        let mut crossed = None;
+        let mut peak = 0.0_f64;
+        for _ in 0..150 {
+            t += FRAME;
+            st.input(d, true, ScrollPhase::Momentum, t);
+            d *= 0.97;
+            st.step(FRAME.as_secs_f32(), t);
+            if crossed.is_none() && st.offset > st.max {
+                crossed = Some(t);
+            }
+            peak = peak.max(st.offset - st.max);
+            assert!(st.offset >= 300.0);
+            if let Some(c) = crossed
+                && t - c > Duration::from_millis(750)
+            {
+                assert!((st.offset - st.max).abs() < 0.5, "nach dem Abprall zurück: {}", st.offset);
+            }
+        }
+        assert!(crossed.is_some(), "Schwung erreicht das Ende");
+        assert!(peak > 3.0 && peak <= MAX_OVERSCROLL + 0.1, "Abprall sichtbar, aber begrenzt: {peak}");
+        assert_eq!(st.offset, st.max);
+    }
+
+    /// Mausrad (Zeilen-Deltas) überdehnt nie, auch nicht im Nachlauf der Feder.
+    #[test]
+    fn mouse_wheel_never_overscrolls() {
+        let mut st = ScrollState::new();
+        st.max = 500.0;
+        st.offset = 450.0;
+        let mut t = Instant::now();
+        for i in 0..120 {
+            t += FRAME;
+            if i < 20 {
+                st.input(144.0, false, ScrollPhase::None, t);
+            }
+            st.step(FRAME.as_secs_f32(), t);
+            assert!(st.offset <= st.max + 1e-6, "überdehnt nach unten: {}", st.offset);
+        }
+        assert_eq!(st.offset, st.max);
+        for i in 0..120 {
+            t += FRAME;
+            if i < 20 {
+                st.input(-144.0, false, ScrollPhase::None, t);
+            }
+            st.step(FRAME.as_secs_f32(), t);
+            assert!(st.offset >= -1e-6, "überdehnt nach oben: {}", st.offset);
+        }
+        assert_eq!(st.offset, 0.0);
+    }
+
+    /// Gummiband wie `NSScrollView` auf macOS: am Anfang folgen rund 7,5 % des Wegs, die Dehnung
+    /// bleibt unter ~36 pt, und derselbe Weg zurück bringt es genau an die Grenze – erst danach
+    /// bewegt sich der Inhalt.
+    #[test]
+    fn rubber_band_follows_macos_and_is_reversible() {
+        let d = 700.0;
+        let first = drag(1000.0, 1.0, 1000.0, d) - 1000.0;
+        assert!(first > 0.05 && first < 0.1, "erster Punkt (~7,5 %): {first}");
+        let hundred = drag(1000.0, 100.0, 1000.0, d) - 1000.0;
+        assert!(hundred > 6.0 && hundred < 9.0, "100 pt Fingerweg: {hundred}");
+        let hard = drag(1000.0, 5000.0, 1000.0, d) - 1000.0;
+        assert!(hard > 30.0 && hard <= MAX_OVERSCROLL, "harte Geste begrenzt: {hard}");
+        let back = drag(1000.0 + hundred, -100.0, 1000.0, d);
+        assert!((back - 1000.0).abs() < 1e-6, "zurück an der Grenze: {back}");
+        // Über die Grenze zurück: der Rest bewegt den Inhalt 1:1.
+        let past = drag(1000.0 + hundred, -130.0, 1000.0, d);
+        assert!((past - 970.0).abs() < 1e-6, "{past}");
+        // In kleinen Schritten wie in einem großen.
+        let mut o = 990.0;
+        for _ in 0..50 {
+            o = drag(o, 2.0, 1000.0, d);
+        }
+        assert!((o - drag(990.0, 100.0, 1000.0, d)).abs() < 1e-6);
+        // Oben genauso.
+        assert!((drag(0.0, -100.0, 1000.0, d) + hundred).abs() < 1e-6);
+    }
+
+    /// Beim Loslassen läuft die überdehnte Kante sofort und gleichmäßig abklingend zurück
+    /// (wie `NSScrollView`), nicht erst nach einer trägen Anlaufphase.
+    #[test]
+    fn released_overscroll_starts_back_at_full_speed() {
+        let mut st = ScrollState::new();
+        st.max = 500.0;
+        st.offset = 520.0;
+        let now = Instant::now();
+        st.input(0.0, true, ScrollPhase::Started, now);
+        st.input(0.0, true, ScrollPhase::Ended, now);
+        assert!(st.velocity < -100.0, "Rücklauf startet sofort: {}", st.velocity);
+        st.step(1.0 / 60.0, now);
+        assert!(st.offset < 520.0 - 3.0, "erster Frame sichtbar zurück: {}", st.offset);
     }
 }

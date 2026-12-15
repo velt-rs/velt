@@ -371,7 +371,7 @@
           <div class="hero-card__head"><strong>velt 0.3 · mcp stdio</strong><span class="hero-card__chip">Passed</span></div>
           <div class="hero-card__line"><i>✓</i><span><code>velt_build</code> compiled 0 errors</span></div>
           <div class="hero-card__line"><i>✓</i><span><code>TestApp</code> 0 idle allocs verified</span></div>
-          <div class="hero-card__line"><i>✓</i><span><code>velt release</code> signed delta ready</span></div>
+          <div class="hero-card__line"><i>✓</i><span><code>velt_publish</code> signed delta ready</span></div>
         </div>
       </div>
     </div></div>
@@ -462,7 +462,7 @@
               <div class="ui-diff__ln"><i>12</i><i>14</i><span class="ui-diff__code" data-i="0">}</span></div>
               <div class="ui-diff__ln"><i>13</i><i>15</i><span class="ui-diff__code" data-i="0"></span></div>
               <div class="ui-diff__ln"><i>14</i><i>16</i><span class="ui-diff__code" data-i="0"><span class="c">// TestApp: cargo test --features testing</span></span></div>
-              <div class="ui-diff__ln"><i>15</i><i>17</i><span class="ui-diff__code" data-i="0"><span class="c">// Publish: velt release --app … (signed deltas)</span></span></div>
+              <div class="ui-diff__ln"><i>15</i><i>17</i><span class="ui-diff__code" data-i="0"><span class="c">// Publish: velt publish (GitHub Releases)</span></span></div>
             </div>
           </div>
         </div>
@@ -535,7 +535,7 @@
       <div class="grid">
         <article class="card card--row card--open span-6">
           <h3>Paints in 0.12&nbsp;ms and boots in 90&nbsp;ms</h3>
-          <p>Cached glyph atlases, 384-byte elements, keyed layout reuse and batched shaders cut effects from 91 to 11 draw calls.</p>
+          <p>Cached glyph atlases, 408-byte elements, keyed layout reuse and batched shaders cut effects from 91 to 11 draw calls.</p>
           <div class="panel">
             <div class="stage stage--fade-b"><div class="at-rise fit to-edge" style="--fit-max:420px;--ax:max(24px, 50% - 210px);--ay:44px;--ay-sm:16px">
               <div class="ui ui-panel ui-stat" data-ui="stat" data-ui-still data-ui-opts='{"fill":true}' data-values="58,52,48,54,49,46,55,48,50,53,48,45,49,48" data-prev="75,74,76,73,75,74,76,75,74,73,75,74,75,75">
@@ -615,7 +615,7 @@
             <a class="link" href="ai.html#tools-title">See all 20 MCP tools</a>
           </div>
           <div class="wf-panel" id="p-publish" role="tabpanel" aria-labelledby="t-publish" hidden>
-            <p>Run <code>velt keygen</code> once, then <code>velt release --app … --key …</code> or push a tag with <code>scripts/release.sh</code> to ship Ed25519-signed bsdiff deltas, <code>.dmg</code>, Windows installers and <code>.deb</code>.</p>
+            <p>Run <code>velt updates init --github</code> and <code>velt publish</code> to ship signed bsdiff deltas, <code>.dmg</code>, Windows installers and <code>.deb</code>.</p>
             <a class="link" href="packages.html">See packages and templates</a>
           </div>
         </div>
@@ -702,7 +702,7 @@
             <div class="stage"><div class="at-rise fit" style="--fit-max:440px;--ax:max(20px, 50% - 220px);--ay:36px;--ay-sm:16px">
               <div class="ui ui-panel ui-pipe" data-ui="pipeline-board" data-ui-still>
                 <div class="ui-pipe__head">
-                  <span class="ui-pipe__repo">velt release</span><i class="ui-pipe__slash">/</i><code class="ui-pipe__ref">v0.3.0</code>
+                  <span class="ui-pipe__repo">velt publish</span><i class="ui-pipe__slash">/</i><code class="ui-pipe__ref">v0.3.0</code>
                   <span class="ui-spacer"></span>
                   <span class="ui-chip ui-chip--ink ui-pipe__chip" data-pipe-chip data-done="Signed">Signed</span>
                 </div>
@@ -813,11 +813,11 @@
       <div class="grid faq-grid">
         <div class="faq-item span-6">
           <h3>What makes Velt 0.3 faster?</h3>
-          <p>Cached glyph atlases, 384-byte elements, keyed layout reuse (−44&nbsp;%), batched shaders (91 to 11 draws) and per-window signal tracking.</p>
+          <p>Cached glyph atlases, 408-byte elements, keyed layout reuse (−44&nbsp;%), batched shaders (91 to 11 draws) and per-window signal tracking.</p>
         </div>
         <div class="faq-item span-6">
-          <h3>How do updates ship with Velt?</h3>
-          <p><code>velt keygen</code> creates the signing key, <code>velt release</code> builds a signed manifest with bsdiff patches, and <code>scripts/release.sh</code> plus a <code>v*</code> tag publish the archives, <code>.dmg</code>, Windows installer and <code>.deb</code>.</p>
+          <h3>How do updates ship with velt publish?</h3>
+          <p>Run <code>velt updates init --github</code> and push a tag to ship Ed25519 bsdiff deltas, <code>.dmg</code>, signed Windows installers and <code>.deb</code>.</p>
         </div>
         <div class="faq-item span-6">
           <h3>How does Velt run on Windows and Linux?</h3>

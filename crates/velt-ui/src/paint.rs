@@ -9,10 +9,10 @@ use velt_render::{Clip, Fill, GlyphAtlas, GlyphBitmap, Scene, SceneStats};
 use velt_text::cosmic_text::CacheKey;
 use velt_text::{GlyphSprite, TextLayout, TextSystem};
 
-use crate::element::{Element, InputSpec, Kind};
+use crate::element::{Element, InputSpec, Kind, Mark};
 use crate::input::{HitRegion, InputInfo};
 use crate::state::{StateStore, TransitionState};
-use crate::style::{Background, Effect, HAIRLINE, Visual, sides};
+use crate::style::{Background, Effect, HAIRLINE, Shimmer, Visual, sides};
 use crate::theme::Theme;
 
 /// Zeichenkontext für `canvas(|c| …)`. Koordinaten relativ zur Canvas-Fläche (pt).
@@ -214,6 +214,15 @@ impl PaintCx<'_> {
     fn wake_at(&mut self, t: Instant) {
         self.wakeup = Some(self.wakeup.map_or(t, |w| w.min(t)));
     }
+
+    /// Gerasterte Dauer-Animation (Schritte von `step` Sekunden auf der App-Uhr `time`): statt
+    /// jedes Bildschirmbild zu zeichnen, zum nächsten Schritt wecken.
+    pub(crate) fn wake_next_step(&mut self, step: f32) {
+        let step = step.max(1.0 / 240.0);
+        let next = ((self.time / step).floor() + 1.0) * step;
+        let wait = (next - self.time).max(0.001);
+        self.wake_at(self.now + Duration::from_secs_f32(wait));
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -226,6 +235,16 @@ pub(crate) struct Ctx {
     pub parent_region: Option<usize>,
     pub parent_origin: Point,
     pub group_hovered: bool,
+    /// Glanzband eines Vorfahren (`.shimmer()` am Container): gilt für allen Text darin.
+    pub shimmer: Option<ShimmerSpan>,
+}
+
+/// Wo ein Glanzband läuft: Bildschirm-x des linken Rands und Breite (pt).
+#[derive(Clone, Copy)]
+pub(crate) struct ShimmerSpan {
+    pub fx: Shimmer,
+    pub left: f32,
+    pub width: f32,
 }
 
 impl Ctx {
@@ -239,6 +258,7 @@ impl Ctx {
             parent_region: None,
             parent_origin: Point::ZERO,
             group_hovered: false,
+            shimmer: None,
         }
     }
 }
@@ -249,6 +269,11 @@ fn phys_clip(ctx: &Ctx, s: f32) -> Clip {
     } else {
         Clip { rect: ctx.clip.scale(s), radius: ctx.clip_radius * s }
     }
+}
+
+/// Gehovert: das Element selbst oder seine `.hover_group(..)`.
+fn is_hovered(hovered: &[u64], id: u64, ex: &crate::element::ElementExtra) -> bool {
+    hovered.contains(&id) || ex.hover_group.is_some_and(|g| hovered.contains(&g))
 }
 
 pub(crate) fn paint(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
@@ -310,7 +335,7 @@ fn paint_inner(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
         }
     } else if let Some(ex) = ex {
         if let Some(f) = &ex.hover
-            && cx.hovered.contains(&id)
+            && is_hovered(cx.hovered, id, ex)
         {
             v = f(v);
         }
@@ -330,12 +355,11 @@ fn paint_inner(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
             v = f(v);
         }
     }
-    if matches!(rare.effect, Some(Effect::Pulse)) {
-        let wave = 0.55 + 0.45 * (cx.time * 3.2).sin().abs();
-        v.opacity *= wave;
-        cx.animating = true;
-    } else if matches!(rare.effect, Some(Effect::Spin)) {
-        cx.animating = true;
+    // Dauer-Effekte halten die App erst im Zeichnen, wenn das Element wirklich sichtbar ist (nach
+    // dem Culling unten) – ein Lade-Symbol außerhalb des Bildes zeichnet nicht im Dauerlauf.
+    let pulse = matches!(rare.effect, Some(Effect::Pulse)) && !crate::ui::window_metrics().reduce_motion;
+    if pulse {
+        v.opacity *= pulse_wave(cx.time);
     }
 
     // --- Federn & Layout-Animation --------------------------------------------
@@ -345,16 +369,22 @@ fn paint_inner(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
     {
         let rel = Rect::new(el.rect.x - ctx.parent_origin.x, el.rect.y - ctx.parent_origin.y, el.rect.w, el.rect.h);
         let animate_layout = rare.layout_anim && !cx.snap_layout;
-        let dt = cx.dt;
+        let (dt, now) = (cx.dt, cx.now);
         let st = cx.store.get(id);
-        let ts = st.transition.get_or_insert_with(|| TransitionState::new(&v, rel, spring, rare.enter));
+        let hold = (rare.enter_delay > 0.0).then(|| now + Duration::from_secs_f32(rare.enter_delay));
+        let ts = st.transition.get_or_insert_with(|| TransitionState::new(&v, rel, spring, rare.enter, hold));
         ts.set_spring(spring);
-        if ts.update(&v, rel, animate_layout, dt) {
-            cx.animating = true;
-        }
+        let moving = ts.update(&v, rel, animate_layout, dt, now);
         ts.apply(&mut v);
         let r = ts.rel.value();
+        let held = ts.hold_until;
         rect = Rect::new(ctx.parent_origin.x + r.x, ctx.parent_origin.y + r.y, r.w, r.h);
+        if moving {
+            cx.animating = true;
+        }
+        if let Some(t) = held {
+            cx.wake_at(t);
+        }
     }
 
     if let Some((go, gs, gp)) = cx.ghost_visual {
@@ -381,6 +411,9 @@ fn paint_inner(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
     if !screen.is_empty() && ctx.clip != Rect::EVERYTHING && screen.intersect(&ctx.clip).is_empty() {
         return;
     }
+    if pulse {
+        cx.animating = true;
+    }
 
     let s = cx.scale;
     let k = xf.scale * s;
@@ -406,6 +439,7 @@ fn paint_inner(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
             || e.tooltip.is_some()
             || e.input_handler.is_some()
             || e.key_context.is_some()
+            || e.hover_group.is_some()
     });
     let interactive = !cx.ghost
         && !el.disabled
@@ -440,6 +474,7 @@ fn paint_inner(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
             input: None,
             key_context,
             custom_input,
+            hover_group: ex.and_then(|e| e.hover_group),
         });
         region = Some(cx.regions.len() - 1);
         if let Some(h) = has_key {
@@ -521,7 +556,26 @@ fn paint_inner(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
         Kind::Text(spec) => {
             if let Some(layout) = &el.text_layout {
                 let color = spec.color.unwrap_or(text_color).fade(opacity);
-                draw_text(cx, layout, inner.origin(), &xf, color, clip);
+                crate::find::paint_marks(cx, id, layout, inner.origin(), &xf, opacity, clip);
+                // Eigenes Glanzband (über die Breite des Texts) oder das eines Vorfahren.
+                let span = match rare.effect {
+                    Some(Effect::Shimmer(fx)) => {
+                        let o = xf.apply(inner.origin());
+                        Some(ShimmerSpan { fx, left: o.x, width: layout.size.w * xf.scale })
+                    }
+                    _ => ctx.shimmer,
+                };
+                match span {
+                    Some(sp) if !crate::ui::window_metrics().reduce_motion => {
+                        let peak = shimmer_peak(&sp.fx, color, opacity, &cx.theme);
+                        let mid = sp.left + sp.fx.center(cx.time, sp.width);
+                        let shade = |x: f32| color.mix(peak, sp.fx.profile(x - mid));
+                        draw_text_shaded(cx, layout, inner.origin(), &xf, color, clip, Some(&shade));
+                        // Erst hier (sichtbar, nach dem Culling): zum nächsten Schritt wecken.
+                        cx.wake_next_step(sp.fx.step_secs());
+                    }
+                    _ => draw_text(cx, layout, inner.origin(), &xf, color, clip),
+                }
             }
         }
         Kind::TextInput(spec) => {
@@ -532,13 +586,23 @@ fn paint_inner(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
             let color = spec.color.unwrap_or(text_color).fade(opacity);
             let spin = matches!(el.rare().effect, Some(Effect::Spin)) || spec.icon == crate::icons::Icon::Loader;
             if spin {
-                cx.animating = true;
+                // SVG-Icons drehen in festen Schritten (`svg::SPIN_STEPS`): zum nächsten wecken.
+                #[cfg(feature = "svg")]
+                if matches!(spec.icon, crate::icons::Icon::Svg(_)) {
+                    cx.wake_next_step(crate::svg::SPIN_STEP);
+                } else {
+                    cx.animating = true;
+                }
+                #[cfg(not(feature = "svg"))]
+                {
+                    cx.animating = true;
+                }
             }
             let r = content_px(&xf, inner, s);
             match &spec.icon {
                 #[cfg(feature = "svg")]
-                crate::icons::Icon::Svg(svg) => crate::svg::paint_icon(cx, svg, spec, r, color, spin, clip),
-                _ => crate::icons::paint_icon(cx.scene, spec, r, color, cx.time, spin, clip),
+                crate::icons::Icon::Svg(svg) => crate::svg::paint_icon(cx, svg, spec, r, color, spin, v.rotate, clip),
+                _ => crate::icons::paint_icon(cx.scene, spec, r, color, cx.time, spin, v.rotate, clip),
             }
         }
         Kind::Image(spec) => {
@@ -603,8 +667,13 @@ fn paint_inner(el: &Element, cx: &mut PaintCx, ctx: Ctx) {
         cctx.parent_region = region;
         cctx.parent_origin = el.rect.origin();
         cctx.xf = xf;
+        if let Some(Effect::Shimmer(fx)) = rare.effect
+            && !matches!(el.kind, Kind::Text(_))
+        {
+            cctx.shimmer = Some(ShimmerSpan { fx, left: screen.x, width: screen.w });
+        }
         if el.group {
-            cctx.group_hovered = cx.hovered.contains(&id);
+            cctx.group_hovered = ex.map_or(cx.hovered.contains(&id), |ex| is_hovered(cx.hovered, id, ex));
         }
         if el.clip || is_scroll || is_list {
             cctx.clip = if ctx.clip == Rect::EVERYTHING { screen } else { ctx.clip.intersect(&screen) };
@@ -732,6 +801,34 @@ pub(crate) fn draw_text(
     color: Color,
     clip: Clip,
 ) {
+    draw_text_shaded(cx, layout, origin, xf, color, clip, None);
+}
+
+/// Farbe in der Bandmitte: die gewünschte, sonst `foreground` – oder, wenn der Text schon (fast)
+/// so hell bzw. dunkel ist, die Grundfarbe halb zum Hintergrund hin.
+fn shimmer_peak(fx: &Shimmer, base: Color, opacity: f32, th: &Theme) -> Color {
+    if let Some(p) = fx.peak {
+        return p.fade(opacity);
+    }
+    let lightness = |c: Color| c.to_premul_oklab()[0] / c.a.max(1e-3);
+    let fg = th.foreground;
+    if (lightness(fg) - lightness(base)).abs() < 0.12 {
+        base.mix(th.background.fade(base.a), 0.5)
+    } else {
+        fg.fade(opacity)
+    }
+}
+
+/// [`draw_text`] mit Farbe je Glyphe: `shade(x)` bekommt die Bildschirm-x-Mitte der Glyphe (pt).
+pub(crate) fn draw_text_shaded(
+    cx: &mut PaintCx,
+    layout: &TextLayout,
+    origin: Point,
+    xf: &Transform,
+    color: Color,
+    clip: Clip,
+    shade: Option<&dyn Fn(f32) -> Color>,
+) {
     if color.a <= 0.001 {
         return;
     }
@@ -763,7 +860,11 @@ pub(crate) fn draw_text(
             let rel = r.scale(1.0 / s);
             r = Rect::new(o.x + rel.x * g, o.y + rel.y * g, rel.w * g, rel.h * g).scale(s);
         }
-        scene.glyph(r, e.uv, color, e.color, clip);
+        let c = match shade {
+            Some(f) => f((r.x + r.w * 0.5) / s),
+            None => color,
+        };
+        scene.glyph(r, e.uv, c, e.color, clip);
     });
 }
 
@@ -825,9 +926,21 @@ fn paint_input_value(
     };
     let ml = spec.multiline;
     let wrap = if ml { Some((inner.w - 2.0).max(1.0)) } else { None };
-    let layout: Arc<TextLayout> = cx.text.layout(shown, &spec.style, wrap);
     // Bei Passwortfeldern zeigt das Layout die Maske: Klartext-Indizes umrechnen.
     let shift = |i: usize| if !preedit.is_empty() && i >= cursor0 { i + preedit.len() } else { i };
+    // Markierungen fett, mit Symbol: dieselben Bereiche wie beim Messen (`InputSpec::spans`), um die
+    // IME-Vorschau verschoben; eine, in der gerade komponiert wird, bleibt schlicht.
+    let composing_in = |m: &Mark| !preedit.is_empty() && m.range.start < cursor0 && cursor0 < m.range.end;
+    let mut spans: Vec<velt_text::TextSpan> = Vec::new();
+    if !empty && !spec.secure {
+        for m in spec.marks.iter().filter(|m| !composing_in(m)) {
+            spec.mark_spans(m, value, &mut spans);
+        }
+        for t in &mut spans {
+            t.range = shift(t.range.start)..shift(t.range.end);
+        }
+    }
+    let layout: Arc<TextLayout> = cx.text.layout_spans(shown, &spec.style, wrap, &spans);
     let to_shown = |i: usize| {
         let i = shift(i);
         if spec.secure { crate::input::value_to_mask(base, i) } else { i }
@@ -843,16 +956,21 @@ fn paint_input_value(
             st.anchor = st.cursor;
         }
         if ml {
-            let (_, top, h) = if empty { (0.0, 0.0, layout.size.h) } else { layout.caret(to_shown(st.cursor)) };
-            if top - st.scroll_y < 0.0 {
-                st.scroll_y = top;
+            // Die Ansicht folgt dem Cursor, sobald er sich bewegt oder der Text sich ändert – nicht
+            // in jedem Bild, sonst schöbe sie zurück, was das Mausrad gerade verschoben hat.
+            let key = (st.cursor, len);
+            if st.followed != key {
+                st.followed = key;
+                let (_, top, h) = if empty { (0.0, 0.0, layout.size.h) } else { layout.caret(to_shown(st.cursor)) };
+                if top - st.scroll_y < 0.0 {
+                    st.scroll_y = top;
+                }
+                if top + h - st.scroll_y > inner.h {
+                    st.scroll_y = top + h - inner.h;
+                }
             }
-            if top + h - st.scroll_y > inner.h {
-                st.scroll_y = top + h - inner.h;
-            }
-            if layout.size.h <= inner.h {
-                st.scroll_y = 0.0;
-            }
+            st.scroll_max = (layout.size.h - inner.h).max(0.0);
+            st.scroll_y = st.scroll_y.clamp(0.0, st.scroll_max);
             st.scroll_x = 0.0;
         } else {
             let caret_x = if empty { 0.0 } else { layout.caret_x(to_shown(st.cursor)) };
@@ -878,6 +996,56 @@ fn paint_input_value(
     let text_clip = Clip { rect: xf.apply_rect(&inner.outset(1.0)).scale(s).intersect(&clip.rect), radius: 0.0 };
     let sel_color = cx.theme.primary.fade(0.32 * opacity);
 
+    // Markierungen (`marks`) hinter dem Text; ihre Flächen merkt sich die Region für Klicks, ihre
+    // Symbole kommen nach dem Text.
+    let mut mark_rects = Vec::new();
+    let mut mark_icons: Vec<(crate::icons::Icon, Rect)> = Vec::new();
+    if !empty && !spec.secure {
+        let icon_size = (spec.style.size * crate::element::MARK_ICON_SCALE).round();
+        for (i, mark) in spec.marks.iter().enumerate() {
+            let color = mark.fill;
+            let (a0, b0) = (mark.range.start, mark.range.end.min(value.len()));
+            if a0 >= b0 || !value.is_char_boundary(a0) || !value.is_char_boundary(b0) {
+                continue;
+            }
+            let plain = composing_in(mark);
+            let icon = mark.icon.filter(|_| !plain);
+            let last = value[a0..b0].chars().next_back().map_or(0, char::len_utf8);
+            // Ohne gezeichnetes letztes Zeichen endet die Fläche kurz hinter dessen Anfang.
+            let end_at = (mark.hide_end && !plain).then(|| to_shown(b0 - last));
+            let (a, b) = (to_shown(a0), to_shown(b0));
+            let mut pill = |x0: f32, x1: f32, top: f32, h: f32, first: bool| {
+                let inset = ((h - spec.style.size * 1.35) * 0.5).clamp(0.0, 4.0);
+                // Mit Symbol beginnt die Fläche am Zeichen selbst (der Platz dafür liegt dahinter) –
+                // sonst rückte sie dem Wort davor zu nahe.
+                let left = if first && icon.is_some() { 1.0 } else { 3.0 };
+                let r = Rect::new(origin.x + x0 - left, origin.y + top + inset, x1 - x0 + left + 3.0, h - 2.0 * inset);
+                let screen = xf.apply_rect(&r);
+                cx.scene.rect(screen.scale(s), 4.0 * s, color.fade(opacity), text_clip);
+                mark_rects.push((i, screen));
+                if first && let Some(ic) = icon {
+                    let y = origin.y + top + (h - icon_size) * 0.5;
+                    mark_icons.push((ic, Rect::new(origin.x + x0 + 3.0, y, icon_size, icon_size)));
+                }
+            };
+            if ml {
+                for (li, l) in layout.lines.iter().enumerate() {
+                    let (sa, sb) = (a.max(l.start), b.min(l.end));
+                    if sa < sb {
+                        let x1 = match end_at {
+                            Some(e) if sb == b && e >= sa => layout.x_in_line(li, e) + 1.0,
+                            _ => layout.x_in_line(li, sb),
+                        };
+                        pill(layout.x_in_line(li, sa), x1, l.top, l.height, sa == a);
+                    }
+                }
+            } else {
+                let x1 = end_at.map_or_else(|| layout.caret_x(b), |e| layout.caret_x(e) + 1.0);
+                pill(layout.caret_x(a), x1, 0.0, layout.size.h, true);
+            }
+        }
+    }
+
     if focused && !empty && cursor != anchor {
         let (a, b) = (to_shown(cursor.min(anchor)), to_shown(cursor.max(anchor)));
         if ml {
@@ -901,6 +1069,16 @@ fn paint_input_value(
     }
     let color = if empty { cx.theme.muted_foreground } else { text_color };
     draw_text(cx, &layout, origin, xf, color.fade(opacity), text_clip);
+    for (ic, r) in mark_icons {
+        let spec = crate::icons::IconSpec { icon: ic, size: r.w, stroke: 1.75, color: None };
+        let r = xf.apply_rect(&r).scale(s);
+        let c = text_color.fade(opacity);
+        match &ic {
+            #[cfg(feature = "svg")]
+            crate::icons::Icon::Svg(svg) => crate::svg::paint_icon(cx, svg, &spec, r, c, false, 0.0, text_clip),
+            _ => crate::icons::paint_icon(cx.scene, &spec, r, c, cx.time, false, 0.0, text_clip),
+        }
+    }
 
     // IME-Vorschau unterstreichen.
     if !preedit.is_empty() && !spec.secure {
@@ -946,7 +1124,41 @@ fn paint_input_value(
             empty: value.is_empty(),
             on_submit: spec.on_submit.clone(),
             on_change: spec.on_change.clone(),
+            on_blur: spec.on_blur.clone(),
+            pass_arrows: spec.pass_arrows,
+            on_paste: spec.on_paste.clone(),
             secure: spec.secure,
+            marks: mark_rects,
+            on_mark_click: spec.on_mark_click.clone(),
         });
+    }
+}
+
+/// Deckkraft eines pulsierenden Lade-Platzhalters zur Zeit `t` (s): eine weiche Welle zwischen
+/// 100 % und 55 % in 2,4 s, wie T3 Code. Der Betrag eines Sinus (vorher, ~1 s) hatte am Tiefpunkt
+/// einen Knick und wirkte hektisch. Alle Platzhalter teilen die Uhr, also pulsieren sie gemeinsam.
+pub(crate) fn pulse_wave(t: f32) -> f32 {
+    const PERIOD: f32 = 2.4;
+    const LOW: f32 = 0.55;
+    let phase = (t / PERIOD).fract() * std::f32::consts::TAU;
+    LOW + (1.0 - LOW) * (0.5 + 0.5 * phase.cos())
+}
+
+#[cfg(test)]
+mod pulse_tests {
+    use super::pulse_wave;
+
+    #[test]
+    fn pulse_is_a_slow_soft_wave() {
+        assert!((pulse_wave(0.0) - 1.0).abs() < 1e-5, "starts full");
+        assert!((pulse_wave(1.2) - 0.55).abs() < 1e-4, "lowest at half the period");
+        assert!((pulse_wave(2.4) - 1.0).abs() < 1e-4, "back after 2.4 s");
+        // No kink: the change between neighbouring frames stays small everywhere.
+        let mut prev = pulse_wave(0.0);
+        for i in 1..=240 {
+            let v = pulse_wave(i as f32 / 100.0);
+            assert!((v - prev).abs() < 0.02, "jump at {i}");
+            prev = v;
+        }
     }
 }

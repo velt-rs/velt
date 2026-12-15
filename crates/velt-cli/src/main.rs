@@ -5,36 +5,39 @@
 //!   `devtools` (devtools_cli.rs: laufende App steuern), `mcp` (mcp.rs: MCP-Server für KI-Agents),
 //!   `doctor` (doctor.rs: Systemprüfung)
 //! - Ausliefern: `bundle`/`install` (bundle/: macOS .app/.dmg mit Signatur und Notarisierung,
-//!   Windows .zip + Inno-Setup-Installer, Linux .tar.gz/.deb/AppImage), `keygen` und `release`
-//!   (signierte Delta-Updates, hier in main.rs)
+//!   Windows .zip + Inno-Setup-Installer, Linux .tar.gz/.deb/AppImage), `keygen` (hier in main.rs),
+//!   `release` (release.rs: signierte Updates – macOS-Deltas, Windows-Installer), `publish`
+//!   (publish.rs + github.rs: bauen und auf GitHub Releases bzw. den eigenen Host bringen) und
+//!   `updates init` (updates.rs: Schlüssel, `[package.metadata.velt]` aus appmeta.rs, Workflow)
 //! - CLI: `self-update` (selfupdate.rs)
 
-use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use velt_update::{
-    EntryKind, FORMAT, FileEntry, Manifest, PatchEntry, SigningKey, diff_patch_bytes, format_bytes, plist_string,
-    rfc3339, scan_bundle, sha256_hex,
-};
+use velt_update::SigningKey;
 
+mod appmeta;
 mod bundle;
 mod dev;
 mod devtools_cli;
 mod docs;
 mod doctor;
+mod doctor_vulkan;
 mod extras;
 #[cfg(test)]
 mod extras_walk;
+mod github;
 mod limit;
 mod mcp;
 mod new;
 mod plugin;
+mod publish;
 mod registry;
+mod release;
 mod selfupdate;
+mod updates;
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -52,7 +55,7 @@ fn main() -> ExitCode {
             None => println!("{HELP}"),
             Some(cmd) if COMMANDS.contains(&cmd) => print_command_help(cmd),
             Some(other) => {
-                eprintln!("velt fehler: Unbekannter Befehl '{other}'. Hilfe mit `velt --help`.");
+                eprintln!("velt error: Unknown command '{other}'. Help: `velt --help`.");
                 return ExitCode::FAILURE;
             }
         }
@@ -73,18 +76,20 @@ fn main() -> ExitCode {
         "bundle" => bundle::cmd_bundle(&args[1..], false),
         "install" => bundle::cmd_bundle(&args[1..], true),
         "keygen" => cmd_keygen(&args[1..]),
-        "release" => cmd_release(&args[1..]),
+        "release" => release::cmd_release(&args[1..]),
+        "publish" => publish::cmd_publish(&args[1..]),
+        "updates" => updates::cmd_updates(&args[1..]),
         "sign" => cmd_sign(&args[1..]),
         "doctor" => doctor::cmd_doctor(&args[1..]),
         "self-update" => selfupdate::cmd_self_update(&args[1..]),
         "devtools" => return devtools_cli::run(&args[1..]),
         "mcp" => return mcp::run(&args[1..]),
-        other => Err(format!("Unbekannter Befehl '{other}'. Hilfe mit `velt --help`.")),
+        other => Err(format!("Unknown command '{other}'. Help: `velt --help`.")),
     };
     match res {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("velt fehler: {e}");
+            eprintln!("velt error: {e}");
             ExitCode::FAILURE
         }
     }
@@ -106,61 +111,71 @@ const COMMANDS: &[&str] = &[
     "keygen",
     "release",
     "sign",
+    "updates",
+    "publish",
     "self-update",
 ];
 
-const HELP: &str = r#"velt – GPU-native Desktop-Apps in Rust
+const HELP: &str = r#"velt – GPU-native desktop apps in Rust
 
-AUFRUF:
-  velt <befehl> [optionen]              Details: velt <befehl> --help  (oder: velt help <befehl>)
+USAGE:
+  velt <command> [options]              Details: velt <command> --help  (or: velt help <command>)
 
-PROJEKT:
-  velt new <name> [--template minimal|dashboard|ai-chat|plugin] [--velt-path <ordner> | --velt-git <url>]
-                                        Neues Projekt, startet sofort mit `cargo run`; mit AGENTS.md,
-                                        CLAUDE.md, .mcp.json, CI und Devcontainer
-                                        (plugin = eigenes UI-Paket `velt-<name>` zum Veröffentlichen)
-  velt add <paket…> [--force]           Fertige UI-Pakete installieren/aktualisieren (eigene Änderungen
-                                        bleiben erhalten; --force sichert sie als .bak und überschreibt)
-  velt add kit                          Optionales Komponenten-Kit (Paket velt-kit) aktivieren
-  velt add <name>                       Plugin `velt-<name>` von crates.io installieren (wie npm install)
-  velt add --crate <crate…>             Beliebige Cargo-Crates hinzufügen (cargo add)
-  velt list                             Alle installierbaren Velt-Pakete & Templates
-  velt search <begriff…>                Velt-Plugins auf crates.io suchen
+PROJECT:
+  velt new <name> [--template minimal|dashboard|ai-chat|plugin] [--velt-path <dir> | --velt-git <url>]
+                                        New project that runs right away with `cargo run`; includes
+                                        AGENTS.md, CLAUDE.md, .mcp.json, CI and a dev container
+                                        (plugin = your own UI package `velt-<name>` to publish)
+  velt add <package…> [--force]         Install/update ready-made UI packages (your own edits are
+                                        kept; --force backs them up as .bak and overwrites)
+  velt add kit                          Enable the optional component kit (package velt-kit)
+  velt add <name>                       Install the plugin `velt-<name>` from crates.io (like npm install)
+  velt add --crate <crate…>             Add any Cargo crate (cargo add)
+  velt list                             All installable Velt packages & templates
+  velt search <term…>                   Search crates.io for Velt plugins
 
-ENTWICKELN & TESTEN:
-  velt dev [--bin <paket>]              Starten & bei Dateiänderungen live nachziehen (Hot-Patch oder
-                                        Neubau); die App läuft mit Devtools
-  velt docs [kapitel | --search <begriffe> | --llms | --quick [thema]]
-                                        Velt-Guide offline (Englisch): Kapitel, Suche, alles für KI-Agents,
-                                        deutsche Spickzettel
-  velt devtools <befehl>                Laufende App sehen & steuern: tree, screenshot, click, type,
-                                        logs … (Details: `velt devtools --help`)
-  velt mcp [--project <ordner>] [--headless]
-                                        MCP-Server (stdio) für KI-Agents: bauen, starten, sehen, klicken
-  velt doctor [--json]                  Prüft Rust, C-Toolchain, Bibliotheken, GPU & Umgebung
-                                        (Exit-Code 1, wenn etwas das Bauen/Starten blockiert)
+DEVELOP & TEST:
+  velt dev [--bin <package>]            Run & apply file changes live (hot patch or rebuild);
+                                        the app runs with devtools
+  velt docs [chapter | --search <terms> | --llms | --quick [topic]]
+                                        Velt guide offline: chapters, search, everything for AI agents,
+                                        short cheat sheets
+  velt devtools <command>               See & drive the running app: tree, screenshot, click, type,
+                                        logs … (details: `velt devtools --help`)
+  velt mcp [--project <dir>] [--headless]
+                                        MCP server (stdio) for AI agents: build, run, see, click
+  velt doctor [--json]                  Checks Rust, C toolchain, libraries, GPU & environment
+                                        (exit code 1 if something blocks building/running)
 
-AUSLIEFERN:
-  velt bundle [--bin <name>] [--name <Titel>] [--version <0.1.0>] [--id <app.id>] [--icon <png|icns|ico>]
-              [--update-url <url> --update-key <base64>] [--url-scheme <schema>]
-              [--dmg] [--sign <Identität>] [--entitlements <datei>] [--notarize <profil>]
-                                        Release bauen und für dieses System verpacken: macOS .app (+ .dmg,
-                                        Signatur, Notarisierung), Windows .zip + Installer, Linux .tar.gz,
-                                        .deb, AppImage (Details: `velt bundle --help`)
-  velt install [optionen wie bundle]    Bauen, verpacken und auf diesem Rechner installieren
-  velt keygen [--out <datei>] [--id <app.id>] [--force]
-                                        Ed25519-Schlüssel für signierte Updates erzeugen
-                                        (überschreibt einen vorhandenen nur mit --force)
-  velt release --app <Neu.app> --version <v> --key <datei> [--prev <Alt.app>] [--out <ordner>]
-               [--notes <text>] [--id <app.id>]
-                                        Signiertes Delta-Release (bsdiff + Ed25519) bauen
-  velt sign --key <datei> <datei>…
-                                        Release-Dateien signieren (<datei>.sig und <datei>.sig.ssh)
+SHIP:
+  velt bundle [--bin <name>] [--name <title>] [--version <0.1.0>] [--id <app.id>] [--icon <png|icns|ico>]
+              [--update-url <url> --update-key <base64>] [--url-scheme <scheme>]
+              [--dmg] [--sign <identity>] [--entitlements <file>] [--notarize <profile>]
+                                        Build a release and package it for this OS: macOS .app (+ .dmg,
+                                        signing, notarization), Windows .zip + installer, Linux .tar.gz,
+                                        .deb, AppImage (details: `velt bundle --help`)
+  velt install [options like bundle]    Build, package and install on this machine
+  velt keygen [--out <file>] [--id <app.id>] [--force]
+                                        Create an Ed25519 key for signed updates
+                                        (replaces an existing key only with --force)
+  velt release --app <New.app> --version <v> --key <file> [--prev <Old.app>] [--out <dir>]
+               [--notes <text>] [--id <app.id>] [--windows-installer <setup.exe>]
+                                        Build a signed release: macOS deltas (bsdiff), Windows installer
+  velt release --add-to <release-dir> --windows-installer <setup.exe> --key <file>
+                                        Add a Windows installer to a release (built on the Mac)
+  velt sign --key <file> <file>…
+                                        Sign release files (<file>.sig and <file>.sig.ssh)
+  velt updates init [--github owner/repo | --url <manifest-url>] [--id <app.id>] [--ui] [--no-auto]
+                                        Set up updates: key, [package.metadata.velt] in Cargo.toml,
+                                        feature `updater`, GitHub workflow for tags v*
+  velt publish [--notes <text>] [--draft] [--dry-run] [options like bundle]
+                                        Build, create a signed update and publish it: GitHub Releases
+                                        (previous version for deltas comes from there) or your own host
 
 CLI:
   velt self-update [--check] [--version <v>] [--force] [--dry-run]
-                                        velt auf demselben Weg aktualisieren, auf dem es kam
-  velt --version                        Version anzeigen"#;
+                                        Update velt the same way it was installed
+  velt --version                        Show the version"#;
 
 fn print_command_help(cmd: &str) {
     match cmd {
@@ -173,7 +188,9 @@ fn print_command_help(cmd: &str) {
         "mcp" => mcp::print_help(),
         "doctor" => doctor::print_help(),
         "keygen" => print_keygen_help(),
-        "release" => print_release_help(),
+        "release" => release::print_help(),
+        "publish" => publish::print_help(),
+        "updates" => updates::print_help(),
         "sign" => print_sign_help(),
         "self-update" => selfupdate::print_help(),
         _ => println!("{HELP}"),
@@ -221,101 +238,33 @@ fn project_package() -> Option<(String, Option<String>)> {
 
 fn print_keygen_help() {
     println!(
-        r#"velt keygen – Ed25519-Schlüssel für signierte Updates erzeugen (einmal je App)
+        r#"velt keygen – create an Ed25519 key for signed updates (once per app)
 
-AUFRUF:
-  velt keygen [--out <datei>] [--id <app.id>] [--force]
+USAGE:
+  velt keygen [--out <file>] [--id <app.id>] [--force]
 
-  --out <datei>    Schlüsseldatei (Vorgabe: keys/velt-signing.key)
-  --id <app.id>    App-Kennung im Kopf der Datei (Vorgabe: com.example.<paket> aus ./Cargo.toml)
-  --force          vorhandene Datei ersetzen – ausgelieferte Versionen vertrauen nur dem alten
-                   Schlüssel und nehmen danach keine Updates mehr an
+  --out <file>     key file (default: keys/velt-signing.key)
+  --id <app.id>    app ID in the file header (default: com.example.<package> from ./Cargo.toml)
+  --force          replace an existing file – shipped versions trust only the old key and
+                   will not accept any further updates
 
-Gibt den Public Key (Base64) aus: er gehört in die App (`App::updater(..)`). Den geheimen
-Schlüssel sichern und nie einchecken (`velt new` ignoriert keys/ und *.key). Weiter mit
-`velt release`."#
+Prints the public key (Base64): it goes into the app (`App::updater(..)`). Back up the secret
+key and never commit it (`velt new` ignores keys/ and *.key). Next step: `velt release`."#
     );
-}
-
-fn print_release_help() {
-    println!(
-        r#"velt release – signiertes Update-Verzeichnis für den Delta-Updater bauen
-
-AUFRUF:
-  velt release --app <Neu.app> --version <v> --key <datei> [optionen]
-
-  --app <Neu.app>      die neue App (z. B. aus `velt bundle`)
-  --version <v>        Version dieses Releases, z. B. 1.1.0
-  --key <datei>        geheimer Schlüssel aus `velt keygen`
-  --prev <Alt.app>     die zuletzt ausgelieferte App: geänderte Dateien kommen als bsdiff-Patch,
-                       unveränderte gar nicht (ohne: nur volle Dateien)
-  --out <ordner>       Ziel (Vorgabe: dist/release-<v>)
-  --notes <text>       Release-Notes, die die App im Update-Dialog zeigt
-  --id <app.id>        App-Kennung (Vorgabe: CFBundleIdentifier aus der Info.plist der App)
-
-Ergebnis: manifest.json + manifest.json.sig (Ed25519), files/ und patches/ – alles relativ,
-also auf jeden statischen Host hochladen, sodass manifest.json unter der Feed-URL liegt.
-
-BEISPIEL:
-  velt release --app dist/Notes.app --prev releases/1.0.0/Notes.app \
-    --version 1.1.0 --key keys/velt-signing.key --notes "Schnellere Suche""#
-    );
-}
-
-/// Schreibt den geheimen Schlüssel atomar mit privaten Rechten (0600 auf Unix). Die Datei
-/// entsteht zuerst als neue Temp-Datei (`create_new`, kein Symlink-Folgen) und wird dann über
-/// den Zielnamen umbenannt; ein Symlink am Ziel wird nie verfolgt.
-fn write_secret_key(out: &std::path::Path, body: &str) -> Result<(), String> {
-    use std::io::Write;
-    let dir = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| std::path::Path::new("."));
-    let name = out.file_name().and_then(|n| n.to_str()).unwrap_or("key");
-    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    for attempt in 0..16u32 {
-        let tmp = dir.join(format!(".{name}.tmp-{}-{stamp}-{attempt}", std::process::id()));
-        let mut opts = fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let mut f = match opts.open(&tmp) {
-            Ok(f) => f,
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(format!("Schlüsseldatei {}: {e}", tmp.display())),
-        };
-        let result = (|| -> Result<(), String> {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                f.set_permissions(fs::Permissions::from_mode(0o600))
-                    .map_err(|e| format!("Rechte für {}: {e}", tmp.display()))?;
-            }
-            f.write_all(body.as_bytes()).map_err(|e| e.to_string())?;
-            f.sync_all().map_err(|e| e.to_string())?;
-            drop(f);
-            fs::rename(&tmp, out).map_err(|e| e.to_string())
-        })();
-        if result.is_err() {
-            let _ = fs::remove_file(&tmp);
-        }
-        return result;
-    }
-    Err(format!("{}: kein freier Temp-Dateiname", out.display()))
 }
 
 fn print_sign_help() {
     println!(
-        r#"velt sign – Release-Dateien mit Ed25519 signieren
+        r#"velt sign – sign release files with Ed25519
 
-AUFRUF:
-  velt sign --key <signing.key> <datei>…
+USAGE:
+  velt sign --key <signing.key> <file>…
 
-Schreibt je Datei zwei Signaturen:
-  <datei>.sig      Base64-Ed25519 (wie manifest.json.sig; `velt self-update` prüft damit install.sh)
-  <datei>.sig.ssh  OpenSSH-SSHSIG (Namespace „velt“; `install.sh` prüft SHA256SUMS mit ssh-keygen)
+Writes two signatures per file:
+  <file>.sig      Base64 Ed25519 (same format as manifest.json.sig; `velt self-update` checks install.sh with it)
+  <file>.sig.ssh  OpenSSH SSHSIG (namespace `velt`; `install.sh` checks SHA256SUMS with ssh-keygen)
 
-Der öffentliche Schlüssel ist in install.sh und `velt self-update` fest verankert."#
+The public key is pinned in install.sh and `velt self-update`."#
     );
 }
 
@@ -328,17 +277,17 @@ fn cmd_keygen(args: &[String]) -> Result<(), String> {
     let force = has_flag(args, "--force");
     if out.symlink_metadata().is_ok() && !force {
         return Err(format!(
-            "{} existiert schon. Ein neuer Schlüssel macht Updates für alle bereits ausgelieferten Versionen \
-             unmöglich (sie vertrauen dem alten Public Key). Wirklich ersetzen: `velt keygen --force`",
+            "{} already exists. A new key makes updates impossible for every version already shipped \
+             (they trust the old public key). To replace it anyway: `velt keygen --force`",
             out.display()
         ));
     }
     if let Ok(meta) = out.symlink_metadata() {
         if meta.file_type().is_symlink() {
-            return Err(format!("{} ist ein Symlink – Schlüsseldatei wird dort nicht geschrieben", out.display()));
+            return Err(format!("{} is a symlink – refusing to write the key file there", out.display()));
         }
         if !meta.is_file() {
-            return Err(format!("{} ist keine reguläre Datei", out.display()));
+            return Err(format!("{} is not a regular file", out.display()));
         }
     }
     if let Some(p) = out.parent()
@@ -348,123 +297,18 @@ fn cmd_keygen(args: &[String]) -> Result<(), String> {
     }
     let sk = SigningKey::generate().map_err(|e| e.to_string())?;
     let pk = sk.public_key();
-    write_secret_key(&out, &sk.to_key_file(&app_id))?;
-    println!("✓ Ed25519-Schlüssel gespeichert: {} (geheim halten, nie einchecken – sicher sichern!)", out.display());
-    println!("  Public Key (in die App einbetten): {}", pk.to_base64());
-    Ok(())
-}
-
-fn cmd_release(args: &[String]) -> Result<(), String> {
-    let app = PathBuf::from(flag_val(args, "--app").ok_or("Fehlt: --app <Pfad/zur/App.app>")?);
-    let version = flag_val(args, "--version").ok_or("Fehlt: --version <z.B. 0.2.0>")?;
-    let key_path = PathBuf::from(flag_val(args, "--key").ok_or("Fehlt: --key <velt-signing.key>")?);
-    let out = PathBuf::from(flag_val(args, "--out").unwrap_or_else(|| format!("dist/release-{version}")));
-    let prev = flag_val(args, "--prev").map(PathBuf::from);
-    let notes = flag_val(args, "--notes").unwrap_or_default();
-
-    let plist_xml = fs::read_to_string(app.join("Contents/Info.plist")).unwrap_or_default();
-    let app_id = flag_val(args, "--id")
-        .or_else(|| plist_string(&plist_xml, "CFBundleIdentifier"))
-        .ok_or("Keine App-Kennung: `--id <bundle.id>` angeben oder eine App mit CFBundleIdentifier wählen")?;
-    let bundle_name = app.file_name().and_then(|n| n.to_str()).unwrap_or("App.app").to_string();
-
-    let prev_version = prev
-        .as_ref()
-        .and_then(|p| fs::read_to_string(p.join("Contents/Info.plist")).ok())
-        .and_then(|xml| plist_string(&xml, "CFBundleShortVersionString"))
-        .unwrap_or_else(|| "0.0.0".into());
-
-    let sk_str = fs::read_to_string(&key_path).map_err(|e| format!("Key lesen: {e}"))?;
-    let sk = SigningKey::from_key_file(&sk_str).map_err(|e| e.to_string())?;
-
-    let files_dir = out.join("files");
-    let patches_dir = out.join("patches");
-    fs::create_dir_all(&files_dir).map_err(|e| e.to_string())?;
-    fs::create_dir_all(&patches_dir).map_err(|e| e.to_string())?;
-
-    let scanned = scan_bundle(&app).map_err(|e| e.to_string())?;
-    let prev_map: HashMap<String, Vec<u8>> = if let Some(prev_app) = &prev {
-        let mut m = HashMap::new();
-        for e in scan_bundle(prev_app).map_err(|e| e.to_string())? {
-            if e.kind == EntryKind::File
-                && let Ok(bytes) = fs::read(prev_app.join(&e.path))
-            {
-                m.insert(e.path, bytes);
-            }
-        }
-        m
-    } else {
-        HashMap::new()
-    };
-
-    let mut entries: Vec<FileEntry> = Vec::new();
-    let mut total_full = 0u64;
-    let mut total_delta = 0u64;
-
-    for mut e in scanned {
-        if e.kind == EntryKind::File {
-            let new_bytes = fs::read(app.join(&e.path)).map_err(|err| err.to_string())?;
-            let hash = if e.sha256.is_empty() { sha256_hex(&new_bytes) } else { e.sha256.clone() };
-            e.sha256 = hash.clone();
-            e.url = Some(format!("files/{hash}"));
-            fs::write(files_dir.join(&hash), &new_bytes).map_err(|err| err.to_string())?;
-            total_full += new_bytes.len() as u64;
-
-            if let Some(old_bytes) = prev_map.get(&e.path) {
-                let old_hash = sha256_hex(old_bytes);
-                if old_hash == hash {
-                    // Unverändert → 0 Bytes Transfer!
-                } else if let Ok(patch_bytes) = diff_patch_bytes(old_bytes, &new_bytes)
-                    && (patch_bytes.len() as u64) * 4 < (new_bytes.len() as u64) * 3
-                {
-                    let p_hash = sha256_hex(&patch_bytes);
-                    let p_name = format!("{}-to-{}.bsdiff", &old_hash[..12], &hash[..12]);
-                    fs::write(patches_dir.join(&p_name), &patch_bytes).map_err(|err| err.to_string())?;
-                    total_delta += patch_bytes.len() as u64;
-                    e.patches.push(PatchEntry {
-                        from_version: prev_version.clone(),
-                        from_sha256: old_hash,
-                        url: format!("patches/{p_name}"),
-                        sha256: p_hash,
-                        size: patch_bytes.len() as u64,
-                    });
-                } else {
-                    total_delta += new_bytes.len() as u64;
-                }
-            } else {
-                total_delta += new_bytes.len() as u64;
-            }
-        }
-        entries.push(e);
+    if out.exists() {
+        // `--force`: remove first, then create freshly with 0600 (never a readable intermediate).
+        fs::remove_file(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     }
-
-    let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let manifest = Manifest {
-        format: FORMAT,
-        app_id,
-        version: version.clone(),
-        pub_date: rfc3339(now_secs),
-        notes,
-        bundle: bundle_name,
-        files: entries,
-    };
-    let json = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
-    let sig = sk.sign_to_file_contents(&json);
-    fs::write(out.join("manifest.json"), &json).map_err(|e| e.to_string())?;
-    fs::write(out.join("manifest.json.sig"), sig).map_err(|e| e.to_string())?;
-
-    println!("✓ Release v{version} erstellt in {}", out.display());
-    println!("  Vollgröße:  {}", format_bytes(total_full));
-    if prev.is_some() {
-        let saved = if total_full > 0 { 100.0 * (1.0 - total_delta as f64 / total_full as f64) } else { 0.0 };
-        println!("  Delta-Size: {} ({:.1} % gespart)", format_bytes(total_delta), saved);
-    }
-    println!("  Signatur:   Ed25519 (manifest.json.sig)");
+    updates::write_secret_file(&out, &sk.to_key_file(&app_id)).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!("✓ Ed25519 key saved: {} (keep it secret, never commit it – back it up safely!)", out.display());
+    println!("  Public key (embed it in the app): {}", pk.to_base64());
     Ok(())
 }
 
 fn cmd_sign(args: &[String]) -> Result<(), String> {
-    let key_path = PathBuf::from(flag_val(args, "--key").ok_or("Fehlt: --key <signing.key>")?);
+    let key_path = PathBuf::from(flag_val(args, "--key").ok_or("Missing: --key <signing.key>")?);
     let mut files: Vec<PathBuf> = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -472,24 +316,24 @@ fn cmd_sign(args: &[String]) -> Result<(), String> {
             "--key" => {
                 let _ = it.next();
             }
-            other if other.starts_with('-') => return Err(format!("Unbekannte Option '{other}'")),
+            other if other.starts_with('-') => return Err(format!("Unknown option '{other}'")),
             _ => files.push(PathBuf::from(a)),
         }
     }
     if files.is_empty() {
-        return Err("Keine Dateien angegeben: `velt sign --key <signing.key> <datei>…`".into());
+        return Err("No files given: `velt sign --key <signing.key> <file>…`".into());
     }
-    let key_text = fs::read_to_string(&key_path).map_err(|e| format!("Schlüssel {} lesen: {e}", key_path.display()))?;
+    let key_text = fs::read_to_string(&key_path).map_err(|e| format!("reading key {}: {e}", key_path.display()))?;
     let sk = SigningKey::from_key_file(&key_text).map_err(|e| e.to_string())?;
     for file in &files {
-        let data = fs::read(file).map_err(|e| format!("{} lesen: {e}", file.display()))?;
+        let data = fs::read(file).map_err(|e| format!("reading {}: {e}", file.display()))?;
         let sig = format!("{}.sig", file.display());
         let ssh = format!("{}.sig.ssh", file.display());
         fs::write(&sig, sk.sign_to_file_contents(&data)).map_err(|e| format!("{sig}: {e}"))?;
         fs::write(&ssh, sk.sign_ssh(&data, "velt")).map_err(|e| format!("{ssh}: {e}"))?;
-        println!("✓ {} signiert ({sig}, {ssh})", file.display());
+        println!("✓ signed {} ({sig}, {ssh})", file.display());
     }
-    println!("  Public Key: {}", sk.public_key().to_base64());
+    println!("  Public key: {}", sk.public_key().to_base64());
     Ok(())
 }
 
@@ -505,7 +349,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let out = dir.join("update.key");
-        write_secret_key(&out, "secret").unwrap();
+        updates::write_secret_file(&out, "secret").unwrap();
         let meta = fs::symlink_metadata(&out).unwrap();
         assert!(meta.is_file());
         assert_eq!(meta.permissions().mode() & 0o777, 0o600);
@@ -551,7 +395,7 @@ mod tests {
             "--velt-path",
             "--force",
             "--crate",
-            "--bin <paket>",
+            "--bin <package>",
             "--quick",
             "--search",
             "--llms",
@@ -563,11 +407,16 @@ mod tests {
             "--update-url",
             "--update-key",
             "--url-scheme",
-            "--out <datei>",
+            "--out <file>",
             "--id <app.id>",
             "--prev",
-            "--out <ordner>",
+            "--out <dir>",
             "--notes",
+            "--windows-installer",
+            "--add-to",
+            "--github",
+            "--no-auto",
+            "--draft",
             "--check",
             "--dry-run",
         ] {

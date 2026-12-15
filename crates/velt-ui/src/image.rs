@@ -75,11 +75,28 @@ pub fn decode_image(bytes: &[u8]) -> Result<DecodedImage, String> {
     Ok(DecodedImage { width: f.width, height: f.height, rgba: px.into() })
 }
 
+/// Ist das ein SVG (am Inhalt erkannt)? Dann rastert [`decode_image_fit`] es vektorscharf.
+pub fn is_svg(bytes: &[u8]) -> bool {
+    decode::sniff(bytes) == Format::Svg
+}
+
+/// Wie [`decode_image`], aber ein SVG wird gleich so gerastert, dass seine längere Kante genau
+/// `edge` Pixel hat (scharf in jeder Größe, z. B. für Tray-Symbole je DPI). Rasterbilder kommen
+/// in ihrer eigenen Größe zurück. Ohne Feature `svg` ist ein SVG ein Fehler.
+pub fn decode_image_fit(bytes: &[u8], edge: u32) -> Result<DecodedImage, String> {
+    if is_svg(bytes) {
+        let (width, height, px) = decode::rasterize_svg(bytes, edge)?;
+        return Ok(DecodedImage { width, height, rgba: px.into() });
+    }
+    decode_image(bytes)
+}
+
 const TAG_FILE: u64 = 0x494d_4646;
 const TAG_BYTES: u64 = 0x494d_4221;
 const TAG_DATA: u64 = 0x494d_4444;
 const TAG_RGBA: u64 = 0x494d_5247;
 const TAG_LOADER: u64 = 0x494d_4c44;
+const TAG_FRAMES: u64 = 0x494d_4652;
 const TAG_ATLAS: u64 = 0x494d_4700;
 const TAG_ANIM: u64 = 0x494d_414e;
 
@@ -240,7 +257,7 @@ fn fit_max(w: u32, h: u32) -> (f32, f32) {
 }
 
 fn broken(msg: &str) -> Element {
-    report_once(&format!("Bild: {msg}"));
+    report_once(&format!("Image: {msg}"));
     element(Src::Broken, (0.0, 0.0))
 }
 
@@ -301,16 +318,16 @@ pub fn image_rgba(width: u32, height: u32, rgba: impl Into<Arc<[u8]>>) -> Elemen
     let px: Arc<[u8]> = rgba.into();
     let need = match (width as u64).checked_mul(height as u64).and_then(|n| n.checked_mul(4)) {
         Some(n) if n <= usize::MAX as u64 => n as usize,
-        _ => return broken(&format!("image_rgba: {width}×{height} ist zu groß")),
+        _ => return broken(&format!("image_rgba: {width}×{height} is too large")),
     };
     if width == 0 || height == 0 || width as u64 * height as u64 > decode::MAX_DECODE_PIXELS {
         return broken(&format!(
-            "image_rgba: {width}×{height} überschreitet die Grenze von {} Pixeln",
+            "image_rgba: {width}×{height} exceeds the limit of {} pixels",
             decode::MAX_DECODE_PIXELS
         ));
     }
     if px.len() < need {
-        return broken(&format!("image_rgba: {width}×{height} braucht {need} Bytes, bekommen {}", px.len()));
+        return broken(&format!("image_rgba: {width}×{height} needs {need} bytes, got {}", px.len()));
     }
     let key = hash_of(&(TAG_RGBA, content_key(TAG_RGBA, &px), width, height));
     let img = crate::image_cache::ready(key).unwrap_or_else(|| {
@@ -336,6 +353,50 @@ pub fn image_loader(key: impl Hash, load: impl Fn() -> Result<Vec<u8>, String> +
     raster(key, Input::Fetch(Arc::new(load)), None)
 }
 
+/// Animation aus selbst gerechneten Einzelbildern (RGBA8, nicht vormultipliziert, je `width ×
+/// height × 4` Bytes) – z. B. ein prozeduraler Effekt, der wie ein Shader Pixel für Pixel entsteht.
+/// `make` läuft im Hintergrund, erst wenn das Bild sichtbar wird, genau einmal je `key`; das
+/// Ergebnis liegt im Bild-Cache. Jedes Bild steht `frame_ms` Millisekunden, die Folge läuft endlos
+/// und lässt sich mit [`Element::playing`] anhalten (bleibt dann auf dem aktuellen Bild).
+/// `density` = Pixel je pt (2.0 = für Retina gerechnet; die natürliche Größe ist dann halb so groß).
+///
+/// ```ignore
+/// image_frames(("welle", 64), 64, 64, 2.0, 40, || (0..30).map(|i| welle(i)).collect())
+///     .size(32.0, 32.0)
+///     .playing(hover.get())
+/// ```
+pub fn image_frames(
+    key: impl Hash,
+    width: u32,
+    height: u32,
+    density: f32,
+    frame_ms: u32,
+    make: impl Fn() -> Vec<Vec<u8>> + Send + Sync + 'static,
+) -> Element {
+    let key = hash_of(&(TAG_FRAMES, hash_of(&key), width, height, density.to_bits(), frame_ms));
+    let need = width as usize * height as usize * 4;
+    let input = Input::Frames(Arc::new(move || {
+        let frames = make();
+        if width == 0 || height == 0 || frames.is_empty() {
+            return Err(format!("image_frames: empty ({width}×{height}, {} frames)", frames.len()));
+        }
+        if let Some(bad) = frames.iter().position(|f| f.len() < need) {
+            return Err(format!("image_frames: frame {bad} has too few bytes (needs {need})"));
+        }
+        let ms = frame_ms.max(1);
+        Ok(decode::Frames {
+            width,
+            height,
+            frames: frames.into_iter().map(|f| (f, ms)).collect(),
+            loops: None,
+            density: density.max(0.1),
+        })
+    }));
+    let natural = (width as f32 / density.max(0.1), height as f32 / density.max(0.1));
+    let ready = crate::image_cache::ready(key);
+    element(Src::Raster { key, input: Some(input), ready, relayout: false }, natural)
+}
+
 #[cfg(feature = "svg")]
 fn svg_or_broken(key: u64, bytes: &[u8]) -> Element {
     match crate::svg::doc(key, || bytes.into()) {
@@ -346,7 +407,7 @@ fn svg_or_broken(key: u64, bytes: &[u8]) -> Element {
 
 #[cfg(not(feature = "svg"))]
 fn svg_or_broken(_: u64, _: &[u8]) -> Element {
-    broken("SVG-Unterstützung ist abgeschaltet (Feature `svg`)")
+    broken("SVG support is disabled (feature `svg`)")
 }
 
 #[cfg(feature = "svg")]
@@ -682,6 +743,16 @@ mod tests {
         assert_ne!(ka, key(&image_rgba(1, 4, vec![255u8; 16])), "andere Form");
         let short = image_rgba(4, 4, vec![0u8; 3]);
         assert!(matches!(&short.kind, Kind::Image(s) if matches!(s.src, Src::Broken)));
+    }
+
+    #[cfg(feature = "svg")]
+    #[test]
+    fn decode_image_fit_rasterizes_svg_at_the_exact_edge() {
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="12"><rect width="24" height="12" fill="red"/></svg>"#;
+        assert!(is_svg(svg));
+        let d = decode_image_fit(svg, 20).unwrap();
+        assert_eq!((d.width, d.height), (20, 10));
+        assert_eq!(&d.rgba[..4], &[255, 0, 0, 255]);
     }
 
     #[test]

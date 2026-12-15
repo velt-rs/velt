@@ -98,6 +98,11 @@ pub enum ScrollPhase {
     Started,
     Moved,
     Ended,
+    /// Schwung nach dem Loslassen (Trackpad): Deltas, die das System nachliefert, wenn die Finger
+    /// schon weg sind. Überdehnt nicht, sondern prallt an der Grenze ab. macOS meldet ihn (über
+    /// winit) als neue `Started` … `Ended`-Folge direkt nach dem `Ended` der Geste – `Ui::scroll`
+    /// erkennt das selbst; wer den Schwung kennt, darf ihn auch direkt so melden.
+    Momentum,
     /// Mausrad ohne Gestenphase.
     None,
 }
@@ -303,8 +308,16 @@ pub(crate) struct InputInfo {
     pub empty: bool,
     pub on_submit: Option<crate::element::SubmitFn>,
     pub on_change: Option<crate::element::SubmitFn>,
+    pub on_blur: Option<crate::element::SubmitFn>,
+    /// ↑/↓/Bild↑/Bild↓ an die Tasten-Handler weiterreichen (einzeilig).
+    pub pass_arrows: bool,
+    /// Vor dem Einfügen (`Element::on_paste`); `true` = übernommen.
+    pub on_paste: Option<crate::element::PasteFn>,
     /// Passwortfeld: Layout zeigt Maskenzeichen, Cursor-Indizes zeigen in den Klartext.
     pub secure: bool,
+    /// Gezeichnete Markierungen (Index in `marks`, Fläche in Fensterkoordinaten) – für Klicks.
+    pub marks: Vec<(usize, Rect)>,
+    pub on_mark_click: Option<crate::element::MarkFn>,
 }
 
 /// Maskenzeichen für `.secure()`-Felder.
@@ -382,6 +395,8 @@ pub(crate) struct HitRegion {
     pub key_context: Option<Rc<str>>,
     /// Offenes Eingabe-Protokoll (`.on_input(..)`), fokussiertes Custom-Widget.
     pub custom_input: Option<crate::input_protocol::InputHandlerRef>,
+    /// `.hover_group(..)`: Schlüssel, der beim Hovern mit in die Liste der gehoverten IDs kommt.
+    pub hover_group: Option<u64>,
 }
 
 impl HitRegion {

@@ -91,6 +91,8 @@ let preview = image_rgba(w, h, pixels).w(128.0);
 
 `velt::ui::decode_image(&bytes)` gives you the pixels of the first frame as
 `DecodedImage { width, height, rgba }` when you want to process them yourself.
+`velt::ui::decode_image_fit(&bytes, edge)` does the same but rasterizes an SVG so that its longer
+side is exactly `edge` pixels (feature `svg`), which keeps small icons sharp.
 
 ### Loading in the background
 

@@ -19,7 +19,7 @@ use velt_ui::devtools::{DevNode, DevTree, Found, Selector, json};
 pub(crate) fn parse_selector(s: &str) -> Result<Selector, String> {
     let s = s.trim();
     if s.is_empty() {
-        return Err("leeres Ziel – z. B. \"#save\", \"Speichern\" oder \"role:button:Speichern\"".into());
+        return Err("empty target – e.g. \"#save\", \"Save\" or \"role:button:Save\"".into());
     }
     if let Some(id) = s.strip_prefix('#').filter(|r| !r.is_empty()) {
         return Ok(Selector::id(id));
@@ -32,7 +32,7 @@ pub(crate) fn parse_selector(s: &str) -> Result<Selector, String> {
         return Ok(Selector::at(x, y));
     }
     if let Some(n) = s.strip_prefix("node:").or_else(|| s.strip_prefix("node=")) {
-        let n = n.trim().parse::<u64>().map_err(|_| format!("`{s}`: node braucht eine Element-ID (Zahl)"))?;
+        let n = n.trim().parse::<u64>().map_err(|_| format!("`{s}`: node needs an element ID (a number)"))?;
         return Ok(Selector { node: Some(n), ..Default::default() });
     }
     if let Some(rest) = s.strip_prefix("role:") {
@@ -41,7 +41,7 @@ pub(crate) fn parse_selector(s: &str) -> Result<Selector, String> {
             None => (rest, None),
         };
         if role.trim().is_empty() {
-            return Err(format!("`{s}`: Rolle fehlt – z. B. role:button oder role:textbox:Name"));
+            return Err(format!("`{s}`: role missing – e.g. role:button or role:textbox:Name"));
         }
         return Ok(Selector { role: Some(role.trim().to_ascii_lowercase()), text: name, ..Default::default() });
     }
@@ -221,7 +221,7 @@ fn line(out: &mut String, role: &str, name: &str, test_id: Option<&str>, a: &Att
         let _ = write!(out, " #{t}");
     }
     match a.secure {
-        Some(filled) => out.push_str(if filled { " value=<verborgen>" } else { " value=\"\"" }),
+        Some(filled) => out.push_str(if filled { " value=<hidden>" } else { " value=\"\"" }),
         None => {
             if let Some(v) = a.value {
                 out.push_str(" value=");
@@ -299,7 +299,7 @@ pub(crate) fn excerpt(t: &DevTree, max: usize, indent: &str) -> String {
         out.push('\n');
     }
     if total > max {
-        let _ = writeln!(out, "{indent}… {} weitere Zeilen (app.tree_text() zeigt alles)", total - max);
+        let _ = writeln!(out, "{indent}… {} more lines (app.tree_text() shows everything)", total - max);
     }
     out
 }
@@ -354,19 +354,19 @@ mod tests {
             viewport: Size::new(640.0, 480.0),
             scale: 2.0,
             nodes: vec![group],
-            errors: vec!["Klick-Handler: boom".into()],
+            errors: vec!["Click handler: boom".into()],
             ..Default::default()
         };
         let t = stable_text(&tree);
         assert_eq!(
             t,
-            "window \"Demo\" 640x480\n! \"Klick-Handler: boom\"\n  group #form\n    textbox \"Name\" value=\"Ada\" \
-             placeholder=\"z. B. Ada\" [focused]\n    password \"Passwort\" value=<verborgen>\n    button \
+            "window \"Demo\" 640x480\n! \"Click handler: boom\"\n  group #form\n    textbox \"Name\" value=\"Ada\" \
+             placeholder=\"z. B. Ada\" [focused]\n    password \"Passwort\" value=<hidden>\n    button \
              \"Speichern\"\n"
         );
         assert!(!t.contains('@'));
         let short = excerpt(&tree, 2, "  ");
-        assert!(short.contains("… 4 weitere Zeilen"), "{short}");
+        assert!(short.contains("… 4 more lines"), "{short}");
     }
 
     #[test]

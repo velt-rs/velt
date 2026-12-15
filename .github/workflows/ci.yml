@@ -19,7 +19,7 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest, ubuntu-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
@@ -46,7 +46,7 @@ jobs:
         if: runner.os == 'macOS'
         run: cargo test -p velt --doc --locked
       - name: Tests
-        run: cargo test --workspace --all-features --locked
+        run: cargo test --workspace --all-features --locked --no-fail-fast
       - name: crates.io-Paket (Trockenlauf)
         if: runner.os == 'macOS'
         run: cargo package --workspace --locked --allow-dirty --exclude velt-bench-app --exclude good-harness --exclude harness --exclude showcase --exclude hello --exclude velt-bench --exclude velt-check --exclude desktop
@@ -57,7 +57,7 @@ jobs:
     name: MSRV (rust-version aus Cargo.toml)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: rust-version lesen
         id: msrv
         run: echo "rust=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^rust-version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)" >> "$GITHUB_OUTPUT"
@@ -88,7 +88,7 @@ jobs:
           - os: ubuntu-latest
             name: Linux, Software-Rendering
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Mesa, Schriften & Linux-Pakete (scripts/cloud-setup.sh)
@@ -107,7 +107,7 @@ jobs:
       - name: UI-Klicktest (Exit-Code ≠ 0 lässt die CI scheitern)
         run: |
           ./target/release/hello --screenshot shots/hello-flow.png --size 900x600 --locale de-DE \
-            --script "click-text +1; click-text +1; wait 10; assert-text 2; click-text Dialog testen; wait 20; assert-text Live-Patch Testdialog; type Ada; key escape; wait 20"
+            --script "click-text +1; click-text +1; wait 10; assert-text 2; click-text Open dialog; wait 20; assert-text Live patch test dialog; type Ada; key escape; wait 20"
           # Kontextmenü per echtem Rechtsklick
           ./target/release/showcase --screenshot shots/kit-context.png --page kit --size 1320x900 --locale de-DE \
             --script "right-click-text Rechtsklick hier; wait 300ms; assert-text Kopieren"
@@ -139,7 +139,7 @@ jobs:
               print(f"{'ok ' if ok else 'LEER'} {path}: {w}x{h}, {rows} verschiedene Zeilen")
           sys.exit(1 if bad else 0)
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: screenshots-${{ runner.os }}

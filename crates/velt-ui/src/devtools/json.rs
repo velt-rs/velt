@@ -106,7 +106,7 @@ impl Json {
         let v = p.value(0)?;
         p.ws();
         if p.i != p.s.len() {
-            return Err(format!("unerwartetes Zeichen an Position {}", p.i));
+            return Err(format!("unexpected character at position {}", p.i));
         }
         Ok(v)
     }
@@ -200,7 +200,7 @@ impl Parser<'_> {
     }
 
     fn err<T>(&self, what: &str) -> Result<T, String> {
-        Err(format!("{what} an Position {}", self.i))
+        Err(format!("{what} at position {}", self.i))
     }
 
     fn eat(&mut self, lit: &str) -> bool {
@@ -214,10 +214,10 @@ impl Parser<'_> {
 
     fn value(&mut self, depth: usize) -> Result<Json, String> {
         if depth > MAX_DEPTH {
-            return self.err("zu tief verschachtelt");
+            return self.err("nested too deeply");
         }
         match self.s.get(self.i) {
-            None => self.err("Wert erwartet, Eingabe zu Ende"),
+            None => self.err("value expected, input ended"),
             Some(b'{') => {
                 self.i += 1;
                 let mut fields: Vec<(String, Json)> = Vec::new();
@@ -231,12 +231,12 @@ impl Parser<'_> {
                 loop {
                     self.ws();
                     if self.s.get(self.i) != Some(&b'"') {
-                        return self.err("Schlüssel in Anführungszeichen erwartet");
+                        return self.err("quoted key expected");
                     }
                     let k = self.string()?;
                     self.ws();
                     if self.s.get(self.i) != Some(&b':') {
-                        return self.err("':' erwartet");
+                        return self.err("':' expected");
                     }
                     self.i += 1;
                     self.ws();
@@ -260,7 +260,7 @@ impl Parser<'_> {
                         Some(i) => fields[i].1 = v,
                         None => {
                             if fields.len() >= MAX_OBJECT_FIELDS {
-                                return self.err("zu viele Felder im Objekt");
+                                return self.err("too many fields in object");
                             }
                             if let Some(map) = &mut index {
                                 map.insert(k.clone(), fields.len());
@@ -275,7 +275,7 @@ impl Parser<'_> {
                             self.i += 1;
                             return Ok(Json::Obj(fields));
                         }
-                        _ => return self.err("',' oder '}' erwartet"),
+                        _ => return self.err("',' or '}' expected"),
                     }
                 }
             }
@@ -297,7 +297,7 @@ impl Parser<'_> {
                             self.i += 1;
                             return Ok(Json::Arr(items));
                         }
-                        _ => return self.err("',' oder ']' erwartet"),
+                        _ => return self.err("',' or ']' expected"),
                     }
                 }
             }
@@ -306,7 +306,7 @@ impl Parser<'_> {
             Some(b'f') if self.eat("false") => Ok(Json::Bool(false)),
             Some(b'n') if self.eat("null") => Ok(Json::Null),
             Some(c) if *c == b'-' || c.is_ascii_digit() => self.number(),
-            Some(_) => self.err("ungültiger Wert"),
+            Some(_) => self.err("invalid value"),
         }
     }
 
@@ -323,12 +323,12 @@ impl Parser<'_> {
             p.i > d0
         };
         if !digits(self) {
-            return self.err("Ziffer erwartet");
+            return self.err("digit expected");
         }
         if self.s.get(self.i) == Some(&b'.') {
             self.i += 1;
             if !digits(self) {
-                return self.err("Ziffer nach '.' erwartet");
+                return self.err("digit after '.' expected");
             }
         }
         if matches!(self.s.get(self.i), Some(b'e' | b'E')) {
@@ -337,19 +337,19 @@ impl Parser<'_> {
                 self.i += 1;
             }
             if !digits(self) {
-                return self.err("Exponent erwartet");
+                return self.err("exponent expected");
             }
         }
         let text = std::str::from_utf8(&self.s[start..self.i]).map_err(|e| e.to_string())?;
-        text.parse::<f64>().map(Json::Num).map_err(|_| format!("ungültige Zahl '{text}'"))
+        text.parse::<f64>().map(Json::Num).map_err(|_| format!("invalid number '{text}'"))
     }
 
     fn hex4(&mut self) -> Result<u32, String> {
         let Some(h) = self.s.get(self.i..self.i + 4) else {
-            return self.err("4 Hex-Ziffern erwartet");
+            return self.err("4 hex digits expected");
         };
         let h = std::str::from_utf8(h).map_err(|e| e.to_string())?;
-        let v = u32::from_str_radix(h, 16).map_err(|_| format!("ungültiges \\u{h}"))?;
+        let v = u32::from_str_radix(h, 16).map_err(|_| format!("invalid \\u{h}"))?;
         self.i += 4;
         Ok(v)
     }
@@ -362,16 +362,16 @@ impl Parser<'_> {
             while self.i < self.s.len() && !matches!(self.s[self.i], b'"' | b'\\') && self.s[self.i] >= 0x20 {
                 self.i += 1;
             }
-            out.push_str(std::str::from_utf8(&self.s[start..self.i]).map_err(|_| "ungültiges UTF-8".to_string())?);
+            out.push_str(std::str::from_utf8(&self.s[start..self.i]).map_err(|_| "invalid UTF-8".to_string())?);
             match self.s.get(self.i) {
-                None => return self.err("Zeichenkette nicht beendet"),
+                None => return self.err("unterminated string"),
                 Some(b'"') => {
                     self.i += 1;
                     return Ok(out);
                 }
                 Some(b'\\') => {
                     self.i += 1;
-                    let Some(&e) = self.s.get(self.i) else { return self.err("Escape unvollständig") };
+                    let Some(&e) = self.s.get(self.i) else { return self.err("incomplete escape") };
                     self.i += 1;
                     match e {
                         b'"' => out.push('"'),
@@ -386,11 +386,11 @@ impl Parser<'_> {
                             let hi = self.hex4()?;
                             let code = if (0xD800..0xDC00).contains(&hi) {
                                 if !self.eat("\\u") {
-                                    return self.err("zweite Hälfte des Surrogatpaars fehlt");
+                                    return self.err("second half of the surrogate pair is missing");
                                 }
                                 let lo = self.hex4()?;
                                 if !(0xDC00..0xE000).contains(&lo) {
-                                    return self.err("ungültiges Surrogatpaar");
+                                    return self.err("invalid surrogate pair");
                                 }
                                 0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00)
                             } else {
@@ -398,10 +398,10 @@ impl Parser<'_> {
                             };
                             out.push(char::from_u32(code).unwrap_or('\u{FFFD}'));
                         }
-                        _ => return self.err("unbekanntes Escape"),
+                        _ => return self.err("unknown escape"),
                     }
                 }
-                Some(_) => return self.err("Steuerzeichen in Zeichenkette"),
+                Some(_) => return self.err("control character in string"),
             }
         }
     }

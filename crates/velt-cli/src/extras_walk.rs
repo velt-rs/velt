@@ -40,7 +40,7 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<ExtraFile>) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name().into_string().map_err(|n| {
-            io::Error::new(io::ErrorKind::InvalidData, format!("Dateiname ist kein UTF-8: {}", n.to_string_lossy()))
+            io::Error::new(io::ErrorKind::InvalidData, format!("file name is not UTF-8: {}", n.to_string_lossy()))
         })?;
         if is_ignored(&name) {
             continue;

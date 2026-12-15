@@ -70,13 +70,13 @@ pub(crate) const MAX_ENCODED_BYTES: u64 = 512 << 20;
 /// Prüft Abmessungen gegen das Pixelbudget und liefert die RGBA-Bytezahl.
 pub(crate) fn checked_rgba_len(w: u32, h: u32, what: &str) -> Result<usize, String> {
     if w == 0 || h == 0 {
-        return Err(format!("{what}: leere Abmessungen"));
+        return Err(format!("{what}: empty dimensions"));
     }
     let pixels = w as u64 * h as u64;
     if pixels > MAX_DECODE_PIXELS {
-        return Err(format!("{what}: {w}×{h} ist zu groß (Grenze {MAX_DECODE_PIXELS} Pixel)"));
+        return Err(format!("{what}: {w}×{h} is too large (limit {MAX_DECODE_PIXELS} pixels)"));
     }
-    usize::try_from(pixels * 4).map_err(|_| format!("{what}: zu groß"))
+    usize::try_from(pixels * 4).map_err(|_| format!("{what}: too large"))
 }
 
 /// Liest höchstens [`MAX_ENCODED_BYTES`] aus einer Datei – nie die ganze Datei ungeprüft.
@@ -85,12 +85,12 @@ pub(crate) fn read_limited(path: &std::path::Path) -> Result<Vec<u8>, String> {
     let f = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let len = f.metadata().map_err(|e| format!("{}: {e}", path.display()))?.len();
     if len > MAX_ENCODED_BYTES {
-        return Err(format!("{}: Datei zu groß ({len} Bytes, Grenze {MAX_ENCODED_BYTES})", path.display()));
+        return Err(format!("{}: file too large ({len} bytes, limit {MAX_ENCODED_BYTES})", path.display()));
     }
     let mut buf = Vec::with_capacity(len.min(1 << 20) as usize);
     f.take(MAX_ENCODED_BYTES + 1).read_to_end(&mut buf).map_err(|e| format!("{}: {e}", path.display()))?;
     if buf.len() as u64 > MAX_ENCODED_BYTES {
-        return Err(format!("{}: Datei zu groß (Grenze {MAX_ENCODED_BYTES} Bytes)", path.display()));
+        return Err(format!("{}: file too large (limit {MAX_ENCODED_BYTES} bytes)", path.display()));
     }
     Ok(buf)
 }
@@ -264,7 +264,7 @@ impl Frames {
 /// PNG, JPEG, GIF oder WebP (am Dateikopf erkannt) dekodieren und auf [`MAX_IMAGE_PX`] verkleinern.
 pub(crate) fn decode(bytes: &[u8]) -> Result<Frames, String> {
     if bytes.len() as u64 > MAX_ENCODED_BYTES {
-        return Err(format!("Bild zu groß ({} Bytes, Grenze {MAX_ENCODED_BYTES})", bytes.len()));
+        return Err(format!("image too large ({} bytes, limit {MAX_ENCODED_BYTES})", bytes.len()));
     }
     let mut f = match sniff(bytes) {
         Format::Png => decode_png(bytes)?,
@@ -272,7 +272,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Frames, String> {
         Format::Gif => decode_gif(bytes)?,
         Format::Webp => decode_webp(bytes)?,
         Format::Svg => decode_svg(bytes)?,
-        Format::Unknown => return Err("unbekanntes Bildformat (unterstützt: PNG, JPEG, GIF, WebP)".into()),
+        Format::Unknown => return Err("unknown image format (supported: PNG, JPEG, GIF, WebP)".into()),
     };
     let max = fit_edge(f.width, f.height);
     if f.width > max || f.height > max {
@@ -312,7 +312,7 @@ fn decode_svg(bytes: &[u8]) -> Result<Frames, String> {
     let size = tree.size();
     let k = (MAX_SVG_RASTER_PX as f32 / size.width().max(size.height())).min(2.0);
     let (w, h) = (((size.width() * k).round() as u32).max(1), ((size.height() * k).round() as u32).max(1));
-    let mut pm = tiny_skia::Pixmap::new(w, h).ok_or("SVG: leere Fläche")?;
+    let mut pm = tiny_skia::Pixmap::new(w, h).ok_or("SVG: empty area")?;
     let ts = tiny_skia::Transform::from_scale(w as f32 / size.width(), h as f32 / size.height());
     resvg::render(&tree, ts, &mut pm.as_mut());
     let mut f = Frames::still(w, h, pm.take_demultiplied());
@@ -320,9 +320,29 @@ fn decode_svg(bytes: &[u8]) -> Result<Frames, String> {
     Ok(f)
 }
 
+/// SVG so gerastert, dass es genau in `edge × edge` Pixel passt (längere Kante = `edge`) –
+/// vektorscharf für kleine Symbole (Tray), statt ein großes Raster zu verkleinern.
+#[cfg(feature = "svg")]
+pub(crate) fn rasterize_svg(bytes: &[u8], edge: u32) -> Result<(u32, u32, Vec<u8>), String> {
+    use resvg::{tiny_skia, usvg};
+    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default()).map_err(|e| format!("SVG: {e}"))?;
+    let size = tree.size();
+    let k = edge.max(1) as f32 / size.width().max(size.height());
+    let (w, h) = (((size.width() * k).round() as u32).max(1), ((size.height() * k).round() as u32).max(1));
+    let mut pm = tiny_skia::Pixmap::new(w, h).ok_or("SVG: empty area")?;
+    let ts = tiny_skia::Transform::from_scale(w as f32 / size.width(), h as f32 / size.height());
+    resvg::render(&tree, ts, &mut pm.as_mut());
+    Ok((w, h, pm.take_demultiplied()))
+}
+
+#[cfg(not(feature = "svg"))]
+pub(crate) fn rasterize_svg(_: &[u8], _: u32) -> Result<(u32, u32, Vec<u8>), String> {
+    Err("SVG support is disabled (feature `svg`)".into())
+}
+
 #[cfg(not(feature = "svg"))]
 fn decode_svg(_: &[u8]) -> Result<Frames, String> {
-    Err("SVG-Unterstützung ist abgeschaltet (Feature `svg`)".into())
+    Err("SVG support is disabled (feature `svg`)".into())
 }
 
 fn decode_png(bytes: &[u8]) -> Result<Frames, String> {
@@ -331,9 +351,9 @@ fn decode_png(bytes: &[u8]) -> Result<Frames, String> {
     let mut reader = dec.read_info().map_err(|e| format!("PNG: {e}"))?;
     let (pw, ph) = (reader.info().width, reader.info().height);
     checked_rgba_len(pw, ph, "PNG")?;
-    let buf_len = reader.output_buffer_size().ok_or("PNG: zu groß")?;
+    let buf_len = reader.output_buffer_size().ok_or("PNG: too large")?;
     if buf_len as u64 > MAX_DECODE_PIXELS * 4 {
-        return Err(format!("PNG: Puffer zu groß ({buf_len} Bytes)"));
+        return Err(format!("PNG: buffer too large ({buf_len} bytes)"));
     }
     let mut buf = vec![0; buf_len];
     let info = reader.next_frame(&mut buf).map_err(|e| format!("PNG: {e}"))?;
@@ -346,7 +366,7 @@ fn decode_png(bytes: &[u8]) -> Result<Frames, String> {
             buf[..px * 2].as_chunks::<2>().0.iter().flat_map(|c| [c[0], c[0], c[0], c[1]]).collect()
         }
         png::ColorType::Grayscale => buf[..px].iter().flat_map(|&g| [g, g, g, 255]).collect(),
-        png::ColorType::Indexed => return Err("PNG: Palette nicht expandiert".into()),
+        png::ColorType::Indexed => return Err("PNG: palette not expanded".into()),
     };
     Ok(Frames::still(w, h, rgba))
 }
@@ -354,14 +374,15 @@ fn decode_png(bytes: &[u8]) -> Result<Frames, String> {
 #[cfg(feature = "jpeg")]
 fn decode_jpeg(bytes: &[u8]) -> Result<Frames, String> {
     use zune_jpeg::JpegDecoder;
+    use zune_jpeg::zune_core::bytestream::ZCursor;
     use zune_jpeg::zune_core::colorspace::ColorSpace;
     use zune_jpeg::zune_core::options::DecoderOptions;
     // Nicht strikt: echte Kamera-/Web-JPEGs enthalten oft Füllbytes zwischen den Segmenten.
     let opts = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA).set_strict_mode(false);
-    let mut dec = JpegDecoder::new_with_options(bytes, opts);
+    let mut dec = JpegDecoder::new_with_options(ZCursor::new(bytes), opts);
     dec.decode_headers().map_err(|e| format!("JPEG: {e:?}"))?;
-    let (w, h) = dec.dimensions().ok_or("JPEG: keine Abmessungen")?;
-    let (wu, hu) = (u32::try_from(w).map_err(|_| "JPEG: zu groß")?, u32::try_from(h).map_err(|_| "JPEG: zu groß")?);
+    let (w, h) = dec.dimensions().ok_or("JPEG: no dimensions")?;
+    let (wu, hu) = (u32::try_from(w).map_err(|_| "JPEG: too large")?, u32::try_from(h).map_err(|_| "JPEG: too large")?);
     checked_rgba_len(wu, hu, "JPEG")?;
     let px = dec.decode().map_err(|e| format!("JPEG: {e:?}"))?;
     let (w, h) = (wu, hu);
@@ -373,7 +394,7 @@ fn decode_jpeg(bytes: &[u8]) -> Result<Frames, String> {
 
 #[cfg(not(feature = "jpeg"))]
 fn decode_jpeg(_: &[u8]) -> Result<Frames, String> {
-    Err("JPEG-Unterstützung ist abgeschaltet (Feature `jpeg`)".into())
+    Err("JPEG support is disabled (feature `jpeg`)".into())
 }
 
 /// Wendet die EXIF-Ausrichtung 1…8 an (Spiegeln/Drehen), sodass das Bild aufrecht steht.
@@ -480,7 +501,7 @@ fn decode_gif(bytes: &[u8]) -> Result<Frames, String> {
         }
     }
     if frames.is_empty() {
-        return Err("GIF: keine Frames".into());
+        return Err("GIF: no frames".into());
     }
     if frames.len() == 1 {
         frames[0].1 = 0;
@@ -490,7 +511,7 @@ fn decode_gif(bytes: &[u8]) -> Result<Frames, String> {
 
 #[cfg(not(feature = "gif"))]
 fn decode_gif(_: &[u8]) -> Result<Frames, String> {
-    Err("GIF-Unterstützung ist abgeschaltet (Feature `gif`)".into())
+    Err("GIF support is disabled (feature `gif`)".into())
 }
 
 #[cfg(feature = "webp")]
@@ -500,9 +521,9 @@ fn decode_webp(bytes: &[u8]) -> Result<Frames, String> {
     let (w, h) = dec.dimensions();
     let rgba_len = checked_rgba_len(w, h, "WebP")?;
     let alpha = dec.has_alpha();
-    let size = dec.output_buffer_size().ok_or("WebP: zu groß")?;
+    let size = dec.output_buffer_size().ok_or("WebP: too large")?;
     if size > rgba_len {
-        return Err(format!("WebP: Puffer zu groß ({size} Bytes)"));
+        return Err(format!("WebP: buffer too large ({size} bytes)"));
     }
     let to_rgba = |buf: &[u8]| -> Vec<u8> {
         if alpha { buf.to_vec() } else { buf.as_chunks::<3>().0.iter().flat_map(|c| [c[0], c[1], c[2], 255]).collect() }
@@ -531,14 +552,14 @@ fn decode_webp(bytes: &[u8]) -> Result<Frames, String> {
         }
     }
     if frames.is_empty() {
-        return Err("WebP: keine Frames".into());
+        return Err("WebP: no frames".into());
     }
     Ok(Frames { width: w, height: h, frames, loops, density: 1.0 })
 }
 
 #[cfg(not(feature = "webp"))]
 fn decode_webp(_: &[u8]) -> Result<Frames, String> {
-    Err("WebP-Unterstützung ist abgeschaltet (Feature `webp`)".into())
+    Err("WebP support is disabled (feature `webp`)".into())
 }
 
 // ------------------------------------------------------------------ Pixel-Helfer
@@ -672,7 +693,7 @@ pub(crate) fn mip_chain(w: u32, h: u32, px: Vec<u8>) -> Vec<(u32, u32, Vec<u8>)>
     let opaque = rgba_opaque(&px); // deckende Stufe → alle halben Stufen sind deckend
     let mut levels = vec![(w, h, px)];
     loop {
-        let (lw, lh, lp) = levels.last().expect("mindestens Stufe 0");
+        let (lw, lh, lp) = levels.last().expect("at least level 0");
         if lw.min(lh) / 2 < MIN_MIP_PX {
             break;
         }
@@ -965,7 +986,7 @@ pub(crate) mod tests {
     #[test]
     fn reports_decoding_errors() {
         assert!(decode(b"").is_err());
-        assert!(decode(b"definitely not an image").unwrap_err().contains("unbekanntes Bildformat"));
+        assert!(decode(b"definitely not an image").unwrap_err().contains("unknown image format"));
         let png = png_bytes(16, 16);
         assert!(decode(&png[..png.len() / 2]).unwrap_err().starts_with("PNG"));
         let svg =
@@ -991,6 +1012,32 @@ pub(crate) mod tests {
         assert_eq!(img.frames[0].0.len(), 16 * 8 * 4);
         assert_eq!(img.frames[0].0[3], 255);
         assert_eq!(probe_size(JPG), Some((16, 8)));
+        // Farbverlauf, alle Zeilen gleich. Referenz: macOS ImageIO (libjpeg-Verhalten) – jedes
+        // Pixel höchstens 2 daneben, auch die vorletzte Spalte (zune-jpeg 0.4 lag dort um 11 daneben).
+        const REF: [[u8; 3]; 16] = [
+            [6, 57, 198],
+            [17, 60, 201],
+            [33, 60, 201],
+            [48, 59, 201],
+            [65, 61, 200],
+            [81, 60, 201],
+            [95, 61, 199],
+            [113, 60, 200],
+            [128, 59, 201],
+            [145, 58, 201],
+            [161, 60, 202],
+            [177, 60, 201],
+            [192, 59, 200],
+            [208, 60, 200],
+            [225, 61, 200],
+            [235, 63, 203],
+        ];
+        for (i, px) in img.frames[0].0.as_chunks::<4>().0.iter().enumerate() {
+            let want = REF[i % 16];
+            for c in 0..3 {
+                assert!(px[c].abs_diff(want[c]) <= 2, "Pixel {i}, Kanal {c}: {} statt {}", px[c], want[c]);
+            }
+        }
     }
 
     #[cfg(feature = "gif")]

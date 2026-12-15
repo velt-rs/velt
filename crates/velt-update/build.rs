@@ -1,15 +1,18 @@
-//! Update-Konfiguration einbetten, die `velt bundle --update-url … --update-key …` beim Bauen
-//! setzt (`VELT_BUNDLE_*`). Gelesen von `Config::embedded` – auf allen Systemen, auch dort, wo es
-//! keine Info.plist gibt. Ohne diese Variablen bettet der Build nichts ein.
+//! Update-Konfiguration einbetten, die `velt bundle` (Flags `--update-url … --update-key …` oder
+//! `[package.metadata.velt.updates]` in der Cargo.toml) beim Bauen setzt (`VELT_BUNDLE_*`).
+//! Gelesen von `Config::embedded` und `Config::embedded_auto_update` – auf allen Systemen, auch
+//! dort, wo es keine Info.plist gibt. Ohne diese Variablen bettet der Build nichts ein.
 //!
 //! Die Werte gehen über `cargo:rustc-env` statt direkt über `option_env!`: so baut Cargo
 //! velt-update auch als Abhängigkeit aus crates.io neu, wenn sich eine Variable ändert.
 
-const VARS: [(&str, &str); 4] = [
+const VARS: [(&str, &str); 5] = [
     ("VELT_BUNDLE_APP_ID", "VELT_EMBEDDED_APP_ID"),
     ("VELT_BUNDLE_VERSION", "VELT_EMBEDDED_VERSION"),
     ("VELT_BUNDLE_UPDATE_URL", "VELT_EMBEDDED_UPDATE_URL"),
     ("VELT_BUNDLE_UPDATE_KEY", "VELT_EMBEDDED_UPDATE_KEY"),
+    // `auto = true` in der Cargo.toml: laden, beim Beenden installieren, Bescheid geben.
+    ("VELT_BUNDLE_UPDATE_AUTO", "VELT_EMBEDDED_UPDATE_AUTO"),
 ];
 
 fn main() {

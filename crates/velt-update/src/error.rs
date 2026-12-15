@@ -30,13 +30,13 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Io { context, source } => write!(f, "{context}: {source}"),
-            Error::Network(m) => write!(f, "Download fehlgeschlagen: {m}"),
-            Error::Signature(m) => write!(f, "Signatur ungültig: {m}"),
-            Error::Manifest(m) => write!(f, "Manifest ungültig: {m}"),
-            Error::Integrity(m) => write!(f, "Prüfsumme falsch: {m}"),
-            Error::Patch(m) => write!(f, "Patch fehlgeschlagen: {m}"),
-            Error::Install(m) => write!(f, "Installation fehlgeschlagen: {m}"),
-            Error::Config(m) => write!(f, "Konfiguration: {m}"),
+            Error::Network(m) => write!(f, "download failed: {m}"),
+            Error::Signature(m) => write!(f, "invalid signature: {m}"),
+            Error::Manifest(m) => write!(f, "invalid manifest: {m}"),
+            Error::Integrity(m) => write!(f, "checksum mismatch: {m}"),
+            Error::Patch(m) => write!(f, "patch failed: {m}"),
+            Error::Install(m) => write!(f, "installation failed: {m}"),
+            Error::Config(m) => write!(f, "configuration: {m}"),
         }
     }
 }

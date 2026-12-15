@@ -1,0 +1,12 @@
+window "Hello Velt" 620x480 [modal]
+  group
+    dialog "Live patch test dialog" description="Change spacing or button labels in the code – dialog, focus and input stay as they are." [modal]
+      label "Live patch test dialog"
+      label "Change spacing or button labels in the code – dialog, focus and input stay as they are."
+      button "Close"
+      label "Name"
+      textbox "e.g. Ada Lovelace" value="Ada Lovelace"
+      label "Email"
+      textbox "ada@velt.rs" value="ada@example.org" [focused]
+      button "Cancel"
+      button "Save"

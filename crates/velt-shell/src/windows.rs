@@ -11,7 +11,7 @@
 //!   Größenänderungen betreffen ein Fenster; eine Signal-Änderung baut jedes Fenster einmal neu.
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use velt_render::{GlyphAtlas, RenderTarget, Scene};
 use velt_text::TextSystem;
@@ -42,6 +42,9 @@ pub(crate) struct Slot {
     /// Zuletzt gemeldeter Maximiert-Zustand (Änderung → Fenstermaße neu).
     last_maximized: bool,
     pub(crate) last_live_resize: bool,
+    /// Letzte Größenänderung (Ziehen an der Kante, Zoom-/Kachel-Folge): solange gilt sie als
+    /// laufend für Nachfassen und frische Bilder.
+    pub(crate) last_resize_at: Option<std::time::Instant>,
     /// Ein gezeichneter Frame kam nicht auf den Bildschirm (Fenster verdeckt – macOS liefert dann
     /// keine Zeichenfläche). Wird das Fenster wieder sichtbar, zeichnet es neu, sonst bliebe der
     /// alte Inhalt stehen, bis sich zufällig etwas ändert.
@@ -55,6 +58,8 @@ pub(crate) struct Slot {
     /// Vom letzten `present`: Warten auf das Swapchain-Bild und das Anzeigen selbst (µs).
     pub(crate) last_acquire_us: u32,
     pub(crate) last_present_us: u32,
+    /// Nächster Versuch für ein während einer Größenänderung ausgefallenes Bild.
+    pub(crate) retry_frame_at: Option<std::time::Instant>,
     #[cfg(target_os = "macos")]
     last_appearance: Option<(bool, velt_core::Color)>,
     /// IME (Chinesisch/Japanisch/Koreanisch …) ist nur aktiv, solange ein Textfeld Fokus hat.
@@ -62,6 +67,15 @@ pub(crate) struct Slot {
     #[cfg(feature = "a11y")]
     pub(crate) a11y: Option<crate::a11y::A11y>,
 }
+
+/// So lange nach dem letzten `Resized` gilt eine Größenänderung noch als laufend. Die Schritte
+/// einer Zoom- oder Kachel-Animation kommen alle 8–16 ms; 40 ms Ruhe (zwei bis drei Schritte)
+/// heißt: sie ist vorbei.
+const RESIZE_SETTLE: Duration = Duration::from_millis(40);
+
+/// Im Takt eines Bildes nachfassen, wenn macOS während einer Größenänderung keine Zeichenfläche
+/// gab (Fenster kurz als verdeckt gemeldet).
+pub(crate) const RESIZE_RETRY: Duration = Duration::from_millis(16);
 
 impl Slot {
     #[allow(clippy::too_many_arguments)]
@@ -90,11 +104,13 @@ impl Slot {
             last_fullscreen: false,
             last_maximized: false,
             last_live_resize: false,
+            last_resize_at: None,
             missed_frame: false,
             resize_presented: false,
             last_resize: None,
             last_acquire_us: 0,
             last_present_us: 0,
+            retry_frame_at: None,
             #[cfg(target_os = "macos")]
             last_appearance: None,
             ime_allowed: false,
@@ -135,19 +151,35 @@ impl Slot {
         }
     }
 
-    pub(crate) fn sync_live_resize(&mut self, system_dark: bool) {
+    /// Größenänderung läuft: Ziehen an Ecke/Kante oder eine animierte Zoom-Folge (`resized`: gerade
+    /// kam ein `Resized`). Die Metal-Ebenen sind oben links verankert, damit alte Bilder beschnitten
+    /// statt gestreckt werden; jedes `Resized` zeichnet sofort neu und presentiert ohne Transaktion.
+    pub(crate) fn sync_live_resize(&mut self, system_dark: bool, resized: bool) {
         #[cfg(target_os = "macos")]
         {
-            let live = crate::macos::in_live_resize(&self.window);
+            if resized {
+                self.last_resize_at = Some(std::time::Instant::now());
+            }
+            let recent = self.resize_settles_at().is_some_and(|t| std::time::Instant::now() < t);
+            let live = recent || crate::macos::in_live_resize(&self.window);
             if live != self.last_live_resize {
-                crate::macos::sync_metal_layer_resize(&self.window, live);
+                crate::macos::sync_metal_layer_resize(&self.window);
                 self.last_live_resize = live;
                 if !live {
+                    // Am Ende immer ein frisches Bild zeigen: Während einer Zoom- oder
+                    // Kachel-Animation meldet macOS das Fenster teils als verdeckt; ohne Redraw
+                    // bliebe der letzte ausgefallene Frame stehen, bis zufällig etwas anderes zeichnet.
+                    self.window.request_redraw();
                     self.sync_metrics(system_dark);
                 }
             }
         }
-        let _ = system_dark;
+        let _ = (system_dark, resized);
+    }
+
+    /// Bis wann eine Größenänderung als laufend gilt.
+    pub(crate) fn resize_settles_at(&self) -> Option<std::time::Instant> {
+        self.last_resize_at.map(|t| t + RESIZE_SETTLE)
     }
 
     pub(crate) fn sync_metrics(&mut self, system_dark: bool) {
@@ -189,6 +221,7 @@ impl Slot {
             visible: self.window.is_visible().unwrap_or(true),
             selected,
             size: (v.w, v.h),
+            always_on_top: self.handle.is_always_on_top(),
         }
     }
 }
@@ -304,7 +337,7 @@ impl FirstFrame {
 /// Fenster ließ sich nicht öffnen: melden (Fehlerhinweis, Log) und als geschlossen eintragen.
 fn open_failed(handle: WindowHandle, title: &str, why: &str) {
     velt_ui::window_closed(handle);
-    velt_ui::report_error(&format!("Fenster „{title}“ nicht geöffnet: {why}"));
+    velt_ui::report_error(&format!("window \"{title}\" not opened: {why}"));
 }
 
 impl Runner {
@@ -341,6 +374,7 @@ impl Runner {
         // Screenreader-Brücke zuerst: sie hängt am View des Fensters.
         #[cfg(feature = "a11y")]
         drop(slot.a11y.take());
+        crate::window_options::closed(slot.handle);
         velt_ui::window_closed(slot.handle);
         desktop::extra_window_closed(slot.handle, slot.key.as_deref(), &slot.window);
         if self.last_focused == slot.handle {
@@ -355,12 +389,17 @@ impl Runner {
 
     /// Wünsche aus `open_window`, `WindowHandle::{close, focus, set_title}` ausführen.
     pub(crate) fn handle_window_requests(&mut self, el: &ActiveEventLoop) {
-        if self.gpu.is_none() || self.windows.is_empty() || !velt_ui::has_window_requests() {
+        // Vor dem Start bleiben die Wünsche liegen; schläft die GPU, wecken Öffnen und Fokus sie.
+        let asleep = self.gpu_sleep.asleep;
+        if (self.gpu.is_none() && !asleep) || self.windows.is_empty() || !velt_ui::has_window_requests() {
             return;
         }
         for req in velt_ui::take_window_requests() {
             match req {
-                WindowRequest::Open { handle, window, view } => self.open_window(el, handle, &window, view),
+                WindowRequest::Open { handle, window, view } => {
+                    self.wake_gpu();
+                    self.open_window(el, handle, &window, view)
+                }
                 WindowRequest::Close(h) => {
                     if let Some(i) = self.index_of(h) {
                         self.request_close(el, i);
@@ -371,6 +410,10 @@ impl Runner {
                     if h.is_main() {
                         crate::os::show_window();
                     } else {
+                        // Erst zeichnen, dann zeigen (wie beim Öffnen) – auch nach dem GPU-Schlaf.
+                        if self.wake_gpu() {
+                            self.render(i);
+                        }
                         let w = &self.windows[i].window;
                         w.set_visible(true);
                         w.set_minimized(false);
@@ -385,6 +428,11 @@ impl Runner {
                         let s = &mut self.windows[i];
                         s.window.set_title(&title);
                         s.title = title;
+                    }
+                }
+                WindowRequest::SetAlwaysOnTop(h, on) => {
+                    if let Some(i) = self.index_of(h) {
+                        crate::window_options::set_always_on_top(&self.windows[i].window, on);
                     }
                 }
             }
@@ -420,7 +468,7 @@ impl Runner {
             .with_inner_size(LogicalSize::new(size.0, size.1))
             .with_min_inner_size(LogicalSize::new(min.0, min.1))
             .with_resizable(p.resizable)
-            .with_theme(Some(if dark { winit::window::Theme::Dark } else { winit::window::Theme::Light }))
+            .with_theme(crate::window_theme(dark))
             .with_visible(false);
         if !p.resizable {
             attrs = attrs
@@ -431,17 +479,24 @@ impl Runner {
             use winit::platform::macos::WindowAttributesExtMacOS;
             attrs = attrs.with_titlebar_transparent(true).with_fullsize_content_view(true).with_title_hidden(true);
         }
+        // Platz, immer oben, Rahmen, Symbol – vor dem ersten Zeigen; der gemerkte Zustand geht vor.
+        let attrs = crate::window_options::attributes(attrs, &p);
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let attrs = crate::window_options::initial_position(attrs, &p, size, el);
         let attrs = desktop::extra_window_attributes(key.as_deref(), attrs, el);
         let window = match el.create_window(attrs) {
             Ok(w) => Arc::new(w),
             Err(e) => return open_failed(handle, p.title, &e.to_string()),
         };
+        // Platz und Vollbild vor der Oberfläche: die entsteht dann gleich in der endgültigen Größe
+        // (ein Wechsel des Bildschirms kann auch die Skalierung ändern).
+        crate::window_options::created(handle, &window, &p);
         let (surface, target, text) = match (&self.gpu, self.windows.first()) {
             (Some(gpu), Some(main)) => match gpu.surface_for(window.clone()) {
                 Ok(surface) => (surface, gpu.renderer.new_target(), main.ui.text.fork()),
                 Err(e) => return open_failed(handle, p.title, &e),
             },
-            _ => return open_failed(handle, p.title, "noch keine GPU"),
+            _ => return open_failed(handle, p.title, "no GPU yet"),
         };
         let mut slot = Slot::new(
             handle,
@@ -460,7 +515,7 @@ impl Runner {
         }
         desktop::extra_window_created(handle, slot.key.as_deref(), &window);
         #[cfg(target_os = "macos")]
-        crate::macos::sync_metal_layer_resize(&window, false);
+        crate::macos::sync_metal_layer_resize(&window);
         slot.sync_appearance();
         slot.sync_viewport(self.system_dark, true);
         self.windows.push(slot);
@@ -478,9 +533,10 @@ impl Runner {
         self.last_focused = handle;
         self.devtools_window = None;
         desktop::extra_window_shown(self.windows[i].key.as_deref(), &window);
+        crate::window_options::shown(handle, &window, &p);
         if self.clock.trace {
             eprintln!(
-                "velt trace: Fenster #{} „{}“ offen nach {:.1} ms",
+                "velt trace: window #{} \"{}\" open after {:.1} ms",
                 handle.index(),
                 p.title,
                 t0.elapsed().as_secs_f32() * 1000.0

@@ -118,19 +118,18 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
     compare_versions(candidate, current) == Ordering::Greater
 }
 
-/// Bytes menschenlesbar mit deutschem Komma: `812 B`, `14,2 KB`, `9,8 MB`.
+/// Bytes menschenlesbar (englisches Format wie alle CLI-Ausgaben): `812 B`, `14.2 KB`, `9.8 MB`.
 pub fn format_bytes(n: u64) -> String {
     let f = n as f64;
-    let s = if n < 1000 {
-        return format!("{n} B");
+    if n < 1000 {
+        format!("{n} B")
     } else if n < 1_000_000 {
         format!("{:.1} KB", f / 1e3)
     } else if n < 1_000_000_000 {
         format!("{:.1} MB", f / 1e6)
     } else {
         format!("{:.2} GB", f / 1e9)
-    };
-    s.replace('.', ",")
+    }
 }
 
 /// Liest einen String-Wert aus einer XML-Info.plist (`<key>K</key><string>V</string>`).
@@ -175,8 +174,8 @@ mod tests {
     #[test]
     fn bytes() {
         assert_eq!(format_bytes(999), "999 B");
-        assert_eq!(format_bytes(14_200), "14,2 KB");
-        assert_eq!(format_bytes(9_800_000), "9,8 MB");
+        assert_eq!(format_bytes(14_200), "14.2 KB");
+        assert_eq!(format_bytes(9_800_000), "9.8 MB");
     }
 
     #[test]

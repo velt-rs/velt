@@ -1,6 +1,7 @@
 //! # velt-update
 //!
-//! Signierte **Delta-Updates** mit **automatischem Rollback** für macOS-App-Bundles.
+//! Signierte **Delta-Updates** mit **automatischem Rollback** für macOS-App-Bundles, unter
+//! Windows Updates über den (still ausgeführten) Installer der neuen Version.
 //!
 //! - **Signiert:** `manifest.json` wird mit Ed25519 signiert (`manifest.json.sig`). Der
 //!   öffentliche Schlüssel (32 Byte) steckt in der App; unsignierte oder manipulierte
@@ -20,15 +21,19 @@
 //!
 //! ## Systeme
 //!
-//! | | macOS (`.app`-Bundle) | Windows, Linux |
-//! |---|---|---|
-//! | Prüfen ([`Updater::check`]): signiertes Manifest, Version, Notes | ja | ja |
-//! | Laden, Installieren, Rollback ([`Updater::download`], [`Staged::install`]) | ja | nein |
+//! | | macOS (`.app`-Bundle) | Windows (Installer aus `velt bundle`) | Linux, portable Windows-Kopie |
+//! |---|---|---|---|
+//! | Prüfen ([`Updater::check`]): signiertes Manifest, Version, Notes | ja | ja | ja |
+//! | Laden und prüfen | Delta ([`Updater::download`]) | Installer ([`Updater::download_installer`]) | nein |
+//! | Installieren | atomarer Tausch ([`Staged::install`]) | Installer still nach Programmende ([`StagedInstaller::run_after_exit`]) | nein |
+//! | Rollback | ja | nein | – |
 //!
-//! Installiert wird nur in ein `.app`-Bundle. Unter Windows und Linux meldet der Updater neue
-//! Versionen (zum Beispiel mit einem Download-Link in der App); eingespielt werden sie dort mit
-//! dem Installer bzw. Paket aus `velt bundle`. [`Updater::download`] endet dort mit
-//! [`Error::Config`], bevor etwas geladen wird.
+//! Unter Windows steht im Manifest je Plattform ein Installer (`installers["windows-x86_64"]`,
+//! siehe [`manifest`]); der Updater lädt ihn, prüft Größe und SHA-256 und führt ihn nach dem
+//! Beenden der App still aus (pro Benutzer, ohne Administratorrechte) – Details in
+//! [`installer`](crate::StagedInstaller). Unter Linux und in portablen Windows-Kopien meldet der
+//! Updater neue Versionen nur; [`Updater::can_install`] sagt vorab, ob hier installiert werden
+//! kann, und warum nicht.
 //!
 //! Konfiguration: [`Config::from_bundle`] liest die Info.plist (macOS), [`Config::embedded`] die
 //! Werte, die `velt bundle --update-url … --update-key …` beim Bauen ins Programm einbettet
@@ -77,6 +82,7 @@
 mod bundle;
 mod error;
 mod health;
+mod installer;
 mod keys;
 mod manifest;
 mod patch;
@@ -94,8 +100,13 @@ pub use error::{Error, Result};
 pub use health::{
     Crash, Pending, Rollback, Startup, State, install_crash_hook, load_state, mark_healthy, startup_guard,
 };
+pub use installer::{
+    InstallMode, InstallerOutcome, StagedInstaller, inno_setup_args, install_mode, take_installer_outcome,
+};
 pub use keys::{PublicKey, SigningKey};
-pub use manifest::{EntryKind, FORMAT, FileEntry, Manifest, PatchEntry};
+pub use manifest::{
+    EntryKind, FORMAT, FileEntry, INSTALLER_INNO_SETUP, InstallerEntry, Manifest, PatchEntry, platform,
+};
 pub use patch::{apply as apply_patch_bytes, diff as diff_patch_bytes};
 pub use util::{compare_versions, format_bytes, is_newer, plist_string, rfc3339, sha256_hex};
 
@@ -191,6 +202,13 @@ impl Config {
         )
     }
 
+    /// Beim Bauen eingebettet: soll die App Updates selbst laden, beim Beenden installieren und
+    /// Bescheid geben (`auto = true` unter `[package.metadata.velt.updates]`, von `velt bundle`
+    /// als `VELT_BUNDLE_UPDATE_AUTO=1` übergeben)? `false` ohne diese Angabe.
+    pub fn embedded_auto_update() -> bool {
+        flag_set(option_env!("VELT_EMBEDDED_UPDATE_AUTO"))
+    }
+
     fn from_parts(app_id: Option<&str>, version: Option<&str>, url: Option<&str>, key: Option<&str>) -> Option<Config> {
         fn some(v: Option<&str>) -> Option<&str> {
             v.map(str::trim).filter(|v| !v.is_empty())
@@ -202,11 +220,11 @@ impl Config {
     /// Wie [`Config::from_bundle`], aber für ein beliebiges Bundle (Werkzeuge, Tests).
     pub fn from_bundle_path(bundle: &Path) -> Result<Config> {
         let plist = bundle.join("Contents/Info.plist");
-        let xml = fs::read_to_string(&plist).ctx("Info.plist lesen", &plist)?;
+        let xml = fs::read_to_string(&plist).ctx("reading Info.plist", &plist)?;
         let get = |k: &str| {
             plist_string(&xml, k)
                 .filter(|v| !v.trim().is_empty())
-                .ok_or_else(|| Error::Config(format!("{k} fehlt in {}", plist.display())))
+                .ok_or_else(|| Error::Config(format!("{k} missing in {}", plist.display())))
         };
         let key = PublicKey::from_base64(&get("VeltUpdatePublicKey")?)?;
         let mut cfg =
@@ -220,8 +238,7 @@ impl Config {
         if let Some(p) = &self.bundle_path {
             return Ok(p.clone());
         }
-        let exe =
-            std::env::current_exe().map_err(|e| Error::Config(format!("eigenes Programm nicht gefunden: {e}")))?;
+        let exe = std::env::current_exe().map_err(|e| Error::Config(format!("own executable not found: {e}")))?;
         let exe = fs::canonicalize(&exe).unwrap_or(exe);
         bundle_of_exe(&exe).ok_or_else(|| Error::Config(not_installable(&exe)))
     }
@@ -235,29 +252,37 @@ impl Config {
         }
         // Die Bundle-ID wird ein Ordnername – sie darf nirgendwohin sonst zeigen.
         if manifest::check_rel_path(&self.app_id).is_err() || self.app_id.contains('/') {
-            return Err(Error::Config(format!("Bundle-ID {:?} taugt nicht als Ordnername", self.app_id)));
+            return Err(Error::Config(format!("bundle ID {:?} cannot be used as a folder name", self.app_id)));
         }
         if let Some(base) = std::env::var_os("VELT_UPDATE_STATE_DIR") {
             return Ok(PathBuf::from(base).join(&self.app_id));
         }
-        let base = velt_core::paths::state_dir().ok_or_else(|| {
-            Error::Config("kein Benutzerordner für den Update-Zustand (HOME/USERPROFILE fehlt)".into())
-        })?;
+        let base = velt_core::paths::state_dir()
+            .ok_or_else(|| Error::Config("no user folder for the update state (HOME/USERPROFILE missing)".into()))?;
         Ok(base.join(&self.app_id))
     }
 }
 
-/// Warum hier nichts installiert wird – ehrlich je System.
+/// `1`, `true`, `yes` oder `on` (Groß-/Kleinschreibung egal) – sonst aus.
+fn flag_set(v: Option<&str>) -> bool {
+    v.map(|v| v.trim().to_ascii_lowercase()).is_some_and(|v| matches!(v.as_str(), "1" | "true" | "yes" | "on"))
+}
+
+/// Warum hier kein Bundle getauscht wird – ehrlich je System.
 fn not_installable(exe: &Path) -> String {
     if cfg!(target_os = "macos") {
         format!(
-            "{} liegt in keinem .app-Bundle – Updates installiert der Updater nur in gebündelte Apps \
+            "{} is not inside an .app bundle – the updater only installs updates into bundled apps \
              (`velt bundle`)",
             exe.display()
         )
+    } else if cfg!(windows) {
+        "on Windows the updater installs through the installer of the new version \
+         (Updater::download_installer), not through an .app bundle"
+            .to_string()
     } else {
-        "Updates installiert Velt 0.2 nur in macOS-.app-Bundles – unter Windows und Linux die neue \
-         Version mit dem Installer bzw. Paket einspielen (der Updater meldet sie nur)"
+        "on Linux the updater only reports new versions – please install the new package \
+         (.deb, AppImage, archive)"
             .to_string()
     }
 }
@@ -340,12 +365,16 @@ impl Updater {
         let sig = self
             .transport
             .get_bytes(&sig_url(url), 4096)
-            .map_err(|e| Error::Signature(format!("manifest.json.sig nicht ladbar ({e})")))?;
+            .map_err(|e| Error::Signature(format!("could not load manifest.json.sig ({e})")))?;
         // Erst die Signatur über die exakten Bytes, dann parsen.
         self.cfg.public_key.verify(&bytes, &sig)?;
         let manifest = Manifest::parse(&bytes)?;
         self.check_manifest_for_us(&manifest)?;
         if !self.version_acceptable(&manifest.version) {
+            return Ok(None);
+        }
+        // Release ohne macOS-Bundle (nur Windows): für eine macOS-App gibt es nichts zu holen.
+        if cfg!(target_os = "macos") && !manifest.has_bundle() {
             return Ok(None);
         }
         if load_state(&self.cfg).skipped_versions.contains(&manifest.version) {
@@ -364,7 +393,7 @@ impl Updater {
     fn check_manifest_for_us(&self, manifest: &Manifest) -> Result<()> {
         if manifest.app_id != self.cfg.app_id {
             return Err(Error::Manifest(format!(
-                "gehört zu „{}“, diese App ist „{}“",
+                "belongs to \"{}\", this app is \"{}\"",
                 manifest.app_id, self.cfg.app_id
             )));
         }
@@ -380,24 +409,59 @@ impl Updater {
         }
     }
 
-    /// Baut das neue Bundle neben dem installierten auf (`<App>.app.velt-new`): unveränderte
-    /// Dateien werden geklont, geänderte per Patch rekonstruiert oder ganz geladen. Jede Datei
-    /// wird per SHA-256 geprüft. `progress` meldet die Netzwerk-Bytes.
-    pub fn download(&self, info: &UpdateInfo, mut progress: impl FnMut(Progress)) -> Result<Staged> {
-        // Alle Prüfungen, *bevor* irgendetwas geschrieben wird: unverändert seit der
-        // Signaturprüfung, passende App, kein Downgrade, Struktur (Pfade, Symlinks) gültig.
+    /// Kann dieses Update hier installiert werden? `Ok` im macOS-`.app`-Bundle (wenn das Release
+    /// ein Bundle hat) und in einer mit dem Installer installierten Windows-App (wenn das Release
+    /// einen Inno-Setup-Installer für diese Plattform hat). Sonst der Grund in Klartext – die App
+    /// meldet die Version dann nur.
+    pub fn can_install(&self, info: &UpdateInfo) -> Result<()> {
+        if cfg!(windows) {
+            let exe = std::env::current_exe().map_err(|e| Error::Config(format!("own executable not found: {e}")))?;
+            if self.installer_for(info).is_none() {
+                return Err(Error::Config(format!(
+                    "release {} has no installer for {} – please install the new version by hand",
+                    info.version,
+                    platform()
+                )));
+            }
+            return match install_mode(&exe) {
+                InstallMode::InnoSetup { .. } => Ok(()),
+                InstallMode::Portable => Err(Error::Install(installer::portable_hint())),
+            };
+        }
+        self.cfg.bundle()?;
+        if !info.signed.has_bundle() {
+            return Err(Error::Config(format!("release {} has no macOS bundle", info.version)));
+        }
+        Ok(())
+    }
+
+    /// Prüfungen vor jedem Download: unverändert seit der Signaturprüfung, passende App, kein
+    /// Downgrade, Struktur gültig. Liefert das signierte Manifest.
+    fn checked_signed<'a>(&self, info: &'a UpdateInfo) -> Result<&'a Manifest> {
         if info.manifest != info.signed || info.version != info.signed.version {
-            return Err(Error::Manifest("wurde nach der Signaturprüfung verändert – Update abgebrochen".into()));
+            return Err(Error::Manifest("was modified after the signature check – update aborted".into()));
         }
         let manifest = &info.signed;
         self.check_manifest_for_us(manifest)?;
         if !self.version_acceptable(&manifest.version) {
             return Err(Error::Manifest(format!(
-                "Version {} ist nicht neuer als die laufende {} – Downgrade abgelehnt",
+                "version {} is not newer than the running {} – downgrade refused",
                 manifest.version, self.cfg.current_version
             )));
         }
         manifest.validate()?;
+        Ok(manifest)
+    }
+
+    /// Baut das neue Bundle neben dem installierten auf (`<App>.app.velt-new`): unveränderte
+    /// Dateien werden geklont, geänderte per Patch rekonstruiert oder ganz geladen. Jede Datei
+    /// wird per SHA-256 geprüft. `progress` meldet die Netzwerk-Bytes.
+    pub fn download(&self, info: &UpdateInfo, mut progress: impl FnMut(Progress)) -> Result<Staged> {
+        // Alle Prüfungen, *bevor* irgendetwas geschrieben wird.
+        let manifest = self.checked_signed(info)?;
+        if !manifest.has_bundle() {
+            return Err(Error::Config(format!("release {} has no macOS bundle", manifest.version)));
+        }
         let bundle = self.cfg.bundle()?;
         check_writable(&bundle)?;
         let installed = scan_bundle(&bundle)?;
@@ -449,7 +513,7 @@ impl Updater {
 
         let staging = sibling(&bundle, ".velt-new");
         remove_tree(&staging)?;
-        fs::create_dir(&staging).ctx("Update-Ordner anlegen", &staging)?;
+        fs::create_dir(&staging).ctx("creating update folder", &staging)?;
         let mut done = 0u64;
         let mut tick = |n: u64| {
             done += n;
@@ -486,12 +550,12 @@ impl Updater {
             let dst = join_checked(staging, &e.path)?;
             check_no_symlink_parents(staging, &dst)?;
             match step {
-                Step::Dir => fs::create_dir(&dst).ctx("Ordner anlegen", &dst)?,
+                Step::Dir => fs::create_dir(&dst).ctx("creating folder", &dst)?,
                 Step::Symlink => {
-                    bundle::symlink(e.target.as_deref().unwrap_or_default(), &dst).ctx("Symlink anlegen", &dst)?
+                    bundle::symlink(e.target.as_deref().unwrap_or_default(), &dst).ctx("creating symlink", &dst)?
                 }
                 Step::Reuse(src) => {
-                    clone_file(src, &dst).ctx("Datei klonen", &dst)?;
+                    clone_file(src, &dst).ctx("cloning file", &dst)?;
                     verify_file(&dst, e)?;
                     stats.reused += 1;
                 }
@@ -503,7 +567,7 @@ impl Updater {
                     Err(err @ Error::Network(_)) => return Err(err),
                     Err(err) => {
                         // Patch passt nicht (z. B. lokal veränderte Datei) → ganze Datei laden.
-                        eprintln!("velt-update: Patch für {} nicht nutzbar ({err}) – lade ganze Datei", e.path);
+                        eprintln!("velt-update: patch for {} not usable ({err}) – downloading the whole file", e.path);
                         let _ = fs::remove_file(&dst);
                         stats.transferred_bytes += self.fetch_full(info, e, &dst, tick)?;
                         stats.downloaded += 1;
@@ -540,31 +604,28 @@ impl Updater {
         let mut patch = Vec::with_capacity(cap);
         self.transport.fetch(&url, p.size, &mut patch, tick)?;
         if patch.len() as u64 != p.size || sha256_hex(&patch) != p.sha256 {
-            return Err(Error::Integrity(format!("Patch für {} ist beschädigt", e.path)));
+            return Err(Error::Integrity(format!("patch for {} is damaged", e.path)));
         }
-        let old = fs::read(src).ctx("alte Datei lesen", src)?;
+        let old = fs::read(src).ctx("reading old file", src)?;
         let new = patch::apply(&old, &patch, e.size)?;
         if new.len() as u64 != e.size || sha256_hex(&new) != e.sha256 {
-            return Err(Error::Integrity(format!("{} nach dem Patchen falsch", e.path)));
+            return Err(Error::Integrity(format!("{} is wrong after patching", e.path)));
         }
-        create_new_file(dst).and_then(|mut f| f.write_all(&new)).ctx("Datei schreiben", dst)?;
+        create_new_file(dst).and_then(|mut f| f.write_all(&new)).ctx("writing file", dst)?;
         Ok(patch.len() as u64)
     }
 
     /// Ganze Datei streamen und dabei hashen.
     fn fetch_full(&self, info: &UpdateInfo, e: &FileEntry, dst: &Path, tick: &mut dyn FnMut(u64)) -> Result<u64> {
         let url = resolve(&info.manifest_url, e.url.as_deref().unwrap_or_default());
-        let file = create_new_file(dst).ctx("Datei anlegen", dst)?;
+        let file = create_new_file(dst).ctx("creating file", dst)?;
         let mut w =
             HashingWriter { inner: std::io::BufWriter::new(file), hasher: <sha2::Sha256 as sha2::Digest>::new() };
         let n = self.transport.fetch(&url, e.size, &mut w, tick)?;
-        w.inner.flush().ctx("Datei schreiben", dst)?;
+        w.inner.flush().ctx("writing file", dst)?;
         let sha = util::hex(&sha2::Digest::finalize(w.hasher));
         if n != e.size || sha != e.sha256 {
-            return Err(Error::Integrity(format!(
-                "{} ist beschädigt angekommen ({n} Bytes, erwartet {})",
-                e.path, e.size
-            )));
+            return Err(Error::Integrity(format!("{} arrived damaged ({n} bytes, expected {})", e.path, e.size)));
         }
         Ok(n)
     }
@@ -592,9 +653,9 @@ fn safe_mode(mode: u32) -> u32 {
 }
 
 fn verify_file(path: &Path, e: &FileEntry) -> Result<()> {
-    let (sha, size) = util::sha256_file(path).ctx("Prüfsumme bilden", path)?;
+    let (sha, size) = util::sha256_file(path).ctx("computing checksum", path)?;
     if sha != e.sha256 || size != e.size {
-        return Err(Error::Integrity(format!("{} stimmt nach dem Kopieren nicht", e.path)));
+        return Err(Error::Integrity(format!("{} does not match after copying", e.path)));
     }
     Ok(())
 }
@@ -604,20 +665,20 @@ fn check_writable(bundle: &Path) -> Result<()> {
     let s = bundle.to_string_lossy();
     if s.contains("/AppTranslocation/") {
         return Err(Error::Install(
-            "die App läuft aus einem Download-Ordner (App Translocation) – bitte erst in „Programme“ ziehen".into(),
+            "the app runs from a download folder (App Translocation) – please move it to Applications first".into(),
         ));
     }
-    let parent = bundle.parent().ok_or_else(|| Error::Config("Bundle hat keinen Eltern-Ordner".into()))?;
+    let parent = bundle.parent().ok_or_else(|| Error::Config("bundle has no parent folder".into()))?;
     if !dir_writable(parent)? {
-        return Err(Error::Install(format!("keine Schreibrechte in {}", parent.display())));
+        return Err(Error::Install(format!("no write permission in {}", parent.display())));
     }
     Ok(())
 }
 
 #[cfg(unix)]
 fn dir_writable(dir: &Path) -> Result<bool> {
-    let c =
-        std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()).map_err(|_| Error::Config("Pfad mit NUL".into()))?;
+    let c = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes())
+        .map_err(|_| Error::Config("path contains NUL".into()))?;
     // SAFETY: gültiger C-String.
     Ok(unsafe { libc::access(c.as_ptr(), libc::W_OK) } == 0)
 }
@@ -683,7 +744,7 @@ impl Staged {
         // Bundles und die alte unter `.velt-old` – ohne einen Schritt danach, nach dem eine
         // Unterbrechung oder ein Fehler das Backup unter einem anderen Namen liegen ließe.
         let swapped = fs::rename(&self.staging, &backup)
-            .ctx("Update bereitlegen", &self.staging)
+            .ctx("staging update", &self.staging)
             .and_then(|()| swap(&backup, &self.bundle));
         if let Err(e) = swapped {
             st.pending = None;
@@ -726,7 +787,7 @@ pub fn relaunch_after_exit(bundle: &Path) -> Result<()> {
             )
         } else {
             let exe = bundle::bundle_executable(bundle)
-                .ok_or_else(|| Error::Install(format!("Programm in {} nicht gefunden", bundle.display())))?;
+                .ok_or_else(|| Error::Install(format!("executable in {} not found", bundle.display())))?;
             (r#"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; exec "$2""#, exe)
         };
         Command::new("/bin/sh")
@@ -739,7 +800,7 @@ pub fn relaunch_after_exit(bundle: &Path) -> Result<()> {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| Error::Install(format!("Neustart-Helfer startet nicht: {e}")))?;
+            .map_err(|e| Error::Install(format!("restart helper does not start: {e}")))?;
         Ok(())
     }
     #[cfg(not(unix))]
@@ -747,7 +808,7 @@ pub fn relaunch_after_exit(bundle: &Path) -> Result<()> {
         // Kein `exec` und kein Warte-Skript nötig: das neue Programm liegt schon an seinem
         // Platz, der aufrufende Prozess beendet sich direkt danach.
         let exe = bundle::bundle_executable(bundle)
-            .ok_or_else(|| Error::Install(format!("Programm in {} nicht gefunden", bundle.display())))?;
+            .ok_or_else(|| Error::Install(format!("executable in {} not found", bundle.display())))?;
         let mut cmd = Command::new(&exe);
         cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         #[cfg(windows)]
@@ -757,7 +818,7 @@ pub fn relaunch_after_exit(bundle: &Path) -> Result<()> {
             const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
             cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
         }
-        cmd.spawn().map_err(|e| Error::Install(format!("Neustart von {} fehlgeschlagen: {e}", exe.display())))?;
+        cmd.spawn().map_err(|e| Error::Install(format!("restarting {} failed: {e}", exe.display())))?;
         Ok(())
     }
 }
@@ -776,10 +837,10 @@ pub fn verify_codesign(bundle: &Path) -> Result<()> {
         .args(["--verify", "--deep", "--strict"])
         .arg(bundle)
         .output()
-        .map_err(|e| Error::Install(format!("codesign nicht aufrufbar: {e}")))?;
+        .map_err(|e| Error::Install(format!("cannot run codesign: {e}")))?;
     if !out.status.success() {
         return Err(Error::Install(format!(
-            "Codesignatur des neuen Bundles ungültig: {}",
+            "code signature of the new bundle is invalid: {}",
             String::from_utf8_lossy(&out.stderr).trim()
         )));
     }
@@ -860,6 +921,7 @@ mod tests {
                 notes: String::new(),
                 bundle: "Demo.app".into(),
                 files: entries,
+                installers: Default::default(),
             }
         }
 
@@ -904,6 +966,42 @@ mod tests {
         mark_healthy(&v2).unwrap();
         assert!(!sibling(&fx.bundle, ".velt-old").exists());
         assert_eq!(load_state(&v2).healthy_version.as_deref(), Some("1.1.0"));
+    }
+
+    /// GitHub-Releases als Feed (`velt publish`): flache Dateien je Tag, das Manifest unter
+    /// `releases/latest/download/` mit absoluten URLs auf `releases/download/<tag>/` – auch wenn
+    /// „latest“ inzwischen woanders liegt, kommen die Dateien aus dem Release des Manifests.
+    #[test]
+    fn update_from_flat_github_style_release() {
+        let fx = Fixture::new("flat");
+        let gh = fx.root.join("gh/releases");
+        let tag_dir = gh.join("download/v1.1.0");
+        let latest = gh.join("latest/download");
+        fs::create_dir_all(&tag_dir).unwrap();
+        fs::create_dir_all(&latest).unwrap();
+        let mut m = fx.manifest(
+            "1.1.0",
+            &[("Contents/MacOS/demo", b"programm v2"), ("Contents/Info.plist", b"<plist>v2</plist>")],
+        );
+        let base = crate::transport::path_to_file_url(&tag_dir);
+        for f in m.files.iter_mut().filter(|f| f.kind == EntryKind::File) {
+            let name = format!("update-{}", f.sha256);
+            fs::copy(fx.release.join("files").join(&f.sha256), tag_dir.join(&name)).unwrap();
+            f.url = Some(format!("{base}/{name}"));
+        }
+        fs::remove_dir_all(fx.release.join("files")).unwrap();
+        let json = m.to_json();
+        fs::write(latest.join("manifest.json"), &json).unwrap();
+        fs::write(latest.join("manifest.json.sig"), fx.key.sign_to_file_contents(&json)).unwrap();
+
+        let mut cfg = fx.cfg("1.0.0");
+        cfg.manifest_url = crate::transport::path_to_file_url(&latest.join("manifest.json"));
+        let up = Updater::new(cfg);
+        let info = up.check().unwrap().expect("Update erwartet");
+        // „latest“ zeigt jetzt schon auf ein neueres Release: die Dateien kommen trotzdem aus v1.1.0.
+        fs::remove_dir_all(&latest).unwrap();
+        up.download(&info, |_| {}).unwrap().install().unwrap();
+        assert_eq!(fs::read(fx.bundle.join("Contents/MacOS/demo")).unwrap(), b"programm v2");
     }
 
     /// Fixture mit installierter v1.1.0 auf Probe; Backup v1.0.0 unter `.velt-old`.
@@ -1132,6 +1230,13 @@ mod embedded_tests {
         if option_env!("VELT_EMBEDDED_UPDATE_URL").is_none() {
             assert!(Config::embedded().is_none());
         }
+        if option_env!("VELT_EMBEDDED_UPDATE_AUTO").is_none() {
+            assert!(!Config::embedded_auto_update());
+        }
+        for (v, on) in [("1", true), (" TRUE ", true), ("yes", true), ("0", false), ("", false), ("nein", false)] {
+            assert_eq!(flag_set(Some(v)), on, "{v:?}");
+        }
+        assert!(!flag_set(None));
     }
 
     #[test]
@@ -1140,9 +1245,11 @@ mod embedded_tests {
         let e = Config::new("a", "1", "u", key).bundle().expect_err("Testprogramm liegt in keinem .app-Bundle");
         let text = e.to_string();
         if cfg!(target_os = "macos") {
-            assert!(text.contains(".app-Bundle"), "{text}");
+            assert!(text.contains(".app bundle"), "{text}");
+        } else if cfg!(windows) {
+            assert!(text.contains("installer"), "{text}");
         } else {
-            assert!(text.contains("nur in macOS") && text.contains("Installer"), "{text}");
+            assert!(text.contains("reports") && text.contains("package"), "{text}");
         }
     }
 }

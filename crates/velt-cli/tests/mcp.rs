@@ -8,19 +8,19 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use serde_json::{Value, json};
 
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
-const TREE: &str = "window \"Testapp\" 800x600 @2x\n  button \"Speichern\" #save @10,10 80x30\n";
+const TREE: &str = "window \"Testapp\" 800x600 @2x\n  button \"Save\" #save @10,10 80x30\n";
 
 /// Beantwortet Devtools-Zeilen wie eine echte App (nur ping und tree).
 fn answer(line: &str) -> String {
     let req: Value = serde_json::from_str(line).unwrap_or(Value::Null);
     let rid = req.get("req").cloned().unwrap_or(Value::Null);
     if req.get("token").and_then(Value::as_str) != Some(TOKEN) {
-        return json!({"req": rid, "ok": false, "error": "Token falsch", "code": "unauthorized"}).to_string();
+        return json!({"req": rid, "ok": false, "error": "wrong token", "code": "unauthorized"}).to_string();
     }
     match req.get("cmd").and_then(Value::as_str) {
         Some("ping") => json!({"req": rid, "ok": true, "cmd": "ping", "result": {"pong": true}}),
         Some("tree") => json!({"req": rid, "ok": true, "cmd": "tree", "result": {"text": TREE, "count": 2}}),
-        other => json!({"req": rid, "ok": false, "error": format!("{other:?} unbekannt"), "code": "bad_request"}),
+        other => json!({"req": rid, "ok": false, "error": format!("unknown command {other:?}"), "code": "bad_request"}),
     }
     .to_string()
 }
@@ -165,7 +165,7 @@ fn initialize_list_and_call_velt_tree() {
     let call = mcp.request("tools/call", json!({"name": "velt_tree", "arguments": {}}));
     assert_eq!(call["result"]["isError"], false, "{call}");
     let text = call["result"]["content"][0]["text"].as_str().expect("Text");
-    assert!(text.contains("button \"Speichern\" #save"), "{text}");
+    assert!(text.contains("button \"Save\" #save"), "{text}");
 
     // Neue Generation: Metadaten je Anfrage, resultType in jedem Ergebnis.
     let meta = json!({
@@ -178,7 +178,7 @@ fn initialize_list_and_call_velt_tree() {
     assert!(disc["result"]["supportedVersions"].as_array().is_some_and(|v| v.contains(&json!("2026-07-28"))));
     let call = mcp.request("tools/call", json!({"_meta": meta, "name": "velt_tree", "arguments": {}}));
     assert_eq!(call["result"]["resultType"], "complete");
-    assert!(call["result"]["content"][0]["text"].as_str().is_some_and(|t| t.contains("Speichern")));
+    assert!(call["result"]["content"][0]["text"].as_str().is_some_and(|t| t.contains("Save")));
 
     // Unbekanntes Werkzeug = Protokollfehler, fehlende Argumente = Werkzeugfehler.
     let bad = mcp.request("tools/call", json!({"name": "velt_nope", "arguments": {}}));

@@ -1,6 +1,6 @@
 //! Programmgesteuertes Scrollen: ein [`ScrollHandle`] hängt an einem `scroll()` oder einer
 //! `virtual_list(..)` und kann sie verschieben (z. B. die per Tastatur gewählte Zeile ins Bild
-//! holen) sowie die zuletzt gelayoutete Position lesen.
+//! holen) sowie ihre Position lesen – live, auch mitten im Scrollen und Zurückfedern.
 //!
 //! ```ignore
 //! let list = use_scroll_handle();
@@ -9,45 +9,68 @@
 //! ```
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use velt_core::FxHashMap;
 
 use crate::state::ScrollState;
 
 /// Ausstehender Scroll-Wunsch (wird im nächsten Layout angewendet).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Request {
-    /// Absolute Position (Inhaltskoordinaten, pt).
+    /// Absolute Position (Inhaltskoordinaten, pt); `f64::MAX` = ans Ende.
     Offset(f64),
+    /// Wie `Offset`, aber weich (Feder des Mausrads).
+    Smooth(f64),
     /// Bereich `[top, top + height]` mit möglichst kleiner Bewegung sichtbar machen.
     Reveal { top: f64, height: f64 },
     /// Zeile einer virtuellen Liste sichtbar machen (Zeilenhöhe kennt erst das Layout).
     Row(usize),
+    /// Element mit dieser `test_id` an den oberen Rand (mit Abstand); löst das Layout auf.
+    Id(String, f32),
 }
 
-/// Zuletzt gelayoutete Werte.
-#[derive(Clone, Copy, Debug, Default)]
+/// Stand der Fläche: nach jedem Layout, jeder Eingabe und jedem Frame Physik.
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Metrics {
     offset: f64,
     viewport: f32,
     content: f32,
+    stuck: bool,
 }
+
+impl Default for Metrics {
+    fn default() -> Self {
+        Metrics { offset: 0.0, viewport: 0.0, content: 0.0, stuck: true }
+    }
+}
+
+type OnScroll = Rc<dyn Fn(ScrollHandle)>;
 
 #[derive(Default)]
 struct Entry {
     pending: Option<Request>,
     metrics: Metrics,
+    /// Element, mit dem das Layout den Griff zuletzt verbunden hat: nur dessen Werte zählen (eine
+    /// eben verlassene Fläche federt vielleicht noch nach).
+    owner: Option<u64>,
+    on_scroll: Option<OnScroll>,
+    /// Werte geändert seit dem letzten [`notify`].
+    changed: bool,
 }
 
 thread_local! {
     static HANDLES: RefCell<FxHashMap<u64, Entry>> = RefCell::new(FxHashMap::default());
     static NEXT_ID: Cell<u64> = const { Cell::new(1) };
+    /// Irgendein Griff mit `on_scroll` hat neue Werte (spart den Gang durch alle Griffe).
+    static DIRTY: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Griff für eine Scroll-Fläche oder virtuelle Liste (`Copy`, 8 Byte).
 ///
 /// Einmal erzeugen (`use_scroll_handle()` in einer Komponente oder `ScrollHandle::new()` in
 /// `main()`), mit `.scroll_handle(h)` anhängen und aus Handlern heraus benutzen. Wünsche wirken
-/// im nächsten Frame; die Lesefunktionen liefern die Werte des letzten Layouts.
+/// im nächsten Frame; die Lesefunktionen liefern den aktuellen Stand (Scrollen und Zurückfedern
+/// zählen sofort, Inhaltshöhe und sichtbare Höhe ab dem Layout, das sie misst).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ScrollHandle(u64);
 
@@ -87,9 +110,35 @@ impl ScrollHandle {
         self.request(Request::Offset(0.0));
     }
 
-    /// Ganz nach unten.
+    /// Ganz nach unten. Mit `.stick_to_end()` bleibt die Fläche danach am Ende. Federt sie gerade
+    /// über das Ende hinaus, darf sie das zu Ende tun – sie ist ja schon dort.
     pub fn scroll_to_bottom(self) {
         self.request(Request::Offset(f64::MAX));
+    }
+
+    /// Weich an eine Position gleiten (wie ein Mausrad-Schritt, nur weiter).
+    pub fn smooth_scroll_to(self, offset: f32) {
+        self.request(Request::Smooth(offset as f64));
+    }
+
+    /// Weich ans Ende gleiten (etwa der Knopf „nach unten“ eines Chats). Kommt unterwegs Inhalt
+    /// dazu, gleitet sie bis zum neuen Ende.
+    pub fn smooth_scroll_to_bottom(self) {
+        self.request(Request::Smooth(f64::MAX));
+    }
+
+    /// Steht die Fläche am Ende (oder passt der Inhalt ganz hinein)? Mit `.stick_to_end()` heißt
+    /// das: neuer Inhalt nimmt sie mit.
+    pub fn stuck_to_end(self) -> bool {
+        self.metrics().stuck
+    }
+
+    /// Bei jeder Änderung des Stands aufrufen (Scrollen, Zurückfedern, neue Inhaltshöhe) – einmal
+    /// je Frame, vor dem Aufbau. Für Anzeigen, die von der Position abhängen („nach unten“-Knopf,
+    /// Lesefortschritt): `f` setzt ein Signal, und zwar nur, wenn sich dessen Wert ändert – sonst
+    /// baut jede Scrollbewegung die Oberfläche neu. Ersetzt einen früheren Aufruf.
+    pub fn on_scroll(self, f: impl Fn(ScrollHandle) + 'static) {
+        HANDLES.with(|h| h.borrow_mut().entry(self.0).or_default().on_scroll = Some(Rc::new(f)));
     }
 
     /// Den Bereich `[top, top + height]` (Inhaltskoordinaten) mit möglichst kleiner Bewegung zeigen.
@@ -97,12 +146,18 @@ impl ScrollHandle {
         self.request(Request::Reveal { top: top as f64, height: height.max(0.0) as f64 });
     }
 
+    /// Das Element mit dieser `.test_id(..)` an den oberen Rand holen, `margin` pt darunter (z. B.
+    /// „zur Nachricht springen“). Gibt es das Element im nächsten Layout nicht, passiert nichts.
+    pub fn scroll_to_id(self, test_id: &str, margin: f32) {
+        self.request(Request::Id(test_id.to_string(), margin));
+    }
+
     /// Zeile `index` einer `virtual_list` sichtbar machen (für Tastatur-Navigation).
     pub fn reveal_row(self, index: usize) {
         self.request(Request::Row(index));
     }
 
-    /// Aktuelle Scroll-Position in pt (letztes Layout).
+    /// Aktuelle Scroll-Position in pt (beim Gummiband auch < 0 oder > Ende).
     pub fn offset(self) -> f32 {
         self.metrics().offset as f32
     }
@@ -124,10 +179,32 @@ pub fn use_scroll_handle() -> ScrollHandle {
     crate::component::use_state(ScrollHandle::new).get()
 }
 
+/// Offener „zu `test_id` scrollen“-Wunsch: herausnehmen, damit das Layout ihn auflöst.
+pub(crate) fn take_id_request(handle: ScrollHandle) -> Option<(String, f32)> {
+    HANDLES.with(|h| {
+        let mut h = h.borrow_mut();
+        let e = h.get_mut(&handle.0)?;
+        match e.pending.take() {
+            Some(Request::Id(id, margin)) => Some((id, margin)),
+            other => {
+                e.pending = other;
+                None
+            }
+        }
+    })
+}
+
+/// Aufgelöster Wunsch als Position (ohne neues Layout anzustoßen – es läuft gerade).
+pub(crate) fn set_offset_request(handle: ScrollHandle, offset: f32) {
+    HANDLES.with(|h| h.borrow_mut().entry(handle.0).or_default().pending = Some(Request::Offset(offset as f64)));
+}
+
 /// Neue Position für einen Wunsch (ungeklemmt; `None` = nichts zu tun).
 fn target_for(req: Request, offset: f64, viewport: f64, row_h: Option<f64>) -> Option<f64> {
     let (top, height) = match req {
-        Request::Offset(o) => return Some(o),
+        Request::Offset(o) | Request::Smooth(o) => return Some(o),
+        // Unaufgelöst (Element nicht gefunden): nichts tun.
+        Request::Id(..) => return None,
         Request::Reveal { top, height } => (top, height),
         Request::Row(i) => {
             let h = row_h?;
@@ -160,21 +237,78 @@ pub(crate) fn take_row(handle: ScrollHandle) -> Option<usize> {
 }
 
 /// Vom Layout aufgerufen, nachdem `st.max`/`st.viewport` feststehen: offenen Wunsch anwenden
-/// und die Werte für die Lesefunktionen merken. `row_h` nur bei virtuellen Listen.
-pub(crate) fn sync(handle: ScrollHandle, st: &mut ScrollState, row_h: Option<f32>) {
-    HANDLES.with(|h| {
+/// und den Stand merken. `id` = Element der Fläche, `row_h` nur bei virtuellen Listen.
+pub(crate) fn sync(handle: ScrollHandle, id: u64, st: &mut ScrollState, row_h: Option<f32>) {
+    let req = HANDLES.with(|h| {
         let mut h = h.borrow_mut();
         let e = h.entry(handle.0).or_default();
-        if let Some(req) = e.pending.take() {
-            let row_h = row_h.map(|r| r as f64).filter(|r| *r > 0.0);
-            if let Some(t) = target_for(req, st.offset.clamp(0.0, st.max), st.viewport as f64, row_h) {
-                st.offset = t.clamp(0.0, st.max.max(0.0));
-                st.target = None;
-                st.velocity = 0.0;
-            }
-        }
-        e.metrics = Metrics { offset: st.offset, viewport: st.viewport, content: st.content };
+        e.owner = Some(id);
+        e.pending.take()
     });
+    if let Some(req) = req {
+        apply(req, st, row_h);
+    }
+    publish(handle, id, st);
+}
+
+/// Einen Wunsch auf die Fläche anwenden.
+fn apply(req: Request, st: &mut ScrollState, row_h: Option<f32>) {
+    let smooth = matches!(req, Request::Smooth(_));
+    let row_h = row_h.map(|r| r as f64).filter(|r| *r > 0.0);
+    let Some(t) = target_for(req, st.offset.clamp(0.0, st.max), st.viewport as f64, row_h) else { return };
+    let max = st.max.max(0.0);
+    let t = t.clamp(0.0, max);
+    let end = t >= max - crate::state::END_SLACK;
+    if smooth {
+        st.target = Some(t);
+    } else if end && st.offset > max {
+        // Schon am Ende, das Gummiband federt noch zurück: nicht abschneiden.
+        st.target = None;
+    } else {
+        st.offset = t;
+        st.target = None;
+        st.velocity = 0.0;
+    }
+    st.stuck = end;
+}
+
+/// Stand einer Fläche für die Lesefunktionen merken – nur, wenn der Griff zuletzt an ihr hing.
+pub(crate) fn publish(handle: ScrollHandle, id: u64, st: &ScrollState) {
+    let m = Metrics { offset: st.offset, viewport: st.viewport, content: st.content, stuck: st.stuck };
+    HANDLES.with(|h| {
+        let mut h = h.borrow_mut();
+        let Some(e) = h.get_mut(&handle.0) else { return };
+        if e.owner != Some(id) || e.metrics == m {
+            return;
+        }
+        e.metrics = m;
+        if e.on_scroll.is_some() {
+            e.changed = true;
+            DIRTY.with(|d| d.set(true));
+        }
+    });
+}
+
+/// `on_scroll` der Griffe mit neuem Stand aufrufen. Läuft außerhalb jeder Ausleihe: die Handler
+/// dürfen scrollen und Signale setzen.
+pub(crate) fn notify() {
+    if !DIRTY.with(|d| d.replace(false)) {
+        return;
+    }
+    let calls: Vec<(ScrollHandle, OnScroll)> = HANDLES.with(|h| {
+        h.borrow_mut()
+            .iter_mut()
+            .filter_map(|(id, e)| {
+                if !std::mem::take(&mut e.changed) {
+                    return None;
+                }
+                e.on_scroll.clone().map(|f| (ScrollHandle(*id), f))
+            })
+            .collect()
+    });
+    for (h, f) in calls {
+        crate::ui::guard("Scroll-Handler", || f(h));
+    }
 }
 
 #[cfg(test)]
@@ -209,16 +343,86 @@ mod tests {
         st.viewport = 100.0;
         st.content = 1100.0;
         h.scroll_to_bottom();
-        sync(h, &mut st, None);
+        sync(h, 1, &mut st, None);
         assert_eq!(st.offset, 1000.0, "geklemmt auf max");
         assert_eq!(h.offset(), 1000.0);
         st.offset = 500.0;
-        sync(h, &mut st, None);
+        sync(h, 1, &mut st, None);
         assert_eq!(st.offset, 500.0, "Wunsch wirkt nur einmal");
         h.reveal_row(3);
-        sync(h, &mut st, Some(20.0));
+        sync(h, 1, &mut st, Some(20.0));
         assert_eq!(st.offset, 60.0);
         assert_eq!(h.viewport_height(), 100.0);
         assert_eq!(h.content_height(), 1100.0);
+    }
+
+    #[test]
+    fn values_are_live_but_only_from_the_owner() {
+        let h = ScrollHandle::new();
+        let mut st = ScrollState::new();
+        st.max = 1000.0;
+        st.viewport = 100.0;
+        st.content = 1100.0;
+        sync(h, 7, &mut st, None);
+        st.offset = 420.0;
+        publish(h, 7, &st);
+        assert_eq!(h.offset(), 420.0, "ohne neues Layout");
+        // Eine verlassene Fläche (anderes Element) federt noch nach: zählt nicht.
+        let mut old = ScrollState::new();
+        old.offset = 13.0;
+        publish(h, 8, &old);
+        assert_eq!(h.offset(), 420.0);
+    }
+
+    #[test]
+    fn bottom_keeps_a_running_bounce() {
+        let h = ScrollHandle::new();
+        let mut st = ScrollState::new();
+        st.max = 1000.0;
+        st.viewport = 400.0;
+        st.offset = 1030.0;
+        st.velocity = -200.0;
+        h.scroll_to_bottom();
+        sync(h, 1, &mut st, None);
+        assert_eq!(st.offset, 1030.0, "federt weiter zurück");
+        assert_eq!(st.velocity, -200.0);
+        assert!(st.stuck);
+        st.offset = 300.0;
+        h.scroll_to_bottom();
+        sync(h, 1, &mut st, None);
+        assert_eq!(st.offset, 1000.0);
+        h.scroll_to(200.0);
+        sync(h, 1, &mut st, None);
+        assert!(!st.stuck, "weg vom Ende");
+    }
+
+    #[test]
+    fn smooth_glides_and_on_scroll_fires_once_per_change() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+        let h = ScrollHandle::new();
+        let calls = Rc::new(Cell::new(0));
+        let c = calls.clone();
+        h.on_scroll(move |_| c.set(c.get() + 1));
+        let mut st = ScrollState::new();
+        st.max = 1000.0;
+        st.viewport = 400.0;
+        st.content = 1400.0;
+        st.offset = 100.0;
+        h.smooth_scroll_to_bottom();
+        sync(h, 1, &mut st, None);
+        assert_eq!(st.offset, 100.0, "springt nicht");
+        assert_eq!(st.target, Some(1000.0));
+        notify();
+        assert_eq!(calls.get(), 1);
+        notify();
+        assert_eq!(calls.get(), 1, "nichts Neues");
+        publish(h, 1, &st);
+        notify();
+        assert_eq!(calls.get(), 1, "gleicher Stand");
+        st.offset = 150.0;
+        publish(h, 1, &st);
+        notify();
+        assert_eq!(calls.get(), 2);
     }
 }

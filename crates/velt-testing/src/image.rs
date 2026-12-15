@@ -22,7 +22,7 @@ impl std::fmt::Debug for Image {
 
 impl Image {
     pub fn new(width: u32, height: u32, rgba: Vec<u8>) -> Image {
-        assert_eq!(rgba.len(), (width * height * 4) as usize, "RGBA-Puffer passt nicht zur Größe");
+        assert_eq!(rgba.len(), (width * height * 4) as usize, "RGBA buffer does not match the size");
         Image { width, height, rgba }
     }
 
@@ -46,9 +46,9 @@ impl Image {
 /// PNG schreiben, mit Textfeldern (`tEXt`, nur ASCII) – z. B. womit ein Golden gerendert wurde.
 pub(crate) fn write_png(path: &Path, img: &Image, text: &[(&str, String)]) -> Result<(), String> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("{} anlegen: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
     }
-    let file = std::fs::File::create(path).map_err(|e| format!("{} schreiben: {e}", path.display()))?;
+    let file = std::fs::File::create(path).map_err(|e| format!("writing {}: {e}", path.display()))?;
     let mut enc = png::Encoder::new(BufWriter::new(file), img.width, img.height);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
@@ -56,22 +56,22 @@ pub(crate) fn write_png(path: &Path, img: &Image, text: &[(&str, String)]) -> Re
     enc.set_compression(png::Compression::High);
     for (k, v) in text {
         let ascii: String = v.chars().map(|c| if c.is_ascii() && !c.is_ascii_control() { c } else { '?' }).collect();
-        enc.add_text_chunk((*k).to_string(), ascii).map_err(|e| format!("PNG-Metadaten: {e}"))?;
+        enc.add_text_chunk((*k).to_string(), ascii).map_err(|e| format!("PNG metadata: {e}"))?;
     }
-    let mut w = enc.write_header().map_err(|e| format!("{} schreiben: {e}", path.display()))?;
-    w.write_image_data(&img.rgba).map_err(|e| format!("{} schreiben: {e}", path.display()))?;
-    w.finish().map_err(|e| format!("{} schreiben: {e}", path.display()))
+    let mut w = enc.write_header().map_err(|e| format!("writing {}: {e}", path.display()))?;
+    w.write_image_data(&img.rgba).map_err(|e| format!("writing {}: {e}", path.display()))?;
+    w.finish().map_err(|e| format!("writing {}: {e}", path.display()))
 }
 
 /// PNG lesen → RGBA8 und die `tEXt`-Felder.
 pub(crate) fn read_png(path: &Path) -> Result<(Image, Vec<(String, String)>), String> {
-    let file = std::fs::File::open(path).map_err(|e| format!("{} lesen: {e}", path.display()))?;
+    let file = std::fs::File::open(path).map_err(|e| format!("reading {}: {e}", path.display()))?;
     let mut dec = png::Decoder::new(BufReader::new(file));
     dec.set_transformations(png::Transformations::normalize_to_color8());
-    let mut reader = dec.read_info().map_err(|e| format!("{}: kein gültiges PNG ({e})", path.display()))?;
-    let size = reader.output_buffer_size().ok_or_else(|| format!("{}: Bild zu groß", path.display()))?;
+    let mut reader = dec.read_info().map_err(|e| format!("{}: not a valid PNG ({e})", path.display()))?;
+    let size = reader.output_buffer_size().ok_or_else(|| format!("{}: image too large", path.display()))?;
     let mut buf = vec![0u8; size];
-    let out = reader.next_frame(&mut buf).map_err(|e| format!("{}: PNG-Daten defekt ({e})", path.display()))?;
+    let out = reader.next_frame(&mut buf).map_err(|e| format!("{}: corrupt PNG data ({e})", path.display()))?;
     buf.truncate(out.buffer_size());
     let (w, h) = (out.width, out.height);
     let n = (w * h) as usize;
@@ -82,10 +82,10 @@ pub(crate) fn read_png(path: &Path) -> Result<(Image, Vec<(String, String)>), St
             buf.as_chunks::<2>().0.iter().flat_map(|p| [p[0], p[0], p[0], p[1]]).collect()
         }
         png::ColorType::Grayscale => buf.iter().flat_map(|&g| [g, g, g, 255]).collect(),
-        png::ColorType::Indexed => return Err(format!("{}: Palettenbild nicht unterstützt", path.display())),
+        png::ColorType::Indexed => return Err(format!("{}: palette images are not supported", path.display())),
     };
     if rgba.len() != n * 4 {
-        return Err(format!("{}: unerwartete Pixelzahl", path.display()));
+        return Err(format!("{}: unexpected pixel count", path.display()));
     }
     let text = reader.info().uncompressed_latin1_text.iter().map(|t| (t.keyword.clone(), t.text.clone())).collect();
     Ok((Image { width: w, height: h, rgba }, text))
@@ -217,7 +217,7 @@ fn many_siblings(img: &[u8], x1: u32, y1: u32, w: u32, h: u32) -> bool {
 /// Vergleicht zwei gleich große Bilder. `threshold` 0…1: ab welchem Farbabstand ein Pixel als
 /// anders zählt (pixelmatch-Vorgabe 0.1; 0 = jede Abweichung).
 pub(crate) fn compare(a: &Image, b: &Image, threshold: f32) -> Diff {
-    assert!(a.width == b.width && a.height == b.height, "Bilder unterschiedlich groß");
+    assert!(a.width == b.width && a.height == b.height, "images differ in size");
     let (w, h) = (a.width, a.height);
     let max_delta_allowed = MAX_YIQ_DELTA * threshold * threshold;
     let mut out = vec![0u8; a.rgba.len()];

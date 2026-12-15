@@ -21,6 +21,7 @@
 //! `window <kennung>` bzw. `"window"` einer Devtools-Anfrage wählt, welchem Fenster die Befehle
 //! gelten. `--screenshot` und `--dump-tree` zeigen das am Ende gewählte Fenster.
 
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 use velt_core::Size;
 use velt_render::{RenderTarget, Renderer, Scene, wgpu};
@@ -55,13 +56,72 @@ pub(crate) struct Options {
 /// Aufruffehler im Headless-Modus: melden und mit Exit-Code 2 beenden.
 fn usage_error(msg: &str) -> ! {
     eprintln!("velt headless: {msg}");
-    eprintln!("velt headless: FEHLER – ungültiger Aufruf, nichts ausgeführt (Exit-Code {EXIT_SCRIPT_ERROR})");
+    eprintln!("velt headless: ERROR – invalid invocation, nothing was run (exit code {EXIT_SCRIPT_ERROR})");
     std::process::exit(EXIT_SCRIPT_ERROR);
+}
+
+/// Velts eigene Startoptionen. Alles andere auf der Kommandozeile gehört der App.
+pub(crate) const VELT_FLAGS: [&str; 11] = [
+    "--screenshot",
+    "--dump-tree",
+    "--script",
+    "--headless",
+    "--size",
+    "--scale",
+    "--frames",
+    "--inspector",
+    "--fullscreen",
+    "--locale",
+    "--autostart", // autostart::AUTOSTART_ARG (Feature `autostart`)
+];
+
+/// Optionen, die wie ein Tippfehler einer Velt-Option aussehen (`--screenshoot`, `-size`,
+/// `--size=800x600`). Unbekannte Optionen reicht Velt still an die App weiter – die eigenen der
+/// App (`--open`) bleiben ohne Warnung, nur Beinahe-Treffer werden gemeldet.
+pub(crate) fn flag_warnings(args: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for a in args.iter().skip(1) {
+        if a == "--" {
+            break;
+        }
+        if !a.starts_with('-') || VELT_FLAGS.contains(&a.as_str()) {
+            continue;
+        }
+        let (name, value) = match a.split_once('=') {
+            Some((n, v)) => (n, Some(v)),
+            None => (a.as_str(), None),
+        };
+        if let Some(v) = value
+            && VELT_FLAGS.contains(&name)
+        {
+            out.push(format!("option `{a}` is ignored – write it with a space: `{name} {v}`"));
+            continue;
+        }
+        let dashed = format!("--{}", name.trim_start_matches('-'));
+        if dashed.len() < 5 {
+            continue;
+        }
+        let near = VELT_FLAGS.iter().find(|f| **f == dashed).or_else(|| {
+            VELT_FLAGS
+                .iter()
+                .filter(|f| velt_ui::devtools::edit_distance(&dashed, f) <= 2)
+                .min_by_key(|f| velt_ui::devtools::edit_distance(&dashed, f))
+        });
+        if let Some(f) = near {
+            out.push(format!(
+                "unknown option `{a}` – did you mean `{f}`? Velt passes options it does not know on to the app"
+            ));
+        }
+    }
+    out
 }
 
 impl Options {
     pub fn from_args() -> Option<Options> {
         let args: Vec<String> = std::env::args().collect();
+        for w in flag_warnings(&args) {
+            eprintln!("velt: {w}");
+        }
         Options::parse(&args, velt_core::devtools::headless_by_env()).unwrap_or_else(|e| usage_error(&e))
     }
 
@@ -89,12 +149,12 @@ impl Options {
         }
         let script = match get("--script") {
             None if has_script => {
-                return Err("`--script` braucht ein Script, z. B. --script \"assert-id btn; click-id btn\"".into());
+                return Err("`--script` needs a script, e.g. --script \"assert-id btn; click-id btn\"".into());
             }
             None => String::new(),
             Some(s) => match s.strip_prefix('@') {
                 Some(file) => {
-                    std::fs::read_to_string(file).map_err(|e| format!("Script-Datei '{file}' nicht lesbar: {e}"))?
+                    std::fs::read_to_string(file).map_err(|e| format!("cannot read script file '{file}': {e}"))?
                 }
                 None => s,
             },
@@ -105,7 +165,7 @@ impl Options {
                 .split_once('x')
                 .and_then(|(w, h)| Some((w.trim().parse::<f32>().ok()?, h.trim().parse::<f32>().ok()?)))
                 .filter(|(w, h)| w.is_finite() && h.is_finite() && *w >= 1.0 && *h >= 1.0)
-                .ok_or_else(|| format!("`--size {s}` ungültig – erwartet <breite>x<höhe>, z. B. 1280x820"))?,
+                .ok_or_else(|| format!("invalid `--size {s}` – expected <width>x<height>, e.g. 1280x820"))?,
         };
         let scale = match get("--scale") {
             None => 2.0,
@@ -113,23 +173,21 @@ impl Options {
                 .parse::<f32>()
                 .ok()
                 .filter(|v| v.is_finite() && *v > 0.0 && *v <= 8.0)
-                .ok_or_else(|| format!("`--scale {s}` ungültig – erwartet eine Zahl wie 1 oder 2"))?,
+                .ok_or_else(|| format!("invalid `--scale {s}` – expected a number like 1 or 2"))?,
         };
         // GPU-Texturen sind auf 8192 px je Kante begrenzt – lieber klar melden als in wgpu abstürzen.
         let (pw, ph) = (size.0 * scale, size.1 * scale);
         if pw > 8192.0 || ph > 8192.0 {
             return Err(format!(
-                "`--size {}x{}` mit `--scale {scale}` ergibt {pw:.0}×{ph:.0} Pixel – höchstens 8192 je Kante \
-                 (kleinere Größe oder `--scale 1`)",
+                "`--size {}x{}` with `--scale {scale}` gives {pw:.0}×{ph:.0} pixels – at most 8192 per edge \
+                 (use a smaller size or `--scale 1`)",
                 size.0, size.1
             ));
         }
         let default_frames = if path.is_some() { 90 } else { 4 };
         let frames = match get("--frames") {
             None => default_frames,
-            Some(s) => {
-                s.parse::<u32>().map_err(|_| format!("`--frames {s}` ungültig – erwartet eine ganze Zahl ≥ 0"))?
-            }
+            Some(s) => s.parse::<u32>().map_err(|_| format!("invalid `--frames {s}` – expected a whole number ≥ 0"))?,
         };
         Ok(Some(Options {
             path,
@@ -185,7 +243,12 @@ struct Offscreen {
     focused: WindowHandle,
     /// Gewählt per Script-Schritt `window` bzw. Devtools-Feld `"window"`.
     selected: Option<WindowHandle>,
+    /// `on_open` der Fenster, die seit dem letzten Frame aufgingen – läuft nach ihrem ersten Frame.
+    pending_open: Vec<(WindowHandle, OnOpen)>,
 }
+
+/// Rückruf aus `Window::on_open` / `App::on_open`.
+type OnOpen = Rc<dyn Fn(WindowHandle)>;
 
 impl Offscreen {
     fn index_of(&self, h: WindowHandle) -> Option<usize> {
@@ -230,12 +293,17 @@ impl Offscreen {
                         self.windows[i].title = title;
                     }
                 }
+                // Steht schon im Fenster-Register (`WindowHandle::is_always_on_top`, `list`).
+                WindowRequest::SetAlwaysOnTop(..) => {}
             }
         }
     }
 
     fn open(&mut self, handle: WindowHandle, spec: &velt_ui::Window, view: View) {
         let p = spec.parts();
+        if let Some(f) = p.on_open {
+            self.pending_open.push((handle, f.clone()));
+        }
         let max = 8192.0 / self.scale;
         let (w, h) = (p.size.0.clamp(1.0, max), p.size.1.clamp(1.0, max));
         let main = &self.windows[0].ui;
@@ -351,6 +419,12 @@ impl Host for Offscreen {
         for h in close {
             self.close(h);
         }
+        // Wie im Fenster: `on_open` nach dem ersten Frame (nur ohne nativen Griff).
+        for (h, f) in std::mem::take(&mut self.pending_open) {
+            if self.index_of(h).is_some() {
+                crate::desktop::call("on_open", || velt_ui::in_window(h, || f(h)));
+            }
+        }
     }
 
     fn tick(&mut self) {
@@ -407,6 +481,7 @@ impl Host for Offscreen {
                     visible: true,
                     selected: i == cur,
                     size: (v.w, v.h),
+                    always_on_top: w.handle.is_always_on_top(),
                 }
             })
             .collect()
@@ -428,8 +503,8 @@ fn sleep_until(t: Instant) {
     }
 }
 
-pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32)) {
-    // Snapshots sehen auf jedem System gleich aus; `VELT_KEYS=pc` zeigt die Windows-Schreibweise.
+pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32), on_open: Option<OnOpen>) {
+    // Snapshots look the same on every system; `VELT_KEYS=pc` shows the Windows spelling.
     if std::env::var_os("VELT_KEYS").is_none() {
         velt_ui::default_key_style_if_unset(velt_ui::KeyStyle::Mac);
     }
@@ -438,10 +513,10 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32)) {
         Ok(steps) => steps,
         Err(errors) => {
             for e in &errors {
-                eprintln!("velt headless: Script-Fehler in {e}");
+                eprintln!("velt headless: script error in {e}");
             }
             eprintln!(
-                "velt headless: FEHLER – Script ungültig ({} Fehler), nichts ausgeführt (Exit-Code {EXIT_SCRIPT_ERROR})",
+                "velt headless: ERROR – invalid script ({} errors), nothing was run (exit code {EXIT_SCRIPT_ERROR})",
                 errors.len()
             );
             std::process::exit(EXIT_SCRIPT_ERROR);
@@ -528,6 +603,7 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32)) {
         bench: crate::Bench::from_env().map(crate::Bench::headless),
         focused: WindowHandle::MAIN,
         selected: None,
+        pending_open: on_open.map(|f| (WindowHandle::MAIN, f)).into_iter().collect(),
     };
     host.frame();
 
@@ -542,7 +618,7 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32)) {
     }
     let outcome = script.outcome().clone();
     if let Some((step, msg)) = &outcome.failure {
-        eprintln!("velt headless FAIL: {msg} (Zeile {}, Schritt {}/{})", step.line, step.index, outcome.total);
+        eprintln!("velt headless FAIL: {msg} (line {}, step {}/{})", step.line, step.index, outcome.total);
     }
 
     // Auch bei einem Fehlschlag noch Baum und Screenshot schreiben – genau dann braucht man sie.
@@ -564,10 +640,10 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32)) {
         if tree_out == "-" {
             println!("{json}");
         } else if let Err(e) = std::fs::write(tree_out, &json) {
-            eprintln!("velt headless: UI-Baum nach {tree_out} schreiben fehlgeschlagen: {e}");
+            eprintln!("velt headless: writing UI tree to {tree_out} failed: {e}");
             io_error = true;
         } else {
-            eprintln!("velt headless: UI-Baum -> {tree_out} ({} Bytes)", json.len());
+            eprintln!("velt headless: UI tree -> {tree_out} ({} bytes)", json.len());
         }
     }
 
@@ -587,7 +663,7 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32)) {
                 let win = &host.windows[cur];
                 let s = win.ui.stats();
                 eprintln!(
-                    "velt headless: {} ({}x{}) in {:.0} ms · {} Elemente · {} Instanzen · Layout {} µs · Paint {} µs",
+                    "velt headless: {} ({}x{}) in {:.0} ms · {} elements · {} instances · layout {} µs · paint {} µs",
                     path,
                     w,
                     h,
@@ -599,7 +675,7 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32)) {
                 );
             }
             Err(e) => {
-                eprintln!("velt headless: Screenshot {path} schreiben fehlgeschlagen: {e}");
+                eprintln!("velt headless: writing screenshot {path} failed: {e}");
                 io_error = true;
             }
         }
@@ -617,12 +693,10 @@ pub(crate) fn run(view: View, o: Options, title: &str, app_size: (f32, f32)) {
 /// `VELT_DEVTOOLS=1`; `VELT_DEVTOOLS=0` verbietet ihn.
 fn check_serve_allowed() {
     match velt_core::devtools::forced_by_env() {
-        Some(false) => {
-            usage_error("Headless-Server (--headless / VELT_HEADLESS=1) ist mit VELT_DEVTOOLS=0 abgeschaltet")
-        }
+        Some(false) => usage_error("headless server (--headless / VELT_HEADLESS=1) is disabled by VELT_DEVTOOLS=0"),
         None if !cfg!(debug_assertions) => usage_error(
-            "Headless-Server (--headless / VELT_HEADLESS=1) braucht im Release-Build VELT_DEVTOOLS=1 – \
-             für einen einzelnen Screenshot reicht --screenshot out.png",
+            "headless server (--headless / VELT_HEADLESS=1) needs VELT_DEVTOOLS=1 in a release build – \
+             for a single screenshot --screenshot out.png is enough",
         ),
         _ => {}
     }
@@ -671,7 +745,7 @@ fn serve(host: &mut Offscreen) {
     let mut live = match crate::devtools::start_headless(&title) {
         Ok(live) => live,
         Err(e) => {
-            eprintln!("velt headless: Devtools-Endpunkt nicht gestartet: {e}");
+            eprintln!("velt headless: devtools endpoint not started: {e}");
             std::process::exit(1);
         }
     };
@@ -687,7 +761,7 @@ fn serve(host: &mut Offscreen) {
             break;
         }
         if parent.is_some() && parent_pid() != parent {
-            velt_ui::devtools::log::info("Elternprozess beendet – headless App endet ebenfalls");
+            velt_ui::devtools::log::info("parent process exited – headless app exits too");
             break;
         }
         match serve_step(Instant::now(), next, velt_ui::next_timer(), || {
@@ -720,6 +794,19 @@ mod tests {
 
     fn args(v: &[&str]) -> Vec<String> {
         std::iter::once("app").chain(v.iter().copied()).map(String::from).collect()
+    }
+
+    #[test]
+    fn near_misses_of_velt_flags_warn_but_app_flags_do_not() {
+        let w = flag_warnings(&args(&["--screenshoot", "out.png", "--open", "break", "-size", "900x600"]));
+        assert_eq!(w.len(), 2, "{w:?}");
+        assert!(w[0].contains("`--screenshoot`") && w[0].contains("did you mean `--screenshot`"), "{w:?}");
+        assert!(w[1].contains("`-size`") && w[1].contains("`--size`"), "{w:?}");
+        let w = flag_warnings(&args(&["--size=900x600"]));
+        assert_eq!(w, ["option `--size=900x600` is ignored – write it with a space: `--size 900x600`"]);
+        // Richtige Velt-Optionen, Werte, eigene Optionen der App und alles nach `--`: still.
+        let quiet = ["--screenshot", "a.png", "--script", "click-id x", "--open", "--verbose", "--", "--sise"];
+        assert!(flag_warnings(&args(&quiet)).is_empty());
     }
 
     #[test]

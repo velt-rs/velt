@@ -98,7 +98,8 @@
 //! | `gif` | no | GIF images, animated ones included |
 //! | `webp` | no | WebP images (lossy, lossless, animated) |
 //! | `media` | no | `svg` + `icons` + `gif` + `webp` |
-//! | `full` | no | `kit` + `cloud` + `updater` + `secrets` + `media` + `desktop` |
+//! | `clipboard-image` | no | Images on the clipboard: `clipboard::image()`, `clipboard::set_image(..)` (paste a screenshot) |
+//! | `full` | no | `kit` + `cloud` + `updater` + `secrets` + `media` + `desktop` + `clipboard-image` |
 //! | `testing` | no | UI tests with `cargo test` (`velt::testing`) — enable it under `[dev-dependencies]` |
 //!
 //! ## Crate map
@@ -142,6 +143,9 @@ pub use velt_shell::{
 pub use velt_testing as testing;
 pub use velt_text as text_engine;
 pub use velt_ui as ui;
+/// Native window handles (raw-window-handle 0.6) – what
+/// [`WindowHandle::raw_window_handle`](ui::WindowHandle::raw_window_handle) returns.
+pub use velt_ui::raw_window_handle;
 #[cfg(feature = "updater")]
 pub use velt_update as update;
 
@@ -182,14 +186,15 @@ pub mod prelude {
         ActionEvent, Align, Anchor, Background, BaseColor, CanvasCx, Chord, ChordKey, ControlsSide, Cursor, Cx,
         Direction, DragPhase, Effect, Element, Enter, EventCx, Exit, FrameStats, HAIRLINE, Icon, ImageFit,
         InputHandler, InputHandlerRef, IntoText, Justify, Key, KeyBinding, KeyEvent, KeyScheme, KeyStyle, Keymap,
-        Length, Modifiers, Placement, Resource, ResourceState, ScrollHandle, Shadow, Theme, ThemeMode, Timer, Visual,
-        WindowAction, WindowMetrics, anchored_portal, base_color, bind_action, bind_action_in, canvas, clear_keymap,
-        col, div, focus, grid, icon, image_rgba, is_dark, key_style, keymap, memo, palette, point_portal, portal,
-        raw_input, request_frame, request_rebuild, row, scroll, scroll_x, set_base_color, set_dark, set_key_style,
-        set_keymap, set_system_dark, set_theme, set_theme_instant, set_theme_mode, set_theme_recipe, set_timeout,
-        shared_input, shortcut_text, sides, spacer, stack, target_theme, text, theme, theme_mode, toggle_inspector,
-        use_id, use_memo, use_resource, use_scroll_handle, use_state, use_timer, viewport_portal, virtual_list,
-        virtual_list_measured, watch_theme_file, window_action, window_metrics, with_key,
+        Length, Mark, Modifiers, Placement, Resource, ResourceState, ScrollHandle, Shadow, Theme, ThemeMode, Timer,
+        TimerHandle, Visual, WindowAction, WindowMetrics, anchored_portal, base_color, bind_action, bind_action_in,
+        canvas, clear_keymap, col, div, focus, focus_end, grid, icon, image_frames, image_rgba, is_dark, key_style,
+        keymap, memo, palette, paste_instead, point_portal, portal, raw_input, request_frame, request_rebuild, row,
+        scroll, scroll_x, set_base_color, set_dark, set_interval, set_key_style, set_keymap, set_system_dark,
+        set_theme, set_theme_instant, set_theme_mode, set_theme_recipe, set_timeout, shared_input, shortcut_text,
+        sides, spacer, stack, target_theme, text, theme, theme_mode, toggle_inspector, use_id, use_memo, use_resource,
+        use_scroll_handle, use_state, use_timer, viewport_portal, virtual_list, virtual_list_measured,
+        watch_theme_file, window_action, window_metrics, with_key,
     };
     pub use velt_ui::{
         Form, Router, Rule, form_valid, format_number, locale, parse_number, set_locale, tr, tr_n, use_form, validate,
@@ -199,23 +204,26 @@ pub mod prelude {
     pub use velt_ui::resource_cancelled;
     // Weitere Fenster.
     pub use velt_ui::{Window, WindowHandle, current_window, open_window};
+    // Suche im Text einer Scroll-Fläche (⌘F).
+    pub use velt_ui::{FindHandle, use_find};
     // Komponenten-Kit (Feature `kit`, Paket `velt-kit`) – explizit, damit nichts mehrdeutig wird.
     #[cfg(feature = "kit")]
     pub use velt_kit::{
         AlertDialog, Carousel, Column, CommandItem, DataTable, Date, DateRange, DropZone, Glyph, InputGroup, InputOtp,
         Item, MenuEntry, NavItem, Pane, PropertyGrid, Resizable, SelectionMode, Sheet, SheetSide, Sidebar, SidebarItem,
-        SortDir, Symbol, Table, TableState, Time, TimePicker, Toast, ToastId, ToastKind, Toggle, TreeNode,
-        alert_dialog, avatar_group, blockquote, breadcrumb, button_group, button_group_vertical, calendar,
-        calendar_range, carousel, chip, chip_list, chip_removable, collapsible, color_input, color_panel,
+        SortDir, Symbol, Table, TableState, Time, TimePicker, Toast, ToastId, ToastKind, ToastPlacement, ToasterStyle,
+        Toggle, TreeNode, alert_dialog, avatar_group, blockquote, breadcrumb, button_group, button_group_vertical,
+        calendar, calendar_range, carousel, chip, chip_list, chip_removable, collapsible, color_input, color_panel,
         color_panel_with, color_picker, color_swatch, color_swatches, combobox, command, command_dialog, context_menu,
         context_menu_at, date_picker, date_range_picker, dismiss_all_toasts, dismiss_toast, drop_zone, dropdown_menu,
         dropdown_menu_with, empty_state, glyph, hover_card, input_group, input_otp, item, kbd_group, lead, menubar,
-        nav_link, navigation_menu, number_input, pagination, progress_circle, radio_cards, radio_group, rating,
-        rating_display, resizable_h, resizable_v, separator_vertical, sidebar, sidebar_trigger, slider_range,
-        slider_with, star, status_bar, status_indicator, status_item, stepper, steps, steps_detailed, table, tag_input,
-        time_picker, toast, toast_error, toast_info, toast_loading, toast_success, toast_warning, toggle_button,
-        toggle_group, toggle_group_icons, toggle_group_multi, toolbar, toolbar_button, toolbar_separator,
-        toolbar_toggle, tree_view, update_toast, use_table_state,
+        nav_link, navigation_menu, number_input, number_input_labeled, pagination, progress_circle, radio_cards,
+        radio_group, rating, rating_display, resizable_h, resizable_v, separator_vertical, set_toaster_style, sidebar,
+        sidebar_trigger, slider_range, slider_with, star, status_bar, status_indicator, status_item, stepper,
+        stepper_labeled, steps, steps_detailed, table, tag_input, time_picker, toast, toast_error, toast_info,
+        toast_loading, toast_success, toast_warning, toggle_button, toggle_group, toggle_group_icons,
+        toggle_group_multi, toolbar, toolbar_button, toolbar_separator, toolbar_toggle, tree_view, update_toast,
+        use_table_state,
     };
     #[cfg(feature = "kit")]
     #[allow(deprecated)]

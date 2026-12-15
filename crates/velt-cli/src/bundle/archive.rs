@@ -93,7 +93,7 @@ pub fn zip(entries: &[Entry], mtime: u64) -> Result<Vec<u8>, String> {
         let name = match e.kind {
             Kind::Dir => format!("{}/", e.path.trim_end_matches('/')),
             Kind::File(_) => e.path.clone(),
-            Kind::Symlink(_) => return Err(format!("ZIP: Symlinks werden nicht unterstützt ({})", e.path)),
+            Kind::Symlink(_) => return Err(format!("ZIP: symlinks are not supported ({})", e.path)),
         };
         let data = e.data();
         let crc = crc32fast::hash(data);
@@ -103,7 +103,7 @@ pub fn zip(entries: &[Entry], mtime: u64) -> Result<Vec<u8>, String> {
             _ => (0, data),
         };
         if data.len() > u32::MAX as usize || out.len() > u32::MAX as usize {
-            return Err("ZIP: über 4 GB – nicht unterstützt".into());
+            return Err("ZIP: over 4 GB – not supported".into());
         }
         let offset = out.len() as u32;
         let (kind_bits, dos_attr) = if e.kind == Kind::Dir { (0o040000u32, 0x10u32) } else { (0o100000, 0) };
@@ -141,7 +141,7 @@ pub fn zip(entries: &[Entry], mtime: u64) -> Result<Vec<u8>, String> {
         central.extend_from_slice(&offset.to_le_bytes());
         central.extend_from_slice(name.as_bytes());
     }
-    let count = u16::try_from(entries.len()).map_err(|_| "ZIP: zu viele Einträge".to_string())?;
+    let count = u16::try_from(entries.len()).map_err(|_| "ZIP: too many entries".to_string())?;
     let cd_offset = out.len() as u32;
     out.extend_from_slice(&central);
     out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
@@ -185,7 +185,7 @@ fn tar_header(path: &str, mode: u32, size: u64, mtime: u64, flag: u8, link: &str
     let mut h = [0u8; 512];
     let (prefix, name) = split_ustar_path(path)?;
     if link.len() > 100 {
-        return Err(format!("tar: Symlink-Ziel zu lang: {link}"));
+        return Err(format!("tar: symlink target too long: {link}"));
     }
     let put = |h: &mut [u8; 512], at: usize, bytes: &[u8]| h[at..at + bytes.len()].copy_from_slice(bytes);
     put(&mut h, 0, name.as_bytes());
@@ -221,7 +221,7 @@ fn split_ustar_path(path: &str) -> Result<(&str, &str), String> {
             return Ok((prefix, name));
         }
     }
-    Err(format!("tar: Pfad zu lang für ustar: {path}"))
+    Err(format!("tar: path too long for ustar: {path}"))
 }
 
 /// gzip mit fester Zeit im Kopf (reproduzierbar mit `SOURCE_DATE_EPOCH`).
@@ -244,7 +244,7 @@ pub fn ar(members: &[(&str, &[u8])], mtime: u64) -> Result<Vec<u8>, String> {
     let mut out = b"!<arch>\n".to_vec();
     for (name, data) in members {
         if name.len() > 16 || name.contains('/') {
-            return Err(format!("ar: Name zu lang oder mit /: {name}"));
+            return Err(format!("ar: name too long or contains /: {name}"));
         }
         let header = format!("{name:<16}{mtime:<12}{:<6}{:<6}{:<8o}{:<10}`\n", 0, 0, 0o100644, data.len());
         debug_assert_eq!(header.len(), 60);

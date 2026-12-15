@@ -63,6 +63,61 @@ const GAP: f32 = 10.0;
 /// Wie weit hintere Karten im Stapel herausschauen.
 const PEEK: f32 = 13.0;
 
+/// Where the toast stack sits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ToastPlacement {
+    /// Sonner: bottom right, the newest in front, older cards peek out above.
+    #[default]
+    BottomRight,
+    /// Desktop-app style (T3 Code, Linear): top right, cards slide in from the right edge,
+    /// older ones peek out below.
+    TopRight,
+}
+
+/// Look of the toast stack, for the whole app – set it once at start with
+/// [`set_toaster_style`].
+///
+/// ```ignore
+/// velt::kit::set_toaster_style(ToasterStyle::FLOATING);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ToasterStyle {
+    pub placement: ToastPlacement,
+    /// Distance from the window edge the stack hangs from (bottom or top) and from the right.
+    pub inset: Point,
+    /// Frosted glass (the popover color at 84 % over a blur) instead of the solid surface.
+    pub glass: bool,
+}
+
+impl ToasterStyle {
+    /// The default: Sonner's solid stack at the bottom right.
+    pub const SONNER: ToasterStyle =
+        ToasterStyle { placement: ToastPlacement::BottomRight, inset: Point::new(20.0, 20.0), glass: false };
+    /// Glass cards at the top right, clear of a title bar (T3 Code: 84 pt down, 32 pt in).
+    pub const FLOATING: ToasterStyle =
+        ToasterStyle { placement: ToastPlacement::TopRight, inset: Point::new(32.0, 84.0), glass: true };
+}
+
+impl Default for ToasterStyle {
+    fn default() -> Self {
+        Self::SONNER
+    }
+}
+
+thread_local! {
+    static STYLE: Cell<ToasterStyle> = const { Cell::new(ToasterStyle::SONNER) };
+}
+
+/// Sets the look of every toast from now on (placement, inset, glass).
+pub fn set_toaster_style(style: ToasterStyle) {
+    STYLE.with(|s| s.set(style));
+}
+
+/// The current toast look.
+pub fn toaster_style() -> ToasterStyle {
+    STYLE.with(|s| s.get())
+}
+
 impl Toast {
     pub fn new(title: impl Into<String>) -> Self {
         Toast {
@@ -473,7 +528,7 @@ fn toast_card(id: ToastId, toast: &Toast, t: Theme, content: bool) -> Element {
 
 /// Früher der Stapel aller Toasts zum Einhängen an der Wurzel. Toasts erscheinen jetzt von
 /// selbst; `toaster()` liefert nur noch ein leeres, verstecktes Element.
-#[deprecated(since = "0.2.0", note = "Toasts erscheinen jetzt von selbst; `.child(toaster())` kann weg")]
+#[deprecated(since = "0.2.0", note = "toasts now appear on their own; remove `.child(toaster())`")]
 pub fn toaster() -> Element {
     div().hidden(true)
 }
@@ -483,6 +538,10 @@ pub fn toaster() -> Element {
 fn toast_stack() -> Element {
     let q = queue();
     let t = theme();
+    let style = toaster_style();
+    let top = style.placement == ToastPlacement::TopRight;
+    // Away from the edge the stack hangs from: up for the bottom stack, down for the top one.
+    let away = if top { 1.0 } else { -1.0 };
     let (entries, expanded): (Vec<(ToastId, Toast, bool)>, bool) =
         q.with(|q| (q.items.iter().map(|e| (e.id, e.toast.clone(), e.leaving)).collect(), q.paused));
     if entries.is_empty() {
@@ -516,44 +575,62 @@ fn toast_stack() -> Element {
     let stack_h =
         if expanded { (acc - GAP).max(front_h) } else { front_h + PEEK * (active_count.clamp(1, STACKED) - 1) as f32 };
 
-    let spring = Spring::new(0.34, 0.86);
+    // The top stack glides in without overshoot (T3: 500 ms, cubic-bezier(.22, 1, .36, 1)).
+    let spring = if top { Spring::new(0.42, 1.0) } else { Spring::new(0.34, 0.86) };
     let cards = entries.iter().enumerate().map(|(i, (id, toast, leaving))| {
         let idx = front_idx[i];
         let (oy, sc, h, content, op) = if expanded {
-            (-exp_off[i], 1.0, heights[i], true, 1.0)
+            (away * exp_off[i], 1.0, heights[i], true, 1.0)
         } else {
             let k = idx.min(STACKED) as f32;
             let visible = idx < STACKED;
             (
-                -PEEK * k,
+                away * PEEK * k,
                 1.0 - 0.05 * k,
                 if idx == 0 { heights[i] } else { front_h },
                 idx == 0,
                 if visible { 1.0 } else { 0.0 },
             )
         };
-        let (oy, op, sc) = if *leaving { (oy + 10.0, 0.0, sc * 0.96) } else { (oy, op, sc) };
-        stack()
-            .key(*id)
-            .name("Toast")
-            .w(WIDTH)
-            .h(h)
-            .bg(t.popover)
-            .color(t.popover_foreground)
-            .squircle(t.radius_lg())
-            .hairline(t.elevated_border())
-            .shadows(t.shadow_lg())
-            .clip()
+        // Leaving: the bottom stack sinks, the top one slides back out to the right.
+        let (ox, oy, op, sc) = match (*leaving, top) {
+            (true, false) => (0.0, oy + 10.0, 0.0, sc * 0.96),
+            (true, true) => (24.0, oy, 0.0, sc),
+            (false, _) => (0.0, oy, op, sc),
+        };
+        let card = stack().key(*id).name("Toast").w(WIDTH).h(h).color(t.popover_foreground).squircle(t.radius_lg());
+        let card = if style.glass {
+            let shade = Color::BLACK.fade(if t.dark_t > 0.5 { 0.45 } else { 0.25 });
+            card.glass(t.popover.fade(0.84))
+                .hairline(t.foreground.fade(0.1))
+                .shadows([Shadow::new(shade, 0.0, 20.0, 25.0, -5.0), Shadow::new(shade, 0.0, 8.0, 10.0, -6.0)])
+        } else {
+            card.bg(t.popover).hairline(t.elevated_border()).shadows(t.shadow_lg())
+        };
+        card.clip()
             .opaque()
-            .offset(0.0, oy)
+            .offset(ox, oy)
             .scale(sc)
             .opacity(op)
             .animate_layout(spring)
-            .enter(Enter { opacity: 0.0, scale: 1.0, offset: Point::new(0.0, 26.0) })
+            .enter(if top {
+                Enter { opacity: 0.0, scale: 1.0, offset: Point::new(WIDTH * 0.25, 0.0) }
+            } else {
+                Enter { opacity: 0.0, scale: 1.0, offset: Point::new(0.0, 26.0) }
+            })
             .child(toast_card(*id, toast, t, content))
     });
-    let pile = stack().name("Toaster").w(WIDTH).h(stack_h).items_end().on_hover(set_hover).children(cards);
-    passive_layer(no_tab(col().full().p(20.0).items_end().justify_end().child(pile)))
+    let pile = stack()
+        .name("Toaster")
+        .w(WIDTH)
+        .h(stack_h)
+        .when(top, |p| p.items_start())
+        .when(!top, |p| p.items_end())
+        .on_hover(set_hover)
+        .children(cards);
+    let layer = col().full().pr(style.inset.x).items_end();
+    let layer = if top { layer.pt(style.inset.y) } else { layer.pb(style.inset.y).justify_end() };
+    passive_layer(no_tab(layer.child(pile)))
 }
 
 #[cfg(test)]
@@ -562,6 +639,18 @@ mod tests {
 
     fn t0() -> Instant {
         Instant::now()
+    }
+
+    #[test]
+    fn toaster_style_defaults_to_sonner_and_can_float() {
+        assert_eq!(toaster_style(), ToasterStyle::SONNER);
+        assert_eq!(ToasterStyle::default().placement, ToastPlacement::BottomRight);
+        set_toaster_style(ToasterStyle::FLOATING);
+        let s = toaster_style();
+        assert_eq!(s.placement, ToastPlacement::TopRight);
+        assert!(s.glass);
+        assert_eq!((s.inset.x, s.inset.y), (32.0, 84.0));
+        set_toaster_style(ToasterStyle::SONNER);
     }
 
     #[test]

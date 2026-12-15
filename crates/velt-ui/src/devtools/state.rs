@@ -85,7 +85,7 @@ pub fn secret_name(name: &str) -> bool {
         .any(|w| n.contains(w))
 }
 
-const MASK: &str = "<verborgen>";
+const MASK: &str = "<hidden>";
 const MAX_LEN: usize = 200;
 
 fn clip(s: String) -> String {
@@ -168,7 +168,7 @@ pub(crate) fn exposed_snapshot(secure: &dyn Fn(u32) -> bool) -> Vec<(String, u32
                 let value = if secure(x.signal) || secret_name(&x.name) {
                     MASK.to_string()
                 } else {
-                    (x.read)().map(clip).unwrap_or_else(|| "<nicht lesbar – freigegeben?>".into())
+                    (x.read)().map(clip).unwrap_or_else(|| "<unreadable – disposed?>".into())
                 };
                 (x.name.clone(), x.signal, x.type_name, value)
             })

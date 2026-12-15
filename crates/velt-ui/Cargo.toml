@@ -17,7 +17,9 @@ velt-render.workspace = true
 velt-text.workspace = true
 png.workspace = true
 unicode-segmentation = "1.12"
-zune-jpeg = { version = "0.4", optional = true }
+# Native Fenstergriffe für `WindowHandle::raw_window_handle` (dieselbe Version wie winit und wgpu).
+raw-window-handle = "0.6"
+zune-jpeg = { version = "0.5", optional = true }
 gif = { version = "0.14", default-features = false, features = ["std"], optional = true }
 image-webp = { version = "0.2", optional = true }
 # Rasterisierer für Vektorpfade (`VectorPath`); dieselbe Version wie in resvg.
@@ -27,7 +29,8 @@ resvg = { version = "0.50", default-features = false, optional = true }
 # SVG-Pfaddaten für `VectorPath::from_svg` (steckt ohnehin in usvg).
 svgtypes = { version = "0.16", optional = true }
 
-# Zwischenablage (nur Text): NSPasteboard, Win32, Wayland (data-control) bzw. X11.
+# Zwischenablage (Text, Dateilisten; Bilder mit Feature `clipboard-image`): NSPasteboard, Win32,
+# Wayland (data-control) bzw. X11.
 # 3.7 statt 3.4: teilt objc2 0.6/windows-sys mit wgpu/winit und bringt die wenigsten Doppel-Crates.
 [target.'cfg(any(windows, all(unix, not(any(target_os = "android", target_os = "ios", target_os = "emscripten")))))'.dependencies]
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
@@ -46,3 +49,7 @@ vector = ["dep:tiny-skia"]
 svg = ["vector", "dep:resvg", "dep:svgtypes"]
 # Lucide-Icon-Set (ISC) als `lucide::name()` – nur benutzte Icons landen im Binary.
 icons = ["svg"]
+# Bilder in der Zwischenablage: `clipboard::image()` / `clipboard::set_image(..)` (Bildschirmfoto,
+# „Bild kopieren“). Zieht das `image`-Crate nach (macOS: TIFF, Windows: PNG/BMP, Linux: PNG).
+# Dateilisten (`clipboard::files()`) brauchen es nicht.
+clipboard-image = ["arboard/image-data"]

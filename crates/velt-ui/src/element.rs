@@ -16,7 +16,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use velt_core::{Color, Corners, Edges, Point, Rect, Signal, Size, Spring, hash_of, hot};
-use velt_text::{FontFamily, TextAlign, TextLayout, TextStyle};
+use velt_text::{FontFamily, TextAlign, TextLayout, TextSpan, TextStyle};
 
 use crate::input::{EventCx, KeyEvent};
 use crate::overlay::PortalSpec;
@@ -35,6 +35,63 @@ pub type ClickFn = Rc<dyn Fn(&EventCx)>;
 pub type HoverFn = Rc<dyn Fn(bool)>;
 pub type KeyFn = Rc<dyn Fn(&KeyEvent) -> bool>;
 pub type SubmitFn = Rc<dyn Fn(&str)>;
+/// `Element::on_paste`: `true` = Einfügen übernommen, das Feld fügt keinen Text ein.
+pub type PasteFn = Rc<dyn Fn() -> bool>;
+/// Klick auf eine Markierung im Textfeld (`Element::on_mark_click`): Index in `marks`.
+pub type MarkFn = Rc<dyn Fn(usize)>;
+
+/// Ein hervorgehobener Bereich im Text eines Eingabefelds ([`Element::marks`]) – Platzhalter für
+/// Anhänge, Erwähnungen: eine getönte Fläche hinter dem Text, auf Wunsch fett und mit Symbol.
+///
+/// ```ignore
+/// // „[bild.png]“ als Chip: Symbol statt „[“, Name fett, „]“ unsichtbar.
+/// Mark::new(range, fill).bold().icon(Icon::Image).hide_end()
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mark {
+    /// Byte-Bereich im Wert.
+    pub range: std::ops::Range<usize>,
+    pub fill: Color,
+    /// Text des Bereichs halbfett.
+    pub bold: bool,
+    /// Symbol an Stelle des ersten Zeichens (etwa `[` oder `@`): das Zeichen wird nicht
+    /// gezeichnet, an seinem Platz steht das Symbol in Schriftgröße.
+    pub icon: Option<crate::icons::Icon>,
+    /// Das letzte Zeichen nicht zeichnen (etwa `]`); es behält seinen Platz.
+    pub hide_end: bool,
+}
+
+impl Mark {
+    pub fn new(range: std::ops::Range<usize>, fill: Color) -> Self {
+        Mark { range, fill, bold: false, icon: None, hide_end: false }
+    }
+
+    pub fn bold(mut self) -> Self {
+        self.bold = true;
+        self
+    }
+
+    pub fn icon(mut self, icon: crate::icons::Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    pub fn hide_end(mut self) -> Self {
+        self.hide_end = true;
+        self
+    }
+}
+
+impl From<(std::ops::Range<usize>, Color)> for Mark {
+    fn from((range, fill): (std::ops::Range<usize>, Color)) -> Self {
+        Mark::new(range, fill)
+    }
+}
+
+/// Platz für das Symbol einer [`Mark`] hinter ihrem ersten Zeichen, in em.
+pub(crate) const MARK_ICON_EM: f32 = 1.15;
+/// Größe des Symbols einer [`Mark`] relativ zur Schrift.
+pub(crate) const MARK_ICON_SCALE: f32 = 0.92;
 
 /// Verbindet `.on_change(..)` am fertigen Auswahl-Widget mit den Handlern darin. So bauen
 /// `switch`, `select`, `tabs` & Co. ihr `on_change` – und eigene Widgets genauso:
@@ -93,6 +150,12 @@ pub struct Handlers {
     pub(crate) context: Option<ClickFn>,
     /// Benannte Actions für Keymap-Bindungen (`.on_action(..)`).
     pub(crate) actions: Option<ActionList>,
+    /// Tasten zuerst, solange das Element fokussiert ist (`on_raw_key`, eigene Editoren/Terminals).
+    pub(crate) raw_key: Option<KeyFn>,
+    /// Fokus kommt oder geht (`on_focus`).
+    pub(crate) focus: Option<HoverFn>,
+    /// Mausrad/Trackpad über dem Element (`on_wheel`).
+    pub(crate) wheel: Option<ClickFn>,
 }
 
 impl Handlers {
@@ -106,6 +169,9 @@ impl Handlers {
             || self.adjust.is_some()
             || self.context.is_some()
             || self.actions.is_some()
+            || self.raw_key.is_some()
+            || self.focus.is_some()
+            || self.wheel.is_some()
     }
 }
 
@@ -123,6 +189,10 @@ pub(crate) struct ElementExtra {
     pub a11y: Option<Box<crate::a11y::A11ySpec>>,
     /// Programmgesteuertes Scrollen (`.scroll_handle(..)` an `scroll()`/`virtual_list`).
     pub scroll_handle: Option<crate::scroll_handle::ScrollHandle>,
+    /// Suche im Text (`.find(..)` an `scroll()`).
+    pub find: Option<crate::find::FindHandle>,
+    /// `.stick_to_end()` an `scroll()`/`virtual_list`: am Ende bleiben, wenn Inhalt dazukommt.
+    pub stick_end: bool,
     /// `.autofocus()`: Fokus, sobald das Element erscheint.
     pub autofocus: bool,
     /// Auswahl-Widget: hier landet `.on_change(..)` (siehe [`ChangeSlot`]).
@@ -135,6 +205,8 @@ pub(crate) struct ElementExtra {
     pub key_context: Option<Rc<str>>,
     /// Offenes Eingabe-Protokoll (`.on_input(..)` / `.input_handler(..)`).
     pub input_handler: Option<crate::input_protocol::InputHandlerRef>,
+    /// `.hover_group(..)`: gilt als gehovert, sobald ein Element derselben Gruppe es ist.
+    pub hover_group: Option<u64>,
 }
 
 /// Selten gesetzte Teile eines Elements: der Rest von [`Visual`] (Verlauf, Schatten, Ring, Glas,
@@ -150,12 +222,16 @@ pub(crate) struct Rare {
     pub ring_color: Color,
     pub scale: f32,
     pub offset: Point,
+    /// Drehung in Grad (`.rotate(..)`, nur Icons).
+    pub rotate: f32,
     pub glass: Option<Glass>,
     pub transition: Option<Spring>,
     pub layout_anim: bool,
     pub enter: Option<Enter>,
     /// Exit-Animation: zu welchen Werten ein verschwindendes Element ausblendet.
     pub exit: Option<Exit>,
+    /// Verzögerung des Erscheinens (s, `.enter_delay(..)`).
+    pub enter_delay: f32,
     pub effect: Option<Effect>,
 }
 
@@ -167,11 +243,13 @@ impl Rare {
         ring_color: Color::TRANSPARENT,
         scale: 1.0,
         offset: Point::ZERO,
+        rotate: 0.0,
         glass: None,
         transition: None,
         layout_anim: false,
         enter: None,
         exit: None,
+        enter_delay: 0.0,
         effect: None,
     };
 }
@@ -207,6 +285,9 @@ impl Enter {
     pub const FADE: Enter = Enter { opacity: 0.0, scale: 1.0, offset: Point::ZERO };
     /// Einblenden + leicht wachsen (Menüs, Popover).
     pub const POP: Enter = Enter { opacity: 0.0, scale: 0.95, offset: Point::ZERO };
+    /// Ruhig aufsteigen: einblenden und 4 pt nach oben (T3 Code `step-in`). Für Inhalt, der
+    /// gerade geladen wurde, und für Seiten beim Öffnen – mit [`Spring::REVEAL`].
+    pub const RISE: Enter = Enter { opacity: 0.0, scale: 1.0, offset: Point { x: 0.0, y: 4.0 } };
     /// Von unten hereingleiten.
     pub fn slide(dx: f32, dy: f32) -> Enter {
         Enter { opacity: 0.0, scale: 1.0, offset: Point::new(dx, dy) }
@@ -228,6 +309,10 @@ pub(crate) struct InputSpec {
     pub style: TextStyle,
     pub on_submit: Option<SubmitFn>,
     pub on_change: Option<SubmitFn>,
+    /// Fokus verlassen (`on_blur`), mit dem aktuellen Text.
+    pub on_blur: Option<SubmitFn>,
+    /// Vor dem Einfügen (⌘V bzw. Strg+V); `true` = übernommen.
+    pub on_paste: Option<PasteFn>,
     pub secure: bool,
     /// Mehrzeilig (`textarea`): Enter fügt einen Umbruch ein, Text bricht um.
     pub multiline: bool,
@@ -235,6 +320,46 @@ pub(crate) struct InputSpec {
     pub rows: u16,
     /// Mehrzeilig wie ein Chat-Eingabefeld: Enter sendet ab, ⇧Enter fügt einen Umbruch ein.
     pub submit_on_enter: bool,
+    /// ↑/↓/Bild↑/Bild↓ gehen an die `on_key`-Handler statt an den Cursor (`pass_arrow_keys`).
+    pub pass_arrows: bool,
+    /// Hervorgehobene Bereiche im Wert (`Element::marks`).
+    pub marks: Vec<Mark>,
+    pub on_mark_click: Option<MarkFn>,
+}
+
+impl InputSpec {
+    /// Wie `value` gesetzt wird: fette, ausgeblendete und verbreiterte Teile aus den [`Mark`]s.
+    /// Leer bei Passwortfeldern (die Maske zeigt keine Markierungen).
+    pub(crate) fn spans(&self, value: &str) -> Vec<TextSpan> {
+        if self.secure {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for m in &self.marks {
+            self.mark_spans(m, value, &mut out);
+        }
+        out
+    }
+
+    /// Die Bereiche einer [`Mark`] (siehe [`spans`](Self::spans)).
+    pub(crate) fn mark_spans(&self, m: &Mark, value: &str, out: &mut Vec<TextSpan>) {
+        let (a, b) = (m.range.start, m.range.end);
+        if a >= b || b > value.len() || !value.is_char_boundary(a) || !value.is_char_boundary(b) {
+            return;
+        }
+        if m.bold {
+            let weight = if self.style.weight >= 600 { 700 } else { 600 };
+            out.push(TextSpan { range: a..b, weight: Some(weight), ..TextSpan::default() });
+        }
+        if m.icon.is_some() {
+            let first = value[a..b].chars().next().map_or(0, char::len_utf8);
+            out.push(TextSpan { range: a..a + first, spacing: MARK_ICON_EM, hidden: true, ..TextSpan::default() });
+        }
+        if m.hide_end {
+            let last = value[a..b].chars().next_back().map_or(0, char::len_utf8);
+            out.push(TextSpan { range: b - last..b, hidden: true, ..TextSpan::default() });
+        }
+    }
 }
 
 pub(crate) enum Kind {
@@ -392,6 +517,7 @@ impl Element {
             opacity: c.opacity,
             scale: r.scale,
             offset: r.offset,
+            rotate: r.rotate,
             text_color: c.text_color,
             glass: r.glass,
         }
@@ -421,6 +547,7 @@ impl Element {
             && v.ring_color == d.ring_color
             && v.scale == d.scale
             && v.offset == d.offset
+            && v.rotate == d.rotate
             && v.glass.is_none();
         if self.rare.is_some() || !rare_default {
             let r = self.rare_mut();
@@ -430,6 +557,7 @@ impl Element {
             r.ring_color = v.ring_color;
             r.scale = v.scale;
             r.offset = v.offset;
+            r.rotate = v.rotate;
             r.glass = v.glass;
         }
     }
@@ -476,6 +604,12 @@ pub fn grid(cols: u16) -> Element {
 /// Leerer Container (Spalte) – Alias für `col()`.
 pub fn div() -> Element {
     col()
+}
+
+/// Ausgeblendeter Platzhalter für ein bedingtes Kind ([`Element::child_if`], [`Element::child_opt`]):
+/// hält den Index für die Pfad-IDs der Geschwister frei, wird aber weder gemessen noch gezeichnet.
+fn placeholder() -> Element {
+    div().hidden(true)
 }
 
 /// Dehnbarer Abstandhalter.
@@ -552,9 +686,9 @@ pub fn check_handler_return<R>() {
         warn_at(
             Location::caller(),
             "result",
-            "Handler gibt ein `Result` zurück, das verworfen wird".to_string(),
-            "Fehler im Handler behandeln (`if let Err(e) = … { report_error(e.to_string()) }`) oder bewusst \
-             mit `.ok();` verwerfen.",
+            "handler returns a `Result` that is discarded".to_string(),
+            "Handle the error in the handler (`if let Err(e) = … { report_error(e.to_string()) }`) or discard it \
+             on purpose with `.ok();`.",
         );
     }
 }
@@ -597,12 +731,12 @@ fn warn_no_field(method: &'static str, at: &'static Location<'static>) {
     warn_at(
         at,
         method,
-        format!(".{method}(..) wirkt hier nicht: das Element ist kein Textfeld und enthält keins"),
+        format!(".{method}(..) has no effect here: the element is not a text field and contains none"),
         if method == "on_change" {
-            "Wirkt auf Textfelder, Auswahl-Widgets (`switch`, `checkbox`, `select`, `tabs`, `segmented`, `slider`, \
-             `radio_group`, `toggle_group`, `combobox`) und Elemente, die eins davon enthalten."
+            "Works on text fields, selection widgets (`switch`, `checkbox`, `select`, `tabs`, `segmented`, `slider`, \
+             `radio_group`, `toggle_group`, `combobox`) and elements that contain one of them."
         } else {
-            "Wirkt auf `input`, `text_input`, `textarea`, `raw_input` und auf Elemente, die eins enthalten \
+            "Works on `input`, `text_input`, `textarea`, `raw_input` and on elements that contain one \
              (`search_input`, `form.field` …)."
         },
     );
@@ -666,10 +800,15 @@ pub fn raw_input(value: Signal<String>, placeholder: String) -> Element {
         style: TextStyle::default(),
         on_submit: None,
         on_change: None,
+        on_blur: None,
+        on_paste: None,
         secure: false,
         multiline: false,
         rows: 1,
         submit_on_enter: false,
+        pass_arrows: false,
+        marks: Vec::new(),
+        on_mark_click: None,
     })));
     e.cursor = Some(Cursor::Text);
     e.focusable = true;
@@ -727,16 +866,18 @@ impl Element {
         self.children(iter)
     }
 
-    /// Kind nur, wenn `cond` wahr ist.
+    /// Kind nur, wenn `cond` wahr ist. Ein ausgeblendeter Platzhalter hält den Platz in der
+    /// Kindliste frei – die Pfad-IDs der Geschwister (und damit Scrollstand, Fokus und Eingaben)
+    /// bleiben beim Ein- und Ausblenden unverändert (wie ein `false` in einer React-Kindliste).
     pub fn child_if(self, cond: bool, f: impl FnOnce() -> Element) -> Self {
-        if cond { self.child(f()) } else { self }
+        if cond { self.child(f()) } else { self.child(placeholder()) }
     }
 
-    /// Optionales Kind.
+    /// Optionales Kind; hält wie [`Element::child_if`] den Platz für die Geschwister frei.
     pub fn child_opt(self, c: Option<impl Into<Element>>) -> Self {
         match c {
             Some(c) => self.child(c),
-            None => self,
+            None => self.child(placeholder()),
         }
     }
 
@@ -788,7 +929,7 @@ impl Element {
     }
 
     /// Früher für zur Laufzeit gebaute Klassen – `tw` nimmt inzwischen jeden String.
-    #[deprecated(since = "0.2.0", note = "`.tw(..)` nimmt jeden String (auch `String` und `&str`)")]
+    #[deprecated(since = "0.2.0", note = "`.tw(..)` takes any string (also `String` and `&str`)")]
     #[track_caller]
     pub fn tw_dyn(self, classes: &str) -> Self {
         crate::tw::apply(self, classes, Location::caller())
@@ -904,6 +1045,12 @@ impl Element {
     /// Element ausblenden (`display: none`).
     pub fn hidden(mut self, hide: bool) -> Self {
         self.layout.hidden = hide;
+        self
+    }
+    /// Nur `fraction` (0…1) der natürlichen Höhe belegen; die Kinder liegen in voller Höhe oben
+    /// (mit `.clip()` abgeschnitten). Für [`crate::widgets::collapse`].
+    pub(crate) fn reveal(mut self, fraction: f32) -> Self {
+        self.layout.rare_mut().reveal = Some(fraction.clamp(0.0, 1.0));
         self
     }
 
@@ -1226,6 +1373,17 @@ impl Element {
         self.rare_mut().offset = Point::new(x, y);
         self
     }
+    /// Dreht ein Icon um `deg` Grad im Uhrzeigersinn um seine Mitte – mit `.transition(..)`
+    /// federnd, etwa der Aufklapp-Pfeil von 0° auf 90°. Wirkt nur auf `icon(..)` (eingebaute und
+    /// SVG-Icons; SVG in 3°-Schritten gerastert und gecacht), nicht auf Container oder Text.
+    ///
+    /// ```ignore
+    /// icon(CARET_RIGHT).icon_size(11.0).rotate(if open { 90.0 } else { 0.0 }).transition(Spring::new(0.24, 1.0))
+    /// ```
+    pub fn rotate(mut self, deg: f32) -> Self {
+        self.rare_mut().rotate = deg;
+        self
+    }
     /// Textfarbe (Text-Elemente direkt, Container vererben sie).
     pub fn color(mut self, c: Color) -> Self {
         match &mut self.kind {
@@ -1258,6 +1416,26 @@ impl Element {
         self.rare_mut().effect = Some(Effect::Spin);
         self
     }
+    /// Glanzband läuft über den Text – für „läuft gerade“ (laufendes Werkzeug, „Denkt …“).
+    /// Grundfarbe ist die Textfarbe, die Spitze `theme().foreground`; Band 72 pt, 2,2 s je
+    /// Durchlauf in 30 Schritten (siehe [`Shimmer`]). An einem Container läuft das Band über allen
+    /// Text darin. Zeichnet nur, solange sichtbar, und steht bei `reduce_motion` still.
+    ///
+    /// ```ignore
+    /// row().gap(4.0).shimmer()
+    ///     .child(text("Liest").medium())
+    ///     .child(text("src/main.rs").mono())
+    ///     .color(theme().muted_foreground)
+    /// ```
+    pub fn shimmer(self) -> Self {
+        self.shimmer_with(Shimmer::DEFAULT)
+    }
+    /// [`Element::shimmer`] mit eigenen Werten:
+    /// `.shimmer_with(Shimmer::DEFAULT.peak(theme().primary))`.
+    pub fn shimmer_with(mut self, s: Shimmer) -> Self {
+        self.rare_mut().effect = Some(Effect::Shimmer(s));
+        self
+    }
 
     // --- Zustände & Bewegung ---
     /// Aussehen beim Hovern (mehrfach aufrufbar – Varianten werden kombiniert).
@@ -1281,6 +1459,15 @@ impl Element {
     /// Markiert eine Gruppe: Kinder mit `.group_hover()` reagieren auf Hover über ihr.
     pub fn group(mut self) -> Self {
         self.group = true;
+        self
+    }
+    /// Hover-Gruppe über Geschwister hinweg: Alle Elemente mit demselben Schlüssel gelten als
+    /// gehovert, sobald der Zeiger über einem von ihnen ist – ihr `.hover()` und (mit `.group()`)
+    /// das `.group_hover()` ihrer Kinder. Für Dinge, die das Layout zerteilt, z. B. einen Link,
+    /// dessen Wörter einzeln umbrechen.
+    pub fn hover_group(mut self, key: impl Hash) -> Self {
+        // Eigener Namensraum, damit der Schlüssel nie wie die ID eines Elements aussieht.
+        self.extra_mut().hover_group = Some(hash_of(&("velt-hover-group", key)));
         self
     }
     /// Aussehen, wenn die nächste `.group()` darüber gehovert wird.
@@ -1384,6 +1571,20 @@ impl Element {
         self.extra_mut().scroll_handle = Some(h);
         self
     }
+    /// Am Ende bleiben, wenn Inhalt dazukommt – für Chats, Protokolle, Terminals. Die Fläche
+    /// beginnt am Ende; scrollt der Mensch auch nur ein Stück zurück, bleibt sie, wo sie ist, bis er
+    /// wieder ans Ende scrollt (oder `ScrollHandle::scroll_to_bottom`). Das Mitwandern passiert im
+    /// Layout selbst: kein Frame Verzug, und Gummiband, Abprall und Mausrad-Feder laufen weiter.
+    pub fn stick_to_end(mut self) -> Self {
+        self.extra_mut().stick_end = true;
+        self
+    }
+    /// Suche im Text dieser Scroll-Fläche (wie ⌘F im Browser): Treffer markieren, den aktuellen ins
+    /// Bild holen. Begriff, Weiter/Zurück und Zähler über den [`FindHandle`](crate::FindHandle).
+    pub fn find(mut self, h: crate::find::FindHandle) -> Self {
+        self.extra_mut().find = Some(h);
+        self
+    }
     /// Tooltip nach kurzem Verweilen mit der Maus.
     pub fn tooltip(mut self, text: impl Into<String>) -> Self {
         let s: String = text.into();
@@ -1418,7 +1619,7 @@ impl Element {
         self.enter(Enter::default())
     }
     /// Beim Verschwinden ausblenden statt einfach zu verschwinden: Das Element bleibt als
-    /// „Geist" liegen und blendet mit `spring` zu den [`Enter`]-Werten aus (Standard: nur
+    /// „Geist“ liegen und blendet mit `spring` zu den [`Enter`]-Werten aus (Standard: nur
     /// Deckkraft → 0). Funktioniert für entfernte Kinder und für Elemente, die ihre Art wechseln.
     pub fn exit(mut self, spring: Spring) -> Self {
         EXIT_CALLS.fetch_add(1, Ordering::Relaxed);
@@ -1430,6 +1631,27 @@ impl Element {
     pub fn exit_to(mut self, spring: Spring, to: Enter) -> Self {
         EXIT_CALLS.fetch_add(1, Ordering::Relaxed);
         self.rare_mut().exit = Some(Exit { spring, to });
+        self
+    }
+    /// Erscheinen um `d` verzögern: so lange bleibt das Element in seinen `Enter`-Werten stehen
+    /// (unsichtbar bei `opacity: 0`), dann federt es ein – für gestaffelte Listen. Das Layout
+    /// steht sofort; nur das Zeichnen wartet. Ohne `.enter(..)` gilt `Enter::FADE`. Wartet ohne
+    /// Dauerzeichnen (Weckruf zum Start); bei `reduce_motion` erscheint alles sofort.
+    ///
+    /// ```ignore
+    /// col().children(lines.iter().enumerate().map(|(i, l)| {
+    ///     text(l).key(i).enter(Enter::slide(0.0, 2.0)).enter_delay(Duration::from_millis(12 * i.min(24) as u64))
+    /// }))
+    /// ```
+    pub fn enter_delay(mut self, d: std::time::Duration) -> Self {
+        let r = self.rare_mut();
+        r.enter_delay = d.as_secs_f32();
+        if r.enter.is_none() {
+            r.enter = Some(Enter::FADE);
+        }
+        if r.transition.is_none() {
+            r.transition = Some(Spring::SMOOTH);
+        }
         self
     }
     pub fn cursor(mut self, c: Cursor) -> Self {
@@ -1568,6 +1790,39 @@ impl Element {
     pub fn on_input(self, handler: impl crate::input_protocol::InputHandler + 'static) -> Self {
         self.input_handler(crate::input_protocol::shared_input(handler))
     }
+    /// Rohe Tastatur für eigene Editoren und Terminals: Ist das Element fokussiert (Klick darauf,
+    /// Tab oder [`focus`](crate::focus)), bekommt `f` jede Taste vor allem anderen – auch Tab,
+    /// Enter, Leertaste und Escape – und Text aus der Eingabemethode (Dead Keys, IME) als
+    /// `KeyEvent` mit `Key::Other` und `text`. `true` = verbraucht; sonst geht die Taste ihren
+    /// gewohnten Weg (Kurzbefehle der App). Macht das Element fokussierbar.
+    pub fn on_raw_key(mut self, f: impl Fn(&KeyEvent) -> bool + 'static) -> Self {
+        self.extra_mut().handlers.raw_key = Some(Rc::new(f));
+        self.focusable = true;
+        self
+    }
+    /// Tastaturfokus kommt (`true`) oder geht (`false`). Gemeldet zu Beginn des nächsten Frames,
+    /// vor dem Neuaufbau – ein Signal, das der Handler setzt, gilt also schon im selben Bild.
+    /// Verschwindet das fokussierte Element, kommt sein `false` erst, wenn der Fokus woanders
+    /// hingeht (Klick, Tab, nächste Taste).
+    #[track_caller]
+    pub fn on_focus<R>(mut self, f: impl Fn(bool) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        self.extra_mut().handlers.focus = Some(Rc::new(move |on: bool| {
+            f(on);
+        }));
+        self
+    }
+    /// Mausrad und Trackpad über dem Element (sonst bekäme es der Scrollbereich darunter). `delta`
+    /// wie vom System (pt, positiv = Inhalt nach unten bzw. rechts; eine Mausrad-Raste = 48 pt),
+    /// `pos`/`local` = Zeiger. Ein Scrollbereich *im* Element hat Vorrang.
+    #[track_caller]
+    pub fn on_wheel<R>(mut self, f: impl Fn(&EventCx) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        self.extra_mut().handlers.wheel = Some(Rc::new(move |e: &EventCx| {
+            f(e);
+        }));
+        self
+    }
     /// Enter im Textfeld (⌘Enter in `textarea`), mit dem aktuellen Text. Auf einem Element, das
     /// ein Textfeld enthält (`search_input`, `form.field` …), geht der Handler an dieses Feld.
     #[track_caller]
@@ -1598,6 +1853,76 @@ impl Element {
             Some(ChangeTarget::Field(s)) => s.on_change = Some(f),
             Some(ChangeTarget::Slot(slot)) => slot.set(f),
             None => warn_no_field("on_change", Location::caller()),
+        }
+        self
+    }
+
+    /// Textfeld verliert den Tastaturfokus (Klick daneben, Tab, Fenster-Fokus per `focus(..)`),
+    /// mit dem aktuellen Text – der Ort für „beim Verlassen prüfen/übernehmen“. Wie `on_submit`
+    /// auch auf Elementen, die ein Textfeld enthalten.
+    #[track_caller]
+    pub fn on_blur<R>(mut self, f: impl Fn(&str) -> R + 'static) -> Self {
+        check_handler_return::<R>();
+        match self.field_spec() {
+            Some(s) => {
+                s.on_blur = Some(Rc::new(move |t: &str| {
+                    f(t);
+                }))
+            }
+            None => warn_no_field("on_blur", Location::caller()),
+        }
+        self
+    }
+
+    /// Einzeiliges Textfeld: ↑/↓ und Bild↑/Bild↓ bewegen nicht den Cursor, sondern gehen an die
+    /// `.on_key(..)`-Handler – für Zahlenfelder (Schritt hoch/runter) und Vorschlagslisten. Wie
+    /// `on_submit` auch auf Elementen, die ein Textfeld enthalten.
+    #[track_caller]
+    pub fn pass_arrow_keys(mut self) -> Self {
+        match self.field_spec() {
+            Some(s) => s.pass_arrows = true,
+            None => warn_no_field("pass_arrow_keys", Location::caller()),
+        }
+        self
+    }
+
+    /// ⌘V bzw. Strg+V im Textfeld, bevor Text eingefügt wird – z. B. um kopierte Dateien
+    /// ([`clipboard::files`](crate::clipboard::files)) oder ein Bild
+    /// ([`clipboard::image`](crate::clipboard::image)) anzuhängen statt ihren Namen einzufügen.
+    /// `true` = übernommen, das Feld fügt nichts ein; `false` = wie immer den Text einfügen. Wie
+    /// `on_submit` auch auf Elementen, die ein Textfeld enthalten.
+    #[track_caller]
+    pub fn on_paste(mut self, f: impl Fn() -> bool + 'static) -> Self {
+        match self.field_spec() {
+            Some(s) => s.on_paste = Some(Rc::new(f)),
+            None => warn_no_field("on_paste", Location::caller()),
+        }
+        self
+    }
+
+    /// Bereiche im Text eines Eingabefelds hervorheben – Platzhalter für Anhänge, Erwähnungen:
+    /// eine getönte, abgerundete Fläche hinter dem Text, auf Wunsch fett und mit Symbol
+    /// ([`Mark`]; `(bereich, farbe)` geht auch). Bereiche sind Byte-Bereiche im Wert; was nicht
+    /// (mehr) in den Text passt, fällt weg, die App berechnet sie also bei jedem Aufbau aus dem
+    /// Text. Wie `on_submit` auch auf Elementen, die ein Textfeld enthalten.
+    #[track_caller]
+    pub fn marks<M: Into<Mark>>(mut self, marks: impl IntoIterator<Item = M>) -> Self {
+        let marks = marks.into_iter().map(Into::into).collect();
+        match self.field_spec() {
+            Some(s) => s.marks = marks,
+            None => warn_no_field("marks", Location::caller()),
+        }
+        self
+    }
+
+    /// Klick auf einen Bereich aus [`marks`](Self::marks): `f` bekommt seinen Index (etwa: Vorschau
+    /// des Anhangs öffnen). Die Schreibmarke setzt der Klick trotzdem; über den Bereichen zeigt der
+    /// Zeiger eine Hand. Wie `on_submit` auch auf Elementen, die ein Textfeld enthalten.
+    #[track_caller]
+    pub fn on_mark_click(mut self, f: impl Fn(usize) + 'static) -> Self {
+        match self.field_spec() {
+            Some(s) => s.on_mark_click = Some(Rc::new(f)),
+            None => warn_no_field("on_mark_click", Location::caller()),
         }
         self
     }
@@ -1643,7 +1968,7 @@ impl Element {
         self
     }
 
-    /// Das Textfeld für `on_submit`, `on_change`, `secure` und `multiline`: das Element selbst
+    /// Das Textfeld für `on_submit`, `on_change`, `on_paste`, `secure` und `multiline`: das Element selbst
     /// oder das erste darin (Wrapper wie `search_input` oder `form.field`).
     fn field_spec(&mut self) -> Option<&mut InputSpec> {
         if let Kind::TextInput(s) = &mut self.kind {
@@ -1845,6 +2170,13 @@ pub(crate) fn resolve_text_node(el: &mut Element, inherited: &TextProps) -> Text
         }
     }
     merged
+}
+
+/// `resolve_text` für das Element selbst (und den Inhalt eines Memo), ohne seine Kinder – die
+/// Layout-Übernahme löst Kind für Kind im selben Durchgang auf. Danach stehen in `text_props` die
+/// aufgelösten Eigenschaften, die die Kinder erben.
+pub(crate) fn resolve_node(el: &mut Element, inherited: &TextProps) {
+    let _ = resolve_text_node(el, inherited);
 }
 
 /// Text-Eigenschaften auflösen (nach dem Build, vor dem Layout): jedes Text-Element

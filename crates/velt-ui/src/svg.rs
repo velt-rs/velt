@@ -146,8 +146,9 @@ impl SvgDoc {
     }
 
     /// Rastert das Dokument auf `w × h` Pixel (um `deg` gedreht) als Atlas-Bitmap mit Rand:
-    /// Maske, wenn `mask`, sonst RGBA mit `currentColor` = `rgb`.
-    fn bitmap(&self, w: u32, h: u32, deg: f32, mask: bool, rgb: [u8; 3]) -> Option<GlyphBitmap> {
+    /// Maske, wenn `mask`, sonst RGBA mit `currentColor` = `rgb`. `hint`: dünne Striche aufs
+    /// Pixelraster legen (Icons bei niedriger Auflösung, siehe `icon_hint`).
+    fn bitmap(&self, w: u32, h: u32, deg: f32, mask: bool, rgb: [u8; 3], hint: bool) -> Option<GlyphBitmap> {
         let recolored;
         let tree = if !mask && self.current {
             recolored = self.tree_for(rgb)?;
@@ -155,21 +156,25 @@ impl SvgDoc {
         } else {
             &self.tree
         };
-        let px = rasterize(tree, w, h, deg, mask)?;
+        let px = rasterize(tree, w, h, deg, mask, hint)?;
         Some(padded(w, h, &px, !mask))
     }
 }
 
 /// Rastert `tree` auf `w × h` Pixel (optional um `deg` Grad gedreht): Alpha-Maske oder RGBA
-/// (nicht vormultipliziert, Farbe in transparente Pixel geblutet).
-fn rasterize(tree: &usvg::Tree, w: u32, h: u32, deg: f32, mask: bool) -> Option<Vec<u8>> {
+/// (nicht vormultipliziert, Farbe in transparente Pixel geblutet). Mit `hint` landen dünne
+/// Striche einer Maske auf ganzen Pixeln (`icon_hint`), sofern das Dokument sich dafür eignet.
+fn rasterize(tree: &usvg::Tree, w: u32, h: u32, deg: f32, mask: bool, hint: bool) -> Option<Vec<u8>> {
     let mut pm = tiny_skia::Pixmap::new(w, h)?;
     let size = tree.size();
     let mut ts = tiny_skia::Transform::from_scale(w as f32 / size.width(), h as f32 / size.height());
     if deg != 0.0 {
         ts = ts.post_rotate_at(deg, w as f32 * 0.5, h as f32 * 0.5);
     }
-    resvg::render(tree, ts, &mut pm.as_mut());
+    let hinted = hint && mask && deg == 0.0 && crate::icon_hint::render(tree, ts, &mut pm.as_mut());
+    if !hinted {
+        resvg::render(tree, ts, &mut pm.as_mut());
+    }
     Some(if mask {
         pm.data().as_chunks::<4>().0.iter().map(|p| p[3]).collect()
     } else {
@@ -254,7 +259,7 @@ pub(crate) fn paint_doc(
     }
     let rgb = if !mask && doc.current { rgb_of(color) } else { [0; 3] };
     let key = hash_of(&(TAG_SVG, doc.key, w, h, mask, rgb));
-    let Some(e) = cx.atlas.get_or_insert(key, || doc.bitmap(w, h, 0.0, mask, rgb)) else { return };
+    let Some(e) = cx.atlas.get_or_insert(key, || doc.bitmap(w, h, 0.0, mask, rgb, false)) else { return };
     // Maske: Farbe beim Zeichnen; Farbraster: nur die Deckkraft zählt.
     let c = if mask { color.fade(opacity) } else { Color::WHITE.fade(opacity) };
     cx.scene.glyph(dst, inner_uv(&e), c, !mask, clip);
@@ -280,10 +285,27 @@ fn icon_doc(icon: &SvgIcon, stroke: f32) -> Parsed {
     })
 }
 
+/// Unter dieser Anzeigeskalierung werden Icons gehintet (`icon_hint`); Retina (2×) braucht es nicht.
+const HINT_BELOW_SCALE: f32 = 1.75;
+
 /// Schritte einer Umdrehung bei `.spin()`: 6° – flüssig und trotzdem gecacht.
 const SPIN_STEPS: f32 = 60.0;
+/// Dauer eines Dreh-Schritts (s) – so oft muss ein drehendes Icon neu gezeichnet werden.
+pub(crate) const SPIN_STEP: f32 = 1.0 / SPIN_STEPS;
 
-/// SVG-Icon zeichnen: quadratisch, mittig in `rect` (physische Pixel), auf ganze Pixel gelegt.
+/// Raster für `.rotate(..)`: so fein werden gedrehte Icons gerastert (und gecacht).
+const ROTATE_STEP: f32 = 3.0;
+
+/// Gerasterter Drehwinkel eines SVG-Icons (0..360°): `.spin()` eine Umdrehung pro Sekunde wie
+/// Tailwinds `animate-spin`, dazu `.rotate(..)` auf `ROTATE_STEP` gerundet.
+fn icon_angle(time: f32, spin: bool, rotate: f32) -> f32 {
+    let spun = if spin { (time.rem_euclid(1.0) * SPIN_STEPS).floor() * (360.0 / SPIN_STEPS) } else { 0.0 };
+    (spun + (rotate / ROTATE_STEP).round() * ROTATE_STEP).rem_euclid(360.0)
+}
+
+/// SVG-Icon zeichnen: quadratisch, mittig in `rect` (physische Pixel), auf ganze Pixel gelegt,
+/// um `rotate` Grad gedreht.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_icon(
     cx: &mut PaintCx,
     icon: &SvgIcon,
@@ -291,6 +313,7 @@ pub(crate) fn paint_icon(
     rect: Rect,
     color: Color,
     spin: bool,
+    rotate: f32,
     clip: Clip,
 ) {
     if color.a <= 0.002 || rect.w < 1.0 || rect.h < 1.0 {
@@ -303,18 +326,19 @@ pub(crate) fn paint_icon(
     let doc = match icon_doc(icon, stroke) {
         Ok(d) => d,
         Err(e) => {
-            crate::image::report_once(&format!("SVG-Icon {}: {e}", icon.name()));
+            crate::image::report_once(&format!("SVG icon {}: {e}", icon.name()));
             return;
         }
     };
     let x = (rect.x + (rect.w - side) * 0.5).round();
     let y = (rect.y + (rect.h - side) * 0.5).round();
-    // Eine Umdrehung pro Sekunde wie Tailwinds `animate-spin`.
-    let deg = if spin { (cx.time.rem_euclid(1.0) * SPIN_STEPS).floor() * (360.0 / SPIN_STEPS) } else { 0.0 };
+    let deg = icon_angle(cx.time, spin, rotate);
     let mask = doc.mono;
     let rgb = if !mask && doc.current { rgb_of(color) } else { [0; 3] };
-    let key = hash_of(&(TAG_ICON, doc.key, n, deg.to_bits(), rgb));
-    let Some(e) = cx.atlas.get_or_insert(key, || doc.bitmap(n, n, deg, mask, rgb)) else { return };
+    // Ohne Retina (Windows bei 100–150 %): dünne Striche aufs Pixelraster, sonst wirken sie grau.
+    let hint = cx.scale < HINT_BELOW_SCALE;
+    let key = hash_of(&(TAG_ICON, doc.key, n, deg.to_bits(), rgb, hint));
+    let Some(e) = cx.atlas.get_or_insert(key, || doc.bitmap(n, n, deg, mask, rgb, hint)) else { return };
     let c = if mask { color } else { Color::WHITE.fade(color.a) };
     cx.scene.glyph(Rect::new(x, y, side, side), inner_uv(&e), c, !mask, clip);
 }
@@ -348,15 +372,15 @@ mod tests {
     #[test]
     fn rasterizes_masks_and_recolors_current_color() {
         let m = parsed(MONO);
-        let a = rasterize(&m.tree, 48, 24, 0.0, true).unwrap();
+        let a = rasterize(&m.tree, 48, 24, 0.0, true, false).unwrap();
         assert_eq!(a.len(), 48 * 24);
         assert_eq!(a[12 * 48 + 24], 255, "Kreismitte deckend");
         assert_eq!(a[0], 0, "Ecke frei");
-        let b = m.bitmap(48, 24, 0.0, true, [0; 3]).unwrap();
+        let b = m.bitmap(48, 24, 0.0, true, [0; 3], false).unwrap();
         assert_eq!((b.width, b.height, b.color, b.data.len()), (50, 26, false, 50 * 26), "mit Rand");
         let c = parsed(COLORED);
         let green = c.tree_for([0, 200, 0]).unwrap();
-        let px = rasterize(&green, 10, 10, 0.0, false).unwrap();
+        let px = rasterize(&green, 10, 10, 0.0, false, false).unwrap();
         assert_eq!(&px[..4], &[255, 0, 0, 255], "feste Farbe bleibt");
         assert_eq!(&px[(8 * 10 + 5) * 4..][..4], &[0, 200, 0, 255], "currentColor = übergebene Farbe");
         assert!(Rc::ptr_eq(&green, &c.tree_for([0, 200, 0]).unwrap()), "gleiche Farbe: kein neues Parsen");
@@ -392,9 +416,23 @@ mod tests {
         assert!(a.mono && a.current);
         assert!(Rc::ptr_eq(&a, &icon_doc(&i, 2.0).unwrap()));
         assert!(!Rc::ptr_eq(&a, &icon_doc(&i, 1.5).unwrap()));
-        let px = rasterize(&a.tree, 24, 24, 0.0, true).unwrap();
+        let px = rasterize(&a.tree, 24, 24, 0.0, true, false).unwrap();
         assert!(px[12 * 24 + 12] > 200, "Kreuzungspunkt gezeichnet");
         assert_eq!(px[12], 0, "oben mittig frei");
+    }
+
+    #[test]
+    fn rotate_rasters_in_steps_and_turns_the_bitmap() {
+        assert_eq!(icon_angle(0.3, false, 90.0), 90.0);
+        assert_eq!(icon_angle(0.3, false, 44.0), 45.0, "auf 3° gerastert");
+        assert_eq!(icon_angle(0.0, false, -90.0), 270.0);
+        assert_eq!(icon_angle(0.5, true, 90.0), 270.0, "Drehen und Rotation addieren sich");
+        let i = SvgIcon::lucide("bar", r#"<path d="M4 12h16"/>"#);
+        let d = icon_doc(&i, 2.0).unwrap();
+        let flat = rasterize(&d.tree, 24, 24, 0.0, true, false).unwrap();
+        let up = rasterize(&d.tree, 24, 24, icon_angle(0.0, false, 90.0), true, false).unwrap();
+        assert!(flat[12 * 24 + 6] > 200 && flat[6 * 24 + 12] == 0, "waagerecht");
+        assert!(up[6 * 24 + 12] > 200 && up[12 * 24 + 6] == 0, "um 90° senkrecht");
     }
 
     #[cfg(feature = "icons")]

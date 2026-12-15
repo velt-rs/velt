@@ -30,12 +30,14 @@ const WAIT_FRAMES: u32 = 300;
 /// Höchstens so viele Zeilen des Baums in Fehlermeldungen.
 const EXCERPT_LINES: usize = 40;
 
-const NOT_FOUND_TIP: &str = "app.tree_text() zeigt alles Sichtbare mit Rolle, Name und #test_id. Weggescrolltes erst \
-                             mit app.scroll(..) holen, Erscheinendes mit app.wait_for(..) abwarten.";
+const NOT_FOUND_TIP: &str = "app.tree_text() lists everything visible with role, name and #test_id. Scroll hidden \
+                             elements into view with app.scroll(..); wait for appearing ones with app.wait_for(..).";
 
 thread_local! {
     /// Fehler, die der Fehler-Hook auf diesem Thread gesehen hat (abgefangene Panics, `report_error`).
     static SEEN_ERRORS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// Bildschirme aus `TestApp::with_monitors` (sonst einer mit 1920 × 1080 pt).
+    static MONITORS: RefCell<Option<Vec<velt_shell::os::Monitor>>> = const { RefCell::new(None) };
 }
 
 /// Für jede neue `TestApp`: virtuelle Uhr, Rechtecke mitschreiben, Fehler einsammeln, Weckrufe
@@ -47,6 +49,9 @@ fn prepare_thread() -> usize {
     // Setzt die App selbst einen Hook (z. B. in `main`), gilt ihrer – `errors()` liest dann die
     // angezeigten Fehlerhinweise.
     velt_ui::set_error_hook(|msg| SEEN_ERRORS.with(|s| s.borrow_mut().push(msg.to_string())));
+    // `os::monitors()` sieht einen gedachten Bildschirm, nie die des Rechners (`TestApp::monitors`).
+    let monitors = MONITORS.with(|m| m.borrow().clone()).unwrap_or_else(|| vec![test_support::virtual_monitor(1.0)]);
+    test_support::set_virtual_monitors(Some(monitors));
     SEEN_ERRORS.with(|s| s.borrow().len())
 }
 
@@ -62,8 +67,13 @@ struct Config {
     /// `None`: `en-US`.
     locale: Option<String>,
     font_dir: Option<PathBuf>,
+    /// `App::on_open`.
+    on_open: Option<OnOpen>,
     view: Option<View>,
 }
+
+/// Rückruf aus `Window::on_open` / `App::on_open`.
+type OnOpen = std::rc::Rc<dyn Fn(WindowHandle)>;
 
 /// Eine Velt-App im Test: ohne Fenster, mit fester Größe, festem Theme und fester Sprache, einer
 /// virtuellen Uhr (ein Frame = 1/60 s) und denselben Befehlen wie `velt devtools`.
@@ -119,6 +129,7 @@ impl TestApp {
                 theme: None,
                 locale: None,
                 font_dir: None,
+                on_open: None,
                 view: Some(Box::new(view)),
             },
             host: None,
@@ -140,6 +151,7 @@ impl TestApp {
                 theme: p.theme,
                 locale: p.locale,
                 font_dir: None,
+                on_open: p.on_open,
                 view: Some(p.view),
             },
             host: None,
@@ -171,8 +183,8 @@ impl TestApp {
         match test_support::capture(main) {
             Some(app) => TestApp::from_app(app),
             None => panic!(
-                "TestApp::from_main: die Funktion hat keine App gestartet – sie muss `App::new(..)…run()` aufrufen \
-                 (beendet sie sich vorher, z. B. wegen fehlender Argumente?)"
+                "TestApp::from_main: the function did not start an app – it must call `App::new(..)…run()` \
+                 (does it return early, e.g. because of missing arguments?)"
             ),
         }
     }
@@ -191,7 +203,7 @@ impl TestApp {
 
     /// Pixel je pt (Vorgabe 1.0 – kleine, schnelle Bilder; 2.0 wie ein Retina-Display).
     pub fn scale(mut self, scale: f32) -> TestApp {
-        assert!(scale > 0.0 && scale <= 4.0, "TestApp::scale: {scale} – erlaubt sind Werte über 0 bis 4");
+        assert!(scale > 0.0 && scale <= 4.0, "TestApp::scale: {scale} – must be greater than 0 and at most 4");
         self.cfg.scale = scale;
         if let Some(host) = &mut self.host {
             host.scale = scale;
@@ -243,12 +255,36 @@ impl TestApp {
         self
     }
 
+    /// Bildschirme für `os::monitors()` (Vorgabe: einer mit 1920 × 1080 pt); der erste ist der
+    /// Hauptbildschirm. Damit lässt sich Code wie „ein Fenster je Bildschirm“ prüfen. Gilt sofort –
+    /// für Code in `main` vor `App::run` also vor [`from_main`](Self::from_main) aufrufen:
+    /// [`TestApp::with_monitors`].
+    ///
+    /// ```ignore
+    /// let wide = Rect::new(1920.0, 0.0, 2560.0, 1440.0);
+    /// let mut app = TestApp::new(view).monitors(vec![
+    ///     Monitor::new(Rect::new(0.0, 0.0, 1920.0, 1080.0), Rect::new(0.0, 0.0, 1920.0, 1040.0), 1.0),
+    ///     Monitor::new(wide, wide, 1.5),
+    /// ]);
+    /// ```
+    pub fn monitors(self, list: Vec<velt_shell::os::Monitor>) -> TestApp {
+        TestApp::with_monitors(list);
+        self
+    }
+
+    /// Wie [`monitors`](Self::monitors), aber vor dem Anlegen – für `from_main`, dessen `main` die
+    /// Bildschirme schon vor `App::run` abfragt. Gilt für den aufrufenden Thread.
+    pub fn with_monitors(list: Vec<velt_shell::os::Monitor>) {
+        MONITORS.with(|m| *m.borrow_mut() = Some(list.clone()));
+        test_support::set_virtual_monitors(Some(list));
+    }
+
     /// Nur die Schriften aus diesem Ordner verwenden (`.ttf`/`.otf`/`.ttc`) statt der Systemschriften
     /// – dieselben Glyphen auf jedem Rechner, damit Bild-Snapshots über Betriebssysteme hinweg
     /// vergleichbar werden. Muss vor der ersten Aktion stehen.
     #[track_caller]
     pub fn font_dir(mut self, dir: impl Into<PathBuf>) -> TestApp {
-        assert!(self.host.is_none(), "TestApp::font_dir muss vor der ersten Aktion stehen");
+        assert!(self.host.is_none(), "TestApp::font_dir must come before the first action");
         self.cfg.font_dir = Some(dir.into());
         self
     }
@@ -264,7 +300,7 @@ impl TestApp {
         }
         match &mut self.host {
             Some(h) => h,
-            None => unreachable!("gerade gestartet"),
+            None => unreachable!("just started"),
         }
     }
 
@@ -302,7 +338,11 @@ impl TestApp {
             view,
             scene: Scene::new(),
         };
-        Harness::new(main, cfg.scale)
+        let mut h = Harness::new(main, cfg.scale);
+        if let Some(f) = cfg.on_open.take() {
+            h.pending_open.push((WindowHandle::MAIN, f));
+        }
+        h
     }
 
     /// Einen Frame rechnen, falls etwas aussteht (Zustand geändert, Hintergrund-Thread hat geweckt).
@@ -339,7 +379,7 @@ impl TestApp {
                 Poll::Pending(_) => {}
             }
         }
-        Err(CmdError::new("timeout", "Befehl wurde nicht fertig"))
+        Err(CmdError::new("timeout", "command did not finish"))
     }
 
     #[track_caller]
@@ -347,7 +387,7 @@ impl TestApp {
         match self.exec(cmd) {
             Ok(j) => j,
             Err(e) => {
-                let msg = self.failure(&format!("{call} fehlgeschlagen: {}", e.message), Some(&e));
+                let msg = self.failure(&format!("{call} failed: {}", e.message), Some(&e));
                 panic!("{msg}")
             }
         }
@@ -434,8 +474,8 @@ impl TestApp {
         if r.get("warning").is_some() {
             let msg = self.failure(
                 &format!(
-                    "{call} fehlgeschlagen: kein Textfeld fokussiert – die Tasten gingen an Tastenkürzel.\n  Tipp: \
-                     app.type_into(\"#feld\", ..) oder vorher app.click(\"#feld\")"
+                    "{call} failed: no text field focused – the keys went to keyboard shortcuts.\n  Tip: \
+                     app.type_into(\"#field\", ..) or click the field first: app.click(\"#field\")"
                 ),
                 None,
             );
@@ -520,7 +560,7 @@ impl TestApp {
         let steps = match parse_script(script) {
             Ok(s) => s,
             Err(errors) => {
-                let mut m = format!("run_script: Script ungültig ({} Fehler), nichts ausgeführt", errors.len());
+                let mut m = format!("run_script: invalid script ({} error(s)), nothing was run", errors.len());
                 for e in &errors {
                     let _ = write!(m, "\n  {e}");
                 }
@@ -535,11 +575,11 @@ impl TestApp {
             let f = j.get("failure").cloned().unwrap_or(Json::Null);
             let mut head = format!("run_script: {}", run.outcome().summary().trim_start_matches("velt headless: "));
             if let Some(hint) = f.get("hint").and_then(Json::as_str) {
-                let _ = write!(head, "\n  Hinweis: {hint}");
+                let _ = write!(head, "\n  Hint: {hint}");
             }
             if let Some(Json::Arr(s)) = f.get("suggestions") {
                 let s: Vec<String> = s.iter().filter_map(Json::as_str).map(str::to_string).collect();
-                let _ = write!(head, "\n  Ähnlich: {}", s.join(", "));
+                let _ = write!(head, "\n  Similar: {}", s.join(", "));
             }
             let msg = self.failure(&head, None);
             panic!("{msg}");
@@ -585,7 +625,7 @@ impl TestApp {
         if !self.try_wait_until(cond, frames) {
             let secs = frames as f32 / 60.0;
             let msg = self.read_current(|app| {
-                app.failure(&format!("wait_until: Bedingung nach {frames} Frames ({secs:.1} s) nicht erfüllt"), None)
+                app.failure(&format!("wait_until: condition not met after {frames} frames ({secs:.1} s)"), None)
             });
             panic!("{msg}");
         }
@@ -637,7 +677,7 @@ impl TestApp {
         if !self.try_wait_until(|app| app.locate(&sel).is_ok(), WAIT_FRAMES) {
             let msg = self.read_current(|app| {
                 let nf = app.locate(&sel).err();
-                app.failure_not_found(&format!("{call}: nach 5 s nicht erschienen"), nf.as_ref())
+                app.failure_not_found(&format!("{call}: did not appear within 5 s"), nf.as_ref())
             });
             panic!("{msg}");
         }
@@ -652,7 +692,7 @@ impl TestApp {
         if !self.try_wait_until(|app| app.locate(&sel).is_err(), WAIT_FRAMES) {
             let msg = self.read_current(|app| {
                 let still = app.locate(&sel).map(|n| n.to_string()).unwrap_or_default();
-                app.failure(&format!("{call}: nach 5 s noch sichtbar: {still}"), None)
+                app.failure(&format!("{call}: still visible after 5 s: {still}"), None)
             });
             panic!("{msg}");
         }
@@ -808,7 +848,7 @@ impl TestApp {
         let call = format!("window({target:?})");
         if let Err(e) = self.exec(Command::Window(target.to_string())) {
             let open = Host::windows(self.host()).iter().map(WindowInfo::describe).collect::<Vec<_>>().join(", ");
-            panic!("{call} fehlgeschlagen: {}\n  Offen: {open}", e.message);
+            panic!("{call} failed: {}\n  Open: {open}", e.message);
         }
         self
     }
@@ -823,6 +863,12 @@ impl TestApp {
     pub fn has_window(&mut self, target: &str) -> bool {
         let open = Host::windows(self.fresh());
         pick_window(&open, target).is_ok()
+    }
+
+    /// Liegt das Fenster, dem Aktionen gerade gelten, immer oben (`Window::always_on_top`,
+    /// `App::always_on_top`, `WindowHandle::set_always_on_top`)?
+    pub fn is_always_on_top(&mut self) -> bool {
+        self.fresh().cur().handle.is_always_on_top()
     }
 
     /// Titel aller offenen Fenster, das Hauptfenster zuerst.
@@ -840,7 +886,7 @@ impl TestApp {
         let n = self.find_for(&call, target);
         if n.text.trim() != expected.trim() {
             let head = format!(
-                "{call} fehlgeschlagen:\n  Element:  {n}\n  zeigt:    {}\n  erwartet: {}",
+                "{call} failed:\n  Element:  {n}\n  shows:    {}\n  expected: {}",
                 quoted(&n.text),
                 quoted(expected)
             );
@@ -858,7 +904,7 @@ impl TestApp {
         let n = self.find_for(&call, target);
         if !n.text.contains(part) {
             let head = format!(
-                "{call} fehlgeschlagen:\n  Element:  {n}\n  zeigt:    {}\n  erwartet: enthält {}",
+                "{call} failed:\n  Element:  {n}\n  shows:    {}\n  expected: contains {}",
                 quoted(&n.text),
                 quoted(part)
             );
@@ -882,7 +928,7 @@ impl TestApp {
     pub fn assert_gone(&mut self, target: &str) -> &mut TestApp {
         let call = format!("assert_gone({target:?})");
         if let Some(n) = self.try_find(target) {
-            let msg = self.failure(&format!("{call} fehlgeschlagen: noch sichtbar: {n}"), None);
+            let msg = self.failure(&format!("{call} failed: still visible: {n}"), None);
             panic!("{msg}");
         }
         self
@@ -896,17 +942,15 @@ impl TestApp {
         if !n.focused {
             let now = match self.focused() {
                 Some(f) => f.to_string(),
-                None => "nichts".into(),
+                None => "nothing".into(),
             };
             let hint = if n.focusable || n.role == "textbox" {
-                "app.focus(..) oder app.click(..) setzt den Fokus; Tab wandert weiter"
+                "app.focus(..) or app.click(..) sets the focus; Tab moves it on"
             } else {
-                "das Element ist nicht fokussierbar (nur Eingaben und Bedienelemente)"
+                "the element cannot take focus (only inputs and controls can)"
             };
-            let msg = self.failure(
-                &format!("{call} fehlgeschlagen:\n  Element:      {n}\n  Fokus liegt auf: {now}\n  Tipp: {hint}"),
-                None,
-            );
+            let msg =
+                self.failure(&format!("{call} failed:\n  Element:     {n}\n  focus is on: {now}\n  Tip: {hint}"), None);
             panic!("{msg}");
         }
         self
@@ -917,7 +961,7 @@ impl TestApp {
     pub fn assert_no_errors(&mut self) -> &mut TestApp {
         let errors = self.errors();
         if !errors.is_empty() {
-            let mut m = format!("assert_no_errors: die App hat {} Fehler gemeldet:", errors.len());
+            let mut m = format!("assert_no_errors: the app reported {} error(s):", errors.len());
             for e in &errors {
                 let _ = write!(m, "\n  ✗ {}", e.replace('\n', "\n    "));
             }
@@ -949,7 +993,7 @@ impl TestApp {
     pub fn assert_accessibility(&mut self) -> &mut TestApp {
         let issues = self.a11y_issues();
         if !issues.is_empty() {
-            let mut m = format!("assert_accessibility: {} Problem(e) im Semantik-Baum:", issues.len());
+            let mut m = format!("assert_accessibility: {} issue(s) in the semantic tree:", issues.len());
             for issue in &issues {
                 let _ = write!(m, "\n  ✗ {issue}");
             }
@@ -987,7 +1031,7 @@ impl TestApp {
             .map(|n| Node::from_dev(n).to_string())
             .collect();
         if !hits.is_empty() {
-            let _ = write!(head, "\n  {} steht hier: {}", quoted(text.trim()), hits.join(" | "));
+            let _ = write!(head, "\n  {} is shown here: {}", quoted(text.trim()), hits.join(" | "));
         }
         head
     }
@@ -997,9 +1041,9 @@ impl TestApp {
         if let Some(nf) = nf
             && !nf.suggestions.is_empty()
         {
-            let _ = write!(m, "\n  Ähnlich: {}", nf.suggestions.join(", "));
+            let _ = write!(m, "\n  Similar: {}", nf.suggestions.join(", "));
         }
-        let _ = write!(m, "\n  Tipp: {NOT_FOUND_TIP}");
+        let _ = write!(m, "\n  Tip: {NOT_FOUND_TIP}");
         self.with_context(m)
     }
 
@@ -1008,15 +1052,15 @@ impl TestApp {
         let mut m = head.to_string();
         if let Some(e) = err {
             if !e.suggestions.is_empty() {
-                let _ = write!(m, "\n  Ähnlich: {}", e.suggestions.join(", "));
+                let _ = write!(m, "\n  Similar: {}", e.suggestions.join(", "));
             }
             match e.code {
                 "not_found" | "timeout" => {
-                    let _ = write!(m, "\n  Tipp: {NOT_FOUND_TIP}");
+                    let _ = write!(m, "\n  Tip: {NOT_FOUND_TIP}");
                 }
                 _ => {
                     if let Some(h) = &e.hint {
-                        let _ = write!(m, "\n  Hinweis: {h}");
+                        let _ = write!(m, "\n  Hint: {h}");
                     }
                 }
             }
@@ -1027,7 +1071,7 @@ impl TestApp {
     fn with_context(&mut self, mut m: String) -> String {
         let errors = self.errors();
         if !errors.is_empty() {
-            m.push_str("\n  Fehler in der App:");
+            m.push_str("\n  Errors in the app:");
             for e in errors.iter().take(5) {
                 let _ = write!(m, "\n    ✗ {}", e.replace('\n', "\n      "));
             }
@@ -1035,10 +1079,10 @@ impl TestApp {
         let tree = self.tree();
         if tree.modal {
             m.push_str(
-                "\n  Ein Dialog ist offen – nur sein Inhalt ist bedienbar (app.press(\"Escape\") schließt ihn meist).",
+                "\n  A dialog is open – only its content can be used (app.press(\"Escape\") usually closes it).",
             );
         }
-        m.push_str("\n  Sichtbar (app.tree_text()):\n");
+        m.push_str("\n  Visible (app.tree_text()):\n");
         m.push_str(&query::excerpt(&tree, EXCERPT_LINES, "    "));
         m
     }
@@ -1050,10 +1094,10 @@ fn accessibility_issues(tree: &velt_ui::A11yTree) -> Vec<String> {
     let mut issues = Vec::new();
     let ids: HashSet<u64> = tree.nodes.iter().map(|n| n.id).collect();
     if !ids.contains(&tree.root) {
-        issues.push(format!("Wurzelknoten {} fehlt im Baum", tree.root));
+        issues.push(format!("root node {} is missing from the tree", tree.root));
     }
     if tree.focus != tree.root && !ids.contains(&tree.focus) {
-        issues.push(format!("Fokus-Knoten {} fehlt im Baum", tree.focus));
+        issues.push(format!("focus node {} is missing from the tree", tree.focus));
     }
     let at = |n: &velt_ui::A11yNode| {
         format!(
@@ -1069,7 +1113,7 @@ fn accessibility_issues(tree: &velt_ui::A11yTree) -> Vec<String> {
     for n in &tree.nodes {
         for &child in &n.children {
             if !ids.contains(&child) {
-                issues.push(format!("{} verweist auf fehlendes Kind {}", at(n), child));
+                issues.push(format!("{} references missing child {}", at(n), child));
             }
         }
         // Nur Blatt-Bedienelemente und Eingaben brauchen zwingend einen Namen. Strukturrollen
@@ -1096,22 +1140,22 @@ fn accessibility_issues(tree: &velt_ui::A11yTree) -> Vec<String> {
                 | Role::Splitter
         );
         if needs_name && n.label.trim().is_empty() {
-            issues.push(format!("{} hat keinen zugänglichen Namen", at(n)));
+            issues.push(format!("{} has no accessible name", at(n)));
         }
         if n.role == Role::Image && n.label.trim().is_empty() {
-            issues.push(format!("{} hat keinen Alternativtext (aria_label)", at(n)));
+            issues.push(format!("{} has no alternative text (aria_label)", at(n)));
         }
         if n.role == Role::Dialog && n.label.trim().is_empty() {
-            issues.push(format!("{} hat keinen Titel (aria_label)", at(n)));
+            issues.push(format!("{} has no title (aria_label)", at(n)));
         }
         if matches!(n.role, Role::Slider | Role::ProgressBar) && n.range.is_none() {
-            issues.push(format!("{} hat keinen Wertebereich (aria_range)", at(n)));
+            issues.push(format!("{} has no value range (aria_range)", at(n)));
         }
         if let Some((value, min, max)) = n.range {
             if !value.is_finite() || !min.is_finite() || !max.is_finite() {
-                issues.push(format!("{} hat keinen endlichen Wertebereich", at(n)));
+                issues.push(format!("{} has no finite value range", at(n)));
             } else if min > max || value < min - 0.01 || value > max + 0.01 {
-                issues.push(format!("{}: Wert {value} liegt außerhalb von [{min}, {max}]", at(n)));
+                issues.push(format!("{}: value {value} is outside [{min}, {max}]", at(n)));
             }
         }
     }
@@ -1146,6 +1190,8 @@ pub(crate) struct Harness {
     gpu: Option<Gpu>,
     scale: f32,
     closed: bool,
+    /// `on_open` der Fenster, die seit dem letzten Frame aufgingen – läuft nach ihrem ersten Frame.
+    pending_open: Vec<(WindowHandle, OnOpen)>,
 }
 
 impl Harness {
@@ -1157,6 +1203,7 @@ impl Harness {
             gpu: None,
             scale,
             closed: false,
+            pending_open: Vec::new(),
         }
     }
 
@@ -1217,6 +1264,12 @@ impl Harness {
         for h in close {
             self.close(h);
         }
+        // Wie im Fenster: `on_open` nach dem ersten Frame (nur ohne nativen Griff).
+        for (h, f) in std::mem::take(&mut self.pending_open) {
+            if self.windows.iter().any(|w| w.handle == h) {
+                velt_ui::in_window(h, || f(h));
+            }
+        }
     }
 
     /// Das Fenster, dem Aktionen und Abfragen gelten.
@@ -1244,6 +1297,9 @@ impl Harness {
             match req {
                 WindowRequest::Open { handle, window, view } => {
                     let p = window.parts();
+                    if let Some(f) = p.on_open {
+                        self.pending_open.push((handle, f.clone()));
+                    }
                     let main = &self.windows[0].ui;
                     let mut ui = Ui::for_window(main.text.fork(), handle);
                     ui.fixed_dt = main.fixed_dt;
@@ -1267,6 +1323,8 @@ impl Harness {
                         w.title = title;
                     }
                 }
+                // Steht schon im Fenster-Register (`WindowHandle::is_always_on_top`).
+                WindowRequest::SetAlwaysOnTop(..) => {}
             }
         }
     }
@@ -1318,7 +1376,7 @@ impl Host for Harness {
         let Harness { gpu, windows, .. } = self;
         match gpu {
             Some(g) => Ok((w, h, g.capture(&windows[i].scene, w, h))),
-            None => Err("keine GPU".into()),
+            None => Err("no GPU".into()),
         }
     }
 
@@ -1357,6 +1415,7 @@ impl Host for Harness {
                     visible: true,
                     selected: i == cur,
                     size: (v.w, v.h),
+                    always_on_top: w.handle.is_always_on_top(),
                 }
             })
             .collect()

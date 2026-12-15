@@ -86,19 +86,19 @@ pub fn load_state(cfg: &Config) -> State {
     let Ok(path) = state_file(cfg) else { return State::default() };
     let Ok(file) = fs::File::open(&path) else { return State::default() };
     if file.metadata().map(|m| m.len() > MAX_STATE_BYTES).unwrap_or(true) {
-        eprintln!("velt-update: Zustand {} ist zu groß – ignoriert", path.display());
+        eprintln!("velt-update: state {} is too large – ignored", path.display());
         return State::default();
     }
     let mut bytes = Vec::new();
     {
         use std::io::Read;
         if file.take(MAX_STATE_BYTES + 1).read_to_end(&mut bytes).is_err() || bytes.len() as u64 > MAX_STATE_BYTES {
-            eprintln!("velt-update: Zustand {} unlesbar – fange neu an", path.display());
+            eprintln!("velt-update: state {} unreadable – starting fresh", path.display());
             return State::default();
         }
     }
     serde_json::from_slice(&bytes).unwrap_or_else(|e| {
-        eprintln!("velt-update: Zustand {} unlesbar ({e}) – fange neu an", path.display());
+        eprintln!("velt-update: state {} unreadable ({e}) – starting fresh", path.display());
         State::default()
     })
 }
@@ -113,21 +113,21 @@ fn pending_paths_valid(cfg: &Config, p: &Pending) -> bool {
 /// Zustand atomar schreiben (temporäre Datei + rename + fsync).
 pub(crate) fn save_state(cfg: &Config, st: &State) -> Result<()> {
     let path = state_file(cfg)?;
-    let dir = path.parent().expect("Zustandsdatei hat einen Ordner");
-    fs::create_dir_all(dir).ctx("Zustandsordner anlegen", dir)?;
+    let dir = path.parent().expect("state file has a parent folder");
+    fs::create_dir_all(dir).ctx("creating state folder", dir)?;
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let tmp = path.with_extension(format!("json.{}.{}.tmp", std::process::id(), nanos));
-    let mut json = serde_json::to_vec_pretty(st).expect("Zustand serialisierbar");
+    let mut json = serde_json::to_vec_pretty(st).expect("state is serializable");
     json.push(b'\n');
     {
         use std::io::Write;
-        let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&tmp).ctx("Zustand schreiben", &tmp)?;
-        f.write_all(&json).ctx("Zustand schreiben", &tmp)?;
-        f.sync_all().ctx("Zustand schreiben", &tmp)?;
+        let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&tmp).ctx("writing state", &tmp)?;
+        f.write_all(&json).ctx("writing state", &tmp)?;
+        f.sync_all().ctx("writing state", &tmp)?;
     }
     if let Err(e) = fs::rename(&tmp, &path) {
         let _ = fs::remove_file(&tmp);
-        return Err(e).ctx("Zustand schreiben", &path);
+        return Err(e).ctx("writing state", &path);
     }
     Ok(())
 }
@@ -141,7 +141,7 @@ pub fn startup_guard(cfg: &Config) -> Startup {
     match guard(cfg) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("velt-update: Start-Prüfung übersprungen: {e}");
+            eprintln!("velt-update: startup check skipped: {e}");
             Startup::Normal
         }
     }
@@ -151,7 +151,7 @@ fn guard(cfg: &Config) -> Result<Startup> {
     let mut st = load_state(cfg);
     let Some(p) = st.pending.clone() else { return Ok(Startup::Normal) };
     if !pending_paths_valid(cfg, &p) {
-        eprintln!("velt-update: Zustand enthält fremde Bundle-Pfade – Probezeit verworfen");
+        eprintln!("velt-update: state contains foreign bundle paths – probation discarded");
         st.pending = None;
         save_state(cfg, &st)?;
         return Ok(Startup::Normal);
@@ -177,10 +177,10 @@ fn guard(cfg: &Config) -> Result<Startup> {
 
     // Die neue Version ist `max` mal gestartet, ohne gesund zu werden → zurück.
     eprintln!(
-        "velt-update: Version {} wurde {} mal gestartet, ohne gesund gemeldet zu werden – rolle zurück auf {}",
+        "velt-update: version {} was started {} times without being reported healthy – rolling back to {}",
         p.version, p.boots, p.previous_version
     );
-    let reason = format!("{} Starts ohne mark_healthy()", p.boots);
+    let reason = format!("{} starts without mark_healthy()", p.boots);
     if let Err(e) = restore_backup(&p) {
         // Kein Backup mehr da o. Ä.: nicht in einer Schleife hängen bleiben.
         st.pending = None;
@@ -204,12 +204,12 @@ fn guard(cfg: &Config) -> Result<Startup> {
 /// Backup zurück an den Platz des Bundles tauschen und die kaputte Version löschen.
 fn restore_backup(p: &Pending) -> Result<()> {
     if !p.backup.join("Contents").is_dir() {
-        return Err(Error::Install(format!("kein Backup unter {} – Rollback unmöglich", p.backup.display())));
+        return Err(Error::Install(format!("no backup at {} – cannot roll back", p.backup.display())));
     }
     swap(&p.backup, &p.bundle)?;
     // Unter `backup` liegt jetzt die kaputte Version.
     if let Err(e) = remove_tree(&p.backup) {
-        eprintln!("velt-update: kaputte Version nicht gelöscht: {e}");
+        eprintln!("velt-update: broken version not deleted: {e}");
     }
     Ok(())
 }
@@ -218,14 +218,14 @@ fn restore_backup(p: &Pending) -> Result<()> {
 /// (Unix: `exec`). Kehrt nur zurück, wenn das scheitert.
 fn relaunch_in_place(bundle: &Path) {
     let Some(exe) = bundle_executable(bundle) else {
-        eprintln!("velt-update: Programm in {} nicht gefunden – bitte neu starten", bundle.display());
+        eprintln!("velt-update: executable in {} not found – please restart the app", bundle.display());
         return;
     };
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
         let err = std::process::Command::new(&exe).args(std::env::args_os().skip(1)).exec();
-        eprintln!("velt-update: Neustart von {} fehlgeschlagen: {err}", exe.display());
+        eprintln!("velt-update: restarting {} failed: {err}", exe.display());
     }
     #[cfg(not(unix))]
     {
@@ -233,7 +233,7 @@ fn relaunch_in_place(bundle: &Path) {
         // diesen Prozess beenden.
         match std::process::Command::new(&exe).args(std::env::args_os().skip(1)).spawn() {
             Ok(_) => std::process::exit(0),
-            Err(err) => eprintln!("velt-update: Neustart von {} fehlgeschlagen: {err}", exe.display()),
+            Err(err) => eprintln!("velt-update: restarting {} failed: {err}", exe.display()),
         }
     }
 }
@@ -250,7 +250,7 @@ pub fn mark_healthy(cfg: &Config) -> Result<()> {
     if !pending_paths_valid(cfg, &p) {
         st.pending = None;
         save_state(cfg, &st)?;
-        return Err(Error::Install("Zustand enthält fremde Bundle-Pfade – Backup nicht gelöscht".into()));
+        return Err(Error::Install("state contains foreign bundle paths – backup not deleted".into()));
     }
     remove_tree(&p.backup)?;
     st.pending = None;

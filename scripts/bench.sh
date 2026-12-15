@@ -15,6 +15,8 @@
 #   stress-repaint      Stresstest: 2.000 Zeilen + 300 Karten + Textseite, nur Paint
 #   stress-rebuild      dito, Rebuild jeden Frame
 #   stress-typing       Tippen ins Suchfeld mitten im großen Baum (ein Frame je Taste)
+#   stress-insert       dito, jedes Zeichen setzt eine Zeile oben in die Liste (ohne Schlüssel)
+#   stress-filter       dito, jedes Zeichen blendet jede dritte Zeile aus bzw. wieder ein (mit Schlüssel)
 #   stress-scroll       Dauer-Scrollen der 2.000-Zeilen-Liste (ein Frame je Schritt)
 #   stress-hitch        längster Frame beim Tippen nach 700 reinen Paint-Frames (Text-Cache-Verfall)
 #   rss                 Speicher nach dem Start und nach 60 s (Fenster, Showcase + Stresstest)
@@ -55,7 +57,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-FRAME_SCENARIOS="startup-hello startup-showcase startup-stress overview-repaint overview-rebuild stress-repaint stress-rebuild stress-typing stress-scroll stress-hitch"
+FRAME_SCENARIOS="startup-hello startup-showcase startup-stress overview-repaint overview-rebuild stress-repaint stress-rebuild stress-typing stress-insert stress-filter stress-scroll stress-hitch"
 wanted() { [ -z "$ONLY" ] || [[ ",$ONLY," == *",$1,"* ]]; }
 
 if [ "$BUILD" = 1 ]; then
@@ -181,6 +183,10 @@ run_one() {
         stress-typing)
             frames "$dir/velt-bench-app" "$TYPE_WARMUP" 0 --scene stress --script "$TYPE_SCRIPT"
             instr "$dir/velt-bench-app" 0 "$TYPE_STEPS" "$TYPE_BASE" "$TYPE_SCRIPT" --scene stress
+            ;;
+        stress-insert | stress-filter)
+            frames "$dir/velt-bench-app" "$TYPE_WARMUP" 0 --scene "$sc" --script "$TYPE_SCRIPT"
+            instr "$dir/velt-bench-app" 0 "$TYPE_STEPS" "$TYPE_BASE" "$TYPE_SCRIPT" --scene "$sc"
             ;;
         stress-scroll)
             frames "$dir/velt-bench-app" "$SCROLL_WARMUP" 0 --scene stress --script "$SCROLL_SCRIPT"
@@ -318,7 +324,7 @@ for sc in startup-hello startup-showcase startup-stress; do
     row "$sc" "Start → Frame, p95 ms" process_ms p95 1 1
     row "$sc" "Footprint 1. Frame MB" footprint_kb med 1024 1
 done
-for sc in overview-repaint overview-rebuild stress-repaint stress-rebuild stress-typing stress-scroll; do
+for sc in overview-repaint overview-rebuild stress-repaint stress-rebuild stress-typing stress-insert stress-filter stress-scroll; do
     row "$sc" "Instruktionen/Frame Mio." instr_k med 1000 2
     row "$sc" "Takte/Frame Mio." cycles_k med 1000 2
     row "$sc" "Frame-CPU p50 ms" cpu_p50_us med 1000 3

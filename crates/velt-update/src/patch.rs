@@ -23,7 +23,7 @@ struct LimitedWriter {
 impl Write for LimitedWriter {
     fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
         if self.buf.len().saturating_add(data.len()) > self.limit {
-            return Err(std::io::Error::other("Patch-Ergebnis überschreitet die Größenbremse"));
+            return Err(std::io::Error::other("patch result exceeds the size limit"));
         }
         self.buf.extend_from_slice(data);
         Ok(data.len())
@@ -37,22 +37,22 @@ impl Write for LimitedWriter {
 /// ungeprüft und kann dann überlaufen/paniken).
 fn check_header(patch: &[u8], max_size: u64) -> Result<u64> {
     if patch.len() < 32 || &patch[..8] != b"BSDIFF40" {
-        return Err(Error::Patch("kein gültiger bsdiff-4-Patch".into()));
+        return Err(Error::Patch("not a valid bsdiff-4 patch".into()));
     }
     let int = |at: usize| i64::from_le_bytes(patch[at..at + 8].try_into().unwrap());
     let (csize, dsize, tsize) = (int(8), int(16), int(24));
     if csize < 0 || dsize < 0 || tsize < 0 {
-        return Err(Error::Patch("Patch-Kopf enthält negative Größen".into()));
+        return Err(Error::Patch("patch header contains negative sizes".into()));
     }
     let (csize, dsize, tsize) = (csize as u64, dsize as u64, tsize as u64);
     if tsize > max_size {
-        return Err(Error::Patch(format!("Patch würde {tsize} Bytes erzeugen, erwartet höchstens {max_size}")));
+        return Err(Error::Patch(format!("patch would produce {tsize} bytes, expected at most {max_size}")));
     }
     let end = 32u64
         .checked_add(csize)
         .and_then(|v| v.checked_add(dsize))
         .filter(|end| *end <= patch.len() as u64)
-        .ok_or_else(|| Error::Patch("Patch-Kopf passt nicht zur Dateigröße".into()))?;
+        .ok_or_else(|| Error::Patch("patch header does not match file size".into()))?;
     let _ = end;
     Ok(tsize)
 }
@@ -64,20 +64,23 @@ pub fn apply(old: &[u8], patch: &[u8], max_size: u64) -> Result<Vec<u8>> {
     let cap = usize::try_from(hint).unwrap_or(limit).min(limit);
     // qbsdiff ist Third-Party-Code: selbst bei unerwarteten Panics darf der Updater nicht abstürzen.
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<Vec<u8>> {
-        let patcher = qbsdiff::Bspatch::new(patch).map_err(|e| Error::Patch(format!("Patch-Kopf: {e}")))?;
+        let patcher = qbsdiff::Bspatch::new(patch).map_err(|e| Error::Patch(format!("patch header: {e}")))?;
         if patcher.hint_target_size() != hint {
-            return Err(Error::Patch("widersprüchliche Zielgröße im Patch".into()));
+            return Err(Error::Patch("contradicting target size in patch".into()));
         }
         let mut out = LimitedWriter { buf: Vec::with_capacity(cap), limit };
         patcher.apply(old, &mut out).map_err(|e| Error::Patch(format!("bspatch: {e}")))?;
         if out.buf.len() as u64 != hint {
-            return Err(Error::Patch(format!("Patch erzeugte {} Bytes statt der angekündigten {hint}", out.buf.len())));
+            return Err(Error::Patch(format!(
+                "patch produced {} bytes instead of the announced {hint}",
+                out.buf.len()
+            )));
         }
         Ok(out.buf)
     }));
     match result {
         Ok(r) => r,
-        Err(_) => Err(Error::Patch("beschädigter Patch (Parser-Panic abgefangen)".into())),
+        Err(_) => Err(Error::Patch("corrupt patch (parser panic caught)".into())),
     }
 }
 

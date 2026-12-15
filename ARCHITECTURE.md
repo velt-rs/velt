@@ -23,8 +23,8 @@ zusammenspielen und warum sie so gebaut sind.
 
 Abhängigkeiten zeigen nur nach unten. `velt-core` hat null Dependencies und kompiliert in
 Sekunden. Daneben: `velt-kit` (Komponenten-Kit, Feature `kit`), `velt-update` (signierte
-Delta-Updates, Feature `updater`; installieren nur in macOS-`.app`-Bundles, unter Windows/Linux nur
-prüfen), `velt-build` (build.rs-Helfer: Icon und Versionsinfo in die Windows-`.exe`, ohne
+Delta-Updates, Feature `updater`; macOS: Bundle-Tausch, Windows: Installer aus `velt bundle` still
+ausführen, Linux nur prüfen), `velt-build` (build.rs-Helfer: Icon und Versionsinfo in die Windows-`.exe`, ohne
 Abhängigkeiten) und `velt-cli` (das Werkzeug `velt`, siehe unten).
 
 Das Dev-Profil baut alles mit `opt-level = 0` – kein LLVM-Optimieren von 100+ Crates, schneller
@@ -193,7 +193,10 @@ CI, Devcontainer) englisch, weil Agents und Mitwirkende sie weltweit lesen.
 | `doctor.rs` | `velt doctor`: Rust (MSRV = `rust-version`), C-Toolchain, Linux-Bibliotheken, GPU, PATH, velt-Quelle, Werkzeuge für `velt bundle` je System – Text oder `--json` |
 | `selfupdate.rs` | `velt self-update`: erkennt den Installationsweg (Installer, `cargo install`, Checkout) und aktualisiert auf demselben |
 | `bundle/` | `velt bundle`/`velt install` für das laufende System: `macos.rs` (.app/.dmg, Signatur, Notarisierung), `windows.rs` (portables .zip, Inno-Setup-Skript und -Installer), `linux.rs` (.tar.gz mit install.sh, .deb in reinem Rust mit Abhängigkeiten aus dem ELF, AppImage über `appimagetool`), `icon.rs` (ein Icon → icns/ico/PNG-Größen), `archive.rs` (zip, tar.gz, ar); Update-URL/-Schlüssel gehen über `VELT_BUNDLE_*` beim Bauen ins Programm (`velt-update/build.rs`) |
-| `main.rs` | Befehle und Hilfe, `keygen`/`release` (Ed25519 + bsdiff über `velt-update`) |
+| `appmeta.rs` | `[package.metadata.velt]` der App (aus `cargo metadata`): `id`, `name`, Feed (`github` oder `url`), `public-key`, `auto` – Vorgaben für `velt bundle`/`velt publish`; schreibt `velt updates init` zeilenweise, damit Kommentare bleiben |
+| `updates.rs` | `velt updates init`: Schlüssel, Metadaten, Features `updater`/`notifications`, GitHub-Workflow (erstes System legt das Release als Entwurf an, die anderen ergänzen, ein letzter Job veröffentlicht) |
+| `publish.rs`, `github.rs` | `velt publish`: bauen, Manifest des Tags laden/prüfen/ergänzen/neu signieren, hochladen. GitHub: flache Assets, absolute URLs des einen Tags im Manifest, Vorversion für die Patches aus dem letzten veröffentlichten Release; REST-API über `curl` (Token über die Standardeingabe). Eigener Host: klassisches Layout, Vorversion aus dem Live-Feed. `Mirror` spielt GitHub in einem Ordner nach (Tests) |
+| `main.rs`, `release.rs` | Befehle und Hilfe, `keygen`; `velt release` (Ed25519 + bsdiff über `velt-update`) mit den Bausteinen, die auch `velt publish` nutzt |
 
 Ausgeliefert wird über `scripts/release.sh` (prüfen, Version setzen, taggen) und
 `.github/workflows/release.yml` (Binaries für fünf Plattformen, Installer-Probe, crates.io,

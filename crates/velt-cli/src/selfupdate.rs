@@ -26,7 +26,7 @@ const INSTALLER_LIMIT: usize = 4 << 20;
 
 /// Signatur des Installer-Skripts prüfen (Base64-Ed25519 aus `<script>.sig`).
 pub fn verify_installer_script(script: &[u8], sig: &[u8], key: &PublicKey) -> Result<(), String> {
-    key.verify(script, sig).map_err(|e| format!("Signatur des Installer-Skripts ungültig: {e}"))
+    key.verify(script, sig).map_err(|e| format!("invalid installer script signature: {e}"))
 }
 
 /// Lädt eine kleine Datei per `curl` (HTTPS oder file://; lokal/Probe auch loopback-HTTP).
@@ -36,12 +36,12 @@ fn fetch(url: &str) -> Result<Vec<u8>, String> {
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
-        .map_err(|e| format!("curl nicht startbar: {e}"))?;
+        .map_err(|e| format!("could not start curl: {e}"))?;
     if !out.status.success() {
-        return Err(format!("{} konnte nicht geladen werden", url));
+        return Err(format!("{} could not be downloaded", url));
     }
     if out.stdout.len() > INSTALLER_LIMIT {
-        return Err(format!("{} ist zu groß ({})", url, out.stdout.len()));
+        return Err(format!("{} is too large ({})", url, out.stdout.len()));
     }
     Ok(out.stdout)
 }
@@ -60,14 +60,14 @@ fn fetch_verified_installer(base: &str, name: &str, key: &PublicKey) -> Result<(
     let script_url = format!("{base}/{name}");
     let sig_url = format!("{base}/{name}.sig");
     let script = fetch(&script_url)?;
-    let sig = fetch(&sig_url).map_err(|e| format!("{e} – Installer-Signatur fehlt; Aktualisierung verweigert"))?;
+    let sig = fetch(&sig_url).map_err(|e| format!("{e} – installer signature missing; update refused"))?;
     verify_installer_script(&script, &sig, key)?;
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let dir = env::temp_dir().join(format!("velt-installer-{}-{nanos}", std::process::id()));
-    fs::create_dir(&dir).map_err(|e| format!("Temp-Ordner anlegen: {e}"))?;
+    fs::create_dir(&dir).map_err(|e| format!("create temp directory: {e}"))?;
     let tmp = TempDir(dir);
     let path = tmp.0.join(name);
-    fs::write(&path, &script).map_err(|e| format!("Installer schreiben: {e}"))?;
+    fs::write(&path, &script).map_err(|e| format!("write installer: {e}"))?;
     Ok((tmp, path))
 }
 
@@ -102,24 +102,24 @@ pub fn check_release_base(base: &str) -> Result<(), String> {
         return Ok(());
     }
     if let Some(rest) = b.strip_prefix("file://") {
-        return if rest.starts_with('/') { Ok(()) } else { Err("file://-Basis braucht einen absoluten Pfad".into()) };
+        return if rest.starts_with('/') { Ok(()) } else { Err("file:// base needs an absolute path".into()) };
     }
     if let Some(rest) = b.strip_prefix("http://") {
         // Authority strikt parsen: Userinfo (`user@host`) und Nicht-Port-Suffixe sind tabu.
         let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
         if authority.is_empty() || authority.contains('@') {
-            return Err(format!("VELT_INSTALL_BASE '{b}' ist unsicher: keine Zugangsdaten in der URL"));
+            return Err(format!("VELT_INSTALL_BASE '{b}' is unsafe: no credentials in the URL"));
         }
         let (host, port) = if let Some(after) = authority.strip_prefix('[') {
             let Some((h, tail)) = after.split_once(']') else {
-                return Err(format!("VELT_INSTALL_BASE '{b}' ist unsicher: kaputter IPv6-Host"));
+                return Err(format!("VELT_INSTALL_BASE '{b}' is unsafe: malformed IPv6 host"));
             };
             let port = if tail.is_empty() {
                 None
             } else if let Some(p) = tail.strip_prefix(':') {
                 Some(p)
             } else {
-                return Err(format!("VELT_INSTALL_BASE '{b}' ist unsicher: ungültiger Host"));
+                return Err(format!("VELT_INSTALL_BASE '{b}' is unsafe: invalid host"));
             };
             (format!("[{h}]"), port)
         } else {
@@ -128,23 +128,21 @@ pub fn check_release_base(base: &str) -> Result<(), String> {
                 None => (authority, None),
             };
             if h.contains(':') {
-                return Err(format!("VELT_INSTALL_BASE '{b}' ist unsicher: ungültiger Host"));
+                return Err(format!("VELT_INSTALL_BASE '{b}' is unsafe: invalid host"));
             }
             (h.to_string(), port)
         };
         if let Some(p) = port {
             let ok = !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit()) && p.parse::<u16>().is_ok_and(|n| n > 0);
             if !ok {
-                return Err(format!("VELT_INSTALL_BASE '{b}' ist unsicher: ungültiger Port"));
+                return Err(format!("VELT_INSTALL_BASE '{b}' is unsafe: invalid port"));
             }
         }
         if matches!(host.as_str(), "127.0.0.1" | "localhost" | "[::1]") {
             return Ok(());
         }
     }
-    Err(format!(
-        "VELT_INSTALL_BASE '{b}' ist unsicher: nur https:// (oder file:// bzw. http://127.0.0.1 für lokale Tests)"
-    ))
+    Err(format!("VELT_INSTALL_BASE '{b}' is unsafe: only https:// (or file:// / http://127.0.0.1 for local tests)"))
 }
 
 /// Wie diese `velt` installiert wurde.
@@ -258,8 +256,8 @@ fn move_running_exe_aside(_exe: &Path) -> Option<PathBuf> {
 }
 
 fn run(cmd: &mut Command, what: &str) -> Result<(), String> {
-    let status = cmd.status().map_err(|e| format!("{what}: nicht startbar ({e})"))?;
-    if status.success() { Ok(()) } else { Err(format!("{what} fehlgeschlagen ({status})")) }
+    let status = cmd.status().map_err(|e| format!("{what}: could not start ({e})"))?;
+    if status.success() { Ok(()) } else { Err(format!("{what} failed ({status})")) }
 }
 
 struct Opts {
@@ -277,8 +275,8 @@ fn parse(args: &[String]) -> Result<Opts, String> {
             "--check" => o.check = true,
             "--dry-run" => o.dry_run = true,
             "--force" | "-f" => o.force = true,
-            "--version" => o.version = Some(it.next().ok_or("`--version` braucht einen Wert, z. B. 0.2.0")?.clone()),
-            other => return Err(format!("Unbekannte Option '{other}' – Hilfe mit `velt self-update --help`")),
+            "--version" => o.version = Some(it.next().ok_or("`--version` needs a value, e.g. 0.2.0")?.clone()),
+            other => return Err(format!("Unknown option '{other}' – help: `velt self-update --help`")),
         }
     }
     Ok(o)
@@ -287,7 +285,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
 pub fn cmd_self_update(args: &[String]) -> Result<(), String> {
     let opts = parse(args)?;
     let current = env!("CARGO_PKG_VERSION");
-    let exe = env::current_exe().map_err(|e| format!("Pfad dieser velt unbekannt: {e}"))?;
+    let exe = env::current_exe().map_err(|e| format!("Path of this velt is unknown: {e}"))?;
     let exe = fs::canonicalize(&exe).unwrap_or(exe);
     let home = cargo_home();
     let crates2 = fs::read_to_string(home.join(".crates2.json")).ok();
@@ -301,14 +299,14 @@ pub fn cmd_self_update(args: &[String]) -> Result<(), String> {
         if opts.version.is_some() { opts.version.clone() } else { latest_version(&base, install_base.is_none()) };
     match &latest {
         Some(v) if !opts.force && opts.version.is_none() && !is_newer(v, current) => {
-            println!("velt {current} ist aktuell (neueste: {v}).");
+            println!("velt {current} is up to date (latest: {v}).");
             return Ok(());
         }
         Some(v) => println!("velt {current} → {v}"),
         None if opts.check => {
-            println!("velt {current} – neueste Version nicht abrufbar (offline oder noch kein Release unter {base})");
+            println!("velt {current} – could not fetch the latest version (offline, or no release yet at {base})");
         }
-        None => println!("velt {current} – neueste Version nicht abrufbar (offline?); versuche es trotzdem."),
+        None => println!("velt {current} – could not fetch the latest version (offline?); trying anyway."),
     }
     if opts.check {
         return Ok(());
@@ -319,7 +317,7 @@ pub fn cmd_self_update(args: &[String]) -> Result<(), String> {
     let mut cmd = match &method {
         Method::Checkout(root) => {
             let script = if cfg!(windows) { r".\install.ps1 -FromSource" } else { "./install.sh --from-source" };
-            println!("Diese velt ist aus dem Checkout {} gebaut. Aktualisieren mit:", root.display());
+            println!("This velt was built from the checkout {}. Update it with:", root.display());
             println!("  cd {} && git pull && {script}", root.display());
             return Ok(());
         }
@@ -391,12 +389,12 @@ pub fn cmd_self_update(args: &[String]) -> Result<(), String> {
     );
     let shown = shown.trim_start();
     if opts.dry_run {
-        println!("Würde ausführen: {shown}");
+        println!("Would run: {shown}");
         return Ok(());
     }
     println!("→ {shown}");
     let aside = move_running_exe_aside(&exe);
-    let result = run(&mut cmd, "Aktualisieren");
+    let result = run(&mut cmd, "Update");
     drop(installer_tmp);
     if let (Err(_), Some(old)) = (&result, &aside)
         && !exe.exists()
@@ -404,23 +402,23 @@ pub fn cmd_self_update(args: &[String]) -> Result<(), String> {
         let _ = fs::rename(old, &exe);
     }
     result?;
-    println!("✓ Aktualisiert. Prüfen: velt --version");
+    println!("✓ Updated. Check: velt --version");
     Ok(())
 }
 
 pub fn print_help() {
     println!(
-        r#"velt self-update – velt auf die neueste Version bringen (auf demselben Weg wie installiert)
+        r#"velt self-update – update velt to the latest version (the same way it was installed)
 
-OPTIONEN:
-  --check            nur prüfen, ob es eine neuere Version gibt
-  --version <v>      genau diese Version installieren (z. B. 0.2.0)
-  --force            auch installieren, wenn schon aktuell
-  --dry-run          nur zeigen, was ausgeführt würde
+OPTIONS:
+  --check            only check whether a newer version exists
+  --version <v>      install exactly this version (e.g. 0.2.0)
+  --force            install even if already up to date
+  --dry-run          only show what would run
 
-Installiert über den Installer → install.sh/install.ps1 erneut (Ziel: Ordner dieser velt),
-über `cargo install` → `cargo install velt-cli --locked`, aus einem Checkout → zeigt den Befehl.
-Umgebung: VELT_REPO (Vorgabe {repo}), VELT_INSTALL_BASE (Spiegel statt GitHub Releases)."#,
+Installed with the installer → runs install.sh/install.ps1 again (target: this velt's folder),
+with `cargo install` → `cargo install velt-cli --locked`, from a checkout → shows the command.
+Environment: VELT_REPO (default {repo}), VELT_INSTALL_BASE (mirror instead of GitHub Releases)."#,
         repo = default_repo()
     );
 }

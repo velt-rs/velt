@@ -47,7 +47,7 @@ pub(crate) fn queue_startup(list: Vec<(String, Handler)>) {
 pub(crate) fn init() {
     for (accelerator, f) in STARTUP.with(|s| std::mem::take(&mut *s.borrow_mut())) {
         if let Err(e) = register(&accelerator, f) {
-            eprintln!("velt: globales Tastenkürzel „{accelerator}“ nicht registriert: {e}");
+            eprintln!("velt: global shortcut \"{accelerator}\" not registered: {e}");
         }
     }
 }
@@ -62,7 +62,7 @@ pub fn global_shortcut(accelerator: &str, f: impl Fn() + 'static) -> Result<(), 
 /// Gibt ein Kürzel aus [`global_shortcut`] wieder frei.
 pub fn remove_global_shortcut(accelerator: &str) -> Result<(), String> {
     if !crate::desktop::on_ui_thread() {
-        return Err("globale Tastenkürzel nur auf dem UI-Thread ändern".into());
+        return Err("change global shortcuts only on the UI thread".into());
     }
     let hotkey = parse(accelerator)?;
     if HANDLERS.with(|h| h.borrow_mut().remove(&hotkey.id())).is_none() {
@@ -76,7 +76,7 @@ pub fn remove_global_shortcut(accelerator: &str) -> Result<(), String> {
 
 fn register(accelerator: &str, f: Handler) -> Result<(), String> {
     if !crate::desktop::on_ui_thread() {
-        return Err("globale Tastenkürzel nur auf dem UI-Thread registrieren".into());
+        return Err("register global shortcuts only on the UI thread".into());
     }
     let hotkey = parse(accelerator)?;
     unsupported()?;
@@ -104,9 +104,9 @@ fn register(accelerator: &str, f: Handler) -> Result<(), String> {
             }));
             *m = Some(manager);
         }
-        let manager = m.as_ref().expect("gerade angelegt");
+        let manager = m.as_ref().expect("just created");
         manager.register(hotkey).map_err(|e| match e {
-            global_hotkey::Error::AlreadyRegistered(_) => "schon von einer anderen App belegt".to_string(),
+            global_hotkey::Error::AlreadyRegistered(_) => "already taken by another app".to_string(),
             e => e.to_string(),
         })
     })?;
@@ -119,11 +119,11 @@ fn parse(accelerator: &str) -> Result<HotKey, String> {
     let normalized: String = accelerator.split('+').map(str::trim).collect::<Vec<_>>().join("+");
     normalized.parse::<HotKey>().map_err(|e| {
         let why = match e {
-            HotKeyParseError::UnsupportedKey(key) => format!("unbekannte Taste „{key}“"),
-            HotKeyParseError::EmptyToken(_) => "leerer Teil zwischen zwei `+`".to_string(),
-            HotKeyParseError::InvalidFormat(_) => "erst Modifikatoren, dann genau eine Taste".to_string(),
+            HotKeyParseError::UnsupportedKey(key) => format!("unknown key \"{key}\""),
+            HotKeyParseError::EmptyToken(_) => "empty part between two `+`".to_string(),
+            HotKeyParseError::InvalidFormat(_) => "modifiers first, then exactly one key".to_string(),
         };
-        format!("„{accelerator}“ ist kein gültiges Tastenkürzel: {why} (Beispiel: \"CmdOrCtrl+Shift+K\")")
+        format!("\"{accelerator}\" is not a valid shortcut: {why} (example: \"CmdOrCtrl+Shift+K\")")
     })
 }
 
@@ -140,7 +140,7 @@ fn unsupported() -> Result<(), String> {
             _ => set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET"),
         };
         if wayland {
-            return Err("Wayland erlaubt keine globalen Tastenkürzel für Apps (nur unter X11)".into());
+            return Err("Wayland does not allow global shortcuts for apps (only X11 does)".into());
         }
     }
     Ok(())
@@ -149,7 +149,7 @@ fn unsupported() -> Result<(), String> {
 /// UI-Thread: Handler zum gedrückten Kürzel aufrufen.
 pub(crate) fn dispatch(id: u32) {
     if let Some(f) = HANDLERS.with(|h| h.borrow().get(&id).map(|(_, f)| f.clone())) {
-        crate::desktop::call("Tastenkürzel-Handler", || f());
+        crate::desktop::call("global shortcut handler", || f());
     }
 }
 

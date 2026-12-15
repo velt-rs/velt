@@ -45,10 +45,12 @@ mod devtools;
 mod devtools_exec;
 #[cfg(feature = "dialogs")]
 mod dialogs;
+mod gpu_sleep;
 mod headless;
 mod locale;
 #[cfg(target_os = "macos")]
 mod macos;
+mod monitors;
 #[cfg(feature = "notifications")]
 mod notify;
 pub mod os;
@@ -63,12 +65,18 @@ mod single_instance;
 mod startup;
 #[doc(hidden)]
 pub mod test_support;
+mod titlebar;
 #[cfg(feature = "tray")]
 mod tray;
+#[cfg(feature = "tray")]
+mod tray_image;
+#[cfg(all(feature = "tray", windows))]
+mod tray_win;
 #[cfg(feature = "updater")]
 pub mod updater;
 #[cfg(test)]
 mod wake_tests;
+mod window_options;
 #[cfg(feature = "window-state")]
 mod window_state;
 mod windows;
@@ -140,8 +148,13 @@ pub struct App {
     cli_flags: bool,
     #[cfg(feature = "updater")]
     updater_cfg: Option<updater::UpdaterConfig>,
+    #[cfg(feature = "updater")]
+    updater_overrides: updater::Overrides,
     /// Desktop-Integration (Tray, Single-Instance, Deep Links …), siehe `desktop.rs`.
     desktop: desktop::Config,
+    /// Platz, „immer oben“, Symbol & Co. des Hauptfensters (Titel und Größe stehen oben),
+    /// siehe `window_options.rs`.
+    window: velt_ui::Window,
     view: View,
 }
 
@@ -156,7 +169,10 @@ impl App {
             cli_flags: true,
             #[cfg(feature = "updater")]
             updater_cfg: None,
+            #[cfg(feature = "updater")]
+            updater_overrides: updater::Overrides::default(),
             desktop: desktop::Config::default(),
+            window: velt_ui::Window::default(),
             view: Box::new(view),
         }
     }
@@ -178,25 +194,35 @@ impl App {
             public_key: public_key_b64.into(),
             auto_check: true,
             auto_download: false,
+            auto_update: false,
         });
         self
     }
 
     /// Legt fest, ob beim Start automatisch im Hintergrund auf Updates geprüft wird (Standard: `true`).
+    /// Gilt auch für die von `velt bundle` eingebettete Konfiguration.
     #[cfg(feature = "updater")]
     pub fn auto_check_updates(mut self, enabled: bool) -> Self {
-        if let Some(cfg) = &mut self.updater_cfg {
-            cfg.auto_check = enabled;
-        }
+        self.updater_overrides.auto_check = Some(enabled);
         self
     }
 
     /// Lädt gefundene signierte Delta-Updates automatisch im Hintergrund (Standard: `false`).
+    /// Gilt auch für die von `velt bundle` eingebettete Konfiguration.
     #[cfg(feature = "updater")]
     pub fn auto_download_updates(mut self, enabled: bool) -> Self {
-        if let Some(cfg) = &mut self.updater_cfg {
-            cfg.auto_download = enabled;
-        }
+        self.updater_overrides.auto_download = Some(enabled);
+        self
+    }
+
+    /// Updates ohne eigenen Code: prüfen, im Hintergrund laden, beim Beenden installieren
+    /// (Windows: Installer nach dem Beenden, macOS: neue Version beim nächsten Start) und mit einer
+    /// Systemmitteilung Bescheid geben (Feature `notifications`) – außer die App zeigt den Stand
+    /// selbst (`update_status()`). Dasselbe wie `auto = true` unter
+    /// `[package.metadata.velt.updates]` (`velt updates init`).
+    #[cfg(feature = "updater")]
+    pub fn auto_update(mut self) -> Self {
+        self.updater_overrides.auto_update = Some(true);
         self
     }
 
@@ -272,15 +298,27 @@ impl App {
         let fixed_locale = headless_opts.as_ref().and_then(|o| o.locale.clone()).or(self.locale.take());
         if let Some(opts) = headless_opts {
             desktop::start_headless(&self);
+            // Ohne Fenster: ein gedachter Bildschirm, damit `os::monitors()` nie leer ist.
+            monitors::set_virtual(Some(vec![monitors::virtual_default(opts.scale)]));
             velt_ui::i18n::set_locale(&fixed_locale.unwrap_or_else(locale::system_locale));
-            headless::run(self.view, opts, &self.title, self.size);
+            let on_open = self.window.parts().on_open.cloned();
+            headless::run(self.view, opts, &self.title, self.size, on_open);
             return;
         }
         if let Some(ms) = before_run_ms {
-            clock.record(velt_ui::StartupPhase { name: "vor App::run", background: false, ms: ms as f32, end_ms: 0.0 });
+            clock.record(velt_ui::StartupPhase {
+                name: "before App::run",
+                background: false,
+                ms: ms as f32,
+                end_ms: 0.0,
+            });
         }
+        // Links (`markdown`, `velt_ui::open_link`) im Browser/Mailprogramm öffnen – nur mit
+        // Fenster: headless und in Tests öffnet ein Klick nichts.
+        velt_ui::set_url_opener(|url| os::open_path(url));
         // Single-Instance (ein zweiter Start endet hier), Fensterzustand, Desktop-Handler.
         desktop::launch(&mut self);
+        window_options::launch(&self.window);
         t_step("desktop::launch");
         let locale_probe: Option<JoinHandle<String>> = match fixed_locale {
             Some(tag) => {
@@ -291,24 +329,25 @@ impl App {
         };
         #[cfg(feature = "updater")]
         {
-            if let Some(ucfg) = self.updater_cfg {
-                updater::configure(ucfg);
-            } else {
-                updater::configure_from_bundle_if_needed();
-            }
+            updater::configure_app(self.updater_cfg, self.updater_overrides);
             t_step("updater::configure");
         }
         // Schriften UND GPU-Device/Shader parallel zum AppKit/Fenster-Start initialisieren!
         let fonts: JoinHandle<TextSystem> = std::thread::spawn(move || {
             let t0 = Instant::now();
             let mut ts = TextSystem::new_fast();
-            let t1 = clock.phase("Schriften laden", true, t0);
+            let t1 = clock.phase("load fonts", true, t0);
             // Schriften lesen, zerlegen und anschießen, solange der UI-Thread noch auf AppKit/winit wartet.
             ts.warm_up();
-            clock.phase("Schriften vorbereiten", true, t1);
+            clock.phase("prepare fonts", true, t1);
             ts
         });
         let pre_gpu: JoinHandle<Option<PreGpu>> = std::thread::spawn(move || PreGpu::init(clock));
+        // Vor `EventLoop::build` und dem frühen macOS-Fenster: Zoomen (Doppelklick Titelleiste,
+        // grüner Knopf) springt sofort auf die Zielgröße statt mit gestrecktem Schnappschuss zu
+        // animieren. Muss hier stehen – `resumed` läuft beim frühen Fensterstart nicht mehr.
+        #[cfg(target_os = "macos")]
+        macos::tame_window_zoom_animation();
         let mut builder = EventLoop::<UserEvent>::with_user_event();
         #[cfg(target_os = "macos")]
         {
@@ -319,8 +358,8 @@ impl App {
         }
         let event_loop = builder.build().unwrap_or_else(|e| {
             fatal(&format!(
-                "Kein Bildschirm verfügbar ({e}). Unter Linux: läuft X11/Wayland (DISPLAY bzw. WAYLAND_DISPLAY)? \
-                 Ohne Bildschirm rendert `--screenshot out.png` die App trotzdem."
+                "No display available ({e}). On Linux: is X11/Wayland running (DISPLAY or WAYLAND_DISPLAY)? \
+                 Without a display, `--screenshot out.png` still renders the app."
             ))
         });
         t_step("EventLoop::build");
@@ -356,13 +395,22 @@ impl App {
         event_loop.set_control_flow(ControlFlow::Wait);
         #[cfg(target_os = "macos")]
         let system_dark = macos::system_is_dark();
-        #[cfg(not(target_os = "macos"))]
+        // Windows: „Standard-App-Modus“ aus den Einstellungen (Personalisierung → Farben).
+        #[cfg(windows)]
+        let system_dark = desktop::windows_system_dark();
+        #[cfg(not(any(target_os = "macos", windows)))]
         let system_dark = true;
         t_step("system_is_dark");
         // Ein festes `App::theme` hat den Modus schon festgelegt; Rezepte und das
         // Standard-Theme folgen hier dem System.
         velt_ui::set_system_dark_instant(system_dark);
+        // Windows/Linux: Tray-Symbol jetzt, nicht erst nach dem ersten Frame – Fenster, Surface und
+        // Swapchain brauchen auf schwachen GPUs über eine Sekunde, und eine Tray-App ohne Fenster
+        // zeigte so lange gar nichts. macOS erlaubt Status-Items erst nach `finishLaunching`.
+        #[cfg(all(feature = "tray", not(target_os = "macos")))]
+        tray::start();
         let mut runner = Runner {
+            spec: self.window.size(self.size.0, self.size.1),
             title: self.title,
             size: self.size,
             min_size: self.min_size,
@@ -375,6 +423,7 @@ impl App {
             pre_gpu: Some(pre_gpu),
             full_fonts: None,
             gpu: None,
+            gpu_sleep: Default::default(),
             windows: Vec::new(),
             modifiers: Modifiers::default(),
             system_dark,
@@ -393,12 +442,12 @@ impl App {
         {
             let attrs = runner.window_attributes();
             #[allow(deprecated)]
-            let window = Arc::new(event_loop.create_window(attrs).expect("Fenster"));
+            let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
             t_step("create_window (early)");
             runner.attach_window(window, t_mark);
         }
         runner.loop_start = Instant::now();
-        event_loop.run_app(&mut runner).expect("Event-Loop lief nicht");
+        event_loop.run_app(&mut runner).expect("event loop did not run");
         devtools::shutdown();
     }
 }
@@ -441,14 +490,16 @@ impl PreGpu {
             }
         }
         let (instance, adapter) = picked?;
-        let (device, queue) = pollster::block_on(
-            adapter.request_device(&wgpu::DeviceDescriptor { label: Some("velt"), ..Default::default() }),
-        )
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("velt"),
+            memory_hints: velt_render::memory_hints(),
+            ..Default::default()
+        }))
         .ok()?;
-        mark = clock.phase("GPU-Device anlegen", true, mark);
+        mark = clock.phase("create GPU device", true, mark);
         // „fx“ und Blur kompiliert ein weiterer Thread parallel zu „ui“ (siehe `Renderer::new_warm`).
         let renderer = Renderer::new_warm(&device, &queue, wgpu::TextureFormat::Bgra8Unorm);
-        clock.phase("Shader übersetzen", true, mark);
+        clock.phase("compile shaders", true, mark);
         Some(PreGpu { instance, adapter, device, queue, renderer })
     }
 }
@@ -475,12 +526,12 @@ fn backend_phase(backends: wgpu::Backends, instance: bool) -> &'static str {
     let vulkan = backends == wgpu::Backends::VULKAN;
     let dx12 = backends == wgpu::Backends::DX12;
     match (instance, vulkan, dx12) {
-        (true, true, _) => "wgpu-Instanz (Vulkan)",
-        (true, _, true) => "wgpu-Instanz (DirectX 12)",
-        (true, ..) => "wgpu-Instanz",
-        (false, true, _) => "GPU wählen (Vulkan)",
-        (false, _, true) => "GPU wählen (DirectX 12)",
-        (false, ..) => "GPU wählen",
+        (true, true, _) => "wgpu instance (Vulkan)",
+        (true, _, true) => "wgpu instance (DirectX 12)",
+        (true, ..) => "wgpu instance",
+        (false, true, _) => "pick GPU (Vulkan)",
+        (false, _, true) => "pick GPU (DirectX 12)",
+        (false, ..) => "pick GPU",
     }
 }
 
@@ -510,8 +561,8 @@ fn fatal(msg: &str) -> ! {
 
 fn fatal_gpu(detail: &str) -> ! {
     fatal(&format!(
-        "Keine nutzbare Grafikschnittstelle gefunden (Metal/DirectX 12/Vulkan/OpenGL). \
-         Grafiktreiber aktualisieren oder die App nicht über Remote-Desktop/VM starten. Details: {detail}"
+        "No usable graphics API found (Metal/DirectX 12/Vulkan/OpenGL). \
+         Update the graphics driver or don't start the app via Remote Desktop/VM. Details: {detail}"
     ))
 }
 
@@ -527,7 +578,7 @@ struct Gpu {
 
 /// Zeichenfläche (Swapchain) eines Fensters.
 struct Surface {
-    surface: wgpu::Surface<'static>,
+    surface: Option<wgpu::Surface<'static>>,
     config: wgpu::SurfaceConfiguration,
 }
 
@@ -542,11 +593,11 @@ impl Gpu {
             if p.adapter.is_surface_supported(&surface) {
                 Some((p, surface))
             } else {
-                eprintln!("velt: {} kann nicht ins Fenster zeichnen – wähle die GPU neu", p.adapter.get_info().name);
+                eprintln!("velt: {} cannot draw into the window – picking the GPU again", p.adapter.get_info().name);
                 None
             }
         });
-        mark = clock.phase("Surface anlegen", false, mark);
+        mark = clock.phase("create surface", false, mark);
         let (instance, surface, adapter, device, queue, mut renderer) = if let Some((p, surface)) = pre {
             (p.instance, surface, p.adapter, p.device, p.queue, Some(p.renderer))
         } else {
@@ -578,17 +629,19 @@ impl Gpu {
                     (gl, surface, adapter)
                 }
             };
-            let (device, queue) = pollster::block_on(
-                adapter.request_device(&wgpu::DeviceDescriptor { label: Some("velt"), ..Default::default() }),
-            )
+            let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                label: Some("velt"),
+                memory_hints: velt_render::memory_hints(),
+                ..Default::default()
+            }))
             .unwrap_or_else(|e| fatal_gpu(&e.to_string()));
-            mark = clock.phase("GPU neu wählen (passend zum Fenster)", false, mark);
+            mark = clock.phase("pick GPU again (matching the window)", false, mark);
             (instance, surface, adapter, device, queue, None)
         };
         let size = window.inner_size();
         let caps = surface.get_capabilities(&adapter);
         let Some(&first) = caps.formats.first() else {
-            fatal_gpu(&format!("{} bietet für dieses Fenster kein Pixelformat an", adapter.get_info().name))
+            fatal_gpu(&format!("{} offers no pixel format for this window", adapter.get_info().name))
         };
         let format = caps
             .formats
@@ -598,17 +651,17 @@ impl Gpu {
             .unwrap_or(first);
         let config = surface_config(&surface, &adapter, &caps, format, size.width, size.height);
         surface.configure(&device, &config);
-        mark = clock.phase("Swapchain anlegen", false, mark);
+        mark = clock.phase("create swapchain", false, mark);
         velt_ui::set_gpu_info(gpu_info(&adapter, format, Some((&caps, config.present_mode))));
         let renderer = match renderer.take() {
             Some(r) if r.format() == format => r,
             _ => {
                 let r = Renderer::new_warm(&device, &queue, format);
-                clock.phase("Shader neu übersetzen (anderes Pixelformat)", false, mark);
+                clock.phase("recompile shaders (different pixel format)", false, mark);
                 r
             }
         };
-        (Gpu { instance, adapter, device, queue, renderer }, Surface { surface, config })
+        (Gpu { instance, adapter, device, queue, renderer }, Surface { surface: Some(surface), config })
     }
 
     /// Oberfläche für ein weiteres Fenster – im Format des gemeinsamen Renderers (dessen
@@ -619,11 +672,11 @@ impl Gpu {
         let caps = surface.get_capabilities(&self.adapter);
         let format = self.renderer.format();
         if !caps.formats.contains(&format) {
-            return Err(format!("die Oberfläche kann {format:?} nicht darstellen"));
+            return Err(format!("the surface cannot display {format:?}"));
         }
         let config = surface_config(&surface, &self.adapter, &caps, format, size.width, size.height);
         surface.configure(&self.device, &config);
-        Ok(Surface { surface, config })
+        Ok(Surface { surface: Some(surface), config })
     }
 }
 
@@ -675,7 +728,7 @@ fn surface_config(
     w: u32,
     h: u32,
 ) -> wgpu::SurfaceConfiguration {
-    let mut config = surface.get_default_config(adapter, w.max(1), h.max(1)).expect("Surface-Config");
+    let mut config = surface.get_default_config(adapter, w.max(1), h.max(1)).expect("surface config");
     config.format = format;
     config.present_mode = if std::env::var_os("VELT_NO_VSYNC").is_some() {
         wgpu::PresentMode::AutoNoVsync
@@ -696,7 +749,9 @@ impl Surface {
         }
         self.config.width = w;
         self.config.height = h;
-        self.surface.configure(device, &self.config);
+        if let Some(s) = &self.surface {
+            s.configure(device, &self.config);
+        }
     }
 }
 
@@ -775,7 +830,7 @@ impl Bench {
     fn report(&self) {
         let n = self.samples.len();
         if n < 2 {
-            eprintln!("velt bench: zu wenige Frames");
+            eprintln!("velt bench: too few frames");
             return;
         }
         let wall = self.stamps[n - 1].duration_since(self.stamps[0]).as_secs_f32();
@@ -789,16 +844,16 @@ impl Bench {
         let last = self.samples[n - 1];
         eprintln!("──────── velt bench ────────────────────────────────────────");
         eprintln!(
-            "{} Frames in {:.2} s  →  {:.1} fps  (Frame-Abstand p50 {:.2} ms · p99 {:.2} ms){}",
+            "{} frames in {:.2} s  →  {:.1} fps  (frame gap p50 {:.2} ms · p99 {:.2} ms){}",
             n,
             wall,
             (n - 1) as f32 / wall,
             gaps[gaps.len() / 2],
             gaps[((gaps.len() - 1) as f32 * 0.99) as usize],
-            if self.rebuild { "  [Rebuild jeden Frame]" } else { "" }
+            if self.rebuild { "  [rebuild every frame]" } else { "" }
         );
         eprintln!(
-            "CPU pro Frame: Ø {:.3} ms · p50 {:.3} · p95 {:.3} · p99 {:.3} · max {:.3}   (120-Hz-Budget 8,33 ms)",
+            "CPU per Frame: Ø {:.3} ms · p50 {:.3} · p95 {:.3} · p99 {:.3} · max {:.3}   (120 Hz budget 8.33 ms)",
             avg(|s| s.cpu_ms),
             pct(0.5),
             pct(0.95),
@@ -811,7 +866,7 @@ impl Bench {
             v[v.len() / 2]
         };
         eprintln!(
-            "  Median: Build {} µs · Layout {} µs · Paint {} µs · GPU-Submit {} µs",
+            "  Median: build {} µs · layout {} µs · paint {} µs · GPU submit {} µs",
             med(|s| s.build_us),
             med(|s| s.layout_us),
             med(|s| s.paint_us),
@@ -821,22 +876,22 @@ impl Bench {
             let mut g = self.gpu_us.clone();
             g.sort_unstable();
             eprintln!(
-                "  GPU-Ausführung: p50 {:.2} ms · p95 {:.2} ms · max {:.2} ms",
+                "  GPU execution: p50 {:.2} ms · p95 {:.2} ms · max {:.2} ms",
                 g[g.len() / 2] as f32 / 1000.0,
                 g[((g.len() - 1) as f32 * 0.95) as usize] as f32 / 1000.0,
                 g[g.len() - 1] as f32 / 1000.0
             );
         }
         eprintln!(
-            "  {} Elemente · {} GPU-Instanzen · {} Draw-Calls · {} Passes · Kaltstart {:.0} ms",
+            "  {} elements · {} GPU instances · {} draw calls · {} passes · cold start {:.0} ms",
             last.elements, last.instances, last.draw_calls, last.passes, last.startup_ms
         );
         let mut thread_cpu = self.cpu_us.clone();
         thread_cpu.sort_unstable();
         let tq = |p: f32| thread_cpu[((thread_cpu.len() - 1) as f32 * p) as usize];
-        let clock = if perf::has_thread_clock() { "Thread-CPU" } else { "Wanduhr (keine Thread-Uhr)" };
+        let clock = if perf::has_thread_clock() { "Thread CPU" } else { "Wall clock (no thread clock)" };
         eprintln!(
-            "  {clock} pro Frame: p50 {:.3} ms · p95 {:.3} · p99 {:.3} · max {:.3}",
+            "  {clock} per frame: p50 {:.3} ms · p95 {:.3} · p99 {:.3} · max {:.3}",
             tq(0.5) as f32 / 1000.0,
             tq(0.95) as f32 / 1000.0,
             tq(0.99) as f32 / 1000.0,
@@ -871,6 +926,8 @@ impl Bench {
 
 struct Runner {
     bench: Option<Bench>,
+    /// Optionen des Hauptfensters aus `App` (Platz, immer oben, Symbol, `on_open` …).
+    spec: velt_ui::Window,
     title: String,
     size: (f32, f32),
     min_size: (f32, f32),
@@ -887,6 +944,8 @@ struct Runner {
     pre_gpu: Option<JoinHandle<Option<PreGpu>>>,
     full_fonts: Option<Receiver<fontdb::Database>>,
     gpu: Option<Gpu>,
+    /// GPU abgeben, solange alle Fenster versteckt sind (`gpu_sleep`).
+    gpu_sleep: gpu_sleep::GpuSleep,
     /// Alle offenen Fenster; das Hauptfenster (sobald es existiert) an Stelle 0.
     windows: Vec<Slot>,
     modifiers: Modifiers,
@@ -911,40 +970,42 @@ impl Runner {
             .with_title(&self.title)
             .with_inner_size(LogicalSize::new(self.size.0, self.size.1))
             .with_min_inner_size(LogicalSize::new(self.min_size.0, self.min_size.1))
-            .with_theme(Some(if dark { winit::window::Theme::Dark } else { winit::window::Theme::Light }))
+            .with_theme(window_theme(dark))
             .with_visible(false);
         #[cfg(target_os = "macos")]
         let attrs = {
             use winit::platform::macos::WindowAttributesExtMacOS;
             attrs.with_titlebar_transparent(true).with_fullsize_content_view(true).with_title_hidden(true)
         };
-        attrs
+        window_options::attributes(attrs, &self.spec.parts())
     }
 
     fn attach_window(&mut self, window: Arc<Window>, mut mark: Instant) {
         let clock = self.clock;
         let mut step = |name: &'static str| mark = clock.phase(name, false, mark);
-        let text = self.fonts.take().map(|h| h.join().expect("Schriften")).unwrap_or_else(TextSystem::new_fast);
-        step("Schriften abwarten");
+        let text = self.fonts.take().map(|h| h.join().expect("font thread")).unwrap_or_else(TextSystem::new_fast);
+        step("wait for fonts");
         if let Some(tag) = self.locale_probe.take().and_then(|h| h.join().ok()) {
             velt_ui::i18n::set_locale(&tag);
         }
         let needs_full = !text.has_full_fonts();
         let mut view = self.view.take().unwrap_or_else(|| Box::new(|_| velt_ui::div()));
+        // Erst der Platz aus dem Code, dann der gemerkte Fensterzustand (der geht vor).
+        window_options::created(WindowHandle::MAIN, &window, &self.spec.parts());
         desktop::window_created(&window);
         #[cfg(target_os = "macos")]
-        macos::sync_metal_layer_resize(&window, false);
+        macos::sync_metal_layer_resize(&window);
         // Erst den ersten Frame auf der CPU (Build, Layout, Paint, Glyphen rastern), dann auf die GPU
         // warten: Device und Pipelines entstehen solange weiter im Hintergrund – unter Windows
         // übersetzt FXC/DXC die Shader, unter Linux startet der Vulkan-Treiber.
         let bench_cpu0 = if self.bench.is_some() { perf::thread_cpu_us() } else { 0 };
         let mut atlas = velt_render::GlyphAtlas::new();
         let first = FirstFrame::paint(&window, text, &mut view, &mut atlas, self.system_dark);
-        step("erster Frame (CPU)");
+        step("first frame (CPU)");
         if clock.trace {
             let m = first.ui().window_metrics();
             eprintln!(
-                "velt macos: ampeln=({:.1},{:.1} {:.1}x{:.1}) corner_radius={:.1} safe_top={:.1} titlebar={:.1} {}Hz dark={} reduce_motion={}",
+                "velt macos: traffic_lights=({:.1},{:.1} {:.1}x{:.1}) corner_radius={:.1} safe_top={:.1} titlebar={:.1} {}Hz dark={} reduce_motion={}",
                 m.window_controls.x,
                 m.window_controls.y,
                 m.window_controls.w,
@@ -958,7 +1019,7 @@ impl Runner {
             );
         }
         let pre = self.pre_gpu.take().and_then(|h| h.join().ok().flatten());
-        step("GPU abwarten");
+        step("wait for GPU");
         let (mut gpu, surface) = Gpu::new(window.clone(), pre, clock);
         // Der Atlas des ersten Frames gehört ab jetzt dem Renderer (dessen eigener ist noch leer);
         // `render` lädt seine Glyphen mit hoch.
@@ -973,7 +1034,7 @@ impl Runner {
         #[cfg(all(feature = "a11y", target_os = "macos"))]
         {
             self.windows[0].a11y = a11y::A11y::new(&window);
-            step("Screenreader-Brücke");
+            step("screen reader bridge");
         }
         #[cfg(all(feature = "a11y", not(target_os = "macos")))]
         {
@@ -982,15 +1043,16 @@ impl Runner {
         if desktop::show_at_start() {
             window.set_visible(true);
         }
-        step("Fenster zeigen");
+        step("show window");
+        window_options::shown(WindowHandle::MAIN, &window, &self.spec.parts());
         self.startup_done = true;
         let ms = clock.elapsed_ms();
         self.windows[0].ui.set_startup_ms(ms);
         // Startzeit melden: im Debug-Build (abschaltbar mit VELT_QUIET) oder mit VELT_TRACE – nie still im Release.
         if (cfg!(debug_assertions) && std::env::var_os("VELT_QUIET").is_none()) || clock.trace {
             match perf::since_process_start_ms() {
-                Some(p) => eprintln!("velt: erster Frame nach {ms:.0} ms (seit Prozessstart {p:.0} ms)"),
-                None => eprintln!("velt: erster Frame nach {ms:.0} ms"),
+                Some(p) => eprintln!("velt: first frame after {ms:.0} ms ({p:.0} ms since process start)"),
+                None => eprintln!("velt: first frame after {ms:.0} ms"),
             }
         }
         // `VELT_BENCH_STARTUP=1`: Kaltstart maschinenlesbar melden und sofort beenden (scripts/bench.sh).
@@ -1019,6 +1081,9 @@ impl Runner {
     /// Einen Frame des Fensters an Stelle `i` bauen, zeichnen und anzeigen.
     /// Zeichnen und anzeigen; `true`, wenn das Bild auf dem Bildschirm ist.
     fn render(&mut self, i: usize) -> bool {
+        if self.skip_frame_while_asleep(i) {
+            return false;
+        }
         let Some(gpu) = &mut self.gpu else { return false };
         let Some(s) = self.windows.get_mut(i) else { return false };
         // Gemessen wird das Hauptfenster (`VELT_BENCH`).
@@ -1044,10 +1109,11 @@ impl Runner {
         // Erster Frame des Hauptfensters: Teile als Startphasen eintragen (Swapchain, GPU, Anzeige).
         let start_clock = (!self.startup_done && i == 0).then_some(self.clock);
         let t_acquire = Instant::now();
-        let acquired = s.surface.surface.get_current_texture();
+        let Some(surf) = &s.surface.surface else { return false };
+        let acquired = surf.get_current_texture();
         s.last_acquire_us = t_acquire.elapsed().as_micros() as u32;
         if let Some(c) = start_clock {
-            c.phase("Swapchain-Bild holen", false, t_acquire);
+            c.phase("acquire swapchain image", false, t_acquire);
         }
         let frame = match acquired {
             wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => Some(f),
@@ -1058,8 +1124,12 @@ impl Runner {
                 None
             }
             // Verdeckt (macOS) oder keine Zeichenfläche frei: nachholen, sobald es sichtbar wird.
-            _ => {
+            other => {
                 s.missed_frame = true;
+                // Keine Zeichenfläche frei (kein Verdecken): gleich noch einmal versuchen.
+                if matches!(other, wgpu::CurrentSurfaceTexture::Timeout) {
+                    s.window.request_redraw();
+                }
                 None
             }
         };
@@ -1074,7 +1144,7 @@ impl Runner {
             };
             let submit_us = t.elapsed().as_micros() as u32;
             if let Some(c) = start_clock {
-                c.phase("erster Frame (GPU-Befehle)", false, t);
+                c.phase("first frame (GPU commands)", false, t);
             }
             let gpu_us = if bench.as_ref().is_some_and(|b| b.gpu) {
                 let t = Instant::now();
@@ -1088,7 +1158,7 @@ impl Runner {
             gpu.queue.present(frame);
             s.last_present_us = t_present.elapsed().as_micros() as u32;
             if let Some(c) = start_clock {
-                c.phase("erster Frame (present)", false, t_present);
+                c.phase("first frame (present)", false, t_present);
             }
             s.ui.report_render(stats, submit_us);
             if let Some(b) = &mut bench {
@@ -1149,6 +1219,16 @@ fn plan_wait(
     [timer, devtools].into_iter().flatten().chain(paint).min()
 }
 
+/// Theme für ein neues Fenster. Windows im Modus `System`: keins vorgeben – dann folgt winit dem
+/// System und meldet Wechsel (`ThemeChanged`), sodass App, Titelleiste und Tray-Menü mitgehen.
+/// Sonst fest hell oder dunkel wie die App.
+pub(crate) fn window_theme(dark: bool) -> Option<winit::window::Theme> {
+    if cfg!(windows) && velt_ui::theme_mode() == velt_ui::ThemeMode::System {
+        return None;
+    }
+    Some(if dark { winit::window::Theme::Dark } else { winit::window::Theme::Light })
+}
+
 fn map_cursor(c: Cursor) -> CursorIcon {
     match c {
         Cursor::Default => CursorIcon::Default,
@@ -1197,12 +1277,27 @@ fn map_key(ev: &winit::event::KeyEvent, modifiers: Modifiers) -> KeyEvent {
         WKey::Character(s) => Key::Char(s.to_string()),
         _ => Key::Other,
     };
+    // macOS: ⌥ verändert das Zeichen (⌥1 = „¡“, ⌥8 = „{“ auf deutscher Tastatur, ⌥E = toter Akzent).
+    // Für Kurzbefehle wie ⌥1 zählt – wie bei ⌘ – die Taste selbst; was getippt wird, steht
+    // weiter in `text`.
+    #[cfg(target_os = "macos")]
+    let key = if modifiers.alt && !modifiers.cmd && !modifiers.ctrl && matches!(key, Key::Char(_) | Key::Other) {
+        use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+        match ev.key_without_modifiers() {
+            WKey::Character(s) => Key::Char(s.to_string()),
+            _ => key,
+        }
+    } else {
+        key
+    };
     KeyEvent { key, text: ev.text.as_ref().map(|t| t.to_string()), modifiers, repeat: ev.repeat }
 }
 
 impl ApplicationHandler<UserEvent> for Runner {
     fn exiting(&mut self, _el: &ActiveEventLoop) {
         desktop::exiting();
+        #[cfg(feature = "updater")]
+        updater::app_exiting();
     }
 
     fn user_event(&mut self, _el: &ActiveEventLoop, event: UserEvent) {
@@ -1210,6 +1305,8 @@ impl ApplicationHandler<UserEvent> for Runner {
             return; // about_to_wait führt den Auftrag aus bzw. mischt die Schriften ein
         }
         // Weckruf (`wake_ui`, Hintergrund-Ergebnis): übernehmen; gezeichnet wird, wo sich etwas tat.
+        #[cfg(feature = "updater")]
+        updater::pump_ui();
         let Some(main) = self.windows.first_mut() else { return };
         main.ui.run_pending();
         for s in &self.windows {
@@ -1225,28 +1322,31 @@ impl ApplicationHandler<UserEvent> for Runner {
             if self.menu_locale.is_none() {
                 self.menu_locale = Some(velt_ui::i18n::locale_rev());
                 let t = Instant::now();
-                macos::install_menu_bar(&self.title);
+                macos::install_menu_bar(&desktop::app_name());
                 // Nach AppKit-Start einmal nachmessen (Traffic-Light-Frames finalisieren bei Aktivierung).
                 let system_dark = self.system_dark;
                 self.windows[0].sync_metrics(system_dark);
-                self.clock.phase("Menüleiste (nach dem Start)", false, t);
+                self.clock.phase("menu bar (after startup)", false, t);
             }
             return;
         }
-        let mut mark = self.clock.phase("Event-Loop bis resumed()", false, self.loop_start);
-        let attrs = desktop::window_attributes(self.window_attributes(), el);
-        let window = Arc::new(el.create_window(attrs).expect("Fenster"));
-        mark = self.clock.phase("Fenster anlegen", false, mark);
+        let mut mark = self.clock.phase("event loop until resumed()", false, self.loop_start);
+        let attrs = self.window_attributes();
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let attrs = window_options::initial_position(attrs, &self.spec.parts(), self.size, el);
+        let attrs = desktop::window_attributes(attrs, el);
+        let window = Arc::new(el.create_window(attrs).expect("create window"));
+        mark = self.clock.phase("create window", false, mark);
         #[cfg(all(feature = "a11y", not(target_os = "macos")))]
         {
             self.main_a11y = a11y::A11y::new(el, &window);
-            mark = self.clock.phase("Screenreader-Brücke", false, mark);
+            mark = self.clock.phase("screen reader bridge", false, mark);
         }
         self.attach_window(window, mark);
         #[cfg(target_os = "macos")]
         if self.menu_locale.is_none() {
             self.menu_locale = Some(velt_ui::i18n::locale_rev());
-            macos::install_menu_bar(&self.title);
+            macos::install_menu_bar(&desktop::app_name());
             let system_dark = self.system_dark;
             self.windows[0].sync_metrics(system_dark);
         }
@@ -1273,7 +1373,7 @@ impl ApplicationHandler<UserEvent> for Runner {
             WindowEvent::Resized(size) => {
                 let now = Instant::now();
                 let s = &mut self.windows[i];
-                s.sync_live_resize(system_dark);
+                s.sync_live_resize(system_dark, size.width > 0 && size.height > 0);
                 let t = Instant::now();
                 if let Some(gpu) = &self.gpu {
                     s.surface.resize(&gpu.device, size.width, size.height);
@@ -1427,12 +1527,26 @@ impl ApplicationHandler<UserEvent> for Runner {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        self.before_wait(el);
+        // Beenden aus `about_to_wait` (Devtools `quit`, `os::quit()` aus dem Tray, Ende von
+        // `VELT_BENCH`): winit 0.30 ruft `about_to_wait` unter Windows direkt vor dem Warten auf die
+        // nächste Nachricht auf und prüft `exit()` erst danach. Ohne `Poll` wartete die Schleife –
+        // und der Prozess – auf irgendeine Nachricht: gemessen 78 s bis nie (verstecktes Fenster).
+        if el.exiting() {
+            el.set_control_flow(ControlFlow::Poll);
+        }
+    }
+}
+
+impl Runner {
+    fn before_wait(&mut self, el: &ActiveEventLoop) {
         desktop::pump(el);
         #[cfg(target_os = "macos")]
         if self.menu_locale.is_some_and(|rev| rev != velt_ui::i18n::locale_rev()) {
-            macos::install_menu_bar(&self.title);
+            macos::install_menu_bar(&desktop::app_name());
             self.menu_locale = Some(velt_ui::i18n::locale_rev());
         }
+        self.show_after_wake();
         if let Some(db) = take_loaded(&mut self.full_fonts) {
             let t = Instant::now();
             // In jedes Fenster dieselbe Datenbank in derselben Reihenfolge: gleiche Font-IDs, der
@@ -1446,13 +1560,13 @@ impl ApplicationHandler<UserEvent> for Runner {
                 }
             }
             if self.clock.trace {
-                eprintln!("velt trace: Fallback-Schriften eingemischt in {:.2} ms", t.elapsed().as_secs_f32() * 1000.0);
+                eprintln!("velt trace: fallback fonts merged in {:.2} ms", t.elapsed().as_secs_f32() * 1000.0);
             }
         }
         let system_dark = self.system_dark;
         for s in &mut self.windows {
             if s.last_live_resize {
-                s.sync_live_resize(system_dark);
+                s.sync_live_resize(system_dark, false);
             }
         }
         let devtools_wake = devtools::pump_windowed(self, el);
@@ -1521,10 +1635,16 @@ impl ApplicationHandler<UserEvent> for Runner {
         }
         // Zeichnen, wo es ansteht; Timer- und Devtools-Fristen bleiben trotzdem gestellt.
         let mut redraw = false;
+        // Versteckt bei schlafender GPU: weder zeichnen noch dafür aufwachen (Wecken zeichnet neu).
+        let asleep = self.gpu_sleep.asleep;
+        let gpu_sleep = self.plan_gpu_sleep(now);
         let wake = plan_wait(
-            velt_ui::next_timer(),
+            [velt_ui::next_timer(), gpu_sleep].into_iter().flatten().min(),
             devtools_wake,
             self.windows.iter().map(|s| {
+                if asleep && s.window.is_visible() == Some(false) {
+                    return (false, None);
+                }
                 let due = s.ui.frame_due(now);
                 if due {
                     s.window.request_redraw();
@@ -1540,6 +1660,37 @@ impl ApplicationHandler<UserEvent> for Runner {
         {
             s.window.request_redraw();
         }
+        // Während einer Größenänderung ausgefallene Bilder im Bildtakt nachholen – nicht erst nach
+        // `RESIZE_SETTLE` oder wenn macOS `Occluded(false)` schickt (kommt beim Zoomen nicht immer).
+        let mut retry = None;
+        for s in &mut self.windows {
+            if !(s.last_live_resize && s.missed_frame) {
+                s.retry_frame_at = None;
+                continue;
+            }
+            match s.retry_frame_at {
+                Some(t) if t > now => retry = Some(retry.map_or(t, |r: Instant| r.min(t))),
+                Some(_) => {
+                    s.retry_frame_at = None;
+                    s.window.request_redraw();
+                }
+                None => {
+                    let t = now + windows::RESIZE_RETRY;
+                    s.retry_frame_at = Some(t);
+                    retry = Some(retry.map_or(t, |r: Instant| r.min(t)));
+                }
+            }
+        }
+        // Nach einer Zoom-Animation die Metal-Ebene wieder auf normales Zeigen stellen.
+        let settle = self.windows.iter().filter(|s| s.last_live_resize).filter_map(|s| s.resize_settles_at()).min();
+        let settle = match (settle, retry) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        let wake = match (wake, settle) {
+            (Some(w), Some(t)) => Some(w.min(t)),
+            (w, t) => w.or(t),
+        };
         el.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
         if let Some(b) = &mut self.resize_bench
             && let Some(main) = self.windows.first()

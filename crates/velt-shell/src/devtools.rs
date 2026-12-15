@@ -74,7 +74,7 @@ impl Live {
     /// jeder Anfrage (Fenster: Event-Loop-Proxy; headless wartet `wait` selbst auf den Kanal).
     pub fn start(title: &str, headless: bool, wake: Wake) -> Result<Live, String> {
         let dir = disc::discovery_dir();
-        disc::ensure_private_dir(&dir).map_err(|e| format!("Verzeichnis {}: {e}", dir.display()))?;
+        disc::ensure_private_dir(&dir).map_err(|e| format!("directory {}: {e}", dir.display()))?;
         let pid = std::process::id();
         let token: Arc<str> = disc::new_token().into();
         let (tx, rx) = mpsc::channel::<Job>();
@@ -96,7 +96,7 @@ impl Live {
         let file = disc::discovery_file(&dir, pid);
         if let Err(e) = disc::write_private_file(&file, &info.to_string()) {
             remove_files(&files);
-            return Err(format!("Entdeckungsdatei {}: {e}", file.display()));
+            return Err(format!("discovery file {}: {e}", file.display()));
         }
         files.push(file);
         devtools::set_enabled(true);
@@ -217,7 +217,7 @@ fn listen(
             Err(e) => devtools::log::log(
                 Level::Warn,
                 "devtools",
-                &format!("Unix-Socket {} geht nicht ({e}) – lausche auf 127.0.0.1", path.display()),
+                &format!("Unix socket {} unavailable ({e}) – listening on 127.0.0.1", path.display()),
             ),
         };
     }
@@ -256,8 +256,8 @@ fn spawn_accept<S: Conn>(
                     }
                 };
                 if active.load(Ordering::Relaxed) >= MAX_CONNECTIONS {
-                    let e = CmdError::new("failed", "zu viele Verbindungen")
-                        .hint("Verbindungen offen halten und wiederverwenden");
+                    let e =
+                        CmdError::new("failed", "too many connections").hint("Keep connections open and reuse them");
                     let _ = writeln!(stream, "{}", error_line(None, None, &e));
                     continue;
                 }
@@ -310,7 +310,7 @@ fn serve_conn<S: Conn>(stream: S, token: &str, tx: &Sender<Job>, wake: &Wake) {
             return;
         }
         if buf.len() > MAX_LINE {
-            let e = CmdError::new("bad_request", format!("Anfrage größer als {} MiB", MAX_LINE >> 20));
+            let e = CmdError::new("bad_request", format!("request larger than {} MiB", MAX_LINE >> 20));
             let _ = writeln!(writer, "{}", error_line(None, None, &e));
             return;
         }
@@ -378,8 +378,8 @@ fn handle(line: &str, token: &str, tx: &Sender<Job>, wake: &Wake) -> (String, Op
     let req = match Json::parse(line) {
         Ok(v) => v,
         Err(e) => {
-            let e = CmdError::new("bad_request", format!("kein gültiges JSON: {e}"))
-                .hint("Eine JSON-Zeile je Anfrage, z. B. {\"cmd\":\"tree\",\"token\":\"…\"}");
+            let e = CmdError::new("bad_request", format!("invalid JSON: {e}"))
+                .hint("One JSON line per request, e.g. {\"cmd\":\"tree\",\"token\":\"…\"}");
             return (error_line(None, None, &e), None, false);
         }
     };
@@ -388,8 +388,8 @@ fn handle(line: &str, token: &str, tx: &Sender<Job>, wake: &Wake) -> (String, Op
     let name = req.get("cmd").and_then(Json::as_str).map(str::to_string);
     let authorized = req.get("token").and_then(Json::as_str).is_some_and(|t| disc::tokens_equal(t, token));
     if !authorized {
-        let e = CmdError::new("unauthorized", "Token fehlt oder ist falsch")
-            .hint("Das Token steht in der Entdeckungsdatei (nur für diesen Benutzer lesbar); `velt devtools` und `velt mcp` senden es mit.");
+        let e = CmdError::new("unauthorized", "token missing or wrong")
+            .hint("The token is in the discovery file (readable only by this user); `velt devtools` and `velt mcp` send it along.");
         return (error_line(rid, name.as_deref(), &e), None, false);
     }
     let cmd = match Command::from_json(&req) {
@@ -413,7 +413,7 @@ fn handle(line: &str, token: &str, tx: &Sender<Job>, wake: &Wake) -> (String, Op
     };
     let (rtx, rrx) = mpsc::channel();
     if tx.send(Job { cmd, settle, window, reply: rtx }).is_err() {
-        let e = CmdError::new("failed", "Die App beendet sich gerade");
+        let e = CmdError::new("failed", "The app is shutting down");
         return (error_line(rid, Some(cmd_name), &e), None, true);
     }
     wake();
@@ -421,8 +421,8 @@ fn handle(line: &str, token: &str, tx: &Sender<Job>, wake: &Wake) -> (String, Op
         Ok(Reply { result: Ok(v), ack }) => (ok_line(rid, cmd_name, v), ack, true),
         Ok(Reply { result: Err(e), ack }) => (error_line(rid, Some(cmd_name), &e), ack, true),
         Err(_) => {
-            let e = CmdError::new("timeout", "Die App hat nicht geantwortet")
-                .hint("UI-Thread blockiert (Endlosschleife, Deadlock)? `logs` antwortet trotzdem.");
+            let e = CmdError::new("timeout", "The app did not respond")
+                .hint("UI thread blocked (endless loop, deadlock)? `logs` still answers.");
             (error_line(rid, Some(cmd_name), &e), None, true)
         }
     }
@@ -461,11 +461,11 @@ thread_local! {
 }
 
 fn announce(live: &Live, headless: bool) {
-    let mode = if headless { "headless" } else { "Fenster" };
+    let mode = if headless { "headless" } else { "window" };
     devtools::log::log_with(
         Level::Info,
         "devtools",
-        &format!("bereit ({mode}, {}) – `velt devtools tree` oder `velt mcp`", live.endpoint),
+        &format!("ready ({mode}, {}) – `velt devtools tree` or `velt mcp`", live.endpoint),
         vec![("endpoint".into(), Json::from(live.endpoint.as_str())), ("pid".into(), Json::from(std::process::id()))],
     );
 }
@@ -490,7 +490,7 @@ pub(crate) fn start_windowed(title: &str) {
             LIVE.with(|l| *l.borrow_mut() = Some(live));
         }
         Err(e) => {
-            devtools::log::log(Level::Warn, "devtools", &format!("Endpunkt nicht gestartet: {e}"));
+            devtools::log::log(Level::Warn, "devtools", &format!("endpoint not started: {e}"));
         }
     }
 }
@@ -558,8 +558,13 @@ impl Host for WindowHost<'_> {
     fn capture(&mut self) -> Result<(u32, u32, Vec<u8>), String> {
         let i = self.r.devtools_index();
         let r = &mut *self.r;
-        let gpu = r.gpu.as_mut().ok_or("keine GPU-Oberfläche")?;
+        let woke = r.wake_gpu();
+        let gpu = r.gpu.as_mut().ok_or("no GPU surface")?;
         let s = &mut r.windows[i];
+        // Nach dem GPU-Schlaf ist der Glyphen-Atlas neu: erst neu zeichnen.
+        if woke {
+            crate::windows::paint_frame(&mut s.ui, &mut s.view, &mut s.scene, &mut gpu.renderer.atlas);
+        }
         let (w, h) = (s.surface.config.width, s.surface.config.height);
         let px = match &mut s.target {
             Some(t) => gpu.renderer.capture_to(t, &s.scene, w, h),
@@ -582,6 +587,13 @@ impl Host for WindowHost<'_> {
 
     fn headless(&self) -> bool {
         false
+    }
+
+    fn busy(&mut self) -> bool {
+        // Versteckt oder minimiert (auch: gerade geschlossen und auf ein verstecktes
+        // zurückgefallen): es zeichnet nicht, also wartet auch nichts.
+        let s = self.slot();
+        s.window.is_visible() != Some(false) && s.window.is_minimized() != Some(true) && s.ui.needs_frame()
     }
 
     fn windows(&mut self) -> Vec<WindowInfo> {

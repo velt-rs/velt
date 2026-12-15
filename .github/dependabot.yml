@@ -5,11 +5,42 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    # Eine Abhängigkeit landet in der ersten passenden Gruppe – die engen Gruppen stehen deshalb vorn.
     groups:
+      # objc2, die Framework-Crates und block2 gehen nur gemeinsam (eine Generation in velt-shell).
+      objc2:
+        patterns:
+          - "objc2"
+          - "objc2-*"
+          - "block2"
+      windows:
+        patterns:
+          - "windows"
+          - "windows-sys"
+      # Signaturen und Prüfsummen des Updaters: ed25519-dalek und sha2 teilen sich digest.
+      crypto:
+        patterns:
+          - "ed25519-dalek"
+          - "sha2"
+          - "getrandom"
       cargo-minor-and-patch:
         update-types:
           - minor
           - patch
+    ignore:
+      # winit 0.30 hängt an windows-sys 0.52 (velt-shell und velt-check teilen sich diese Version).
+      # Ein Sprung nur bei uns brächte unter Windows eine weitere Generation – mit winit mitziehen.
+      - dependency-name: "windows-sys"
+        versions: [">= 0.53"]
+      # Muss zur `windows`-Version von wgpu und AccessKit passen (sonst zwei WinRT-Generationen).
+      - dependency-name: "windows"
+        update-types: ["version-update:semver-major"]
+      # Dieselbe zbus-Version wie AccessKit (accesskit_unix über accesskit_winit).
+      - dependency-name: "zbus"
+        update-types: ["version-update:semver-major"]
+      # rfd 0.17 hängt an pollster 0.4; rfd 0.18 macht es optional, braucht aber Rust 1.92 (MSRV 1.89).
+      - dependency-name: "pollster"
+        versions: [">= 1"]
 
   - package-ecosystem: github-actions
     directory: /

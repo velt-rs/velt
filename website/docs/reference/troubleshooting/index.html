@@ -122,7 +122,7 @@ it used these components. The same names are available in <code dir="auto">velt:
 <td>create signals in <code dir="auto">main()</code>, use <code dir="auto">use_state</code> in components</td>
 </tr>
 <tr>
-<td>Panic “Signal#… wurde nach <code dir="auto">dispose</code> gelesen” (read after dispose)</td>
+<td>Panic “Signal#… was read after <code dir="auto">dispose</code>”</td>
 <td>a timer or callback outlived its component and reads its <code dir="auto">use_state</code> signal, or a disposed signal is still in use</td>
 <td>read with <code dir="auto">try_get()</code> / <code dir="auto">try_with(..)</code> there, start the timer with <code dir="auto">use_timer()</code> (it dies with the component), or keep the state in a parent or in <code dir="auto">main()</code></td>
 </tr>
@@ -169,7 +169,7 @@ it used these components. The same names are available in <code dir="auto">velt:
 <tr>
 <td>A Tailwind class has no effect</td>
 <td>unsupported classes are ignored</td>
-<td>debug builds log <code dir="auto">velt tw: Klasse … ist unbekannt</code> once per class with the call site and a suggestion; the class table is in <a href="/docs/guide/layout-and-styling/">Layout and styling</a></td>
+<td>debug builds log <code dir="auto">class `…` in .tw(..) is unknown and is ignored</code> once per class with the call site and a suggestion; the class table is in <a href="/docs/guide/layout-and-styling/">Layout and styling</a></td>
 </tr>
 <tr>
 <td>Custom theme lost after switching light/dark</td>
@@ -183,7 +183,7 @@ it used these components. The same names are available in <code dir="auto">velt:
 </tr>
 <tr>
 <td><code dir="auto">on_submit</code> / <code dir="auto">on_change</code> never fire</td>
-<td>attached to an element without a text field (debug builds log <code dir="auto">.on_submit(..) wirkt hier nicht</code>)</td>
+<td>attached to an element without a text field (debug builds log <code dir="auto">.on_submit(..) has no effect here</code>)</td>
 <td>attach it to the field or to a wrapper that contains one (<code dir="auto">search_input</code>, <code dir="auto">form.field</code>)</td>
 </tr>
 <tr>

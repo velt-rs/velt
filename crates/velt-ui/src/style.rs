@@ -121,6 +121,9 @@ pub struct LayoutRare {
     pub grid_cols: u16,
     /// Spaltenbreite eines Kindes im Grid (`col-span-N`).
     pub col_span: u16,
+    /// Nur dieser Anteil (0…1) der natürlichen Höhe zählt im Layout; der Inhalt behält seine volle
+    /// Höhe (oben ausgerichtet) – Grundlage von `widgets::collapse`.
+    pub(crate) reveal: Option<f32>,
 }
 
 impl LayoutRare {
@@ -136,6 +139,7 @@ impl LayoutRare {
         aspect: None,
         grid_cols: 0,
         col_span: 1,
+        reveal: None,
     };
 }
 
@@ -246,6 +250,8 @@ pub struct Visual {
     pub opacity: f32,
     pub scale: f32,
     pub offset: Point,
+    /// Drehung in Grad im Uhrzeigersinn (nur Icons, siehe `Element::rotate`).
+    pub rotate: f32,
     pub text_color: Option<Color>,
     pub glass: Option<Glass>,
 }
@@ -265,6 +271,7 @@ impl Default for Visual {
             opacity: 1.0,
             scale: 1.0,
             offset: Point::ZERO,
+            rotate: 0.0,
             text_color: None,
             glass: None,
         }
@@ -290,6 +297,11 @@ impl Visual {
     }
     pub fn offset(mut self, x: f32, y: f32) -> Self {
         self.offset = Point::new(x, y);
+        self
+    }
+    /// Drehung in Grad (nur Icons), z. B. im Hover: `.hover(|v| v.rotate(90.0))`.
+    pub fn rotate(mut self, deg: f32) -> Self {
+        self.rotate = deg;
         self
     }
     pub fn color(mut self, c: Color) -> Self {
@@ -427,11 +439,78 @@ impl TextProps {
     }
 }
 
-/// Zeitbasierte Effekte, die ohne Rebuild laufen.
+/// Zeitbasierte Effekte, die ohne Rebuild laufen – und nur, solange das Element sichtbar ist.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Effect {
     /// Deckkraft pulsiert (Skeletons, `animate-pulse`).
     Pulse,
     /// Dreht sich (Lade-Symbole, `animate-spin`) – nur für Icons/Canvas.
     Spin,
+    /// Glanzband läuft über den Text (`.shimmer()`), siehe [`Shimmer`].
+    Shimmer(Shimmer),
+}
+
+/// Glanzband über Text, wie T3 Codes `live-tool-shine`: Ein Band von `band` pt Breite läuft in
+/// `period` Sekunden von links nach rechts über das Element, in `steps` Sprüngen (spart Bilder:
+/// 30 Schritte je 2,2 s ≈ 14 Bilder/s statt jedes Bildschirmbild). Jede Glyphe bekommt ihre
+/// Farbe aus ihrer x-Position: Grundfarbe = Textfarbe des Elements, zur Bandmitte hin `peak`
+/// (Profil 0/12/55/100/55/12/0 % bei 0/15/35/50/65/85/100 % der Bandbreite).
+///
+/// An einem Container gilt das Band für allen Text darin (Verb + Ziel einer Zeile, `markdown`),
+/// gemessen über die Breite des Containers. Bei `reduce_motion` bleibt die Grundfarbe stehen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shimmer {
+    /// Sekunden je Durchlauf.
+    pub period: f32,
+    /// Breite des Bandes (pt).
+    pub band: f32,
+    /// Sprünge je Durchlauf (gerastert wie CSS `steps(30)`).
+    pub steps: u32,
+    /// Farbe in der Bandmitte. `None`: `theme().foreground` – oder, wenn der Text schon diese Farbe
+    /// hat, die Grundfarbe halb zum Hintergrund hin (das Band dunkelt dann ab statt aufzuhellen).
+    pub peak: Option<Color>,
+}
+
+impl Shimmer {
+    /// T3-Werte: 72 pt, 2,2 s, 30 Schritte, Spitze aus dem Theme.
+    pub const DEFAULT: Shimmer = Shimmer { period: 2.2, band: 72.0, steps: 30, peak: None };
+
+    /// Gleiches Band mit eigener Spitzenfarbe.
+    pub const fn peak(self, c: Color) -> Shimmer {
+        Shimmer { peak: Some(c), ..self }
+    }
+
+    /// Anteil der Spitzenfarbe (0…1) im Abstand `d` (pt) von der Bandmitte.
+    pub fn profile(&self, d: f32) -> f32 {
+        // Stützstellen ab der Mitte (Anteil der Bandbreite): 0 → 100 %, 0,15 → 55 %, 0,35 → 12 %, 0,5 → 0.
+        const PTS: [(f32, f32); 4] = [(0.0, 1.0), (0.15, 0.55), (0.35, 0.12), (0.5, 0.0)];
+        let u = d.abs() / self.band.max(1.0);
+        for w in PTS.windows(2) {
+            let ((u0, a), (u1, b)) = (w[0], w[1]);
+            if u <= u1 {
+                return a + (b - a) * ((u - u0) / (u1 - u0));
+            }
+        }
+        0.0
+    }
+
+    /// Dauer eines Schritts (s).
+    pub fn step_secs(&self) -> f32 {
+        self.period.max(0.05) / self.steps.max(1) as f32
+    }
+
+    /// Bandmitte (pt ab dem linken Rand) zur Zeit `time` über `width` pt: läuft von `-band/2`
+    /// bis `width + band/2`, gerastert auf `steps`.
+    pub fn center(&self, time: f32, width: f32) -> f32 {
+        let n = self.steps.max(1) as f32;
+        let phase = (time / self.period.max(0.05)).rem_euclid(1.0);
+        let t = (phase * n).floor() / n;
+        -self.band * 0.5 + t * (width + self.band)
+    }
+}
+
+impl Default for Shimmer {
+    fn default() -> Self {
+        Shimmer::DEFAULT
+    }
 }

@@ -16,12 +16,13 @@
 pub mod a11y;
 pub mod actions;
 pub mod charts;
-/// Zwischenablage (Text) – `clipboard::get()` / `clipboard::set(..)`.
+/// Zwischenablage: Text (`get`/`set`), kopierte Dateien (`files`), Bilder (`image`, Feature `clipboard-image`).
 pub mod clipboard;
 mod component;
 mod decode;
 pub mod devtools;
 mod element;
+mod find;
 pub mod form;
 mod gpu;
 pub mod i18n;
@@ -33,8 +34,11 @@ mod input_protocol;
 mod inspector;
 pub mod keys;
 mod layout;
+mod link;
 #[macro_use]
 mod macros;
+#[cfg(feature = "svg")]
+mod icon_hint;
 mod overlay;
 mod paint;
 mod paint_cache;
@@ -68,11 +72,14 @@ pub use actions::{
     ActionEvent, ActionFn, Chord, ChordKey, KeyBinding, Keymap, bind_action, bind_action_in, clear_keymap, keymap,
     set_keymap,
 };
-pub use component::{Timer, memo, state_count, use_id, use_id_at, use_memo, use_state, use_timer, with_key};
-pub use element::{
-    ChangeSlot, Element, Enter, Exit, Handlers, IntoText, canvas, check_handler_return, col, div, grid, raw_input, row,
-    scroll, scroll_x, spacer, stack, text, virtual_list, virtual_list_measured,
+pub use component::{
+    Timer, memo, state_count, use_id, use_id_at, use_memo, use_spring, use_state, use_timer, with_key,
 };
+pub use element::{
+    ChangeSlot, Element, Enter, Exit, Handlers, IntoText, Mark, canvas, check_handler_return, col, div, grid,
+    raw_input, row, scroll, scroll_x, spacer, stack, text, virtual_list, virtual_list_measured,
+};
+pub use find::{FindHandle, use_find};
 pub use form::{Form, Rule, form_valid, parse_number, use_form, validate};
 #[doc(hidden)]
 pub use gpu::set_gpu_info;
@@ -80,8 +87,8 @@ pub use gpu::{GpuInfo, gpu_info};
 pub use i18n::{format_number, locale, set_locale, tr, tr_n};
 pub use icons::{Icon, IconSpec, SvgIcon, icon};
 pub use image::{
-    DecodedImage, ImageFit, ImageSpec, MAX_IMAGE_PX, decode_image, image_bytes, image_cache_usage, image_data,
-    image_file, image_loader, image_rgba, set_image_cache_budget,
+    DecodedImage, ImageFit, ImageSpec, MAX_IMAGE_PX, decode_image, decode_image_fit, image_bytes, image_cache_usage,
+    image_data, image_file, image_frames, image_loader, image_rgba, is_svg, set_image_cache_budget,
 };
 pub use input::{
     ControlsSide, DragPhase, EventCx, Key, KeyEvent, KeyScheme, Modifiers, MouseButton, ScrollPhase, WindowAction,
@@ -89,6 +96,7 @@ pub use input::{
 };
 pub use input_protocol::{InputHandler, InputHandlerRef, shared_input};
 pub use keys::{KeyStyle, default_key_style_if_unset, key_style, set_key_style, shortcut_text};
+pub use link::{clear_link_handler, is_web_link, open_link, set_link_handler, set_url_opener};
 pub use overlay::{Anchor, Placement, PortalSpec, anchored_portal, point_portal, portal, viewport_portal};
 pub use paint::CanvasCx;
 pub use resize::record_resize;
@@ -101,7 +109,7 @@ pub use startup::record_startup_phase;
 pub use startup::{StartupPhase, startup_phases};
 pub use style::{
     Align, Background, Cursor, Direction, Effect, Glass, HAIRLINE, Inset, Justify, LayoutRare, LayoutStyle, Length,
-    Shadow, TextProps, TextTransform, Visual, sides,
+    Shadow, Shimmer, TextProps, TextTransform, Visual, sides,
 };
 #[cfg(feature = "svg")]
 pub use svg::{svg, svg_bytes, svg_file};
@@ -115,15 +123,17 @@ pub use ui::next_timer;
 #[doc(hidden)]
 pub use ui::notify_error_hook;
 pub use ui::{
-    Cx, FrameStats, Ui, add_root_layer, focus, report_error, request_frame, request_rebuild, set_error_hook,
-    set_timeout, toggle_inspector, window_action, window_metrics,
+    Cx, FrameStats, TimerHandle, Ui, add_root_layer, focus, focus_end, held_modifiers, paste_instead, report_error,
+    request_frame, request_rebuild, set_error_hook, set_interval, set_timeout, toggle_inspector, window_action,
+    window_metrics,
 };
 #[cfg(feature = "vector")]
 pub use vector::{Stroke, StrokeCap, StrokeJoin, VectorPath};
-pub use window::{Window, WindowHandle, current_window, open_window};
+pub use window::{Window, WindowHandle, current_window, open_window, raw_window_handle};
 #[doc(hidden)]
 pub use window::{
-    WindowParts, WindowRequest, WindowView, has_window_requests, open_windows, take_window_requests, window_closed,
+    WindowParts, WindowRequest, WindowView, has_window_requests, in_window, open_windows, set_main_always_on_top,
+    set_raw_handles, take_window_requests, window_closed,
 };
 
 #[cfg(test)]

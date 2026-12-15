@@ -18,13 +18,13 @@ fn main() {
     println!("cargo:rerun-if-changed=templates/project-extras");
 
     let files = extras_walk::collect(&root)
-        .unwrap_or_else(|e| panic!("templates/project-extras nicht lesbar ({}): {e}", root.display()));
+        .unwrap_or_else(|e| panic!("cannot read templates/project-extras ({}): {e}", root.display()));
     let mut code = String::from(
         "// Von build.rs erzeugt – Quelle: templates/project-extras/ (nicht von Hand ändern).\n\
          pub static EXTRAS: &[ExtraTemplate] = &[\n",
     );
     for f in &files {
-        let abs = f.abs.to_str().unwrap_or_else(|| panic!("Pfad ist kein UTF-8: {}", f.abs.display()));
+        let abs = f.abs.to_str().unwrap_or_else(|| panic!("path is not UTF-8: {}", f.abs.display()));
         // `{:?}` erzeugt gültige Rust-Stringliterale (auch für `\` in Windows-Pfaden).
         writeln!(
             code,

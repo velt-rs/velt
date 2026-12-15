@@ -72,7 +72,9 @@ pub use carousel::{Carousel, carousel};
 pub use color::{color_input, color_panel, color_panel_with, color_picker, color_swatch, color_swatches};
 pub use command::{CommandItem, command, command_dialog};
 pub use data_table::{Column, DataTable, SelectionMode, SortDir, Table, TableState, table, use_table_state};
-pub use date::{Date, month_label, month_name, weekday_label, weekday_short};
+pub use date::{Date, month_label, weekday_label};
+#[allow(deprecated)]
+pub use date::{month_name, weekday_short};
 pub use date_range::{DateRange, calendar_range, date_range_picker};
 pub use display::{chip, chip_list, chip_removable, empty_state, tag_input};
 pub use extras::{
@@ -82,8 +84,8 @@ pub use extras::{
 };
 pub use glyphs::{Glyph, Symbol, glyph, star};
 pub use inputs::{
-    number_input, radio_cards, radio_group, rating, rating_display, stepper, toggle_group, toggle_group_icons,
-    toggle_group_multi,
+    number_input, number_input_labeled, radio_cards, radio_group, rating, rating_display, stepper, stepper_labeled,
+    toggle_group, toggle_group_icons, toggle_group_multi,
 };
 pub use menu::{MenuEntry, context_menu, context_menu_at, dropdown_menu, dropdown_menu_with};
 pub use nav::{TreeNode, breadcrumb, pagination, steps, steps_detailed, tree_view};
@@ -100,8 +102,8 @@ pub use time::{Time, TimePicker, time_picker};
 #[allow(deprecated)]
 pub use toast::toaster;
 pub use toast::{
-    Toast, ToastId, ToastKind, dismiss_all_toasts, dismiss_toast, toast, toast_error, toast_info, toast_loading,
-    toast_success, toast_warning, update_toast,
+    Toast, ToastId, ToastKind, ToastPlacement, ToasterStyle, dismiss_all_toasts, dismiss_toast, set_toaster_style,
+    toast, toast_error, toast_info, toast_loading, toast_success, toast_warning, toaster_style, update_toast,
 };
 
 /// Rückruf ohne Argumente (Menüpunkt, Toast-Aktion …).

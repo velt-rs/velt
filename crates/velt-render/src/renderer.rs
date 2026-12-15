@@ -88,8 +88,12 @@ pub struct Renderer {
     sampler: wgpu::Sampler,
     mask_tex: wgpu::Texture,
     mask_view: wgpu::TextureView,
+    /// Farb-Atlas (RGBA): bis zur ersten farbigen Glyphe (Emoji, Bild, farbiges SVG, Verlauf) nur
+    /// 1×1 – volle Größe kostet 16 MB, auf Grafik im Prozessor direkt Arbeitsspeicher.
     color_tex: wgpu::Texture,
     color_view: wgpu::TextureView,
+    /// Zählt jeden Austausch von `color_tex`; Zeichenziele mit älterem Stand binden neu.
+    color_gen: u32,
     /// Lazy: wird erst kompiliert, wenn tatsächlich eine Glas-Fläche gezeichnet wird (schnellerer Kaltstart).
     blur: Option<BlurPipelines>,
     dummy_view: wgpu::TextureView,
@@ -119,6 +123,8 @@ pub struct RenderTarget {
     globals_written: Option<Globals>,
     instances: wgpu::Buffer,
     instance_cap: usize,
+    /// Stand des Farb-Atlas (`Renderer::color_gen`), auf den `bind_group` zeigt.
+    color_gen: u32,
     offscreen: Option<Offscreen>,
     uploaded: Option<(u64, usize)>,
 }
@@ -256,14 +262,9 @@ impl Renderer {
             MASK_ATLAS_SIZE,
             sampled,
         );
-        let (color_tex, color_view) = texture(
-            &device,
-            "velt-color-atlas",
-            wgpu::TextureFormat::Rgba8Unorm,
-            COLOR_ATLAS_SIZE,
-            COLOR_ATLAS_SIZE,
-            sampled,
-        );
+        // Platzhalter; die volle Größe legt `flush_atlas` bei der ersten farbigen Glyphe an.
+        let (color_tex, color_view) =
+            texture(&device, "velt-color-atlas", wgpu::TextureFormat::Rgba8Unorm, 1, 1, sampled);
         let (_dummy_tex, dummy_view) = texture(&device, "velt-dummy", wgpu::TextureFormat::Rgba8Unorm, 1, 1, sampled);
 
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -300,7 +301,7 @@ impl Renderer {
         });
         let ui_pipeline = Self::build_pipeline(&device, &pipeline_layout, &ui_shader, "velt-ui", "fs_ui", format);
 
-        let t = Self::make_target(&device, &bgl, &sampler, &mask_view, &color_view, &dummy_view);
+        let t = Self::make_target(&device, &bgl, &sampler, &mask_view, &color_view, &dummy_view, 0);
         let belt = wgpu::util::StagingBelt::new(device.clone(), UPLOAD_CHUNK);
 
         Self {
@@ -318,6 +319,7 @@ impl Renderer {
             mask_view,
             color_tex,
             color_view,
+            color_gen: 0,
             blur: None,
             dummy_view,
             t,
@@ -339,6 +341,7 @@ impl Renderer {
         mask_view: &wgpu::TextureView,
         color_view: &wgpu::TextureView,
         dummy_view: &wgpu::TextureView,
+        color_gen: u32,
     ) -> RenderTarget {
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("velt-globals"),
@@ -362,6 +365,7 @@ impl Renderer {
             globals_written: None,
             instances,
             instance_cap,
+            color_gen,
             offscreen: None,
             uploaded: None,
         }
@@ -370,7 +374,15 @@ impl Renderer {
     /// Eigenes Zeichenziel für ein weiteres Fenster: teilt Device, Pipelines und Glyphen-Atlas mit
     /// diesem Renderer. Zeichnen mit [`Renderer::render_to`].
     pub fn new_target(&self) -> RenderTarget {
-        Self::make_target(&self.device, &self.bgl, &self.sampler, &self.mask_view, &self.color_view, &self.dummy_view)
+        Self::make_target(
+            &self.device,
+            &self.bgl,
+            &self.sampler,
+            &self.mask_view,
+            &self.color_view,
+            &self.dummy_view,
+            self.color_gen,
+        )
     }
 
     /// Wie [`Renderer::render`], aber mit dem Zeichenziel eines weiteren Fensters.
@@ -442,7 +454,10 @@ impl Renderer {
     ) -> wgpu::RenderPipeline {
         let fx_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("velt-fx-shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/fx.wgsl").into()),
+            // „fx“ kann alles, was „ui“ kann (siehe `compute_runs`): fx.wgsl baut auf ui.wgsl auf.
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(include_str!("shaders/ui.wgsl"), "\n", include_str!("shaders/fx.wgsl")).into(),
+            ),
         });
         Self::build_pipeline(device, layout, &fx_shader, "velt-fx", "fs_fx", format)
     }
@@ -633,6 +648,7 @@ impl Renderer {
             &levels[0].1,
             &self.t.instances,
         );
+        self.t.color_gen = self.color_gen;
         self.t.offscreen = Some(Offscreen {
             width: w,
             height: h,
@@ -649,6 +665,18 @@ impl Renderer {
     fn flush_atlas(&mut self) -> u32 {
         let glyphs = self.atlas.uploads.len() as u32;
         let uploads = self.atlas.take_uploads();
+        if self.color_gen == 0 && uploads.iter().any(|u| u.color) {
+            let sampled = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+            (self.color_tex, self.color_view) = texture(
+                &self.device,
+                "velt-color-atlas",
+                wgpu::TextureFormat::Rgba8Unorm,
+                COLOR_ATLAS_SIZE,
+                COLOR_ATLAS_SIZE,
+                sampled,
+            );
+            self.color_gen = 1;
+        }
         for u in &uploads {
             let (tex, bpp) = if u.color { (&self.color_tex, 4) } else { (&self.mask_tex, 1) };
             if u.data.len() < (u.w * u.h * bpp) as usize {
@@ -669,6 +697,22 @@ impl Renderer {
         glyphs
     }
 
+    /// Bind-Group des aktuellen Zeichenziels neu bauen (nach einem Austausch des Farb-Atlas).
+    fn rebind_target(&mut self) {
+        let backdrop = self.t.offscreen.as_ref().map(|o| &o.levels[0].1).unwrap_or(&self.dummy_view);
+        self.t.bind_group = Self::make_main_bind_group(
+            &self.device,
+            &self.bgl,
+            &self.t.globals,
+            &self.sampler,
+            &self.mask_view,
+            &self.color_view,
+            backdrop,
+            &self.t.instances,
+        );
+        self.t.color_gen = self.color_gen;
+    }
+
     fn upload_instances(&mut self, encoder: &mut wgpu::CommandEncoder, inst: &[Instance]) {
         let bytes: &[u8] = bytemuck::cast_slice(inst);
         if bytes.is_empty() {
@@ -682,17 +726,7 @@ impl Renderer {
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            let backdrop = self.t.offscreen.as_ref().map(|o| &o.levels[0].1).unwrap_or(&self.dummy_view);
-            self.t.bind_group = Self::make_main_bind_group(
-                &self.device,
-                &self.bgl,
-                &self.t.globals,
-                &self.sampler,
-                &self.mask_view,
-                &self.color_view,
-                backdrop,
-                &self.t.instances,
-            );
+            self.rebind_target();
         }
         // Auf Zweierpotenzen aufgerundet: der Ring braucht dann nur wenige Puffergrößen, auch wenn die
         // Instanzzahl von Frame zu Frame schwankt (Scrollen, Tippen).
@@ -700,7 +734,7 @@ impl Renderer {
         let slice =
             self.belt.allocate(wgpu::BufferSize::new(len.next_power_of_two()).unwrap_or(COPY_ALIGN), COPY_ALIGN);
         let (staging, at) = (slice.buffer().clone(), slice.offset());
-        slice.get_mapped_range_mut().expect("Upload-Puffer ist gemappt").slice(..bytes.len()).copy_from_slice(bytes);
+        slice.get_mapped_range_mut().expect("upload buffer is mapped").slice(..bytes.len()).copy_from_slice(bytes);
         encoder.copy_buffer_to_buffer(&staging, at, &self.t.instances, 0, len);
     }
 
@@ -753,31 +787,12 @@ impl Renderer {
     }
 
     /// Zusammenhängende Läufe gleicher Pipeline (für möglichst wenige Draw-Calls).
+    /// Läufe je Pipeline (Anfang, Ende, 0 = „ui“, 1 = „fx“). Flächen, Glyphen und Linien zwischen
+    /// zwei FX-Läufen zeichnet „fx“ gleich mit, solange es höchstens [`ABSORB_UI`] sind – in
+    /// derselben Reihenfolge, ein Draw-Call statt drei (Karten mit Schatten: zwei je Karte).
+    /// Längere Strecken (Text) bleiben bei der schlanken „ui“-Pipeline.
     fn compute_runs(&mut self, inst: &[Instance]) {
-        self.t.runs.clear();
-        let group = |k: u32| -> u8 {
-            if matches!(
-                k,
-                crate::scene::KIND_SHADOW
-                    | crate::scene::KIND_BACKDROP
-                    | crate::scene::KIND_AREA
-                    | crate::scene::KIND_ARC
-            ) {
-                1
-            } else {
-                0
-            }
-        };
-        let mut start = 0u32;
-        for (i, x) in inst.iter().enumerate() {
-            if i > 0 && group(x.kind[0]) != group(inst[i - 1].kind[0]) {
-                self.t.runs.push((start, i as u32, group(inst[i - 1].kind[0])));
-                start = i as u32;
-            }
-        }
-        if let Some(last) = inst.last() {
-            self.t.runs.push((start, inst.len() as u32, group(last.kind[0])));
-        }
+        compute_runs(inst, &mut self.t.runs);
     }
 
     fn fullscreen_pass(
@@ -865,6 +880,9 @@ impl Renderer {
         let mut encoder =
             self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("velt-frame") });
         stats.uploaded_glyphs = self.flush_atlas();
+        if self.t.color_gen != self.color_gen {
+            self.rebind_target();
+        }
         let g = Globals { viewport: [width as f32, height as f32], text_contrast: self.text_contrast, _pad: 0.0 };
         if self.t.globals_written != Some(g) {
             self.belt
@@ -979,7 +997,7 @@ impl Renderer {
         let bgra = matches!(self.format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb);
         let mut out = Vec::with_capacity((width * height * 4) as usize);
         {
-            let data = buf.get_mapped_range(..).expect("readback buffer gemappt");
+            let data = buf.get_mapped_range(..).expect("readback buffer is mapped");
             for y in 0..height {
                 let row = &data[(y * bpr) as usize..][..(width * 4) as usize];
                 for px in row.as_chunks::<4>().0 {
@@ -993,5 +1011,94 @@ impl Renderer {
         }
         buf.unmap();
         out
+    }
+}
+
+/// Höchstens so viele Instanzen der „ui“-Pipeline zwischen zwei FX-Läufen zeichnet „fx“ mit.
+const ABSORB_UI: u32 = 128;
+
+/// Siehe [`Renderer::compute_runs`].
+fn compute_runs(inst: &[Instance], runs: &mut Vec<(u32, u32, u8)>) {
+    runs.clear();
+    let group = |k: u32| -> u8 {
+        if matches!(
+            k,
+            crate::scene::KIND_SHADOW | crate::scene::KIND_BACKDROP | crate::scene::KIND_AREA | crate::scene::KIND_ARC
+        ) {
+            1
+        } else {
+            0
+        }
+    };
+    let mut start = 0u32;
+    for (i, x) in inst.iter().enumerate() {
+        if i > 0 && group(x.kind[0]) != group(inst[i - 1].kind[0]) {
+            runs.push((start, i as u32, group(inst[i - 1].kind[0])));
+            start = i as u32;
+        }
+    }
+    if let Some(last) = inst.last() {
+        runs.push((start, inst.len() as u32, group(last.kind[0])));
+    }
+    // Kurze „ui“-Läufe zwischen zwei FX-Läufen an „fx“ geben und Nachbarn zusammenlegen.
+    let mut w = 0;
+    for r in 0..runs.len() {
+        let (s, e, mut p) = runs[r];
+        if p == 0 && e - s <= ABSORB_UI && w > 0 && runs[w - 1].2 == 1 && runs.get(r + 1).is_some_and(|n| n.2 == 1) {
+            p = 1;
+        }
+        if w > 0 && runs[w - 1].2 == p {
+            runs[w - 1].1 = e;
+        } else {
+            runs[w] = (s, e, p);
+            w += 1;
+        }
+    }
+    runs.truncate(w);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::{KIND_GLYPH, KIND_QUAD, KIND_SHADOW};
+
+    fn inst(kinds: &[(u32, usize)]) -> Vec<Instance> {
+        let mut out = Vec::new();
+        for &(k, n) in kinds {
+            for _ in 0..n {
+                let mut i: Instance = bytemuck::Zeroable::zeroed();
+                i.kind[0] = k;
+                out.push(i);
+            }
+        }
+        out
+    }
+
+    /// Kurze Flächen-Läufe zwischen zwei Schatten zeichnet „fx“ mit, Anfang und Ende und lange
+    /// Strecken bleiben bei „ui“; die Läufe decken alle Instanzen lückenlos in Reihenfolge ab.
+    #[test]
+    fn short_ui_runs_between_effects_join_the_fx_run() {
+        let mut runs = Vec::new();
+        let long = ABSORB_UI as usize + 1;
+        // (Art, Anzahl) je Strecke → erwartete Läufe (Anfang, Ende, Pipeline).
+        type Case<'a> = (&'a [(u32, usize)], &'a [(u32, u32, u8)]);
+        let cases: [Case; 5] = [
+            (&[(KIND_QUAD, 3)], &[(0, 3, 0)]),
+            // Hintergrund, dann Karten: Schatten, Fläche, Glyphen, Schatten, Fläche.
+            (
+                &[(KIND_QUAD, 1), (KIND_SHADOW, 2), (KIND_QUAD, 3), (KIND_GLYPH, 5), (KIND_SHADOW, 2), (KIND_QUAD, 3)],
+                &[(0, 1, 0), (1, 13, 1), (13, 16, 0)],
+            ),
+            (&[(KIND_SHADOW, 1), (KIND_QUAD, 4), (KIND_SHADOW, 1)], &[(0, 6, 1)]),
+            (
+                &[(KIND_SHADOW, 1), (KIND_GLYPH, long), (KIND_SHADOW, 1)],
+                &[(0, 1, 1), (1, 1 + long as u32, 0), (1 + long as u32, 2 + long as u32, 1)],
+            ),
+            (&[], &[]),
+        ];
+        for (kinds, want) in cases {
+            compute_runs(&inst(kinds), &mut runs);
+            assert_eq!(runs, want, "{kinds:?}");
+        }
     }
 }

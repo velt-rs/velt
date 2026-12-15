@@ -48,7 +48,7 @@ pub fn find_project_icon(dirs: &[PathBuf]) -> Option<PathBuf> {
 /// Icon-Datei laden: `.png`, `.ico` (größter Eintrag, PNG oder 32-Bit-BMP) oder `.icns`
 /// (größter PNG-Eintrag). Erkannt wird am Inhalt, nicht an der Endung.
 pub fn load(path: &Path) -> Result<AppIcon, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("Icon {} lesen: {e}", path.display()))?;
+    let bytes = std::fs::read(path).map_err(|e| format!("Reading icon {}: {e}", path.display()))?;
     let origin = path.display().to_string();
     let fail = |e: String| format!("Icon {}: {e}", path.display());
     let (image, icns) = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -58,11 +58,11 @@ pub fn load(path: &Path) -> Result<AppIcon, String> {
     } else if bytes.starts_with(b"icns") {
         (decode_icns(&bytes).map_err(fail)?, Some(bytes))
     } else {
-        return Err(format!("Icon {}: weder PNG noch ICO noch ICNS", path.display()));
+        return Err(format!("Icon {}: neither PNG nor ICO nor ICNS", path.display()));
     };
     if image.w < 256 || image.h < 256 {
         eprintln!(
-            "  Hinweis: Icon {} ist nur {}×{} px – für scharfe Icons mindestens 512×512 (besser 1024×1024)",
+            "  Note: icon {} is only {}×{} px – for sharp icons use at least 512×512 (better 1024×1024)",
             path.display(),
             image.w,
             image.h
@@ -73,7 +73,7 @@ pub fn load(path: &Path) -> Result<AppIcon, String> {
 
 /// Das eingebaute Velt-Standard-Icon (1024 px).
 pub fn builtin() -> AppIcon {
-    AppIcon { image: draw_builtin(1024), icns: None, origin: "Velt-Standard-Icon".into() }
+    AppIcon { image: draw_builtin(1024), icns: None, origin: "default Velt icon".into() }
 }
 
 impl Image {
@@ -118,11 +118,11 @@ fn decode_png(bytes: &[u8]) -> Result<Image, String> {
     let mut reader = dec.read_info().map_err(|e| format!("PNG: {e}"))?;
     let (pw, ph) = (reader.info().width, reader.info().height);
     if pw == 0 || ph == 0 || pw > 8192 || ph > 8192 || pw as u64 * ph as u64 > 16_000_000 {
-        return Err(format!("PNG: ungültige oder zu große Abmessungen ({pw}×{ph})"));
+        return Err(format!("PNG: invalid or too large dimensions ({pw}×{ph})"));
     }
-    let buf_len = reader.output_buffer_size().ok_or("PNG: zu groß")?;
+    let buf_len = reader.output_buffer_size().ok_or("PNG: too large")?;
     if buf_len as u64 > 64_000_000 {
-        return Err("PNG: Puffer zu groß".into());
+        return Err("PNG: buffer too large".into());
     }
     let mut buf = vec![0; buf_len];
     let info = reader.next_frame(&mut buf).map_err(|e| format!("PNG: {e}"))?;
@@ -135,7 +135,7 @@ fn decode_png(bytes: &[u8]) -> Result<Image, String> {
             buf[..px * 2].as_chunks::<2>().0.iter().flat_map(|c| [c[0], c[0], c[0], c[1]]).collect()
         }
         png::ColorType::Grayscale => buf[..px].iter().flat_map(|&g| [g, g, g, 255]).collect(),
-        png::ColorType::Indexed => return Err("PNG: Palette nicht expandiert".into()),
+        png::ColorType::Indexed => return Err("PNG: palette not expanded".into()),
     };
     Ok(Image { w, h, rgba })
 }
@@ -153,13 +153,13 @@ fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
 fn decode_ico(bytes: &[u8]) -> Result<Image, String> {
     let le16 = |i: usize| bytes.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
     let le32 = |i: usize| bytes.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-    let count = le16(4).ok_or("ICO: zu kurz")? as usize;
+    let count = le16(4).ok_or("ICO: too short")? as usize;
     let mut best: Option<(u32, &[u8])> = None;
     for i in 0..count {
         let at = 6 + i * 16;
-        let size = le32(at + 8).ok_or("ICO: Verzeichnis kaputt")? as usize;
-        let off = le32(at + 12).ok_or("ICO: Verzeichnis kaputt")? as usize;
-        let data = bytes.get(off..off + size).ok_or("ICO: Eintrag außerhalb der Datei")?;
+        let size = le32(at + 8).ok_or("ICO: broken directory")? as usize;
+        let off = le32(at + 12).ok_or("ICO: broken directory")? as usize;
+        let data = bytes.get(off..off + size).ok_or("ICO: entry outside the file")?;
         let w = match png_size(data) {
             Some((w, _)) => w,
             None => le32(off + 4).unwrap_or(0),
@@ -168,7 +168,7 @@ fn decode_ico(bytes: &[u8]) -> Result<Image, String> {
             best = Some((w, data));
         }
     }
-    let (_, data) = best.ok_or("ICO: keine Bilder")?;
+    let (_, data) = best.ok_or("ICO: no images")?;
     if png_size(data).is_some() { decode_png(data) } else { decode_dib(data) }
 }
 
@@ -176,20 +176,20 @@ fn decode_ico(bytes: &[u8]) -> Result<Image, String> {
 fn decode_dib(d: &[u8]) -> Result<Image, String> {
     let le32 = |i: usize| d.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     let le16 = |i: usize| d.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
-    let header = le32(0).ok_or("BMP zu kurz")? as usize;
-    let w = le32(4).ok_or("BMP zu kurz")?;
-    let raw_h = le32(8).ok_or("BMP zu kurz")?;
-    let h = raw_h / 2; // XOR- und AND-Maske übereinander
+    let header = le32(0).ok_or("BMP too short")? as usize;
+    let w = le32(4).ok_or("BMP too short")?;
+    let raw_h = le32(8).ok_or("BMP too short")?;
+    let h = raw_h / 2; // XOR and AND mask stacked
     if le16(14) != Some(32) {
-        return Err("BMP-Icons nur mit 32 Bit Farbtiefe – bitte ein PNG angeben".into());
+        return Err("BMP icons only with 32-bit color depth – please use a PNG".into());
     }
     if w == 0 || h == 0 || w > 8192 || h > 8192 || raw_h % 2 != 0 || w as u64 * h as u64 > 16_000_000 {
-        return Err(format!("BMP-Icon: ungültige oder zu große Abmessungen ({w}×{raw_h})"));
+        return Err(format!("BMP icon: invalid or too large dimensions ({w}×{raw_h})"));
     }
-    let row = w.checked_mul(4).ok_or("BMP: zu groß")? as usize;
-    let len = row.checked_mul(h as usize).ok_or("BMP: zu groß")?;
-    let end = header.checked_add(len).ok_or("BMP: zu groß")?;
-    let px = d.get(header..end).ok_or("BMP-Daten zu kurz")?;
+    let row = w.checked_mul(4).ok_or("BMP: too large")? as usize;
+    let len = row.checked_mul(h as usize).ok_or("BMP: too large")?;
+    let end = header.checked_add(len).ok_or("BMP: too large")?;
+    let px = d.get(header..end).ok_or("BMP data too short")?;
     let mut rgba = vec![0u8; len];
     for y in 0..h as usize {
         let src = &px[(h as usize - 1 - y) * row..][..row];
@@ -203,11 +203,11 @@ fn decode_dib(d: &[u8]) -> Result<Image, String> {
 /// Größter PNG-Eintrag einer `.icns` (moderne Dateien speichern ab 32 px als PNG).
 fn decode_icns(bytes: &[u8]) -> Result<Image, String> {
     let be32 = |i: usize| bytes.get(i..i + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
-    let total = (be32(4).ok_or("ICNS zu kurz")? as usize).min(bytes.len());
+    let total = (be32(4).ok_or("ICNS too short")? as usize).min(bytes.len());
     let mut at = 8;
     let mut best: Option<(u32, &[u8])> = None;
     while at + 8 <= total {
-        let len = be32(at + 4).ok_or("ICNS kaputt")? as usize;
+        let len = be32(at + 4).ok_or("ICNS broken")? as usize;
         if len < 8 || at + len > total {
             break;
         }
@@ -219,7 +219,7 @@ fn decode_icns(bytes: &[u8]) -> Result<Image, String> {
         }
         at += len;
     }
-    let (_, data) = best.ok_or("ICNS ohne PNG-Einträge (JPEG 2000 wird nicht unterstützt) – bitte ein PNG angeben")?;
+    let (_, data) = best.ok_or("ICNS without PNG entries (JPEG 2000 is not supported) – please use a PNG")?;
     decode_png(data)
 }
 

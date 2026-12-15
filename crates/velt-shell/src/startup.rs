@@ -12,11 +12,13 @@ pub(crate) struct StartClock {
     pub start: Instant,
     /// `VELT_TRACE` gesetzt: jede Phase auch auf stderr.
     pub trace: bool,
+    /// Phasen in [`velt_ui::startup_phases`] eintragen (nicht beim Wecken der GPU nach dem Start).
+    pub record: bool,
 }
 
 impl StartClock {
     pub fn new(start: Instant) -> Self {
-        Self { start, trace: std::env::var_os("VELT_TRACE").is_some() }
+        Self { start, trace: std::env::var_os("VELT_TRACE").is_some(), record: true }
     }
 
     /// Millisekunden seit `App::run`.
@@ -37,14 +39,16 @@ impl StartClock {
     pub fn record(&self, phase: StartupPhase) {
         if self.trace {
             eprintln!(
-                "velt trace: {}{:<28} {:>7.1} ms   (gesamt {:>6.1} ms)",
+                "velt trace: {}{:<28} {:>7.1} ms   (total {:>6.1} ms)",
                 if phase.background { "[bg] " } else { "" },
                 phase.name,
                 phase.ms,
                 phase.end_ms
             );
         }
-        record_startup_phase(phase);
+        if self.record {
+            record_startup_phase(phase);
+        }
     }
 }
 

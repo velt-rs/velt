@@ -208,9 +208,9 @@ check() {
     sh_pub=$(sed -n 's/^RELEASE_PUBKEY="\([^"]*\)".*/\1/p' install.sh)
     rs_pub=$(sed -n 's/^pub const RELEASE_PUBLIC_KEY: &str = "\([^"]*\)".*/\1/p' crates/velt-cli/src/selfupdate.rs)
     if [ -n "$sh_pub" ] && [ "$sh_pub" = "$rs_pub" ]; then
-        ok "Release-Signaturschlüssel überall ${sh_pub}"
+        ok "release signing key matches everywhere (${sh_pub})"
     else
-        fail "Release-Signaturschlüssel uneinheitlich: install.sh '$sh_pub', selfupdate.rs '$rs_pub'"
+        fail "release signing key mismatch: install.sh '$sh_pub', selfupdate.rs '$rs_pub'"
     fi
 
     # Versionen: alle veröffentlichten Crates = Workspace-Version, interne Abhängigkeiten passend.

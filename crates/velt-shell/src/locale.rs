@@ -17,9 +17,7 @@ pub(crate) fn system_locale() -> String {
 #[cfg(target_os = "macos")]
 fn native() -> Option<String> {
     use objc2_foundation::NSLocale;
-    // SAFETY: Klassenmethode ohne Vorbedingungen; das NSArray<NSString> gehört uns (Retained),
-    // `firstObject` liest nur.
-    let first = unsafe { NSLocale::preferredLanguages().firstObject() };
+    let first = NSLocale::preferredLanguages().firstObject();
     first.map(|s| s.to_string()).filter(|s| !s.is_empty())
 }
 

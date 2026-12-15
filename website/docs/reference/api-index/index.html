@@ -89,7 +89,19 @@ item pages of the API reference; the chapters linked per group explain how the p
 </tr>
 <tr>
 <td><code dir="auto">set_timeout(after, f)</code></td>
-<td>run <code dir="auto">f</code> once on the UI thread after a delay; a signal changed in <code dir="auto">f</code> rebuilds on time, also when idle</td>
+<td>run <code dir="auto">f</code> once on the UI thread after a delay; a signal changed in <code dir="auto">f</code> rebuilds on time, also when idle; returns a <code dir="auto">TimerHandle</code></td>
+</tr>
+<tr>
+<td><code dir="auto">set_interval(every, f)</code></td>
+<td>run <code dir="auto">f</code> on the UI thread every <code dir="auto">every</code> until cancelled (at most once per frame, no catch-up after sleep); returns a <code dir="auto">TimerHandle</code></td>
+</tr>
+<tr>
+<td><code dir="auto">TimerHandle</code></td>
+<td><code dir="auto">Copy</code> handle of a <code dir="auto">set_timeout</code>/<code dir="auto">set_interval</code> timer: <code dir="auto">cancel()</code> (also from inside the callback), <code dir="auto">is_pending()</code>; dropping it does <strong>not</strong> cancel</td>
+</tr>
+<tr>
+<td><code dir="auto">velt::core::clock::now()</code></td>
+<td>monotonic <code dir="auto">Instant</code>: real time in the app, the virtual clock in <code dir="auto">velt::testing</code> tests — use it for your own time logic; <code dir="auto">clock::system_now()</code> is the calendar time (<code dir="auto">SystemTime</code>)</td>
 </tr>
 <tr>
 <td><code dir="auto">window_metrics()</code></td>
@@ -121,11 +133,15 @@ item pages of the API reference; the chapters linked per group explain how the p
 </tr>
 <tr>
 <td><code dir="auto">Window</code></td>
-<td>settings for <code dir="auto">open_window</code>: <code dir="auto">new(title)</code>, <code dir="auto">size(w, h)</code>, <code dir="auto">min_size(w, h)</code>, <code dir="auto">resizable(bool)</code>, <code dir="auto">id("settings")</code> (at most one, remembered state)</td>
+<td>settings for <code dir="auto">open_window</code>: <code dir="auto">new(title)</code>, <code dir="auto">size(w, h)</code>, <code dir="auto">min_size(w, h)</code>, <code dir="auto">resizable(bool)</code>, <code dir="auto">id("settings")</code> (at most one, remembered state); placement <code dir="auto">monitor(i)</code>, <code dir="auto">centered()</code>, <code dir="auto">position(x, y)</code>; <code dir="auto">always_on_top</code>, <code dir="auto">decorations</code>, <code dir="auto">skip_taskbar</code>, <code dir="auto">fullscreen</code>, <code dir="auto">icon(png)</code>, <code dir="auto">on_open(f)</code> – all applied before the window is first shown</td>
 </tr>
 <tr>
 <td><code dir="auto">WindowHandle</code></td>
-<td><code dir="auto">Copy</code> handle of a window: <code dir="auto">close()</code>, <code dir="auto">focus()</code>, <code dir="auto">set_title(..)</code>, <code dir="auto">is_open()</code>, <code dir="auto">is_main()</code>; <code dir="auto">WindowHandle::MAIN</code></td>
+<td><code dir="auto">Copy</code> handle of a window: <code dir="auto">close()</code>, <code dir="auto">focus()</code> (also in front of other apps), <code dir="auto">set_title(..)</code>, <code dir="auto">set_always_on_top(bool)</code>, <code dir="auto">is_always_on_top()</code>, <code dir="auto">raw_window_handle()</code>, <code dir="auto">raw_display_handle()</code>, <code dir="auto">is_open()</code>, <code dir="auto">is_main()</code>; <code dir="auto">WindowHandle::MAIN</code></td>
+</tr>
+<tr>
+<td><code dir="auto">raw_window_handle</code></td>
+<td>the raw-window-handle 0.6 crate (<code dir="auto">RawWindowHandle</code>, <code dir="auto">RawDisplayHandle</code>) for native calls</td>
 </tr>
 <tr>
 <td><code dir="auto">current_window()</code></td>
@@ -173,7 +189,11 @@ item pages of the API reference; the chapters linked per group explain how the p
 </tr>
 <tr>
 <td><code dir="auto">clipboard</code></td>
-<td>module: <code dir="auto">set(text)</code>, <code dir="auto">get()</code> → <code dir="auto">Option&lt;String&gt;</code>; plain text, <code dir="auto">None</code> without a display</td>
+<td>module: <code dir="auto">set(text)</code>, <code dir="auto">get()</code> → <code dir="auto">Option&lt;String&gt;</code>, <code dir="auto">files()</code> → <code dir="auto">Vec&lt;PathBuf&gt;</code>, <code dir="auto">set_files(paths)</code>, <code dir="auto">image()</code> → <code dir="auto">Option&lt;ClipImage&gt;</code> and <code dir="auto">set_image(img)</code> (feature <code dir="auto">clipboard-image</code>); nothing without a display</td>
+</tr>
+<tr>
+<td><code dir="auto">clipboard::ClipImage</code></td>
+<td>clipboard image <code dir="auto">{ w, h, rgba }</code> (RGBA8): <code dir="auto">is_valid</code>, <code dir="auto">is_opaque</code>, <code dir="auto">to_png</code></td>
 </tr>
 </tbody>
 </table>
@@ -279,11 +299,19 @@ item pages of the API reference; the chapters linked per group explain how the p
 </tr>
 <tr>
 <td><code dir="auto">ScrollHandle</code></td>
-<td>scroll a <code dir="auto">scroll()</code>, <code dir="auto">scroll_x()</code> or <code dir="auto">virtual_list</code> from code (<code dir="auto">.scroll_handle(h)</code>): <code dir="auto">scroll_to</code>, <code dir="auto">scroll_to_bottom</code>, <code dir="auto">reveal</code>, <code dir="auto">reveal_row</code>, <code dir="auto">offset</code> …</td>
+<td>scroll a <code dir="auto">scroll()</code>, <code dir="auto">scroll_x()</code> or <code dir="auto">virtual_list</code> from code (<code dir="auto">.scroll_handle(h)</code>): <code dir="auto">scroll_to</code>, <code dir="auto">scroll_to_bottom</code>, <code dir="auto">scroll_to_id(test_id, margin)</code>, <code dir="auto">reveal</code>, <code dir="auto">reveal_row</code>, <code dir="auto">offset</code> …</td>
 </tr>
 <tr>
 <td><code dir="auto">use_scroll_handle()</code></td>
 <td>component-local <code dir="auto">ScrollHandle</code></td>
+</tr>
+<tr>
+<td><code dir="auto">FindHandle</code></td>
+<td>find in the text of a <code dir="auto">scroll()</code> like ⌘F in a browser (<code dir="auto">.find(h)</code>): <code dir="auto">set_query</code>, <code dir="auto">next</code>, <code dir="auto">prev</code>, <code dir="auto">count</code>, <code dir="auto">current</code>, <code dir="auto">clear</code>; all matches highlighted, the current one scrolled into view</td>
+</tr>
+<tr>
+<td><code dir="auto">use_find()</code></td>
+<td>component-local <code dir="auto">FindHandle</code></td>
 </tr>
 <tr>
 <td><code dir="auto">spacer()</code></td>
@@ -461,7 +489,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 </tr>
 <tr>
 <td><code dir="auto">theme_switcher()</code></td>
-<td>System / Light / Dark segmented control</td>
+<td>System / Light / Dark segmented control; <code dir="auto">.on_change</code> gets <code dir="auto">"system"</code>/<code dir="auto">"light"</code>/<code dir="auto">"dark"</code></td>
 </tr>
 <tr>
 <td><code dir="auto">theme_switcher_width(cell_w)</code></td>
@@ -757,11 +785,19 @@ item pages of the API reference; the chapters linked per group explain how the p
 </tr>
 <tr>
 <td><code dir="auto">number_input(value, min, max, step)</code></td>
-<td><em>kit</em> number field with − / + (<code dir="auto">Signal&lt;f64&gt;</code>)</td>
+<td><em>kit</em> number field (<code dir="auto">Signal&lt;f64&gt;</code>): type a value (clamped to <code dir="auto">min..=max</code> on Enter or blur), − / + buttons named “Decrease”/“Increase”, ↑/↓; role <code dir="auto">spinbutton</code></td>
+</tr>
+<tr>
+<td><code dir="auto">number_input_labeled(value, min, max, step, label)</code></td>
+<td><em>kit</em> like <code dir="auto">number_input</code>, with an accessible name for screen readers</td>
 </tr>
 <tr>
 <td><code dir="auto">stepper(value, min, max, step)</code></td>
 <td><em>kit</em> same as <code dir="auto">number_input</code></td>
+</tr>
+<tr>
+<td><code dir="auto">stepper_labeled(value, min, max, step, label)</code></td>
+<td><em>kit</em> same as <code dir="auto">number_input_labeled</code></td>
 </tr>
 <tr>
 <td><code dir="auto">radio_group(options, selected)</code></td>
@@ -860,8 +896,20 @@ item pages of the API reference; the chapters linked per group explain how the p
 <td><em>kit</em> static color square</td>
 </tr>
 <tr>
+<td><code dir="auto">.on_paste(|| -&gt; bool)</code></td>
+<td>⌘V / Ctrl+V in a text field, before the text is inserted; <code dir="auto">true</code> = handled (e.g. attach <code dir="auto">clipboard::files()</code>), <code dir="auto">false</code> = paste the text</td>
+</tr>
+<tr>
 <td><code dir="auto">.on_change(|value| ..)</code></td>
-<td>after the user changed a text field or a selection widget (<code dir="auto">switch</code>, <code dir="auto">checkbox</code>, <code dir="auto">slider</code>, <code dir="auto">select</code>, <code dir="auto">tabs</code>, <code dir="auto">segmented</code>, <code dir="auto">radio_group</code>, <code dir="auto">toggle_group</code>, <code dir="auto">combobox</code> …); <code dir="auto">value</code> is the text, the chosen label, <code dir="auto">"true"</code>/<code dir="auto">"false"</code> or the number</td>
+<td>after the user changed a text field or a selection widget (<code dir="auto">switch</code>, <code dir="auto">checkbox</code>, <code dir="auto">slider</code>, <code dir="auto">select</code>, <code dir="auto">tabs</code>, <code dir="auto">segmented</code>, <code dir="auto">radio_group</code>, <code dir="auto">toggle_group</code>, <code dir="auto">combobox</code>, <code dir="auto">number_input</code>, <code dir="auto">theme_switcher</code> …); <code dir="auto">value</code> is the text, the chosen label, <code dir="auto">"true"</code>/<code dir="auto">"false"</code>, the number or <code dir="auto">"system"</code>/<code dir="auto">"light"</code>/<code dir="auto">"dark"</code> — the place to save a setting</td>
+</tr>
+<tr>
+<td><code dir="auto">.on_blur(|text| ..)</code></td>
+<td>a text field lost the keyboard focus (click elsewhere, Tab); validate or commit there</td>
+</tr>
+<tr>
+<td><code dir="auto">.pass_arrow_keys()</code></td>
+<td>single-line text field: ↑/↓ and PageUp/PageDown go to <code dir="auto">.on_key(..)</code> handlers instead of moving the cursor (spin buttons, suggestion lists)</td>
 </tr>
 </tbody>
 </table>
@@ -912,7 +960,15 @@ item pages of the API reference; the chapters linked per group explain how the p
 </tr>
 <tr>
 <td><code dir="auto">skeleton(w, h)</code></td>
-<td>pulsing placeholder</td>
+<td>pulsing placeholder, fades in after 150 ms</td>
+</tr>
+<tr>
+<td><code dir="auto">skeleton_text(max_w, size)</code></td>
+<td>placeholder for one line of text</td>
+</tr>
+<tr>
+<td><code dir="auto">skeleton_base()</code></td>
+<td>placeholder look for your own shape</td>
 </tr>
 <tr>
 <td><code dir="auto">avatar(initials, hue, size)</code></td>
@@ -1561,7 +1617,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 </tr>
 <tr>
 <td><code dir="auto">KeyEvent</code></td>
-<td>key press: <code dir="auto">key</code>, <code dir="auto">text</code>, <code dir="auto">modifiers</code>, <code dir="auto">repeat</code>, <code dir="auto">is_char(..)</code></td>
+<td>key press: <code dir="auto">key</code>, <code dir="auto">text</code>, <code dir="auto">modifiers</code>, <code dir="auto">repeat</code>, <code dir="auto">is_char(..)</code>; a focused text field’s own <code dir="auto">.on_key(..)</code> runs before its built-in editing (return <code dir="auto">true</code> to take ↑/↓/Enter for a list)</td>
 </tr>
 <tr>
 <td><code dir="auto">Key</code></td>
@@ -1582,6 +1638,10 @@ item pages of the API reference; the chapters linked per group explain how the p
 <tr>
 <td><code dir="auto">focus(test_id)</code></td>
 <td>move keyboard focus to the element with that <code dir="auto">.test_id(..)</code> (or the first focusable one inside it) on the next frame; <code dir="auto">.autofocus()</code> focuses an element when it appears</td>
+</tr>
+<tr>
+<td><code dir="auto">focus_end(test_id)</code></td>
+<td>like <code dir="auto">focus(..)</code>, and puts a text field’s cursor at the end (also when it already has focus) – after the app inserts text, e.g. completing a <code dir="auto">/command</code></td>
 </tr>
 </tbody>
 </table>
@@ -1630,6 +1690,11 @@ item pages of the API reference; the chapters linked per group explain how the p
 <td>stable id for config folder, single-instance lock, autostart entry, notification sender</td>
 </tr>
 <tr>
+<td><code dir="auto">App::name(name)</code></td>
+<td></td>
+<td>display name, separate from the window title: notification sender, tray tooltip, autostart and URL entries, macOS app menu</td>
+</tr>
+<tr>
 <td><code dir="auto">App::hide_on_close(bool)</code></td>
 <td></td>
 <td>the close button only hides the main window; the app keeps running</td>
@@ -1643,6 +1708,26 @@ item pages of the API reference; the chapters linked per group explain how the p
 <td><code dir="auto">App::remember_window_state()</code></td>
 <td><code dir="auto">window-state</code></td>
 <td>restore size, position and maximized state on the next start; also for windows with <code dir="auto">Window::id</code></td>
+</tr>
+<tr>
+<td><code dir="auto">App::monitor(i)</code>, <code dir="auto">App::centered()</code>, <code dir="auto">App::position(x, y)</code></td>
+<td></td>
+<td>place the main window before it is shown (screen index from <code dir="auto">os::monitors()</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">App::always_on_top(bool)</code>, <code dir="auto">App::decorations(bool)</code>, <code dir="auto">App::skip_taskbar(bool)</code>, <code dir="auto">App::fullscreen(bool)</code></td>
+<td></td>
+<td>main window above other apps, without frame, without taskbar entry (Windows), borderless fullscreen</td>
+</tr>
+<tr>
+<td><code dir="auto">App::icon(png)</code></td>
+<td></td>
+<td>app icon: title bar, taskbar, Alt+Tab, X11 window list, macOS Dock; Windows defaults to the <code dir="auto">.exe</code> icon</td>
+</tr>
+<tr>
+<td><code dir="auto">App::on_open(f)</code></td>
+<td></td>
+<td>runs once the main window is open (drawn, visible); raw handle available</td>
 </tr>
 <tr>
 <td><code dir="auto">App::tray(os::Tray)</code></td>
@@ -1675,6 +1760,21 @@ item pages of the API reference; the chapters linked per group explain how the p
 <td>the app id in use</td>
 </tr>
 <tr>
+<td><code dir="auto">os::app_name()</code></td>
+<td></td>
+<td>the display name in use (<code dir="auto">App::name</code>, else <code dir="auto">App::title</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">os::monitors()</code>, <code dir="auto">os::Monitor</code></td>
+<td></td>
+<td>screens, primary first: <code dir="auto">bounds</code>, <code dir="auto">work_area</code> (pt), <code dir="auto">scale</code>, <code dir="auto">primary</code></td>
+</tr>
+<tr>
+<td><code dir="auto">os::idle_time()</code></td>
+<td></td>
+<td>time since the last user input, system-wide; <code dir="auto">None</code> on Linux</td>
+</tr>
+<tr>
 <td><code dir="auto">os::pick_file</code>, <code dir="auto">os::pick_files</code>, <code dir="auto">os::pick_folder</code>, <code dir="auto">os::save_file</code></td>
 <td><code dir="auto">dialogs</code></td>
 <td>file and folder dialogs in one call</td>
@@ -1697,7 +1797,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 <tr>
 <td><code dir="auto">os::Tray</code></td>
 <td><code dir="auto">tray</code></td>
-<td><code dir="auto">icon</code> (PNG bytes), <code dir="auto">template</code>, <code dir="auto">tooltip</code>, <code dir="auto">title</code>, <code dir="auto">menu</code>, <code dir="auto">on_click</code></td>
+<td><code dir="auto">icon</code> (PNG, JPEG, multi-size <code dir="auto">.ico</code> or SVG), <code dir="auto">icons</code> (several sizes), <code dir="auto">template</code>, <code dir="auto">tooltip</code>, <code dir="auto">title</code>, <code dir="auto">menu</code>, <code dir="auto">on_click</code>; sized per DPI and themed on Windows</td>
 </tr>
 <tr>
 <td><code dir="auto">os::TrayMenu</code></td>
@@ -1707,7 +1807,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 <tr>
 <td><code dir="auto">os::set_tray</code>, <code dir="auto">os::remove_tray</code></td>
 <td><code dir="auto">tray</code></td>
-<td>replace or remove the tray icon at runtime</td>
+<td>replace or remove the tray icon; before <code dir="auto">App::run</code> it wins over <code dir="auto">App::tray</code></td>
 </tr>
 <tr>
 <td><code dir="auto">os::set_tray_icon</code>, <code dir="auto">os::set_tray_tooltip</code>, <code dir="auto">os::set_tray_title</code></td>
@@ -1769,11 +1869,11 @@ item pages of the API reference; the chapters linked per group explain how the p
 </tr>
 <tr>
 <td><code dir="auto">install_update()</code></td>
-<td>download, verify and install (macOS <code dir="auto">.app</code> only; on Windows and Linux it reports an error)</td>
+<td>download and verify; macOS installs the delta, Windows runs the installer when the app quits or restarts (Linux and portable Windows copies report an error)</td>
 </tr>
 <tr>
 <td><code dir="auto">relaunch_app()</code></td>
-<td>restart into the new version</td>
+<td>restart into the new version (Windows: after the silent installer)</td>
 </tr>
 <tr>
 <td><code dir="auto">dismiss_update()</code></td>
@@ -1786,6 +1886,18 @@ item pages of the API reference; the chapters linked per group explain how the p
 <tr>
 <td><code dir="auto">update_configured()</code></td>
 <td>is an updater configured?</td>
+</tr>
+<tr>
+<td><code dir="auto">App::updater(id, version, feed, key)</code></td>
+<td>configure in code (otherwise from <code dir="auto">velt bundle</code>: <code dir="auto">Info.plist</code> or built into the binary)</td>
+</tr>
+<tr>
+<td><code dir="auto">App::auto_check_updates(bool)</code>, <code dir="auto">App::auto_download_updates(bool)</code></td>
+<td>check after start (default on), download without asking (default off)</td>
+</tr>
+<tr>
+<td><code dir="auto">App::auto_update()</code></td>
+<td>no update UI needed: download, install on quit, system notification (same as <code dir="auto">auto = true</code> in <code dir="auto">[package.metadata.velt.updates]</code>)</td>
 </tr>
 <tr>
 <td><code dir="auto">update_current_version()</code></td>
@@ -1822,7 +1934,7 @@ with the feature <code dir="auto">testing</code> under <code dir="auto">[dev-dep
 </tr>
 <tr>
 <td><code dir="auto">TestApp</code> windows</td>
-<td><code dir="auto">window(target)</code>, <code dir="auto">main_window()</code> pick the window for actions and queries; <code dir="auto">windows()</code>, <code dir="auto">has_window(target)</code></td>
+<td><code dir="auto">window(target)</code>, <code dir="auto">main_window()</code> pick the window for actions and queries; <code dir="auto">windows()</code>, <code dir="auto">has_window(target)</code>, <code dir="auto">is_always_on_top()</code>; <code dir="auto">monitors(list)</code> / <code dir="auto">TestApp::with_monitors(list)</code> set what <code dir="auto">os::monitors()</code> returns</td>
 </tr>
 <tr>
 <td><code dir="auto">TestApp</code> assertions</td>
@@ -1862,7 +1974,7 @@ with the feature <code dir="auto">testing</code> under <code dir="auto">[dev-dep
 <p><code dir="auto">velt::paths</code> (per-OS config/data/state/cache folders, <code dir="auto">write_atomic</code>),
 <code dir="auto">velt::ui::ChangeSlot</code> and <code dir="auto">.change_slot(..)</code> (<code dir="auto">.on_change</code> for your own selection widgets),
 <code dir="auto">velt::ui::add_root_layer</code> (a layer on top of every app, like the toast stack),
-<code dir="auto">velt::ui::decode_image</code> (pixels of an encoded image),
+<code dir="auto">velt::ui::decode_image</code> (pixels of an encoded image; <code dir="auto">decode_image_fit</code> rasterizes an SVG at an exact size),
 <code dir="auto">velt::ui::set_image_cache_budget</code> and <code dir="auto">velt::ui::image_cache_usage</code> (image memory),
 <code dir="auto">velt::secrets</code> (feature <code dir="auto">secrets</code>), <code dir="auto">velt::update</code>
 (feature <code dir="auto">updater</code>: the low-level update crate), <code dir="auto">velt::kit</code> (the whole component kit),

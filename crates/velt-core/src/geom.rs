@@ -177,13 +177,13 @@ impl Rect {
         Rect::new(self.x * s, self.y * s, self.w * s, self.h * s)
     }
 
-    /// Rundet auf ganze (physische) Pixel – scharfe Kanten & Haarlinien.
+    /// Rundet auf ganze (physische) Pixel – scharfe Kanten & Haarlinien. Was breiter bzw. höher
+    /// als 0 ist, bleibt mindestens ein Pixel groß: Eine 0,5-pt-Linie bei 100 % Skalierung auf
+    /// einer halben Pixelposition fiele sonst auf 0 Pixel und verschwände.
     #[inline]
     pub fn snap(&self) -> Rect {
-        let x0 = self.x.round();
-        let y0 = self.y.round();
-        let x1 = (self.x + self.w).round();
-        let y1 = (self.y + self.h).round();
+        let (x0, x1) = snap_span(self.x, self.w);
+        let (y0, y1) = snap_span(self.y, self.h);
         Rect::new(x0, y0, x1 - x0, y1 - y0)
     }
 
@@ -349,5 +349,33 @@ impl Transform {
     #[inline]
     pub fn is_identity(&self) -> bool {
         *self == Self::IDENTITY
+    }
+}
+
+/// Eine Achse auf ganze Pixel runden, mindestens ein Pixel für Spannen > 0 (das Pixel, in dem die
+/// Mitte liegt).
+#[inline]
+fn snap_span(a: f32, len: f32) -> (f32, f32) {
+    let (a0, a1) = (a.round(), (a + len).round());
+    if len > 0.0 && a1 <= a0 {
+        let p = (a + len * 0.5).floor();
+        return (p, p + 1.0);
+    }
+    (a0, a1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snap_keeps_thin_lines_visible() {
+        // 0,5-pt-Trenner bei Skalierung 1: auf ganzer und auf halber Pixelposition je 1 px hoch.
+        assert_eq!(Rect::new(0.0, 254.0, 100.0, 0.5).snap(), Rect::new(0.0, 254.0, 100.0, 1.0));
+        assert_eq!(Rect::new(0.0, 526.5, 100.0, 0.5).snap(), Rect::new(0.0, 526.0, 100.0, 1.0));
+        assert_eq!(Rect::new(10.4, 0.0, 0.2, 5.0).snap(), Rect::new(10.0, 0.0, 1.0, 5.0));
+        // Normale Kanten: wie bisher gerundet; leer bleibt leer.
+        assert_eq!(Rect::new(0.4, 0.6, 10.2, 9.8).snap(), Rect::new(0.0, 1.0, 11.0, 9.0));
+        assert_eq!(Rect::new(3.5, 3.5, 0.0, 0.0).snap().w, 0.0);
     }
 }

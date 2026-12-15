@@ -62,8 +62,9 @@ fn main() {
 - **Built for AI agents too.** `velt mcp` lets Claude Code, Codex and others build, run, see and click
   your app. Every app can also render headless into a PNG, which makes UI tests one CLI line.
 - **Ships for you.** `velt bundle` builds a signed and notarised `.app`/`.dmg`, a Windows installer,
-  or `.deb`/AppImage. On macOS, optional Ed25519-signed delta updates roll back when a new version fails to start.
-  Windows and Linux apps can check for updates and direct users to a download.
+  or `.deb`/AppImage. Updates work like electron-updater: `velt updates init --github you/app` once,
+  then every pushed tag builds, signs and publishes to GitHub Releases, and installed apps update
+  themselves (Ed25519-signed; delta patches and automatic rollback on macOS, Windows installer updates).
 
 ## Get started
 
@@ -75,7 +76,7 @@ irm https://github.com/velt-rs/velt/releases/latest/download/install.ps1 | iex
 ```
 
 The installer verifies the SHA-256 checksum, puts `velt` next to `cargo`, and offers to install Rust
-if it is missing. You can also run `cargo install velt-cli --locked`. Details: [docs/install.md](docs/install.md).
+(on Windows also the C++ Build Tools) if it is missing. You can also run `cargo install velt-cli --locked`. Details: [docs/install.md](docs/install.md).
 
 ```sh
 velt doctor                              # checks Rust, toolchain, GPU (exit code ≠ 0 if blocked)
@@ -95,7 +96,7 @@ Or try the demo from this repository: `cargo run --release -p showcase`
 | **Project** | `new` · `add` · `list` · `search` |
 | **Develop** | `dev` (hot patch / rebuild) · `docs` (the guide offline, searchable) · `doctor` |
 | **See and drive a running app** | `devtools tree / screenshot / click / type / assert / perf …` · `mcp` (MCP server for AI agents) |
-| **Ship** | `bundle` · `install` · `keygen` · `release` (signed delta updates) · `self-update` |
+| **Ship** | `bundle` · `install` · `updates init` · `publish` (signed updates via GitHub Releases) · `keygen` · `release` · `self-update` |
 
 ## Packages
 
@@ -167,10 +168,12 @@ lists every step.
 | | Status |
 |---|---|
 | **macOS** (Metal) | used daily |
-| **Windows** (DirectX 12) | builds and is tested in CI, installer included; little real-hardware mileage yet ([Velt Check](examples/velt-check) helps) |
+| **Windows** (Vulkan, DirectX 12 as fallback) | tested in CI and on real hardware (AMD integrated graphics); installer and in-app updates included ([Velt Check](examples/velt-check) helps test yours) |
 | **Linux** (Vulkan) | builds and is tested in CI, `.deb` and AppImage; little real-hardware mileage yet |
 
-In-app updates install on macOS today. On Windows and Linux the updater only checks for new versions.
+In-app updates install on macOS (delta patches, automatic rollback) and on Windows (the new
+installer runs silently when the app quits, no admin prompt). On Linux and for portable Windows
+copies the updater reports new versions.
 
 ## Repository
 

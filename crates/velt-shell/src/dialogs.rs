@@ -66,7 +66,7 @@ impl FileDialog {
 
     /// Eine Datei wählen; `None` bei Abbruch.
     pub fn pick_file(self) -> Option<PathBuf> {
-        if skipped("Datei öffnen", &self.title) {
+        if skipped("open file", &self.title) {
             return None;
         }
         imp::pick(&self, false, false).into_iter().next()
@@ -74,7 +74,7 @@ impl FileDialog {
 
     /// Mehrere Dateien wählen; leer bei Abbruch.
     pub fn pick_files(self) -> Vec<PathBuf> {
-        if skipped("Dateien öffnen", &self.title) {
+        if skipped("open files", &self.title) {
             return Vec::new();
         }
         imp::pick(&self, false, true)
@@ -82,7 +82,7 @@ impl FileDialog {
 
     /// Einen Ordner wählen; `None` bei Abbruch.
     pub fn pick_folder(self) -> Option<PathBuf> {
-        if skipped("Ordner wählen", &self.title) {
+        if skipped("pick folder", &self.title) {
             return None;
         }
         imp::pick(&self, true, false).into_iter().next()
@@ -90,7 +90,7 @@ impl FileDialog {
 
     /// Speicherort wählen (fragt selbst nach, wenn die Datei schon existiert); `None` bei Abbruch.
     pub fn save_file(self) -> Option<PathBuf> {
-        if skipped("Speichern", &self.title) {
+        if skipped("save", &self.title) {
             return None;
         }
         imp::save(&self)
@@ -141,19 +141,19 @@ impl MessageDialog {
 
     /// Meldung mit „OK“.
     pub fn show(self) {
-        if !skipped("Meldung", &Some(self.title.clone())) {
+        if !skipped("message", &Some(self.title.clone())) {
             imp::message(&self, Buttons::Ok);
         }
     }
 
     /// „OK“ / „Abbrechen“ – `true` bei OK.
     pub fn confirm(self) -> bool {
-        !skipped("Bestätigung", &Some(self.title.clone())) && imp::message(&self, Buttons::OkCancel)
+        !skipped("confirm", &Some(self.title.clone())) && imp::message(&self, Buttons::OkCancel)
     }
 
     /// „Ja“ / „Nein“ – `true` bei Ja.
     pub fn ask(self) -> bool {
-        !skipped("Frage", &Some(self.title.clone())) && imp::message(&self, Buttons::YesNo)
+        !skipped("question", &Some(self.title.clone())) && imp::message(&self, Buttons::YesNo)
     }
 }
 
@@ -177,10 +177,7 @@ fn skipped(what: &str, title: &Option<String>) -> bool {
     if !crate::desktop::is_headless() {
         return false;
     }
-    eprintln!(
-        "velt headless: Dialog „{what}“ ({}) übersprungen – Ergebnis: abgebrochen",
-        title.as_deref().unwrap_or("")
-    );
+    eprintln!("velt headless: dialog \"{what}\" ({}) skipped – result: cancelled", title.as_deref().unwrap_or(""));
     true
 }
 
@@ -216,91 +213,80 @@ mod imp {
     fn main_thread() -> Option<MainThreadMarker> {
         let mtm = MainThreadMarker::new();
         if mtm.is_none() {
-            eprintln!("velt: Dialoge gehen unter macOS nur auf dem UI-Thread (aus einem Handler aufrufen)");
+            eprintln!("velt: on macOS, dialogs only work on the UI thread (call them from a handler)");
         }
         mtm
     }
 
     /// Gemeinsame Einstellungen für Öffnen- und Speichern-Dialoge.
     #[allow(deprecated)] // setAllowedFileTypes: der Nachfolger braucht UTType – Endungen reichen hier.
-    unsafe fn configure(panel: &NSSavePanel, d: &FileDialog) {
-        unsafe {
-            panel.setCanCreateDirectories(true);
-            if let Some(t) = &d.title {
-                let t = NSString::from_str(t);
-                panel.setTitle(Some(&t));
-                panel.setMessage(Some(&t));
-            }
-            if let Some(dir) = &d.directory {
-                let url = NSURL::fileURLWithPath(&NSString::from_str(&dir.to_string_lossy()));
-                panel.setDirectoryURL(Some(&url));
-            }
-            if !d.filters.is_empty() {
-                let exts: Vec<Retained<NSString>> =
-                    d.filters.iter().flat_map(|(_, e)| e.iter()).map(|e| NSString::from_str(e)).collect();
-                panel.setAllowedFileTypes(Some(&NSArray::from_vec(exts)));
-            }
+    fn configure(panel: &NSSavePanel, d: &FileDialog) {
+        panel.setCanCreateDirectories(true);
+        if let Some(t) = &d.title {
+            let t = NSString::from_str(t);
+            panel.setTitle(Some(&t));
+            panel.setMessage(Some(&t));
+        }
+        if let Some(dir) = &d.directory {
+            let url = NSURL::fileURLWithPath(&NSString::from_str(&dir.to_string_lossy()));
+            panel.setDirectoryURL(Some(&url));
+        }
+        if !d.filters.is_empty() {
+            let exts: Vec<Retained<NSString>> =
+                d.filters.iter().flat_map(|(_, e)| e.iter()).map(|e| NSString::from_str(e)).collect();
+            panel.setAllowedFileTypes(Some(&NSArray::from_retained_slice(&exts)));
         }
     }
 
     pub(super) fn pick(d: &FileDialog, folders: bool, multiple: bool) -> Vec<PathBuf> {
         let Some(mtm) = main_thread() else { return Vec::new() };
-        // SAFETY: Main-Thread (MainThreadMarker); das Panel lebt bis zum Ende der Funktion.
-        unsafe {
-            let panel = NSOpenPanel::openPanel(mtm);
-            panel.setCanChooseFiles(!folders);
-            panel.setCanChooseDirectories(folders);
-            panel.setAllowsMultipleSelection(multiple);
-            configure(&panel, &if folders { FileDialog { filters: Vec::new(), ..d.clone() } } else { d.clone() });
-            if panel.runModal() != 1 {
-                return Vec::new(); // NSModalResponseOK = 1
-            }
-            panel.URLs().iter().filter_map(|u| u.path()).map(|p| PathBuf::from(p.to_string())).collect()
+        let panel = NSOpenPanel::openPanel(mtm);
+        panel.setCanChooseFiles(!folders);
+        panel.setCanChooseDirectories(folders);
+        panel.setAllowsMultipleSelection(multiple);
+        configure(&panel, &if folders { FileDialog { filters: Vec::new(), ..d.clone() } } else { d.clone() });
+        if panel.runModal() != 1 {
+            return Vec::new(); // NSModalResponseOK = 1
         }
+        panel.URLs().iter().filter_map(|u| u.path()).map(|p| PathBuf::from(p.to_string())).collect()
     }
 
     pub(super) fn save(d: &FileDialog) -> Option<PathBuf> {
         let mtm = main_thread()?;
-        // SAFETY: wie oben.
-        unsafe {
-            let panel = NSSavePanel::savePanel(mtm);
-            configure(&panel, d);
-            if let Some(name) = &d.file_name {
-                panel.setNameFieldStringValue(&NSString::from_str(name));
-            }
-            if panel.runModal() != 1 {
-                return None;
-            }
-            let path = panel.URL()?.path()?;
-            Some(PathBuf::from(path.to_string()))
+        let panel = NSSavePanel::savePanel(mtm);
+        configure(&panel, d);
+        if let Some(name) = &d.file_name {
+            panel.setNameFieldStringValue(&NSString::from_str(name));
         }
+        if panel.runModal() != 1 {
+            return None;
+        }
+        let path = panel.URL()?.path()?;
+        Some(PathBuf::from(path.to_string()))
     }
 
     pub(super) fn message(m: &MessageDialog, buttons: Buttons) -> bool {
         let Some(mtm) = main_thread() else { return false };
-        // SAFETY: Main-Thread; der Alert lebt bis zum Ende der Funktion.
-        unsafe {
-            let alert = NSAlert::new(mtm);
-            alert.setMessageText(&NSString::from_str(&m.title));
-            alert.setInformativeText(&NSString::from_str(&m.text));
-            alert.setAlertStyle(match m.kind {
-                MessageKind::Info => NSAlertStyle::Informational,
-                MessageKind::Warning => NSAlertStyle::Warning,
-                MessageKind::Error => NSAlertStyle::Critical,
-            });
-            let (first, second) = match buttons {
-                Buttons::Ok => ("os.dialog.ok", None),
-                Buttons::OkCancel => ("os.dialog.ok", Some("os.dialog.cancel")),
-                Buttons::YesNo => ("os.dialog.yes", Some("os.dialog.no")),
-            };
-            alert.addButtonWithTitle(&NSString::from_str(&label(first)));
-            if let Some(second) = second {
-                let b = alert.addButtonWithTitle(&NSString::from_str(&label(second)));
-                // Escape = zweiter Knopf (Abbrechen/Nein).
-                b.setKeyEquivalent(&NSString::from_str("\u{1b}"));
-            }
-            alert.runModal() == NSAlertFirstButtonReturn
+        let alert = NSAlert::new(mtm);
+        alert.setMessageText(&NSString::from_str(&m.title));
+        alert.setInformativeText(&NSString::from_str(&m.text));
+        alert.setAlertStyle(match m.kind {
+            MessageKind::Info => NSAlertStyle::Informational,
+            MessageKind::Warning => NSAlertStyle::Warning,
+            MessageKind::Error => NSAlertStyle::Critical,
+        });
+        let (first, second) = match buttons {
+            Buttons::Ok => ("os.dialog.ok", None),
+            Buttons::OkCancel => ("os.dialog.ok", Some("os.dialog.cancel")),
+            Buttons::YesNo => ("os.dialog.yes", Some("os.dialog.no")),
+        };
+        alert.addButtonWithTitle(&NSString::from_str(&label(first)));
+        if let Some(second) = second {
+            let b = alert.addButtonWithTitle(&NSString::from_str(&label(second)));
+            // Escape = zweiter Knopf (Abbrechen/Nein).
+            b.setKeyEquivalent(&NSString::from_str("\u{1b}"));
         }
+        alert.runModal() == NSAlertFirstButtonReturn
     }
 }
 
@@ -418,8 +404,8 @@ mod imp {
             Ok(status) => status.success(),
             Err(_) => {
                 eprintln!(
-                    "velt: Meldungsdialog „{}“ nicht möglich – unter Linux braucht Velt dafür `zenity` oder `kdialog` \
-                     (z. B. `sudo apt install zenity`)",
+                    "velt: message dialog \"{}\" not possible – on Linux Velt needs `zenity` or `kdialog` for it \
+                     (e.g. `sudo apt install zenity`)",
                     m.title
                 );
                 false

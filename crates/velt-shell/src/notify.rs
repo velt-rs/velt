@@ -4,8 +4,8 @@
 //!   mit Bundle-ID; beim ersten Mal fragt macOS den Nutzer um Erlaubnis. Ohne Bundle
 //!   (`cargo run`, `velt dev`) zeigt Velt die Mitteilung über `osascript` an und sagt das einmal
 //!   im Log – Klicks und Aktionen kommen dann nicht zurück.
-//! - Windows: Toast (WinRT `ToastNotificationManager`). Absender ist die App-ID; Name dazu steht
-//!   unter `HKCU\Software\Classes\AppUserModelId\<app-id>`.
+//! - Windows: Toast (WinRT `ToastNotificationManager`). Absender ist die App-ID; ihr Anzeigename
+//!   (`App::name`, sonst `App::title`) steht unter `HKCU\Software\Classes\AppUserModelId\<app-id>`.
 //! - Linux: `org.freedesktop.Notifications` über D-Bus (GNOME, KDE, XFCE, mako, dunst …).
 //!
 //! Klick und Aktionsknopf kommen zurück, solange die App läuft; das Fenster kommt dann nach vorn.
@@ -14,14 +14,6 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
-
-/// Loggt ohne Panik, auch wenn stderr geschlossen ist – wichtig in fremden Callback-Blöcken
-/// (Objective-C/AppKit), wo ein Panik nicht entkommen darf.
-pub(crate) fn log_line(msg: std::fmt::Arguments<'_>) {
-    use std::io::Write;
-    let _ = std::io::stderr().write_fmt(msg);
-    let _ = std::io::stderr().write_all(b"\n");
-}
 
 /// Eine Mitteilung mit Titel, Text und optional einem Aktionsknopf.
 ///
@@ -96,10 +88,12 @@ impl Notification {
     pub fn show(self) -> Result<(), String> {
         let has_handlers = self.on_click.is_some() || self.action.is_some();
         if has_handlers && !crate::desktop::on_ui_thread() {
-            return Err("Mitteilungen mit Handlern nur auf dem UI-Thread zeigen (ohne: `os::notify`)".into());
+            return Err(
+                "show notifications with handlers only on the UI thread (without handlers: `os::notify`)".into()
+            );
         }
         if crate::desktop::is_headless() {
-            log_line(format_args!("velt (headless): Mitteilung „{}“ nicht gezeigt", self.title));
+            eprintln!("velt (headless): notification \"{}\" not shown", self.title);
             return Ok(());
         }
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
@@ -140,7 +134,7 @@ pub(crate) fn dispatch(a: Activation) {
             .and_then(|x| if a.action { x.action.clone() } else { x.on_click.clone() })
     });
     if let Some(f) = f {
-        crate::desktop::call("Mitteilungs-Handler", || f());
+        crate::desktop::call("notification handler", || f());
     }
 }
 
@@ -211,12 +205,12 @@ fn applescript_string(s: &str) -> String {
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use super::{Activation, Spec, applescript_string, log_line};
+    use super::{Activation, Spec, applescript_string};
     use crate::desktop::{Event, macos_bundle_id, post};
     use block2::RcBlock;
     use objc2::rc::Retained;
     use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
-    use objc2::{ClassType, DeclaredClass, declare_class, msg_send_id, mutability};
+    use objc2::{AllocAnyThread, define_class, msg_send};
     use objc2_foundation::{NSArray, NSError, NSSet, NSString};
     use objc2_user_notifications::{
         UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationAction,
@@ -230,45 +224,37 @@ mod imp {
 
     const ACTION_ID: &str = "velt.action";
 
-    declare_class!(
-        struct Delegate;
-
+    define_class!(
         // SAFETY: NSObject hat keine Anforderungen an Unterklassen; kein Drop, keine Ivars.
-        unsafe impl ClassType for Delegate {
-            type Super = NSObject;
-            type Mutability = mutability::InteriorMutable;
-            const NAME: &'static str = "VeltNotificationDelegate";
-        }
-
-        impl DeclaredClass for Delegate {}
+        #[unsafe(super(NSObject))]
+        #[name = "VeltNotificationDelegate"]
+        struct Delegate;
 
         unsafe impl NSObjectProtocol for Delegate {}
 
         unsafe impl UNUserNotificationCenterDelegate for Delegate {
             /// Auch zeigen, wenn die App vorn ist (sonst schluckt macOS die Mitteilung).
-            #[method(userNotificationCenter:willPresentNotification:withCompletionHandler:)]
+            #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
             fn will_present(
                 &self,
                 _center: &UNUserNotificationCenter,
                 _notification: &UNNotification,
-                completion: &block2::Block<dyn Fn(UNNotificationPresentationOptions)>,
+                completion: &block2::DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
             ) {
-                completion.call((UNNotificationPresentationOptions::UNNotificationPresentationOptionBanner
-                    | UNNotificationPresentationOptions::UNNotificationPresentationOptionList
-                    | UNNotificationPresentationOptions::UNNotificationPresentationOptionSound,));
+                completion.call((UNNotificationPresentationOptions::Banner
+                    | UNNotificationPresentationOptions::List
+                    | UNNotificationPresentationOptions::Sound,));
             }
 
-            #[method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:)]
+            #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
             fn did_receive(
                 &self,
                 _center: &UNUserNotificationCenter,
                 response: &UNNotificationResponse,
-                completion: &block2::Block<dyn Fn()>,
+                completion: &block2::DynBlock<dyn Fn()>,
             ) {
-                // SAFETY: Getter ohne Vorbedingungen auf gültigen Objekten von UserNotifications.
-                let (ident, action) = unsafe {
-                    (response.notification().request().identifier().to_string(), response.actionIdentifier())
-                };
+                let ident = response.notification().request().identifier().to_string();
+                let action = response.actionIdentifier();
                 let id = ident.strip_prefix("velt.").and_then(|n| n.parse().ok());
                 // SAFETY: Konstante aus dem Framework.
                 let default = unsafe { UNNotificationDefaultActionIdentifier };
@@ -304,7 +290,7 @@ mod imp {
         // er absichtlich nie freigegeben.
         unsafe {
             let center = UNUserNotificationCenter::currentNotificationCenter();
-            let delegate: Retained<Delegate> = msg_send_id![super(Delegate::alloc().set_ivars(())), init];
+            let delegate: Retained<Delegate> = msg_send![super(Delegate::alloc().set_ivars(())), init];
             center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
             std::mem::forget(delegate);
         }
@@ -334,21 +320,19 @@ mod imp {
             let handler = RcBlock::new(move |granted: Bool, _error: *mut NSError| {
                 if !granted.as_bool() {
                     if !WARNED.swap(true, Ordering::Relaxed) {
-                        log_line(format_args!(
-                            "velt: Mitteilungen sind für diese App abgeschaltet (Systemeinstellungen → Mitteilungen)"
-                        ));
+                        eprintln!("velt: notifications are turned off for this app (System Settings → Notifications)");
                     }
                     return;
                 }
                 let done = RcBlock::new(|error: *mut NSError| {
                     if let Some(e) = error.as_ref() {
-                        log_line(format_args!("velt: Mitteilung nicht zugestellt: {}", e.localizedDescription()));
+                        eprintln!("velt: notification not delivered: {}", e.localizedDescription());
                     }
                 });
                 add_to.addNotificationRequest_withCompletionHandler(&request, Some(&done));
             });
             center.requestAuthorizationWithOptions_completionHandler(
-                UNAuthorizationOptions::UNAuthorizationOptionAlert | UNAuthorizationOptions::UNAuthorizationOptionSound,
+                UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
                 &handler,
             );
         }
@@ -356,9 +340,7 @@ mod imp {
     }
 
     /// Kategorie mit genau einem Knopf; neue Beschriftungen werden nachregistriert.
-    ///
-    /// SAFETY: wie `show`.
-    unsafe fn category_for(center: &UNUserNotificationCenter, label: &str) -> String {
+    fn category_for(center: &UNUserNotificationCenter, label: &str) -> String {
         let Ok(mut cats) = CATEGORIES.lock() else { return String::new() };
         if let Some(id) = cats.get(label) {
             return id.clone();
@@ -367,36 +349,31 @@ mod imp {
         cats.insert(label.to_string(), id.clone());
         let all: Vec<Retained<UNNotificationCategory>> = cats
             .iter()
-            .map(|(label, id)| unsafe {
+            .map(|(label, id)| {
                 let action = UNNotificationAction::actionWithIdentifier_title_options(
                     &NSString::from_str(ACTION_ID),
                     &NSString::from_str(label),
-                    UNNotificationActionOptions::UNNotificationActionOptionForeground,
+                    UNNotificationActionOptions::Foreground,
                 );
                 UNNotificationCategory::categoryWithIdentifier_actions_intentIdentifiers_options(
                     &NSString::from_str(id),
-                    &NSArray::from_vec(vec![action]),
-                    &NSArray::from_vec(Vec::<Retained<NSString>>::new()),
+                    &NSArray::from_retained_slice(&[action]),
+                    &NSArray::<NSString>::new(),
                     UNNotificationCategoryOptions::empty(),
                 )
             })
             .collect();
-        // SAFETY: siehe oben; `setWithArray:` kopiert die Kategorien in ein neues NSSet.
-        unsafe {
-            let set: Retained<NSSet<UNNotificationCategory>> =
-                msg_send_id![objc2::class!(NSSet), setWithArray: &*NSArray::from_vec(all)];
-            center.setNotificationCategories(&set);
-        }
+        center.setNotificationCategories(&NSSet::from_retained_slice(&all));
         id
     }
 
     /// Ohne Bundle: `display notification` über osascript – sichtbar, aber ohne Rückmeldung.
     fn show_with_osascript(spec: &Spec) -> Result<(), String> {
         if !WARNED.swap(true, Ordering::Relaxed) {
-            log_line(format_args!(
-                "velt: Mitteilungen brauchen auf macOS ein .app-Bundle (velt bundle) – ohne Bundle \
-                 (cargo run, velt dev) zeige ich sie über osascript, Klicks und Aktionen kommen nicht an"
-            ));
+            eprintln!(
+                "velt: notifications on macOS need an .app bundle (velt bundle) – without a bundle \
+                 (cargo run, velt dev) they are shown via osascript, clicks and actions don't arrive"
+            );
         }
         let script = format!(
             "display notification {} with title {}",
@@ -418,8 +395,8 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
-    use super::{Spec, log_line, parse_toast_args, toast_xml};
-    use crate::desktop::{Event, app_id, app_title, post, reg};
+    use super::{Spec, parse_toast_args, toast_xml};
+    use crate::desktop::{Event, app_id, app_name, post, reg};
     use std::sync::{Mutex, Once};
     use windows::Data::Xml::Dom::XmlDocument;
     use windows::Foundation::TypedEventHandler;
@@ -431,13 +408,14 @@ mod imp {
 
     pub(super) fn init() {}
 
-    /// Ohne Eintrag zeigt Windows die rohe App-ID als Absender.
+    /// Ohne Eintrag zeigt Windows die rohe App-ID als Absender. Eingetragen wird der Anzeigename
+    /// (`App::name`), nicht der Fenstertitel.
     fn register_sender(aumid: &str) {
         static ONCE: Once = Once::new();
         ONCE.call_once(|| {
             let key = format!("Software\\Classes\\AppUserModelId\\{aumid}");
-            if let Err(e) = reg::set_string(&key, Some("DisplayName"), &app_title()) {
-                log_line(format_args!("velt: Absendername für Mitteilungen nicht eingetragen: {e}"));
+            if let Err(e) = reg::set_string(&key, Some("DisplayName"), &app_name()) {
+                eprintln!("velt: sender name for notifications not registered: {e}");
             }
         });
     }
@@ -477,8 +455,8 @@ mod imp {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod imp {
-    use super::{Activation, Spec, log_line};
-    use crate::desktop::{Event, app_id, app_title, post};
+    use super::{Activation, Spec};
+    use crate::desktop::{Event, app_id, app_name, post};
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock, mpsc};
     use zbus::blocking::{Connection, Proxy};
@@ -499,7 +477,7 @@ mod imp {
     fn proxy() -> Result<&'static Proxy<'static>, String> {
         PROXY
             .get_or_init(|| {
-                let conn = Connection::session().map_err(|e| format!("D-Bus-Sitzung: {e}"))?;
+                let conn = Connection::session().map_err(|e| format!("D-Bus session: {e}"))?;
                 let proxy = Proxy::new(&conn, DEST, PATH, DEST).map_err(|e| format!("D-Bus: {e}"))?;
                 listen(&proxy);
                 Ok(proxy)
@@ -532,7 +510,7 @@ mod imp {
                 .spawn(move || {
                     for spec in rx {
                         if let Err(e) = send(proxy, &spec) {
-                            log_line(format_args!("velt: Mitteilung „{}“ nicht gezeigt: {e}", spec.title));
+                            eprintln!("velt: notification \"{}\" not shown: {e}", spec.title);
                         }
                     }
                 })
@@ -540,7 +518,7 @@ mod imp {
             Ok(tx)
         });
         let outbox = outbox.as_ref().map_err(Clone::clone)?;
-        outbox.send(spec.clone()).map_err(|_| "Mitteilungs-Thread beendet".to_string())
+        outbox.send(spec.clone()).map_err(|_| "notification thread has ended".to_string())
     }
 
     fn send(proxy: &Proxy<'static>, spec: &Spec) -> Result<(), String> {
@@ -552,10 +530,10 @@ mod imp {
         let mut hints: HashMap<&str, Value<'_>> = HashMap::new();
         hints.insert("desktop-entry", Value::from(app_id()));
         hints.insert("urgency", Value::U8(1));
-        let title = app_title();
+        let title = app_name();
         let server_id: u32 = proxy
             .call("Notify", &(title.as_str(), 0u32, "", spec.title.as_str(), spec.body.as_str(), actions, hints, -1i32))
-            .map_err(|e| format!("Mitteilung: {e}"))?;
+            .map_err(|e| format!("notification: {e}"))?;
         if let Ok(mut ids) = IDS.lock() {
             if ids.len() >= super::KEEP {
                 ids.remove(0);

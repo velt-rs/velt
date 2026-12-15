@@ -67,6 +67,8 @@ static APP_ID: Mutex<Option<String>> = Mutex::new(None);
 /// Die Ersatz-ID, die `os::app_id()` schon herausgegeben hat, bevor die App ihre ID gesetzt hat.
 static EARLY_APP_ID: Mutex<Option<String>> = Mutex::new(None);
 static APP_TITLE: OnceLock<String> = OnceLock::new();
+/// Gesetzt von `App::name` (sofort); sonst gilt der Titel des Hauptfensters.
+static APP_NAME: Mutex<Option<String>> = Mutex::new(None);
 static UI_THREAD: OnceLock<std::thread::ThreadId> = OnceLock::new();
 
 thread_local! {
@@ -78,6 +80,21 @@ thread_local! {
     /// `App::start_hidden`: Das Fenster wurde noch nie gezeigt (Maximieren wartet bis dahin).
     static START_HIDDEN: Cell<bool> = const { Cell::new(false) };
     static STARTED: Cell<bool> = const { Cell::new(false) };
+    /// Die GPU schläft (alle Fenster versteckt, siehe `gpu_sleep`): `show` wartet aufs Wecken.
+    static GPU_ASLEEP: Cell<bool> = const { Cell::new(false) };
+    /// `show` kam während des GPU-Schlafs – `Runner::show_after_wake` holt es nach.
+    static SHOW_DEFERRED: Cell<bool> = const { Cell::new(false) };
+    /// `os::on_exit`: Aufräumen der App, wenn sie endet.
+    static ON_EXIT: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) };
+}
+
+pub(crate) fn set_gpu_asleep(asleep: bool) {
+    GPU_ASLEEP.with(|a| a.set(asleep));
+}
+
+/// Wartet ein `show` auf die geweckte GPU? Setzt die Marke zurück.
+pub(crate) fn take_deferred_show() -> bool {
+    SHOW_DEFERRED.with(|d| d.replace(false))
 }
 
 /// Ereignis einreihen und die UI wecken – von jedem Thread aus.
@@ -137,8 +154,8 @@ fn set_app_id(id: &str) {
         static SAID: AtomicBool = AtomicBool::new(false);
         if !SAID.swap(true, Ordering::Relaxed) {
             eprintln!(
-                "velt: os-Aufrufe vor App::app_id(\"{id}\") liefen unter der Ersatz-ID „{early}“ – \
-                 App::app_id direkt nach App::new setzen, vor Autostart, URL-Schema und Tray"
+                "velt: os calls before App::app_id(\"{id}\") ran under the fallback id \"{early}\" – \
+                 set App::app_id right after App::new, before autostart, URL scheme and tray"
             );
         }
     }
@@ -166,6 +183,20 @@ impl crate::App {
         let id = id.into();
         set_app_id(&id);
         self.desktop.app_id = Some(id);
+        self
+    }
+
+    /// Anzeigename der App, z. B. `"Breather"` – getrennt vom Fenstertitel (`App::title`, etwa
+    /// „Breather – Einstellungen“). Ihn zeigen der Absender von Benachrichtigungen (Windows:
+    /// eingetragen unter der App-ID), der Tooltip des Tray-Symbols, der Autostart-Eintrag, das
+    /// URL-Schema und unter macOS das App-Menü. Ohne Angabe gilt der Fenstertitel.
+    ///
+    /// Gilt sofort (wie [`App::app_id`]); [`os::app_name`](crate::os::app_name) liefert ihn.
+    pub fn name(self, name: impl Into<String>) -> Self {
+        let name = name.into().replace(['\r', '\n'], " ").trim().to_string();
+        if let Ok(mut n) = APP_NAME.lock() {
+            *n = Some(name).filter(|n| !n.is_empty());
+        }
         self
     }
 
@@ -266,6 +297,11 @@ pub(crate) fn show_at_start() -> bool {
 
 /// Jedes Fensterereignis (billig): Fensterzustand mitschreiben.
 pub(crate) fn window_event(event: &WindowEvent) {
+    // Windows: neue Skalierung oder neues Theme – das Tray-Symbol prüft, ob es neu rendern muss.
+    #[cfg(all(windows, feature = "tray"))]
+    if matches!(event, WindowEvent::ScaleFactorChanged { .. } | WindowEvent::ThemeChanged(_)) {
+        crate::tray::display_changed();
+    }
     #[cfg(feature = "window-state")]
     match event {
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
@@ -419,7 +455,22 @@ fn dispatch(event: Event) {
 pub(crate) fn exiting() {
     static DONE: AtomicBool = AtomicBool::new(false);
     if !DONE.swap(true, Ordering::AcqRel) {
+        run_exit_hooks();
         clean_up();
+    }
+}
+
+/// `f` läuft einmal, wenn die App endet – auch bei ⌘Q über das App-Menü, nach dem `App::run()`
+/// nicht mehr zurückkehrt (AppKit beendet den Prozess selbst), und vor dem Neustart durch den
+/// Updater. Für Aufräumen, das nicht warten darf, z. B. Kindprozesse beenden. Auf dem UI-Thread
+/// eintragen; die Haken laufen dort in ihrer Reihenfolge, vor dem Sichern des Fensterzustands.
+pub fn on_exit(f: impl FnOnce() + 'static) {
+    ON_EXIT.with_borrow_mut(|hooks| hooks.push(Box::new(f)));
+}
+
+fn run_exit_hooks() {
+    for f in ON_EXIT.with_borrow_mut(std::mem::take) {
+        call("Beenden", f);
     }
 }
 
@@ -435,23 +486,13 @@ fn clean_up() {
 // ====================================================================== Hilfen für die Module
 
 /// Ruft App-Code auf und fängt Panics ab (Fehlerhinweis statt Absturz, wie bei Klick-Handlern).
-#[cfg_attr(
-    not(any(
-        feature = "tray",
-        feature = "notifications",
-        feature = "single-instance",
-        feature = "deep-link",
-        feature = "global-shortcut"
-    )),
-    allow(dead_code)
-)]
 pub(crate) fn call(what: &str, f: impl FnOnce()) {
     if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
         let msg = payload
             .downcast_ref::<&str>()
             .map(|s| s.to_string())
             .or_else(|| payload.downcast_ref::<String>().cloned())
-            .unwrap_or_else(|| "unbekannter Fehler".into());
+            .unwrap_or_else(|| "unknown error".into());
         velt_ui::report_error(&format!("{what}: {msg}"));
     }
 }
@@ -482,11 +523,10 @@ pub(crate) fn with_current_window<R>(f: impl FnOnce(&Window) -> R) -> Option<R> 
     }
 }
 
-/// Fenstertitel aus `App::title` (für Benachrichtigungen, Autostart- und URL-Einträge).
-// Nur unter Windows/Linux und je nach Feature gebraucht.
-#[allow(dead_code)]
-pub(crate) fn app_title() -> String {
-    APP_TITLE.get().cloned().unwrap_or_else(app_id)
+/// Anzeigename: `App::name`, sonst der Titel aus `App::title` (ab dem Start), sonst die App-ID.
+/// Für Benachrichtigungen, Tray-Tooltip, Autostart- und URL-Einträge, das macOS-App-Menü.
+pub fn app_name() -> String {
+    APP_NAME.lock().ok().and_then(|n| n.clone()).or_else(|| APP_TITLE.get().cloned()).unwrap_or_else(app_id)
 }
 
 /// Konfigurationsordner der App: `~/Library/Application Support/<id>` (macOS),
@@ -575,7 +615,7 @@ pub(crate) fn launch_path() -> Result<PathBuf, String> {
     if let Some(p) = std::env::var_os("APPIMAGE").filter(|p| !p.is_empty()) {
         return Ok(PathBuf::from(p));
     }
-    std::env::current_exe().map_err(|e| format!("Pfad der App unbekannt: {e}"))
+    std::env::current_exe().map_err(|e| format!("app path unknown: {e}"))
 }
 
 /// Läuft die App als macOS-`.app`-Bundle? Dann die Bundle-ID (sonst `None`: `cargo run`, `velt dev`).
@@ -587,7 +627,7 @@ pub(crate) fn macos_bundle_id() -> Option<String> {
     // SAFETY: Klassenmethoden ohne Vorbedingungen; die zurückgegebenen Objekte gehören dem
     // Bundle (autoreleased) und werden nur gelesen.
     unsafe {
-        let cls = AnyClass::get("NSBundle")?;
+        let cls = AnyClass::get(c"NSBundle")?;
         let bundle: *mut AnyObject = msg_send![cls, mainBundle];
         if bundle.is_null() {
             return None;
@@ -637,7 +677,7 @@ mod hidden {
 
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject, NSObject};
-    use objc2::{ClassType, DeclaredClass, declare_class, msg_send, msg_send_id, mutability, sel};
+    use objc2::{AllocAnyThread, define_class, msg_send, sel};
     use objc2_foundation::NSString;
 
     const K_CORE_EVENT_CLASS: u32 = u32::from_be_bytes(*b"aevt");
@@ -647,20 +687,14 @@ mod hidden {
         static DONE: Cell<bool> = const { Cell::new(false) };
     }
 
-    declare_class!(
+    define_class!(
+        // SAFETY: NSObject hat keine Anforderungen an Unterklassen; kein Drop, keine Ivars.
+        #[unsafe(super(NSObject))]
+        #[name = "VeltReopenHandler"]
         struct ReopenHandler;
 
-        // SAFETY: NSObject hat keine Anforderungen an Unterklassen; kein Drop, keine Ivars.
-        unsafe impl ClassType for ReopenHandler {
-            type Super = NSObject;
-            type Mutability = mutability::InteriorMutable;
-            const NAME: &'static str = "VeltReopenHandler";
-        }
-
-        impl DeclaredClass for ReopenHandler {}
-
-        unsafe impl ReopenHandler {
-            #[method(handleReopenEvent:withReplyEvent:)]
+        impl ReopenHandler {
+            #[unsafe(method(handleReopenEvent:withReplyEvent:))]
             fn handle_reopen(&self, _event: *mut AnyObject, _reply: *mut AnyObject) {
                 super::show_window();
             }
@@ -675,21 +709,21 @@ mod hidden {
         // SAFETY: Main-Thread; `processInfo` und `sharedAppleEventManager` sind Singletons. Der
         // Manager hält den Handler nicht, deshalb wird er absichtlich nie freigegeben.
         unsafe {
-            if let Some(cls) = AnyClass::get("NSProcessInfo") {
+            if let Some(cls) = AnyClass::get(c"NSProcessInfo") {
                 let info: *mut AnyObject = msg_send![cls, processInfo];
                 if !info.is_null() {
-                    let reason = NSString::from_str("Fenster versteckt, die App läuft weiter");
+                    let reason = NSString::from_str("Window hidden, the app keeps running");
                     let _: () = msg_send![info, disableAutomaticTermination: &*reason];
                 }
             }
-            let Some(cls) = AnyClass::get("NSAppleEventManager") else {
+            let Some(cls) = AnyClass::get(c"NSAppleEventManager") else {
                 return;
             };
             let manager: *mut AnyObject = msg_send![cls, sharedAppleEventManager];
             if manager.is_null() {
                 return;
             }
-            let handler: Retained<ReopenHandler> = msg_send_id![super(ReopenHandler::alloc().set_ivars(())), init];
+            let handler: Retained<ReopenHandler> = msg_send![super(ReopenHandler::alloc().set_ivars(())), init];
             let _: () = msg_send![
                 manager,
                 setEventHandler: &*handler,
@@ -704,14 +738,14 @@ mod hidden {
 
 /// Kleine Registry-Hilfen für `HKEY_CURRENT_USER` (URL-Schemata, Autostart, Absender von
 /// Benachrichtigungen) – nie Administratorrechte nötig.
-#[cfg(all(windows, any(feature = "deep-link", feature = "autostart", feature = "notifications")))]
+#[cfg(windows)]
 #[allow(dead_code)]
 pub(crate) mod reg {
     use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
     use windows_sys::Win32::System::Registry::{
         HKEY, HKEY_CURRENT_USER, KEY_WRITE, REG_BINARY, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE,
-        RRF_RT_REG_BINARY, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegDeleteTreeW,
-        RegGetValueW, RegSetValueExW,
+        RRF_RT_REG_BINARY, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW,
+        RegDeleteTreeW, RegGetValueW, RegSetValueExW,
     };
 
     fn wide(s: &str) -> Vec<u16> {
@@ -740,12 +774,12 @@ pub(crate) mod reg {
                 std::ptr::null_mut(),
             );
             if rc != ERROR_SUCCESS {
-                return Err(format!("Registry HKCU\\{subkey}: Fehler {rc}"));
+                return Err(format!("Registry HKCU\\{subkey}: error {rc}"));
             }
             let rc = RegSetValueExW(hkey, name_ptr(&name), 0, kind, data.as_ptr(), data.len() as u32);
             RegCloseKey(hkey);
             if rc != ERROR_SUCCESS {
-                return Err(format!("Registry HKCU\\{subkey}: Fehler {rc}"));
+                return Err(format!("Registry HKCU\\{subkey}: error {rc}"));
             }
         }
         Ok(())
@@ -804,6 +838,11 @@ pub(crate) mod reg {
         Some(String::from_utf16_lossy(&wide[..end]))
     }
 
+    pub(crate) fn get_dword(subkey: &str, name: &str) -> Option<u32> {
+        let bytes = get(subkey, Some(name), RRF_RT_REG_DWORD)?;
+        Some(u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?))
+    }
+
     pub(crate) fn get_binary(subkey: &str, name: &str) -> Option<Vec<u8>> {
         get(subkey, Some(name), RRF_RT_REG_BINARY)
     }
@@ -815,7 +854,7 @@ pub(crate) mod reg {
         let rc = unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr()) };
         match rc {
             ERROR_SUCCESS | ERROR_FILE_NOT_FOUND => Ok(()),
-            rc => Err(format!("Registry HKCU\\{subkey}: Fehler {rc}")),
+            rc => Err(format!("Registry HKCU\\{subkey}: error {rc}")),
         }
     }
 
@@ -826,9 +865,16 @@ pub(crate) mod reg {
         let rc = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, key.as_ptr()) };
         match rc {
             ERROR_SUCCESS | ERROR_FILE_NOT_FOUND => Ok(()),
-            rc => Err(format!("Registry HKCU\\{subkey}: Fehler {rc}")),
+            rc => Err(format!("Registry HKCU\\{subkey}: error {rc}")),
         }
     }
+}
+
+/// Windows: Apps im dunklen Modus (`AppsUseLightTheme` = 0)? Vorgabe dunkel.
+#[cfg(windows)]
+pub(crate) fn windows_system_dark() -> bool {
+    reg::get_dword("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "AppsUseLightTheme")
+        .is_none_or(|v| v == 0)
 }
 
 // ====================================================================== Öffentliche API (`velt::os`)
@@ -863,6 +909,13 @@ pub fn hide_window() {
 }
 
 fn show(w: &Window) {
+    // GPU schläft: erst wecken und zeichnen (im nächsten `before_wait`), sonst erschiene das
+    // Fenster leer.
+    if GPU_ASLEEP.with(|a| a.get()) {
+        SHOW_DEFERRED.with(|d| d.set(true));
+        crate::wake_ui();
+        return;
+    }
     w.set_visible(true);
     w.set_minimized(false);
     w.focus_window();
@@ -881,7 +934,7 @@ fn hide(w: &Window) {
     if wayland(w) {
         static SAID: AtomicBool = AtomicBool::new(false);
         if !SAID.swap(true, Ordering::Relaxed) {
-            eprintln!("velt: Wayland erlaubt Apps kein Verstecken von Fenstern – das Fenster wird minimiert");
+            eprintln!("velt: Wayland does not let apps hide windows – the window is minimized instead");
         }
         w.set_minimized(true);
         return;
@@ -913,11 +966,31 @@ pub fn quit() {
 mod tests {
     use super::*;
 
+    /// `on_exit`: jeder Haken einmal, in der Reihenfolge des Eintragens.
+    #[test]
+    fn exit_hooks_run_once_in_order() {
+        let seen = std::rc::Rc::new(RefCell::new(Vec::new()));
+        for i in 0..3 {
+            let seen = seen.clone();
+            on_exit(move || seen.borrow_mut().push(i));
+        }
+        run_exit_hooks();
+        run_exit_hooks();
+        assert_eq!(*seen.borrow(), vec![0, 1, 2]);
+    }
+
     /// `os`-Aufrufe zwischen `App::app_id` und `run()` (Autostart, URL-Schema) sehen schon die ID.
     #[test]
     fn app_id_applies_before_run() {
         let _app = crate::App::new(|_cx| velt_ui::text("Notes")).app_id(" com.example.Notes! ");
         assert_eq!(app_id(), "com.example.Notes");
+    }
+
+    /// Der Anzeigename gilt sofort und ist vom Fenstertitel getrennt (Absender von Mitteilungen).
+    #[test]
+    fn app_name_is_separate_from_the_window_title() {
+        let _app = crate::App::new(|_cx| velt_ui::text("Notes")).title("Breather – Einstellungen").name(" Breather\n");
+        assert_eq!(app_name(), "Breather");
     }
 
     #[test]

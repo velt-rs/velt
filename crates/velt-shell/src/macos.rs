@@ -62,7 +62,7 @@ fn ns_view_and_window(window: &Window) -> Option<(Retained<NSView>, Retained<NSW
 /// Liest die macOS-Major-Version (z. B. 15 = Sequoia, 26/27 = Tahoe/Liquid Glass).
 fn macos_major_version() -> isize {
     unsafe {
-        let Some(cls) = objc2::runtime::AnyClass::get("NSProcessInfo") else { return 15 };
+        let Some(cls) = objc2::runtime::AnyClass::get(c"NSProcessInfo") else { return 15 };
         let info: *mut AnyObject = msg_send![cls, processInfo];
         if info.is_null() {
             return 15;
@@ -119,11 +119,7 @@ fn detect_traffic_lights(view: &NSView, win: &NSWindow, fullscreen: bool) -> Rec
     let view_h = bounds.size.height;
     let is_flipped = view.isFlipped();
 
-    let buttons = [
-        NSWindowButton::NSWindowCloseButton,
-        NSWindowButton::NSWindowMiniaturizeButton,
-        NSWindowButton::NSWindowZoomButton,
-    ];
+    let buttons = [NSWindowButton::CloseButton, NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton];
     let mut min_x = f64::INFINITY;
     let mut min_y = f64::INFINITY;
     let mut max_x = f64::NEG_INFINITY;
@@ -132,13 +128,13 @@ fn detect_traffic_lights(view: &NSView, win: &NSWindow, fullscreen: bool) -> Rec
 
     for kind in buttons {
         let Some(btn): Option<Retained<NSButton>> = win.standardWindowButton(kind) else { continue };
-        let hidden = unsafe { btn.isHidden() };
+        let hidden = btn.isHidden();
         if hidden {
             continue;
         }
         let Some(superview) = (unsafe { btn.superview() }) else { continue };
         let frame_in_super: NSRect = btn.frame();
-        let rect_in_view: NSRect = unsafe { view.convertRect_fromView(frame_in_super, Some(&superview)) };
+        let rect_in_view: NSRect = view.convertRect_fromView(frame_in_super, Some(&superview));
         let top_y = if is_flipped {
             rect_in_view.origin.y
         } else {
@@ -179,7 +175,7 @@ pub(crate) fn system_is_dark() -> bool {
     let Some(mtm) = MainThreadMarker::new() else { return true };
     let app = NSApplication::sharedApplication(mtm);
     let appearance = app.effectiveAppearance();
-    let name = unsafe { appearance.name() };
+    let name = appearance.name();
     name.to_string().contains("Dark")
 }
 
@@ -219,7 +215,7 @@ fn detect_system_accent() -> Color {
 /// Prüft macOS-Bedienungshilfe „Bewegung reduzieren“ (`accessibilityDisplayShouldReduceMotion`).
 fn detect_reduce_motion() -> bool {
     unsafe {
-        let Some(cls) = objc2::runtime::AnyClass::get("NSWorkspace") else { return false };
+        let Some(cls) = objc2::runtime::AnyClass::get(c"NSWorkspace") else { return false };
         let ws: *mut AnyObject = msg_send![cls, sharedWorkspace];
         if ws.is_null() {
             return false;
@@ -295,37 +291,78 @@ pub(crate) fn in_live_resize(window: &Window) -> bool {
     }
 }
 
-/// Findet den `CAMetalLayer` des Content-Views (von wgpu angelegt) und optimiert ihn für
-/// flackerfreies, flüssiges Live-Resizing (Top-Left-Gravity + `presentsWithTransaction` nur beim Ziehen).
-pub(crate) fn sync_metal_layer_resize(window: &Window, live_resize: bool) {
+/// Findet die `CAMetalLayer` des Content-Views (von wgpu angelegt) und optimiert sie für
+/// flackerfreies, flüssiges Live-Resizing: `contentsGravity = topLeft` auf allen Ebenen, damit der
+/// WindowServer alte Bilder beim Größenändern beschneidet statt sie zu strecken.
+///
+/// Bewusst **ohne** `presentsWithTransaction`: wgpu wartet dann in `present()` auf
+/// `waitUntilScheduled()` und zeigt erst im nächsten CoreAnimation-Transaction-Commit. Während
+/// AppKits Live-Resize-Schleife wird die Transaktion aber erst beim Loslassen der Maus committet –
+/// das Fenster wächst dann mit eingefrorenem, altem Inhalt und springt erst am Ende auf die neue
+/// Größe. Ohne die Transaktion presentiert jedes neu gezeichnete Bild sofort und der Inhalt folgt
+/// dem Fensterrahmen live.
+pub(crate) fn sync_metal_layer_resize(window: &Window) {
     let Some((view, _)) = ns_view_and_window(window) else { return };
     unsafe {
         let layer: *mut AnyObject = msg_send![&*view, layer];
         if layer.is_null() {
             return;
         }
-        // Verhindert, dass Inhalte während schneller Fenster-Drags gestaucht oder gezerrt werden.
+        // Alle Ebenen (auch die CAMetalLayer als Sublayer): oben links verankern, damit der
+        // WindowServer alte Bilder beim Größenändern beschneidet statt sie zu strecken.
         let gravity = NSString::from_str("topLeft");
-        let _: () = msg_send![layer, setContentsGravity: &*gravity];
-
-        // Sublayer oder Haupt-Layer auf CAMetalLayer prüfen:
-        let set_tx = |l: *mut AnyObject| {
-            if !l.is_null() {
-                let ok: Bool = msg_send![l, respondsToSelector: sel!(setPresentsWithTransaction:)];
-                if ok.as_bool() {
-                    let _: () = msg_send![l, setPresentsWithTransaction: Bool::new(live_resize)];
+        let mut stack = vec![layer];
+        while let Some(layer) = stack.pop() {
+            if layer.is_null() {
+                continue;
+            }
+            let _: () = msg_send![layer, setContentsGravity: &*gravity];
+            // Falls eine andere Stelle die Transaktion eingeschaltet hat, wieder aus: sie hielte
+            // das Bild während AppKits Live-Resize-Schleife bis zum Loslassen der Maus fest.
+            let ok: Bool = msg_send![layer, respondsToSelector: sel!(setPresentsWithTransaction:)];
+            if ok.as_bool() {
+                let _: () = msg_send![layer, setPresentsWithTransaction: Bool::new(false)];
+            }
+            let sublayers: *mut AnyObject = msg_send![layer, sublayers];
+            if !sublayers.is_null() {
+                let count: usize = msg_send![sublayers, count];
+                for i in 0..count {
+                    stack.push(msg_send![sublayers, objectAtIndex: i]);
                 }
             }
-        };
-        set_tx(layer);
-        let sublayers: *mut AnyObject = msg_send![layer, sublayers];
-        if !sublayers.is_null() {
-            let count: usize = msg_send![sublayers, count];
-            for i in 0..count {
-                let sub: *mut AnyObject = msg_send![sublayers, objectAtIndex: i];
-                set_tx(sub);
-            }
         }
+    }
+}
+
+/// Macht das Zoomen (Doppelklick auf die Titelleiste, grüner Knopf) sofort statt animiert.
+///
+/// macOS animiert das Fenster-Zoomen über `animationResizeTime`, das `NSWindowResizeTime` aus den
+/// Standard-Defaults liest (~0,2 s pro 150 pt). Während dieser Animation skaliert der WindowServer
+/// das alte Fensterbild – Schrift und Oberfläche sehen kurz gestreckt/unscharf aus, und Velt
+/// bekommt die neuen Fenstermaße erst häppchenweise. Ein sehr kleiner Wert lässt das Fenster in
+/// einem Schritt auf die Zielgröße springen; Velt zeichnet im selben Durchgang scharf neu – wie
+/// das Maximieren im Browser. Als Vorgabe registriert, damit eine ausdrückliche Nutzer-Einstellung
+/// (`defaults write <app> NSWindowResizeTime …`) weiter gilt.
+pub(crate) fn tame_window_zoom_animation() {
+    use objc2::runtime::AnyClass;
+    unsafe {
+        let (Some(defaults_cls), Some(dict_cls), Some(num_cls)) =
+            (AnyClass::get(c"NSUserDefaults"), AnyClass::get(c"NSMutableDictionary"), AnyClass::get(c"NSNumber"))
+        else {
+            return;
+        };
+        let defaults: *mut AnyObject = msg_send![defaults_cls, standardUserDefaults];
+        if defaults.is_null() {
+            return;
+        }
+        let dict: *mut AnyObject = msg_send![dict_cls, dictionary];
+        if dict.is_null() {
+            return;
+        }
+        let number: *mut AnyObject = msg_send![num_cls, numberWithFloat: 0.001_f32];
+        let key = NSString::from_str("NSWindowResizeTime");
+        let _: () = msg_send![dict, setObject: number, forKey: &*key];
+        let _: () = msg_send![defaults, registerDefaults: dict];
     }
 }
 
@@ -335,18 +372,65 @@ pub(crate) fn toggle_fullscreen(window: &Window) {
     win.toggleFullScreen(None);
 }
 
+/// Text der Menüleiste in der UI-Sprache (Englisch/Deutsch eingebaut, überschreibbar mit
+/// `i18n::add_translations`); `{app}` wird durch den App-Namen ersetzt.
+fn menu_text(key: &str, app: &str) -> String {
+    thread_local! {
+        static LOADED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if !LOADED.with(|l| l.replace(true)) {
+        let _ = velt_ui::i18n::load_default_translations(
+            "en",
+            "os.menu.about = About {app}\n\
+             os.menu.hide = Hide {app}\n\
+             os.menu.hide_others = Hide Others\n\
+             os.menu.show_all = Show All\n\
+             os.menu.quit = Quit {app}\n\
+             os.menu.edit = Edit\n\
+             os.menu.cut = Cut\n\
+             os.menu.copy = Copy\n\
+             os.menu.paste = Paste\n\
+             os.menu.select_all = Select All\n\
+             os.menu.window = Window\n\
+             os.menu.minimize = Minimize\n\
+             os.menu.zoom = Zoom\n\
+             os.menu.fullscreen = Toggle Full Screen\n\
+             os.menu.close = Close",
+        );
+        let _ = velt_ui::i18n::load_default_translations(
+            "de",
+            "os.menu.about = Über {app}\n\
+             os.menu.hide = {app} ausblenden\n\
+             os.menu.hide_others = Andere ausblenden\n\
+             os.menu.show_all = Alle einblenden\n\
+             os.menu.quit = {app} beenden\n\
+             os.menu.edit = Bearbeiten\n\
+             os.menu.cut = Ausschneiden\n\
+             os.menu.copy = Kopieren\n\
+             os.menu.paste = Einfügen\n\
+             os.menu.select_all = Alles auswählen\n\
+             os.menu.window = Fenster\n\
+             os.menu.minimize = Minimieren\n\
+             os.menu.zoom = Zoomen\n\
+             os.menu.fullscreen = Vollbild ein/aus\n\
+             os.menu.close = Schließen",
+        );
+    }
+    velt_ui::i18n::tr_args(key, &[("app", app.to_string())])
+}
+
 /// Richtet eine echte native macOS-Menüleiste ein (App, Bearbeiten, Fenster).
 pub(crate) fn install_menu_bar(app_title: &str) {
-    use velt_ui::i18n::tr_or;
     let Some(mtm) = MainThreadMarker::new() else { return };
     let app = NSApplication::sharedApplication(mtm);
+    let t = |key: &str| menu_text(key, app_title);
     unsafe {
         let main_menu = NSMenu::new(mtm);
 
         // --- App-Menü ---
         let app_item = NSMenuItem::new(mtm);
         let app_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(app_title));
-        let about_title = tr_or("menu.about", "Über {app_title}").replace("{app_title}", app_title);
+        let about_title = t("os.menu.about");
         add_item(
             &app_menu,
             mtm,
@@ -356,111 +440,62 @@ pub(crate) fn install_menu_bar(app_title: &str) {
             NSEventModifierFlags::empty(),
         );
         app_menu.addItem(&NSMenuItem::separatorItem(mtm));
-        let hide_title = tr_or("menu.hide", "{app_title} ausblenden").replace("{app_title}", app_title);
-        add_item(&app_menu, mtm, &hide_title, Some(sel!(hide:)), "h", NSEventModifierFlags::NSEventModifierFlagCommand);
+        let hide_title = t("os.menu.hide");
+        add_item(&app_menu, mtm, &hide_title, Some(sel!(hide:)), "h", NSEventModifierFlags::Command);
         add_item(
             &app_menu,
             mtm,
-            &tr_or("menu.hide_others", "Andere ausblenden"),
+            &t("os.menu.hide_others"),
             Some(sel!(hideOtherApplications:)),
             "h",
-            NSEventModifierFlags::NSEventModifierFlagCommand | NSEventModifierFlags::NSEventModifierFlagOption,
+            NSEventModifierFlags::Command | NSEventModifierFlags::Option,
         );
         add_item(
             &app_menu,
             mtm,
-            &tr_or("menu.show_all", "Alle einblenden"),
+            &t("os.menu.show_all"),
             Some(sel!(unhideAllApplications:)),
             "",
             NSEventModifierFlags::empty(),
         );
         app_menu.addItem(&NSMenuItem::separatorItem(mtm));
-        let quit_title = tr_or("menu.quit", "{app_title} beenden").replace("{app_title}", app_title);
-        add_item(
-            &app_menu,
-            mtm,
-            &quit_title,
-            Some(sel!(terminate:)),
-            "q",
-            NSEventModifierFlags::NSEventModifierFlagCommand,
-        );
+        let quit_title = t("os.menu.quit");
+        add_item(&app_menu, mtm, &quit_title, Some(sel!(terminate:)), "q", NSEventModifierFlags::Command);
         app_item.setSubmenu(Some(&app_menu));
         main_menu.addItem(&app_item);
 
         // --- Bearbeiten ---
         let edit_item = NSMenuItem::new(mtm);
-        let edit_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(&tr_or("menu.edit", "Bearbeiten")));
-        add_item(
-            &edit_menu,
-            mtm,
-            &tr_or("menu.cut", "Ausschneiden"),
-            Some(sel!(cut:)),
-            "x",
-            NSEventModifierFlags::NSEventModifierFlagCommand,
-        );
-        add_item(
-            &edit_menu,
-            mtm,
-            &tr_or("menu.copy", "Kopieren"),
-            Some(sel!(copy:)),
-            "c",
-            NSEventModifierFlags::NSEventModifierFlagCommand,
-        );
-        add_item(
-            &edit_menu,
-            mtm,
-            &tr_or("menu.paste", "Einfügen"),
-            Some(sel!(paste:)),
-            "v",
-            NSEventModifierFlags::NSEventModifierFlagCommand,
-        );
-        add_item(
-            &edit_menu,
-            mtm,
-            &tr_or("menu.select_all", "Alles auswählen"),
-            Some(sel!(selectAll:)),
-            "a",
-            NSEventModifierFlags::NSEventModifierFlagCommand,
-        );
+        let edit_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(&t("os.menu.edit")));
+        add_item(&edit_menu, mtm, &t("os.menu.cut"), Some(sel!(cut:)), "x", NSEventModifierFlags::Command);
+        add_item(&edit_menu, mtm, &t("os.menu.copy"), Some(sel!(copy:)), "c", NSEventModifierFlags::Command);
+        add_item(&edit_menu, mtm, &t("os.menu.paste"), Some(sel!(paste:)), "v", NSEventModifierFlags::Command);
+        add_item(&edit_menu, mtm, &t("os.menu.select_all"), Some(sel!(selectAll:)), "a", NSEventModifierFlags::Command);
         edit_item.setSubmenu(Some(&edit_menu));
         main_menu.addItem(&edit_item);
 
         // --- Fenster ---
         let win_item = NSMenuItem::new(mtm);
-        let win_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(&tr_or("menu.window", "Fenster")));
+        let win_menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str(&t("os.menu.window")));
         add_item(
             &win_menu,
             mtm,
-            &tr_or("menu.minimize", "Minimieren"),
+            &t("os.menu.minimize"),
             Some(sel!(performMiniaturize:)),
             "m",
-            NSEventModifierFlags::NSEventModifierFlagCommand,
+            NSEventModifierFlags::Command,
         );
+        add_item(&win_menu, mtm, &t("os.menu.zoom"), Some(sel!(performZoom:)), "", NSEventModifierFlags::empty());
         add_item(
             &win_menu,
             mtm,
-            &tr_or("menu.zoom", "Zoomen"),
-            Some(sel!(performZoom:)),
-            "",
-            NSEventModifierFlags::empty(),
-        );
-        add_item(
-            &win_menu,
-            mtm,
-            &tr_or("menu.fullscreen", "Vollbild ein/aus"),
+            &t("os.menu.fullscreen"),
             Some(sel!(toggleFullScreen:)),
             "f",
-            NSEventModifierFlags::NSEventModifierFlagCommand | NSEventModifierFlags::NSEventModifierFlagControl,
+            NSEventModifierFlags::Command | NSEventModifierFlags::Control,
         );
         win_menu.addItem(&NSMenuItem::separatorItem(mtm));
-        add_item(
-            &win_menu,
-            mtm,
-            &tr_or("menu.close", "Schließen"),
-            Some(sel!(performClose:)),
-            "w",
-            NSEventModifierFlags::NSEventModifierFlagCommand,
-        );
+        add_item(&win_menu, mtm, &t("os.menu.close"), Some(sel!(performClose:)), "w", NSEventModifierFlags::Command);
         win_item.setSubmenu(Some(&win_menu));
         main_menu.addItem(&win_item);
 
@@ -498,45 +533,41 @@ unsafe fn add_item(
 #[cfg_attr(feature = "dialogs", allow(dead_code))]
 pub(crate) fn open_panel(choose_dirs: bool, title: Option<&str>) -> Option<std::path::PathBuf> {
     let mtm = MainThreadMarker::new()?;
-    unsafe {
-        let panel = objc2_app_kit::NSOpenPanel::openPanel(mtm);
-        panel.setCanChooseFiles(!choose_dirs);
-        panel.setCanChooseDirectories(choose_dirs);
-        panel.setAllowsMultipleSelection(false);
-        if let Some(t) = title {
-            panel.setTitle(Some(&NSString::from_str(t)));
-        }
-        let resp = panel.runModal();
-        // NSModalResponseOK = 1
-        if resp != 1 {
-            return None;
-        }
-        let url = panel.URL()?;
-        let path = url.path()?;
-        Some(std::path::PathBuf::from(path.to_string()))
+    let panel = objc2_app_kit::NSOpenPanel::openPanel(mtm);
+    panel.setCanChooseFiles(!choose_dirs);
+    panel.setCanChooseDirectories(choose_dirs);
+    panel.setAllowsMultipleSelection(false);
+    if let Some(t) = title {
+        panel.setTitle(Some(&NSString::from_str(t)));
     }
+    let resp = panel.runModal();
+    // NSModalResponseOK = 1
+    if resp != 1 {
+        return None;
+    }
+    let url = panel.URL()?;
+    let path = url.path()?;
+    Some(std::path::PathBuf::from(path.to_string()))
 }
 
 /// Nativer macOS-Speichern-Dialog (`NSSavePanel`).
 #[cfg_attr(feature = "dialogs", allow(dead_code))]
 pub(crate) fn save_panel(title: Option<&str>, default_name: Option<&str>) -> Option<std::path::PathBuf> {
     let mtm = MainThreadMarker::new()?;
-    unsafe {
-        let panel = objc2_app_kit::NSSavePanel::savePanel(mtm);
-        if let Some(t) = title {
-            panel.setTitle(Some(&NSString::from_str(t)));
-        }
-        if let Some(name) = default_name {
-            panel.setNameFieldStringValue(&NSString::from_str(name));
-        }
-        let resp = panel.runModal();
-        if resp != 1 {
-            return None;
-        }
-        let url = panel.URL()?;
-        let path = url.path()?;
-        Some(std::path::PathBuf::from(path.to_string()))
+    let panel = objc2_app_kit::NSSavePanel::savePanel(mtm);
+    if let Some(t) = title {
+        panel.setTitle(Some(&NSString::from_str(t)));
     }
+    if let Some(name) = default_name {
+        panel.setNameFieldStringValue(&NSString::from_str(name));
+    }
+    let resp = panel.runModal();
+    if resp != 1 {
+        return None;
+    }
+    let url = panel.URL()?;
+    let path = url.path()?;
+    Some(std::path::PathBuf::from(path.to_string()))
 }
 
 /// Subtiles taktiles Trackpad-Feedback (MacBook Force-Touch-Haptik).
@@ -545,12 +576,58 @@ pub(crate) fn haptic_tap() {
     // als undefiniertes Verhalten riskieren.
     let Some(_mtm) = MainThreadMarker::new() else { return };
     unsafe {
-        let Some(cls) = objc2::runtime::AnyClass::get("NSHapticFeedbackManager") else { return };
+        let Some(cls) = objc2::runtime::AnyClass::get(c"NSHapticFeedbackManager") else { return };
         let performer: *mut AnyObject = msg_send![cls, defaultPerformer];
         if performer.is_null() {
             return;
         }
         // NSHapticFeedbackPatternAlignment = 1, NSHapticFeedbackPerformanceTimeDefault = 0
         let _: () = msg_send![performer, performFeedbackPattern: 1isize, performanceTime: 0usize];
+    }
+}
+
+/// `App::icon`: Dock-Symbol aus PNG-/JPEG-Bytes (`NSApplication.applicationIconImage`). Ein
+/// `.app`-Bundle hat sein Symbol schon – das hier zählt vor allem bei `cargo run`.
+pub(crate) fn set_dock_icon(png: &[u8]) -> Result<(), String> {
+    let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
+    // SAFETY: Main-Thread; NSData kopiert die Bytes, NSImage hält die Daten selbst. Beide sind
+    // nach `alloc`/`init` mit +1 gezählt und werden unten freigegeben, die App behält das Bild.
+    unsafe {
+        let data_cls = objc2::runtime::AnyClass::get(c"NSData").ok_or("NSData missing")?;
+        let image_cls = objc2::runtime::AnyClass::get(c"NSImage").ok_or("NSImage missing")?;
+        let data: *mut AnyObject =
+            msg_send![data_cls, dataWithBytes: png.as_ptr().cast::<std::ffi::c_void>(), length: png.len()];
+        if data.is_null() {
+            return Err("no data".into());
+        }
+        let image: *mut AnyObject = msg_send![image_cls, alloc];
+        let image: *mut AnyObject = msg_send![image, initWithData: data];
+        if image.is_null() {
+            return Err("not a readable image".into());
+        }
+        let app = NSApplication::sharedApplication(mtm);
+        let _: () = msg_send![&*app, setApplicationIconImage: image];
+        let _: () = msg_send![image, release];
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod macos_tests {
+    use super::*;
+
+    #[test]
+    fn zoom_default_is_registered() {
+        tame_window_zoom_animation();
+        unsafe {
+            let cls = objc2::runtime::AnyClass::get(c"NSUserDefaults").unwrap();
+            let defaults: *mut AnyObject = msg_send![cls, standardUserDefaults];
+            let key = NSString::from_str("NSWindowResizeTime");
+            let val: *mut AnyObject = msg_send![defaults, objectForKey: &*key];
+            assert!(!val.is_null(), "NSWindowResizeTime fehlt in den Defaults");
+            let f: f32 = msg_send![val, floatValue];
+            println!("registered NSWindowResizeTime = {f}");
+            assert!((f - 0.001).abs() < 1e-5, "wert {f}");
+        }
     }
 }

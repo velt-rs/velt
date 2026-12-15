@@ -17,7 +17,10 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `spawn_bg(f)` | run `f` on a background thread, then `wake_ui()`; no feature needed |
 | `request_rebuild()` | rebuild the view on the next frame |
 | `request_frame()` | repaint the next frame without rebuilding |
-| `set_timeout(after, f)` | run `f` once on the UI thread after a delay; a signal changed in `f` rebuilds on time, also when idle |
+| `set_timeout(after, f)` | run `f` once on the UI thread after a delay; a signal changed in `f` rebuilds on time, also when idle; returns a `TimerHandle` |
+| `set_interval(every, f)` | run `f` on the UI thread every `every` until cancelled (at most once per frame, no catch-up after sleep); returns a `TimerHandle` |
+| `TimerHandle` | `Copy` handle of a `set_timeout`/`set_interval` timer: `cancel()` (also from inside the callback), `is_pending()`; dropping it does **not** cancel |
+| `velt::core::clock::now()` | monotonic `Instant`: real time in the app, the virtual clock in `velt::testing` tests — use it for your own time logic; `clock::system_now()` is the calendar time (`SystemTime`) |
 | `window_metrics()` | current `WindowMetrics` (of the window being built) |
 | `WindowMetrics` | safe area, title bar height, traffic-light rect, fullscreen, maximized, focus, system dark/accent, refresh rate, reduce motion |
 | `window_action(a)` | ask the window (the one whose handler runs) to drag, maximize, enter fullscreen, minimize or close |
@@ -25,8 +28,9 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `ControlsSide` | which side the window controls are on |
 | `toggle_inspector()` | show/hide the inspector overlay of the current window (also ⌘⇧I / Ctrl+Shift+I / F12) |
 | `open_window(window, view)` | open another window with its own view; returns its `WindowHandle` ([Multiple windows](https://velt.edgarkessler.de/docs/guide/multiple-windows/)) |
-| `Window` | settings for `open_window`: `new(title)`, `size(w, h)`, `min_size(w, h)`, `resizable(bool)`, `id("settings")` (at most one, remembered state) |
-| `WindowHandle` | `Copy` handle of a window: `close()`, `focus()`, `set_title(..)`, `is_open()`, `is_main()`; `WindowHandle::MAIN` |
+| `Window` | settings for `open_window`: `new(title)`, `size(w, h)`, `min_size(w, h)`, `resizable(bool)`, `id("settings")` (at most one, remembered state); placement `monitor(i)`, `centered()`, `position(x, y)`; `always_on_top`, `decorations`, `skip_taskbar`, `fullscreen`, `icon(png)`, `on_open(f)` – all applied before the window is first shown |
+| `WindowHandle` | `Copy` handle of a window: `close()`, `focus()` (also in front of other apps), `set_title(..)`, `set_always_on_top(bool)`, `is_always_on_top()`, `raw_window_handle()`, `raw_display_handle()`, `is_open()`, `is_main()`; `WindowHandle::MAIN` |
+| `raw_window_handle` | the raw-window-handle 0.6 crate (`RawWindowHandle`, `RawDisplayHandle`) for native calls |
 | `current_window()` | the window whose view, handler or timer is running: `current_window().close()` |
 | `FrameStats` | timings of the last frame (build, layout, paint, fps, rows built by virtual lists, `paint_replays`) |
 | `report_error(msg)` | show an error banner and pass the message to the error hook |
@@ -38,7 +42,8 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `StartupPhase` | `name`, `ms`, `end_ms` (since `App::run`), `background` |
 | `cloud` | module: `spawn_bg` (same as above), and with feature `cloud`: `http_get`, `http_get_bytes`, `http_post_json`, `image_url`, `pref_*`, `prefs_*` |
 | `os` | module: native dialogs, window control, `open_path`, dropped files, `haptic` and the desktop integration below |
-| `clipboard` | module: `set(text)`, `get()` → `Option<String>`; plain text, `None` without a display |
+| `clipboard` | module: `set(text)`, `get()` → `Option<String>`, `files()` → `Vec<PathBuf>`, `set_files(paths)`, `image()` → `Option<ClipImage>` and `set_image(img)` (feature `clipboard-image`); nothing without a display |
+| `clipboard::ClipImage` | clipboard image `{ w, h, rgba }` (RGBA8): `is_valid`, `is_opaque`, `to_png` |
 
 ## State and hooks
 
@@ -69,8 +74,10 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `scroll_x()` | horizontal scroll area (children in a row) |
 | `virtual_list(count, row_h, build)` | scroll list that builds only visible rows (fixed row height) |
 | `virtual_list_measured(count, estimate, build)` | variable-height virtual list: measures visible rows, remembers heights, keeps the scroll anchor; `estimate` for unmeasured rows |
-| `ScrollHandle` | scroll a `scroll()`, `scroll_x()` or `virtual_list` from code (`.scroll_handle(h)`): `scroll_to`, `scroll_to_bottom`, `reveal`, `reveal_row`, `offset` … |
+| `ScrollHandle` | scroll a `scroll()`, `scroll_x()` or `virtual_list` from code (`.scroll_handle(h)`): `scroll_to`, `scroll_to_bottom`, `scroll_to_id(test_id, margin)`, `reveal`, `reveal_row`, `offset` … |
 | `use_scroll_handle()` | component-local `ScrollHandle` |
+| `FindHandle` | find in the text of a `scroll()` like ⌘F in a browser (`.find(h)`): `set_query`, `next`, `prev`, `count`, `current`, `clear`; all matches highlighted, the current one scrolled into view |
+| `use_find()` | component-local `FindHandle` |
 | `spacer()` | flexible empty space |
 | `vstack![..]`, `hstack![..]`, `zstack![..]` | `col()`, `row()`, `stack()` with children |
 | `card_box![..]` | `card()` with children |
@@ -119,7 +126,7 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `BaseColor` | shadcn base scheme: `Neutral`, `Zinc`, `Slate`, `Stone`, `Gray` |
 | `base_color()` / `set_base_color(b)` | read / switch the base scheme |
 | `watch_theme_file(path)` | reload a shadcn CSS theme file on change |
-| `theme_switcher()` | System / Light / Dark segmented control |
+| `theme_switcher()` | System / Light / Dark segmented control; `.on_change` gets `"system"`/`"light"`/`"dark"` |
 | `theme_switcher_width(cell_w)` | the same with a custom cell width |
 | `theme_toggle()` | compact light/dark icon button |
 
@@ -202,8 +209,10 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `tabs(options, selected)` | tab bar (`Signal<usize>`) |
 | `combobox(options, selected, placeholder)` | *kit* searchable select (`Signal<Option<usize>>`, or `Signal<usize>` that never clears) |
 | `SelectedIndex` | what `select` and `combobox` accept: `Signal<usize>` or `Signal<Option<usize>>` |
-| `number_input(value, min, max, step)` | *kit* number field with − / + (`Signal<f64>`) |
+| `number_input(value, min, max, step)` | *kit* number field (`Signal<f64>`): type a value (clamped to `min..=max` on Enter or blur), − / + buttons named "Decrease"/"Increase", ↑/↓; role `spinbutton` |
+| `number_input_labeled(value, min, max, step, label)` | *kit* like `number_input`, with an accessible name for screen readers |
 | `stepper(value, min, max, step)` | *kit* same as `number_input` |
+| `stepper_labeled(value, min, max, step, label)` | *kit* same as `number_input_labeled` |
 | `radio_group(options, selected)` | *kit* radio buttons (`Signal<usize>`) |
 | `radio_cards(options, selected)` | *kit* radio choices as cards with title and description |
 | `toggle_group(options, selected)` | *kit* single-choice toggle buttons |
@@ -228,7 +237,10 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `color_input(value)` | *kit* text field for a CSS color with preview |
 | `color_swatches(value, colors)` | *kit* clickable color swatches |
 | `color_swatch(color, size)` | *kit* static color square |
-| `.on_change(\|value\| ..)` | after the user changed a text field or a selection widget (`switch`, `checkbox`, `slider`, `select`, `tabs`, `segmented`, `radio_group`, `toggle_group`, `combobox` …); `value` is the text, the chosen label, `"true"`/`"false"` or the number |
+| `.on_paste(\|\| -> bool)` | ⌘V / Ctrl+V in a text field, before the text is inserted; `true` = handled (e.g. attach `clipboard::files()`), `false` = paste the text |
+| `.on_change(\|value\| ..)` | after the user changed a text field or a selection widget (`switch`, `checkbox`, `slider`, `select`, `tabs`, `segmented`, `radio_group`, `toggle_group`, `combobox`, `number_input`, `theme_switcher` …); `value` is the text, the chosen label, `"true"`/`"false"`, the number or `"system"`/`"light"`/`"dark"` — the place to save a setting |
+| `.on_blur(\|text\| ..)` | a text field lost the keyboard focus (click elsewhere, Tab); validate or commit there |
+| `.pass_arrow_keys()` | single-line text field: ↑/↓ and PageUp/PageDown go to `.on_key(..)` handlers instead of moving the cursor (spin buttons, suggestion lists) |
 
 ## Display and feedback
 
@@ -243,7 +255,9 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `alert_destructive(title, description)` | red callout card |
 | `progress(value)` | progress bar (0.0–1.0) |
 | `spinner(size)` | loading spinner (runs without rebuilds) |
-| `skeleton(w, h)` | pulsing placeholder |
+| `skeleton(w, h)` | pulsing placeholder, fades in after 150 ms |
+| `skeleton_text(max_w, size)` | placeholder for one line of text |
+| `skeleton_base()` | placeholder look for your own shape |
 | `avatar(initials, hue, size)` | round avatar with initials |
 | `empty_state(icon, title, description)` | *kit* placeholder for empty lists and results |
 | `progress_circle(value, size)` | *kit* circular progress (0.0–1.0) with percentage |
@@ -430,12 +444,13 @@ item pages of the API reference; the chapters linked per group explain how the p
 |---|---|
 | `EventCx` | pointer event data: `pos`, `local`, `rect`, `delta`, `total`, `phase`, `modifiers`, `click_count` |
 | `DragPhase` | `Start`, `Move`, `End` |
-| `KeyEvent` | key press: `key`, `text`, `modifiers`, `repeat`, `is_char(..)` |
+| `KeyEvent` | key press: `key`, `text`, `modifiers`, `repeat`, `is_char(..)`; a focused text field's own `.on_key(..)` runs before its built-in editing (return `true` to take ↑/↓/Enter for a list) |
 | `Key` | `Char(String)`, `Enter`, `Escape`, arrows, `Tab`, `F(n)` … |
 | `Modifiers` | `shift`, `ctrl`, `alt`, `cmd`; `primary()` = ⌘ on macOS, Ctrl elsewhere; `word()`, `types_text()` |
 | `KeyScheme` | `Mac` / `Pc` keyboard conventions: `current()`, `shortcut_label(shift, key)`, `set_for_thread(..)` |
 | `Keymap` | named key bindings with contexts; see [Keymaps and actions](#keymaps-and-actions) and `.key_context(..)` / `.on_action(..)` |
 | `focus(test_id)` | move keyboard focus to the element with that `.test_id(..)` (or the first focusable one inside it) on the next frame; `.autofocus()` focuses an element when it appears |
+| `focus_end(test_id)` | like `focus(..)`, and puts a text field's cursor at the end (also when it already has focus) – after the app inserts text, e.g. completing a `/command` |
 
 ## Accessibility
 
@@ -454,22 +469,30 @@ item pages of the API reference; the chapters linked per group explain how the p
 | Item | Feature | Description |
 |---|---|---|
 | `App::app_id(id)` | | stable id for config folder, single-instance lock, autostart entry, notification sender |
+| `App::name(name)` | | display name, separate from the window title: notification sender, tray tooltip, autostart and URL entries, macOS app menu |
 | `App::hide_on_close(bool)` | | the close button only hides the main window; the app keeps running |
 | `App::start_hidden(bool)` | | open no window at start (tray apps, launch at login) |
 | `App::remember_window_state()` | `window-state` | restore size, position and maximized state on the next start; also for windows with `Window::id` |
+| `App::monitor(i)`, `App::centered()`, `App::position(x, y)` | | place the main window before it is shown (screen index from `os::monitors()`) |
+| `App::always_on_top(bool)`, `App::decorations(bool)`, `App::skip_taskbar(bool)`, `App::fullscreen(bool)` | | main window above other apps, without frame, without taskbar entry (Windows), borderless fullscreen |
+| `App::icon(png)` | | app icon: title bar, taskbar, Alt+Tab, X11 window list, macOS Dock; Windows defaults to the `.exe` icon |
+| `App::on_open(f)` | | runs once the main window is open (drawn, visible); raw handle available |
 | `App::tray(os::Tray)` | `tray` | tray / menu bar icon with menu |
 | `App::single_instance(f)` | `single-instance` | a second launch hands its arguments to `f` and exits |
 | `App::on_open_url(f)` | `deep-link` | `myapp://…` links, at launch and while running |
 | `App::global_shortcut(accel, f)` | `global-shortcut` | system-wide shortcut such as `"CmdOrCtrl+Shift+K"` |
 | `os::show_window()`, `os::hide_window()`, `os::quit()` | | bring the main window back, hide it, quit cleanly; any thread |
 | `os::app_id()` | | the app id in use |
+| `os::app_name()` | | the display name in use (`App::name`, else `App::title`) |
+| `os::monitors()`, `os::Monitor` | | screens, primary first: `bounds`, `work_area` (pt), `scale`, `primary` |
+| `os::idle_time()` | | time since the last user input, system-wide; `None` on Linux |
 | `os::pick_file`, `os::pick_files`, `os::pick_folder`, `os::save_file` | `dialogs` | file and folder dialogs in one call |
 | `os::FileDialog` | `dialogs` | `title`, `filter`, `directory`, `file_name`, then `pick_file`, `pick_files`, `pick_folder` or `save_file` |
 | `os::message`, `os::confirm`, `os::ask` | `dialogs` | OK, OK / Cancel and Yes / No message boxes |
 | `os::MessageDialog`, `os::MessageKind` | `dialogs` | message box with `Info`, `Warning` or `Error` icon |
-| `os::Tray` | `tray` | `icon` (PNG bytes), `template`, `tooltip`, `title`, `menu`, `on_click` |
+| `os::Tray` | `tray` | `icon` (PNG, JPEG, multi-size `.ico` or SVG), `icons` (several sizes), `template`, `tooltip`, `title`, `menu`, `on_click`; sized per DPI and themed on Windows |
 | `os::TrayMenu` | `tray` | `item`, `label`, `check`, `separator`, `submenu` |
-| `os::set_tray`, `os::remove_tray` | `tray` | replace or remove the tray icon at runtime |
+| `os::set_tray`, `os::remove_tray` | `tray` | replace or remove the tray icon; before `App::run` it wins over `App::tray` |
 | `os::set_tray_icon`, `os::set_tray_tooltip`, `os::set_tray_title` | `tray` | update the tray icon from any thread |
 | `os::notify(title, body)` | `notifications` | simple notification; any thread |
 | `os::Notification` | `notifications` | `body`, `action(label, f)`, `on_click(f)`, `show()` |
@@ -485,11 +508,14 @@ item pages of the API reference; the chapters linked per group explain how the p
 | `UpdateStatus` | `Idle`, `Checking`, `UpToDate`, `Available`, `Downloading`, `Verifying`, `ReadyToRestart`, `Error` |
 | `update_status()` | current updater status |
 | `check_for_updates()` | check the feed now (background) |
-| `install_update()` | download, verify and install (macOS `.app` only; on Windows and Linux it reports an error) |
-| `relaunch_app()` | restart into the new version |
+| `install_update()` | download and verify; macOS installs the delta, Windows runs the installer when the app quits or restarts (Linux and portable Windows copies report an error) |
+| `relaunch_app()` | restart into the new version (Windows: after the silent installer) |
 | `dismiss_update()` | reset the status to `Idle` |
 | `set_auto_download(bool)` / `auto_download_enabled()` | download updates without asking |
 | `update_configured()` | is an updater configured? |
+| `App::updater(id, version, feed, key)` | configure in code (otherwise from `velt bundle`: `Info.plist` or built into the binary) |
+| `App::auto_check_updates(bool)`, `App::auto_download_updates(bool)` | check after start (default on), download without asking (default off) |
+| `App::auto_update()` | no update UI needed: download, install on quit, system notification (same as `auto = true` in `[package.metadata.velt.updates]`) |
 | `update_current_version()` | the configured running version |
 
 ## UI tests *testing*
@@ -503,7 +529,7 @@ with the feature `testing` under `[dev-dependencies]`.
 | `TestApp` actions | `click`, `double_click`, `right_click`, `hover`, `focus`, `type_text`, `type_into`, `fill`, `press("CmdOrCtrl+S")`, `scroll`, `scroll_by`, `drag`, `resize`, `set_dark`, `set_locale`, `run_script` |
 | `TestApp` waiting | `settle`, `wait_frames`, `wait_ms` (virtual time), `wait_for`, `wait_gone`, `wait_until`, `try_wait_until` |
 | `TestApp` queries | `find`, `try_find`, `exists`, `find_all`, `text`, `focused`, `tree`, `tree_text`, `state`, `inspect`, `errors`, `screenshot`, `viewport`, `closed` |
-| `TestApp` windows | `window(target)`, `main_window()` pick the window for actions and queries; `windows()`, `has_window(target)` |
+| `TestApp` windows | `window(target)`, `main_window()` pick the window for actions and queries; `windows()`, `has_window(target)`, `is_always_on_top()`; `monitors(list)` / `TestApp::with_monitors(list)` set what `os::monitors()` returns |
 | `TestApp` assertions | `assert_text`, `assert_text_contains`, `assert_visible`, `assert_gone`, `assert_focused`, `assert_no_errors`, `assert_accessibility`; queries include `a11y_tree()` and `a11y_issues()` |
 | `assert_snapshot!(app, "name", ..)` | PNG golden in `tests/snapshots/` with a perceptual diff and tolerance |
 | `assert_tree_snapshot!(app, "name")` | the semantic tree as a text golden, the same on every system |
@@ -518,7 +544,7 @@ with the feature `testing` under `[dev-dependencies]`.
 `velt::paths` (per-OS config/data/state/cache folders, `write_atomic`),
 `velt::ui::ChangeSlot` and `.change_slot(..)` (`.on_change` for your own selection widgets),
 `velt::ui::add_root_layer` (a layer on top of every app, like the toast stack),
-`velt::ui::decode_image` (pixels of an encoded image),
+`velt::ui::decode_image` (pixels of an encoded image; `decode_image_fit` rasterizes an SVG at an exact size),
 `velt::ui::set_image_cache_budget` and `velt::ui::image_cache_usage` (image memory),
 `velt::secrets` (feature `secrets`), `velt::update`
 (feature `updater`: the low-level update crate), `velt::kit` (the whole component kit),

@@ -142,7 +142,7 @@ fn tippen_ohne_fokus_scheitert_verstaendlich() {
     let msg = failure(|| {
         app.type_text("hallo");
     });
-    assert!(msg.contains("kein Textfeld fokussiert"), "{msg}");
+    assert!(msg.contains("no text field focused"), "{msg}");
     assert!(msg.contains("type_into"), "{msg}");
 }
 
@@ -266,12 +266,12 @@ fn fehler_der_app_werden_gemeldet() {
     let msg = failure(|| {
         app.assert_no_errors();
     });
-    assert!(msg.contains("assert_no_errors: die App hat 1 Fehler gemeldet"), "{msg}");
+    assert!(msg.contains("assert_no_errors: the app reported 1 error(s)"), "{msg}");
     // Auch andere Fehlschläge zeigen die Fehler der App.
     let msg = failure(|| {
         app.click("#fehlt");
     });
-    assert!(msg.contains("Fehler in der App:") && msg.contains("index out of bounds"), "{msg}");
+    assert!(msg.contains("Errors in the app:") && msg.contains("index out of bounds"), "{msg}");
 }
 
 #[test]
@@ -280,30 +280,30 @@ fn meldungen_nennen_aehnliches_und_was_sichtbar_ist() {
     let msg = failure(|| {
         app.click("#incc");
     });
-    assert!(msg.contains("click(\"#incc\") fehlgeschlagen: kein sichtbares Element mit test_id 'incc'"), "{msg}");
-    assert!(msg.contains("Ähnlich: #inc"), "{msg}");
-    assert!(msg.contains("Sichtbar (app.tree_text()):"), "{msg}");
+    assert!(msg.contains("click(\"#incc\") failed: no visible element with test_id 'incc'"), "{msg}");
+    assert!(msg.contains("Similar: #inc"), "{msg}");
+    assert!(msg.contains("Visible (app.tree_text()):"), "{msg}");
     assert!(msg.contains("button \"+1\" #inc"), "{msg}");
 
     let msg = failure(|| {
         app.assert_text("#count", "Klicks: 5");
     });
-    assert!(msg.contains("zeigt:    \"Klicks: 0\"\n  erwartet: \"Klicks: 5\""), "{msg}");
+    assert!(msg.contains("shows:    \"Klicks: 0\"\n  expected: \"Klicks: 5\""), "{msg}");
 
     let msg = failure(|| {
         app.assert_focused("#inc");
     });
-    assert!(msg.contains("Fokus liegt auf: nichts"), "{msg}");
+    assert!(msg.contains("focus is on: nothing"), "{msg}");
 
     let msg = failure(|| {
         app.wait_for("Gleich da");
     });
-    assert!(msg.contains("nach 5 s nicht erschienen"), "{msg}");
+    assert!(msg.contains("did not appear within 5 s"), "{msg}");
 
     let msg = failure(|| {
         app.click("role:");
     });
-    assert!(msg.contains("Rolle fehlt"), "{msg}");
+    assert!(msg.contains("role missing"), "{msg}");
 }
 
 #[test]
@@ -364,7 +364,7 @@ fn bild_snapshot() {
     if default_update_mode() {
         color.set(Color::rgb(0.16, 0.16, 0.86));
         let msg = failure(|| app.__assert_snapshot("kaesten", &opts, at));
-        assert!(msg.contains("Bild weicht vom Golden ab"), "{msg}");
+        assert!(msg.contains("image differs from the golden"), "{msg}");
         assert!(dir.join("snapshots/kaesten.actual.png").exists());
         assert!(dir.join("snapshots/kaesten.diff.png").exists());
         // Großzügige Toleranz lässt die Änderung durch.
@@ -451,7 +451,7 @@ fn from_main_sammelt_die_app_ein() {
     let msg = failure(|| {
         TestApp::from_main(|| {});
     });
-    assert!(msg.contains("keine App gestartet"), "{msg}");
+    assert!(msg.contains("did not start an app"), "{msg}");
 }
 
 /// Zusammenspiel mit `use_resource`: Das Ergebnis kommt aus einem Hintergrund-Thread über
@@ -527,7 +527,78 @@ fn zweites_fenster_oeffnen_bedienen_schliessen() {
     let msg = failure(|| {
         app.window("settings");
     });
-    assert!(msg.contains("kein offenes Fenster 'settings'") && msg.contains("Haupt"), "{msg}");
+    assert!(msg.contains("no open window 'settings'") && msg.contains("Haupt"), "{msg}");
+}
+
+/// „Ein Pausenfenster je Bildschirm, immer oben“ (wie eine Pausen-App): Tests sehen gedachte
+/// Bildschirme statt der des Rechners, und „immer oben“ ist abfragbar.
+#[test]
+fn ein_fenster_je_bildschirm_immer_oben() {
+    thread_local! {
+        static OPENED: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    }
+    use velt_core::Rect;
+    use velt_shell::os::{self, Monitor};
+    use velt_ui::{Window, WindowHandle, current_window, open_window};
+
+    let mut app = TestApp::new(|_cx| {
+        col().child(text(format!("{} Bildschirme", os::monitors().len())).test_id("count")).child(
+            button_primary("Pause").on_click(|_| {
+                for (i, m) in os::monitors().iter().enumerate() {
+                    let w = Window::new(format!("Pause {}", i + 1))
+                        .on_open(|w| OPENED.with(|o| o.borrow_mut().push(w.index())))
+                        .monitor(i)
+                        .centered()
+                        .size(m.work_area.w / 2.0, 300.0)
+                        .always_on_top(true)
+                        .skip_taskbar(true);
+                    open_window(w, |_cx| button_primary("Weiter").on_click(|_| current_window().close()));
+                }
+            }),
+        )
+    })
+    .title("Haupt");
+    app.assert_text("#count", "1 Bildschirme");
+    assert_eq!(os::monitors()[0].bounds, Rect::new(0.0, 0.0, 1920.0, 1080.0));
+
+    let work = Rect::new(0.0, 0.0, 1920.0, 1040.0);
+    let right = Rect::new(1920.0, 0.0, 2560.0, 1440.0);
+    let mut app = app
+        .monitors(vec![Monitor::new(Rect::new(0.0, 0.0, 1920.0, 1080.0), work, 1.0), Monitor::new(right, right, 1.5)]);
+    assert!(os::monitors()[0].primary && !os::monitors()[1].primary);
+    app.click("Pause");
+    assert_eq!(app.windows(), ["Haupt", "Pause 1", "Pause 2"]);
+    // `on_open` lief für beide (nach ihrem ersten Frame), ohne nativen Griff.
+    assert_eq!(OPENED.with(|o| o.borrow().len()), 2);
+    assert!(WindowHandle::MAIN.raw_window_handle().is_none());
+    // Das zuletzt geöffnete ist vorn: halb so breit wie sein Bildschirm, immer oben.
+    assert_eq!(app.viewport(), (1280.0, 300.0));
+    assert!(app.is_always_on_top());
+    assert!(!app.main_window().is_always_on_top());
+    WindowHandle::MAIN.set_always_on_top(true);
+    assert!(app.is_always_on_top());
+    app.window("Pause 1").click("Weiter");
+    app.window("Pause 2").click("Weiter");
+    assert_eq!(app.windows(), ["Haupt"]);
+}
+
+/// `App::on_open` und `App::always_on_top` gelten auch im Test: der Rückruf läuft nach dem ersten
+/// Frame im Kontext des Hauptfensters.
+#[test]
+fn app_on_open_und_immer_oben() {
+    use velt_shell::App;
+    use velt_ui::{WindowHandle, current_window};
+
+    let opened = Rc::new(Cell::new(None));
+    let seen = opened.clone();
+    let app = App::new(|_cx| text("Hallo"))
+        .always_on_top(true)
+        .centered()
+        .on_open(move |w| seen.set(Some((w, current_window()))));
+    let mut app = TestApp::from_app(app);
+    app.assert_text("Hallo", "Hallo");
+    assert_eq!(opened.get(), Some((WindowHandle::MAIN, WindowHandle::MAIN)));
+    assert!(app.is_always_on_top());
 }
 
 /// Automatischer Barrierefreiheits-Audit: findet fehlende Namen und akzeptiert behobene.
@@ -542,11 +613,11 @@ fn accessibility_audit_finds_missing_names() {
         col().p(12.0).child(area)
     });
     let issues = app.a11y_issues();
-    assert!(issues.iter().any(|i| i.contains("button") && i.contains("Namen")), "{issues:?}");
+    assert!(issues.iter().any(|i| i.contains("button") && i.contains("name")), "{issues:?}");
     let msg = failure(|| {
         app.assert_accessibility();
     });
-    assert!(msg.contains("keinen zugänglichen Namen"), "{msg}");
+    assert!(msg.contains("no accessible name"), "{msg}");
     labelled.set(true);
     app.assert_accessibility();
     assert!(app.a11y_issues().is_empty());

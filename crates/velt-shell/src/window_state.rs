@@ -171,6 +171,22 @@ pub(crate) fn apply_position_for(key: &str, window: &Window) {
             t.current = Some(cur);
         }
     });
+    // macOS kann das Fenster schon vor dem ersten Zeigen maximieren – sonst sieht man beim Start
+    // erst die kleine Fenstergröße und danach die Zoom-Animation. Windows zeigt das Fenster beim
+    // Maximieren sofort, dort bleibt es bei `after_show`.
+    #[cfg(target_os = "macos")]
+    {
+        let maximize = with(key, |t| {
+            let on = t.restore.is_some_and(|s| s.maximized);
+            if on {
+                t.restore = None;
+            }
+            on
+        });
+        if maximize {
+            window.set_maximized(true);
+        }
+    }
 }
 
 /// Fenster ist sichtbar (Start, `os::show_window`, Fokus): ab jetzt mitschreiben; Maximieren
@@ -184,7 +200,7 @@ pub(crate) fn after_show_for(key: &str, window: &Window) {
         t.shown = true;
         t.restore.take().is_some_and(|s| s.maximized)
     });
-    if maximize {
+    if maximize && !window.is_maximized() {
         window.set_maximized(true);
     }
 }
@@ -293,7 +309,7 @@ fn write(key: &str) {
     }
     match crate::desktop::write_atomic(&path, render(&state).as_bytes()) {
         Ok(()) => with(key, |t| t.written = Some(state)),
-        Err(e) => eprintln!("velt: Fensterzustand nicht gespeichert ({e})"),
+        Err(e) => eprintln!("velt: window state not saved ({e})"),
     }
 }
 

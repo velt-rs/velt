@@ -105,6 +105,8 @@ pub(crate) enum Input {
     Shared(Arc<[u8]>),
     File(PathBuf),
     Fetch(Arc<dyn Fn() -> Result<Vec<u8>, String> + Send + Sync>),
+    /// Fertige Pixel aus eigener Rechnung (z. B. eine prozedurale Animation) – ohne Dekoder.
+    Frames(Arc<dyn Fn() -> Result<decode::Frames, String> + Send + Sync>),
 }
 
 impl Input {
@@ -114,17 +116,23 @@ impl Input {
             Input::Shared(b) => Ok(Cow::Borrowed(b)),
             Input::File(p) => crate::decode::read_limited(p).map(Cow::Owned),
             Input::Fetch(f) => f().map(Cow::Owned),
+            Input::Frames(_) => Err("Frames haben keine Bytes".into()),
         }
     }
 
     pub(crate) fn decode(&self) -> Result<Decoded, String> {
+        if let Input::Frames(make) = self {
+            return std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make()))
+                .unwrap_or_else(|_| Err("image computation panicked".into()))
+                .map(Decoded::new);
+        }
         let bytes = self.load()?;
         if bytes.len() as u64 > crate::decode::MAX_ENCODED_BYTES {
-            return Err(format!("Bild zu groß ({} Bytes)", bytes.len()));
+            return Err(format!("image too large ({} bytes)", bytes.len()));
         }
         // Defekte Dateien dürfen den Dekoder nicht mitreißen (Panik → Fehlermeldung).
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decode::decode(&bytes)))
-            .unwrap_or_else(|_| Err("Dekoder abgestürzt (defekte Datei?)".into()))
+            .unwrap_or_else(|_| Err("decoder crashed (broken file?)".into()))
             .map(Decoded::new)
     }
 }
@@ -271,7 +279,7 @@ impl Cache {
                 State::Ready { img: Arc::new(img), ready_at }
             }
             Err(e) => {
-                crate::ui::report_error(&format!("Bild: {e}"));
+                crate::ui::report_error(&format!("Image: {e}"));
                 State::Failed(e.into())
             }
         };
@@ -348,6 +356,24 @@ fn worker(pool: &Pool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frames_input_builds_an_animation_without_decoder() {
+        let make = || {
+            Ok(decode::Frames {
+                width: 2,
+                height: 2,
+                frames: vec![(vec![255; 16], 40), (vec![0; 16], 40)],
+                loops: None,
+                density: 2.0,
+            })
+        };
+        let img = Input::Frames(Arc::new(make)).decode().expect("Frames");
+        assert!(img.animated());
+        assert_eq!((img.width, img.height), (2, 2));
+        let broken = Input::Frames(Arc::new(|| Err("kaputt".to_string())));
+        assert!(broken.decode().is_err());
+    }
     use crate::decode::tests::png_bytes;
 
     fn frames(delays: &[u32], loops: Option<u32>) -> Decoded {
@@ -404,7 +430,7 @@ mod tests {
         assert_eq!((img.width, img.height, ready_at), (4, 4, None));
         assert!(ready(1001).is_some());
         let bad = request(1002, &Input::Static(b"kaputt"), false, now);
-        assert!(matches!(bad, State::Failed(ref e) if e.contains("unbekannt")));
+        assert!(matches!(bad, State::Failed(ref e) if e.contains("unknown")));
         // Ein zweites Mal: aus dem Cache, ohne erneuten Versuch.
         assert!(matches!(request(1002, &Input::Static(b"kaputt"), false, now), State::Failed(_)));
         set_sync(false);

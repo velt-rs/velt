@@ -212,7 +212,7 @@ impl VectorPath {
         let pt = |x: f64, y: f64| Point::new(x as f32, y as f32);
         let mut p = Self::new();
         for seg in svgtypes::SimplifyingPathParser::from(d) {
-            p = match seg.map_err(|e| format!("SVG-Pfad: {e}"))? {
+            p = match seg.map_err(|e| format!("SVG path: {e}"))? {
                 S::MoveTo { x, y } => p.move_to(pt(x, y)),
                 S::LineTo { x, y } => p.line_to(pt(x, y)),
                 S::Quadratic { x1, y1, x, y } => p.quad_to(pt(x1, y1), pt(x, y)),
