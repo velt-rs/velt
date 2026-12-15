@@ -1,147 +1,890 @@
 <!doctype html>
-<html lang="en" data-theme="dark" data-type="software">
+<html lang="en" data-type="software" data-radius="sharp" data-ground="sage" data-buttons="pill" data-motion>
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Velt — Fast Rust desktop apps, built with AI</title>
-  <meta name="description" content="Build fast native desktop apps in Rust. Velt renders on the GPU and gives AI coding agents MCP tools to run, inspect and test the UI.">
-  <meta name="page-type" content="software">
-  <meta name="site-kind" content="software">
-  <link rel="canonical" href="https://velt.edgarkessler.de/">
-  <meta property="og:url" content="https://velt.edgarkessler.de/">
-  <meta property="og:image" content="https://velt.edgarkessler.de/assets/brand/og-image.png">
-  <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="https://velt.edgarkessler.de/assets/brand/og-image.png">
-  <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Velt">
-  <meta property="og:title" content="Velt — Fast Rust desktop apps, built with AI">
-  <meta property="og:description" content="Build fast native desktop apps in Rust. Velt renders on the GPU and gives AI coding agents MCP tools to run, inspect and test the UI.">
-  <meta name="theme-color" content="#08090a">
-  <meta name="color-scheme" content="light dark">
-  <link rel="icon" href="/assets/brand/favicon.ico" sizes="32x32">
-  <link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/assets/brand/apple-touch-icon.png">
-  <link rel="manifest" href="/site.webmanifest">
-  <script>
-    const themeOverride = new URLSearchParams(location.search).get('theme');
-    let theme = 'dark';
-    try { theme = localStorage.getItem('velt-theme') || theme; } catch {}
-    document.documentElement.dataset.theme = ['light', 'dark'].includes(themeOverride) ? themeOverride : theme;
-  </script>
-  <link rel="stylesheet" href="/assets/home.css?v=20261210">
-  <script src="/assets/home.js?v=20261210" defer></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Velt: GPU-native desktop UI framework in Rust</title>
+<meta name="description" content="Build native desktop apps in Rust with wgpu rendering, live hot patching and a built-in MCP server for Claude Code, Codex and Cursor.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Velt">
+<meta property="og:title" content="Velt: GPU-native desktop UI framework in Rust">
+<meta property="og:description" content="Build native desktop apps in Rust with wgpu rendering, live hot patching and a built-in MCP server for Claude Code, Codex and Cursor.">
+<meta property="og:url" content="https://velt.edgarkessler.de/">
+<meta property="og:image" content="share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="share.jpg">
+<link rel="icon" href="assets/brand/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/brand/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="assets/brand/apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<meta name="theme-color" content="#ffffff">
+<link rel="canonical" href="https://velt.edgarkessler.de/">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Mona+Sans:wdth,wght@75..125,400..600&family=Geist+Mono:wght@400..500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="assets/ui/cards.css">
+<link rel="stylesheet" href="assets/motion/motion.css">
+<link rel="stylesheet" href="assets/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="assets/layout/layout.css">
+<link rel="stylesheet" href="assets/icons/icon.css">
+<style>
+:root {
+  --p-bg: #ffffff; --p-surface: #f4f4f4; --p-ink: #111111; --p-muted: #6b6b6b;
+  --p-accent: #1a4be0; --p-accent-ink: #ffffff; --p-action: #1a4be0; --p-action-ink: #ffffff;
+  --p-inv-bg: #111111; --p-inv-surface: #1e1e1e; --p-inv-ink: #ffffff; --p-inv-muted: #9a9a9a;
+  --p-inv-accent: #ffffff; --p-inv-accent-ink: #111111; --p-inv-action: #ffffff; --p-inv-action-ink: #111111;
+  --font-display: "Mona Sans", system-ui, sans-serif;
+  --font-text: "Mona Sans", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 500;
+  --display-tracking: -0.03em;
+  --display-tracking-xl: -0.04em;
+  --display-stretch: 104%;
+  --ly-scale: 0.96;
+}
+</style>
+<link rel="stylesheet" href="assets/ui/base.css">
+<link rel="stylesheet" href="assets/ui/window/fragment.css">
+<link rel="stylesheet" href="assets/ui/diff-review/fragment.css">
+<link rel="stylesheet" href="assets/ui/notify/fragment.css">
+<link rel="stylesheet" href="assets/ui/toggles/fragment.css">
+<link rel="stylesheet" href="assets/ui/stat/fragment.css">
+<link rel="stylesheet" href="assets/ui/code/fragment.css">
+<link rel="stylesheet" href="assets/ui/terminal-run/fragment.css">
+<link rel="stylesheet" href="assets/ui/pipeline-board/fragment.css">
+<link rel="stylesheet" href="assets/diagrams/diagram.css">
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script src="assets/backgrounds/backgrounds.js"></script>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="assets/moments/moments.js">
+<link rel="modulepreload" href="assets/moments/lib.js">
+<link rel="modulepreload" href="assets/moments/liquid-type/moment.js">
+<style>
+  /* Brand mark inside .nav__logo */
+  .velt-mark { height: 20px; width: auto; flex: none; fill: #3260fe; }
+
+  /* nav-cards dropdown panels (sections-library.md nav-cards) */
+  .menu-card .panel { --p-h: 176px; }
+
+  /* Hero collage pieces (assets/layout/hero-collage.html & layout.css) */
+  .hero__proof { font-size: var(--t-small); color: var(--ink); }
+  .hero__art .ly-piece--main {
+    --fx-bg: #ffffff; --fx-surface: #f4f4f4; --fx-ink: #111111; --fx-muted: #5a5f66;
+    --fx-accent: var(--p-accent); --fx-accent-ink: #ffffff;
+  }
+  .hero__art .ui-win { width: 100%; max-width: none; background: #ffffff; box-shadow: 0 0 0 1px rgb(17 17 17 / .08), 0 24px 48px -24px rgb(17 17 17 / .32); }
+  .hero__art .ui-win__bar { padding-right: var(--ly-cut-room); }
+  .hero__art .ui-win__main { padding-right: var(--ly-cut-room); }
+  .hero__art .ui-win__age { display: none; }
+  .hero__art .ui-win__cols { grid-template-columns: 24px 1fr 1.15fr auto; }
+  .hero__art .ui-win__row { grid-template-columns: 24px 1fr 1.15fr auto; }
+  .hero__art .ui-win__st.is-done { color: #3d4247; }
+  .hero__art > .ly-piece--note { left: var(--s-6); bottom: var(--s-6); width: 312px; z-index: 2; }
+  .hero-card { background: #ffffff; color: #16181a; border: 1px solid rgb(17 17 17 / .10); border-radius: var(--r-md); padding: var(--s-4); box-shadow: 0 0 0 1px rgb(17 17 17 / .05), 0 18px 36px -18px rgb(17 17 17 / .34); font: 400 13px/1.4 var(--font-text); }
+  .hero-card__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); margin-bottom: var(--s-3); }
+  .hero-card__head strong { font-size: 13px; font-weight: 500; font-family: var(--font-mono); color: #111111; }
+  .hero-card__chip { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; background: #e7f4ec; color: #166534; font-size: 12px; font-weight: 500; }
+  .hero-card__line { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid rgb(17 17 17 / .07); color: #2b2f33; }
+  .hero-card__line i { width: 18px; height: 18px; border-radius: 50%; flex: none; display: grid; place-items: center; background: #e7f4ec; color: #166534; font-style: normal; font-size: 12px; font-weight: 600; }
+  .hero-card__line code { font-family: var(--font-mono); font-size: 12px; color: #111111; }
+  @media (max-width: 1023px) { .hero__art > .ly-piece--note { left: var(--s-4); bottom: var(--s-4); width: 280px; } }
+
+  /* app-frame (sections-library.md app-frame recipe) */
+  .app.ui { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); margin-top: var(--s-7); background: var(--u-bg); border: 1px solid var(--u-border); border-radius: var(--u-r); box-shadow: var(--u-shadow); }
+  .app > .app__pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  .app > .app__pane + .app__pane { border-left: 1px solid var(--u-line); }
+  .app > .app__pane > .ui-panel { width: 100%; border: 0; border-radius: 0; box-shadow: none; }
+  .app > .app__pane::after { content: ""; position: absolute; inset: auto 0 0 0; height: 64px; background: linear-gradient(transparent, var(--u-bg)); pointer-events: none; }
+  @media (min-width: 1024px) and (max-width: 1279px) { .app.ui { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); } }
+  @media (max-width: 1023px) {
+    .app.ui { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .app > .app__pane--list { max-height: 244px; }
+    .app > .app__pane--list::after { display: none; }
+    .app .ui-win__side { display: none; }
+    .app .ui-win__body { grid-template-columns: minmax(0, 1fr); }
+    .app > .app__pane + .app__pane { border-left: 0; border-top: 1px solid var(--u-line); }
+  }
+  @media (max-width: 639px) {
+    .app.ui { grid-template-rows: minmax(0, 1fr); margin-top: var(--s-5); }
+    .app > .app__pane--list { display: none; }
+    .app > .app__pane + .app__pane { border-top: 0; }
+  }
+
+  /* features-2x2 card panel heights across desktop, laptop, tablet, phone */
+  #features .panel { --p-h: 344px; }
+  #features .dg.is-still .dg-node { transition-property: opacity; transition-duration: 220ms; }
+  @media (min-width: 1024px) and (max-width: 1279px) {
+    #features .panel { --p-h: 248px; }
+  }
+  @media (min-width: 640px) and (max-width: 1023px) {
+    #features { --h: 2; }
+    #features .panel { --p-h: 416px; }
+  }
+  @media (max-width: 639px) {
+    #features .panel { --p-h: 152px; }
+    #features .stage { --fade-h: 36px; }
+  }
+
+  /* tabs-tour (dark-band #workflow) */
+  #workflow .wf-tabs { margin-top: var(--s-5); }
+  #workflow .wf-panel { margin-top: var(--s-5); height: 128px; display: grid; gap: var(--s-3); align-content: start; }
+  #workflow .wf-panel[hidden] { display: none; }
+  #workflow .wf-panel p { font-size: var(--t-body); line-height: 1.55; color: var(--ink); max-width: 48ch; }
+  #workflow .frame--split { min-height: 520px; --card: var(--ground-surface); }
+  #workflow .frame--lit .stage {
+    --frag: #ffffff; --fx-bg: #ffffff; --fx-surface: #f4f4f4;
+    --fx-ink: #111111; --fx-muted: #5a5f66; --fx-accent: var(--p-accent); --fx-accent-ink: #ffffff;
+  }
+  #workflow .wf-screen { position: absolute; inset: 0; }
+  #workflow .wf-screen[hidden] { display: none; }
+  @media (min-width: 640px) and (max-width: 1023px) {
+    #workflow .wf-panel { height: 112px; }
+    #workflow .frame--split { min-height: 380px; margin-top: var(--s-5); }
+    #workflow .wf-screen .at-rise { --ay: 28px; }
+  }
+  @media (max-width: 639px) {
+    #workflow .section-head { margin-bottom: var(--s-4); gap: var(--s-3); }
+    #workflow .wf-tabs { margin-top: var(--s-3); }
+    #workflow .wf-panel { margin-top: var(--s-3); height: 124px; }
+    #workflow .frame--split { height: 244px; min-height: 244px; margin-top: var(--s-4); }
+    #workflow .stage { --fade-h: 44px; }
+  }
+
+  /* statement moment (#statement, liquid-type + wgpu pipeline diagram) */
+  .stmt-sub { margin-top: var(--s-5); max-width: 54ch; font-size: var(--t-lead); line-height: 1.5; color: var(--ink); }
+  #statement .stmt-panel { margin-top: var(--s-6); flex: 1 1 0; min-height: 280px; display: grid; border-radius: var(--r-lg); border: 1px solid var(--line); background: var(--surface); overflow: hidden; }
+  #statement .stmt-panel > .dg { height: 100%; min-height: 280px; }
+  @media (min-width: 1024px) and (max-width: 1279px) {
+    #statement .mo-lt__type { font-size: clamp(48px, 6.5vw, 84px); }
+    #statement .stmt-panel, #statement .stmt-panel > .dg { min-height: 240px; }
+  }
+  @media (min-width: 640px) and (max-width: 1023px) {
+    #statement .stmt-panel, #statement .stmt-panel > .dg { min-height: 440px; }
+  }
+  @media (max-width: 639px) {
+    .stmt-sub { margin-top: var(--s-4); }
+    #statement .stmt-panel { margin-top: var(--s-5); min-height: 240px; }
+    #statement .stmt-panel > .dg { min-height: 240px; }
+  }
+
+  /* Benchmarks split (#benchmarks, bg-dots) */
+  #benchmarks .bm-rows { margin-top: var(--s-5); }
+  #benchmarks .bm-foot { margin-top: var(--s-4); display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-3) var(--s-5); }
+  #benchmarks .bm-note { font-size: var(--t-small); color: var(--ink); max-width: 50ch; margin-top: var(--s-4); }
+  #benchmarks .frame--split { min-height: 668px; }
+  #benchmarks .bm-term { --ay: 148px; --ay-sm: 140px; }
+  @media (min-width: 1024px) and (max-width: 1279px) {
+    #benchmarks .bm-rows { margin-top: var(--s-3); }
+    #benchmarks .bm-rows > li { padding-block: var(--s-2); }
+    #benchmarks .bm-note { margin-top: var(--s-3); }
+    #benchmarks .bm-foot { margin-top: var(--s-3); }
+    #benchmarks .frame--split { min-height: 368px; }
+    #benchmarks .bm-term { --ay: 24px; }
+  }
+  @media (min-width: 640px) and (max-width: 1023px) {
+    #benchmarks .bm-rows { margin-top: var(--s-4); }
+    #benchmarks .bm-rows > li { padding-block: var(--s-2); }
+    #benchmarks .frame--split { min-height: 344px; margin-top: var(--s-3); }
+    #benchmarks .bm-term { --ay: 20px; }
+  }
+  @media (max-width: 639px) {
+    #benchmarks .bm-rows { margin-top: var(--s-4); }
+    #benchmarks .bm-rows > li { padding-block: var(--s-3); }
+    #benchmarks .frame--split { min-height: 356px; margin-top: 0; }
+  }
+
+  /* FAQ 2-column open layout + platform icons (#faq) */
+  .faq-icons { display: flex; align-items: center; gap: var(--s-3); margin-top: var(--s-2); }
+  .faq-grid { margin-top: var(--s-8); row-gap: var(--s-7); }
+  .faq-item { display: grid; gap: var(--s-3); align-content: start; padding-top: var(--s-2); padding-bottom: var(--s-7); border-bottom: 1px solid var(--line); }
+  .faq-item h3 { font: 500 var(--t-lead)/1.35 var(--font-text); letter-spacing: 0; color: var(--ink); }
+  .faq-item p { font-size: var(--t-body); line-height: 1.55; color: var(--ink); max-width: 52ch; }
+  .faq-foot { margin-top: auto; padding-top: var(--s-6); font-size: var(--t-small); color: var(--ink); }
+  @media (min-width: 1024px) and (max-width: 1279px) {
+    .faq-grid { margin-top: var(--s-6); row-gap: var(--s-5); }
+    .faq-item { padding-top: 0; padding-bottom: var(--s-4); }
+    .faq-foot { padding-top: var(--s-4); }
+  }
+  @media (min-width: 640px) and (max-width: 1023px) {
+    .faq-grid > .faq-item { grid-column: auto / span 6; }
+    .faq-grid { margin-top: var(--s-6); row-gap: var(--s-6); }
+    .faq-item { padding-bottom: var(--s-5); }
+  }
+  @media (max-width: 639px) {
+    #faq > .wrap > .grid:first-child { row-gap: var(--s-2); }
+    #faq .faq-head-meta { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-3); }
+    .faq-icons { margin-top: 0; gap: var(--s-2); }
+    .faq-grid { margin-top: var(--s-3); row-gap: var(--s-2); }
+    .faq-item { gap: var(--s-1); padding-top: 0; padding-bottom: var(--s-2); }
+    .faq-item:last-child { padding-bottom: 0; border-bottom: 0; }
+    .faq-item h3 { font-size: var(--t-body); line-height: 1.3; }
+    .faq-item p { font-size: var(--t-body); line-height: 1.4; }
+    .faq-foot { display: none; }
+  }
+
+  /* Footer legal links & tight mobile fit on 390x844 (exact 1 screen) */
+  .footer__legal-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-5); }
+  @media (max-width: 639px) {
+    footer.closing > .wrap { row-gap: var(--s-5); }
+    footer.closing .closing__cta { gap: var(--s-4); }
+    footer.closing .closing__cta .section-head { gap: var(--s-3); }
+    footer.closing .closing__links { gap: var(--s-4); }
+    footer.closing .closing__links > .grid { row-gap: var(--s-4); }
+    footer.closing .closing__links .stack-4 { gap: var(--s-1); }
+    footer.closing .footer__col h3 { margin-bottom: var(--s-2); }
+    footer.closing .footer__legal { padding-top: var(--s-4); gap: var(--s-2) var(--s-4); }
+  }
+</style>
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
+<!-- type: software
+     deal: palette white-link-blue (over #1 graphite-safety-orange whose #ff4a1f clashes with Velt's #3260fe blue mark), type mona (Mona Sans + Geist Mono), radius sharp, ground sage, hero collage, nav nav-cards, close close-type, footer footer-statement, rhythm dark-band, buttons pill, mark client SVG (replaces ring), effect gradient-mesh (hero), card ground painterly-landscape (still), css grounds bg-dusk (#workspace) + bg-dots (#benchmarks)
+     moments: liquid-type (#statement, #1 from moments.mjs pick --page software --count 2 --fits section,statement) -->
 
-<header class="wrap site-header">
-  <a class="logo" href="/" aria-label="Velt, home">
-    <svg viewBox="14.57 0 1495.2 1000" aria-hidden="true"><path d="M450 250C697.18 44.020 817.63 0 1050 0L1450 0C1567.78 0 1490.58 35.71 1398 100C1086 316.67 886.67 533.33 800 750C715.52 961.2 759.69 1000 500 1000L250 1000C81.12 1000 -51.66 1004.16 50 750C116.67 583.33 250 416.67 450 250Z"/></svg>
-    <span>Velt</span>
-  </a>
-  <nav aria-label="Main">
-    <a href="/docs/">Docs</a>
-    <a href="/ai.html">AI guide</a>
-    <a class="wide-link" href="/benchmarks.html">Benchmarks</a>
-  </nav>
-  <button class="icon" type="button" aria-label="Dark theme" aria-pressed="true" data-theme-toggle>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg>
-  </button>
+<header class="nav">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="#top" aria-label="Velt home">
+      <svg class="velt-mark" viewBox="14.57 0 1495.2 1000" aria-hidden="true"><path d="M450 250C697.18 44.02 817.63 0 1050 0L1450 0C1567.78 0 1490.58 35.71 1398 100C1086 316.67 886.67 533.33 800 750C715.52 961.2 759.69 1000 500 1000L250 1000C81.12 1000 -51.66 1004.16 50 750C116.67 583.33 250 416.67 450 250Z"/></svg>
+      <span>Velt</span>
+    </a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item">
+        <a class="nav__link" href="#features">Product <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <div class="nav__menu">
+          <div class="wrap grid">
+            <a class="menu-card span-4" href="components.html">
+              <div class="panel frame--lit">
+                <div class="stage stage--fade-br"><div class="at-corner" style="--ax:20px;--ay:20px">
+                  <div class="ui ui-panel ui-code" data-ui="code" data-ui-still>
+                    <div class="ui-code__tabs"><span class="ui-code__tab is-on"><i class="ui-code__lang">RS</i>view.rs</span><span class="ui-spacer"></span><span class="ui-chip ui-chip--plain ui-code__chip">50 widgets</span></div>
+                    <pre class="ui-code__pre"><code><span class="ui-code__ln is-mark" data-n="8">row().<span class="f">tw</span>(<span class="s">"gap-3 p-4"</span>)</span>
+<span class="ui-code__ln" data-n="9">  .<span class="f">child</span>(<span class="f">button_primary</span>(<span class="s">"Save"</span>))</span></code></pre>
+                  </div>
+                </div></div>
+              </div>
+              <span class="t-card">Components</span>
+              <span class="t-small muted">Core widgets, velt-kit and Tailwind classes.</span>
+            </a>
+            <a class="menu-card span-4" href="ai.html">
+              <div class="panel frame--lit">
+                <div class="stage stage--fade-br"><div class="at-corner" style="--ax:20px;--ay:20px">
+                  <div class="ui ui-panel ui-term" data-ui="terminal-run" data-ui-still>
+                    <div class="ui-term__head"><span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="ui-term__title">velt mcp</span><span class="ui-meta">stdio</span></div>
+                    <div class="ui-term__screen"><div class="ui-term__track">
+                      <div class="ui-term__ln ui-term__cmd"><span class="ui-term__sig">$</span><span class="ui-term__typed">claude mcp add velt</span></div>
+                      <div class="ui-term__ln ui-term__done"><span class="ui-term__ok"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 8.3 2.4 2.4 4.6-5"/></svg></span><b>19 tools ready</b></div>
+                    </div></div>
+                  </div>
+                </div></div>
+              </div>
+              <span class="t-card">AI guide</span>
+              <span class="t-small muted">One prompt for Claude Code, Codex and Cursor.</span>
+            </a>
+            <a class="menu-card span-4" href="packages.html">
+              <div class="panel frame--lit">
+                <div class="stage stage--fade-br"><div class="at-corner" style="--ax:20px;--ay:20px">
+                  <div class="ui ui-panel ui-toggles" data-ui="toggles" data-ui-still>
+                    <div class="ui-head"><div class="ui-title">velt add</div><span class="ui-spacer"></span><div class="ui-meta">9 templates</div></div>
+                    <ul class="ui-toggles__list">
+                      <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">command-palette</span><span class="ui-tg__sub">Copied into src/</span></span><span class="ui-switch is-on" aria-hidden="true"><i></i></span></li>
+                      <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">data-table</span><span class="ui-tg__sub">Virtualised rows</span></span><span class="ui-switch is-on" aria-hidden="true"><i></i></span></li>
+                    </ul>
+                  </div>
+                </div></div>
+              </div>
+              <span class="t-card">Packages</span>
+              <span class="t-small muted">Source templates and crates.io plugins.</span>
+            </a>
+          </div>
+        </div>
+      </div>
+      <div class="nav__item"><a class="nav__link" href="#workspace">Workspace</a></div>
+      <div class="nav__item"><a class="nav__link" href="#workflow">Agents</a></div>
+      <div class="nav__item"><a class="nav__link" href="#benchmarks">Benchmarks</a></div>
+      <div class="nav__item"><a class="nav__link" href="#faq">Questions</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="nav__link" href="docs/">Docs</a>
+      <a class="btn btn--primary" href="install.html">Download Velt</a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
 </header>
 
-<main id="main">
-  <section class="wrap hero" aria-labelledby="hero-title" data-enter>
-    <div class="hero-copy">
-      <h1 id="hero-title">Fast desktop apps.<br><span>Build them with AI.</span></h1>
-      <p>Velt is a GPU-native desktop framework in Rust. Your coding agent can run the app, inspect the UI and test changes through MCP.</p>
-      <div class="actions">
-        <a class="btn" href="/install.html">Install Velt</a>
-        <a class="btn btn-outline" href="/ai.html">Set up MCP</a>
+<main id="top">
+  <!-- HERO: collage (hero-collage.html), 1 screen, live gradient-mesh effect ground -->
+  <section class="hero hero--collage" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text grid hero__grid">
+      <div class="hero__text span-5">
+        <h1 id="hero-h">Rust desktop UI built for AI agents</h1>
+        <p class="hero__lead">Velt draws native apps on the GPU with wgpu and gives your coding agent 19 MCP tools to run and click them. 0.48&nbsp;ms per frame.</p>
+        <div class="btn-row">
+          <a class="btn btn--primary" href="install.html">Download Velt<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+          <a class="btn btn--secondary" href="ai.html">Read the AI guide</a>
+        </div>
+        <p class="hero__proof">MIT or Apache-2.0 · Rust 1.89 · macOS daily, Windows and Linux in CI.</p>
       </div>
-    </div>
-
-    <aside class="benchmark" aria-labelledby="benchmark-title">
-      <h2 id="benchmark-title">CPU time per frame</h2>
-      <p class="benchmark-value">0.48 <span>ms</span></p>
-      <p class="benchmark-scene">A virtualized list of 1 million rows.</p>
-      <p class="benchmark-source">Median · Velt 0.1 · MacBook Air (M1)</p>
-      <a href="/benchmarks.html#numbers">See the benchmarks</a>
-    </aside>
+      <div class="hero__art frame span-6 start-7" data-fx="gradient-mesh" data-fx-seed="17" data-fx-palette='{"bg":"#cdd6c6","surface":"#dce3d6","ink":"#262d24","accent":"#6c8e63"}' role="img" aria-label="Velt showcase inspector listing GPU render scenes and frame timings beside a completed velt mcp verification run">
+        <div class="ly-piece ly-piece--main" aria-hidden="true">
+          <div class="ui ui-panel ui-win" data-ui="window" data-ui-still data-open="Queued" data-work="Drawing" data-done="Cached">
+            <div class="ui-win__bar">
+              <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="ui-win__crumb"><svg class="ui-brand" aria-hidden="true" fill="#3260fe" viewBox="14.57 0 1495.2 1000"><path d="M450 250C697.18 44.02 817.63 0 1050 0L1450 0C1567.78 0 1490.58 35.71 1398 100C1086 316.67 886.67 533.33 800 750C715.52 961.2 759.69 1000 500 1000L250 1000C81.12 1000 -51.66 1004.16 50 750C116.67 583.33 250 416.67 450 250Z"/></svg>Velt Inspector <i>/</i> <b>Scenes</b></span>
+              <span class="ui-spacer"></span>
+            </div>
+            <div class="ui-win__body">
+              <nav class="ui-win__side" aria-hidden="true">
+                <span class="ui-win__nav is-on"><svg class="ui-icon" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>Scenes<em>6</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M2.5 5h11M2.5 8h8M2.5 11h11"/></svg>Tree<em>253</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>Timings<em>120Hz</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg>Scripts</span>
+                <span class="ui-win__label">Targets</span>
+                <span class="ui-win__nav"><span class="ui-win__hash">#</span>Metal</span>
+                <span class="ui-win__nav"><span class="ui-win__hash">#</span>Vulkan</span>
+              </nav>
+              <div class="ui-win__main">
+                <div class="ui-win__cols" aria-hidden="true"><span>Scene</span><span>Workload</span><span>CPU</span></div>
+                <ul class="ui-win__rows">
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">1M</span><span class="ui-win__who">Virtual list</span><span class="ui-win__sub">253 el · 945 inst</span><span class="ui-win__st is-done" data-st>0.48 ms</span><span class="ui-win__age">M1</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">OV</span><span class="ui-win__who">Overview</span><span class="ui-win__sub">216 el · glass</span><span class="ui-win__st is-done" data-st>0.64 ms</span><span class="ui-win__age">M1</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">GL</span><span class="ui-win__who">Blur chains</span><span class="ui-win__sub">106 el · 2 blurs</span><span class="ui-win__st is-done" data-st>1.27 ms</span><span class="ui-win__age">M1</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">ST</span><span class="ui-win__who">Full rebuild</span><span class="ui-win__sub">2,188 elements</span><span class="ui-win__st is-you" data-st>1.39 ms</span><span class="ui-win__age">M1</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">KT</span><span class="ui-win__who">Velt kit</span><span class="ui-win__sub">Dialogs, sheets</span><span class="ui-win__st is-done" data-st>Cached</span><span class="ui-win__age">M1</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">TY</span><span class="ui-win__who">Text engine</span><span class="ui-win__sub">bidi, emoji, CJK</span><span class="ui-win__st is-done" data-st>Cached</span><span class="ui-win__age">M1</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">MO</span><span class="ui-win__who">Springs</span><span class="ui-win__sub">FLIP transitions</span><span class="ui-win__st is-done" data-st>Cached</span><span class="ui-win__age">M1</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">TH</span><span class="ui-win__who">Theme tokens</span><span class="ui-win__sub">OKLCH light + dark</span><span class="ui-win__st is-done" data-st>Cached</span><span class="ui-win__age">M1</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">IC</span><span class="ui-win__who">Glyph atlas</span><span class="ui-win__sub">168 vector icons</span><span class="ui-win__st is-done" data-st>Cached</span><span class="ui-win__age">M1</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">A1</span><span class="ui-win__who">AccessKit</span><span class="ui-win__sub">VoiceOver + Orca</span><span class="ui-win__st is-done" data-st>Cached</span><span class="ui-win__age">M1</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="ly-piece ly-piece--note hero-card" aria-hidden="true">
+          <div class="hero-card__head"><strong>velt mcp · stdio</strong><span class="hero-card__chip">Passed</span></div>
+          <div class="hero-card__line"><i>✓</i><span><code>velt_build</code> compiled 0 errors</span></div>
+          <div class="hero-card__line"><i>✓</i><span><code>velt_tree</code> read 253 elements</span></div>
+          <div class="hero-card__line"><i>✓</i><span><code>velt_run_script</code> verified flow</span></div>
+        </div>
+      </div>
+    </div></div>
   </section>
 
-  <section class="wrap workflow" aria-labelledby="workflow-title">
-    <div>
-      <h2 id="workflow-title">Give your agent a window.</h2>
-      <p>One MCP server to go from Rust code to a running app your agent can check.</p>
-    </div>
-    <ul class="workflow-tools">
-      <li><code>velt_run</code><span>Run the app, with a window or headless.</span></li>
-      <li><code>velt_tree</code><span>Read UI roles, labels and state.</span></li>
-      <li><code>velt_run_script</code><span>Click, type and assert against the UI.</span></li>
-    </ul>
-  </section>
-
-  <section class="patch-section" aria-labelledby="patch-title">
+  <!-- SECTION 2: app-frame (#workspace, bg-dusk without .section override), 1 screen -->
+  <section class="bg-dusk" id="workspace" style="--h: 1" aria-labelledby="workspace-h">
     <div class="wrap">
-      <header class="section-head">
-        <h2 id="patch-title">Edit the code. Keep the app running.</h2>
-        <p>With <code>velt dev</code>, changes to text and numeric literals patch the running app. Try it here: increment the counter, then change its font size.</p>
-      </header>
-
-      <div class="window patch" data-patch>
-        <div class="code-pane">
-          <div class="window-bar">src/main.rs</div>
-<pre><code><span class="syntax-keyword">use</span> velt::prelude::*;
-
-<span class="syntax-keyword">fn</span> main() {
-  <span class="syntax-keyword">let</span> count = Signal::new(<span class="syntax-value">0i32</span>);
-
-  App::new(<span class="syntax-keyword">move</span> |_cx| {
-    vstack![
-      text(count)
-        .font_size(<mark data-size>48.0</mark>),
-      button_primary(<span class="syntax-string">"+1"</span>)
-        .on_click(count.inc()),
-    ]
-    .w_full().h_full()
-    .center().gap(<span class="syntax-value">12.0</span>)
-  }).run();
-}</code></pre>
+      <div class="grid">
+        <h2 id="workspace-h" class="span-5">Write Rust views and patch open windows</h2>
+        <div class="span-6 start-7 stack-4 faq-head-meta">
+          <p class="t-lead">A Velt view is a Rust function over copyable signals. Save a changed label, font size or Tailwind class and <code>velt dev</code> patches the open window in place.</p>
+          <a class="link" href="docs/">Read the full guide</a>
         </div>
-        <div class="counter-pane" role="group" aria-label="Live patch browser demo">
-          <div class="window-bar">Counter preview</div>
-          <div class="counter">
-            <output class="count" aria-label="Count" data-count>0</output>
-            <button type="button" class="btn increment" aria-label="Add one" data-increment>+1</button>
+      </div>
+      <div class="ui app fill" role="img" aria-label="Velt workspace showing project files beside a live Rust diff in src/main.rs applying a font size and layout update">
+        <div class="app__pane app__pane--list">
+          <div class="ui ui-panel ui-win" data-ui="window" data-ui-still data-open="Edited" data-work="Patching" data-done="Patched">
+            <div class="ui-win__bar">
+              <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="ui-win__crumb"><svg class="ui-brand" aria-hidden="true" fill="#3260fe" viewBox="14.57 0 1495.2 1000"><path d="M450 250C697.18 44.02 817.63 0 1050 0L1450 0C1567.78 0 1490.58 35.71 1398 100C1086 316.67 886.67 533.33 800 750C715.52 961.2 759.69 1000 500 1000L250 1000C81.12 1000 -51.66 1004.16 50 750C116.67 583.33 250 416.67 450 250Z"/></svg>velt dev <i>/</i> <b>counter</b></span>
+              <span class="ui-spacer"></span>
+              <span class="ui-win__search" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><span class="ui-win__ph">Files</span><span class="ui-kbd">/</span></span>
+            </div>
+            <div class="ui-win__body">
+              <nav class="ui-win__side" aria-hidden="true">
+                <span class="ui-win__nav is-on"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg>Views<em>6</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg>Patches<em>2</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>Tests<em>4</em></span>
+                <span class="ui-win__label">Crates</span>
+                <span class="ui-win__nav"><span class="ui-win__hash">#</span>velt</span>
+                <span class="ui-win__nav"><span class="ui-win__hash">#</span>velt-kit</span>
+              </nav>
+              <div class="ui-win__main">
+                <div class="ui-win__cols" aria-hidden="true"><span>Module</span><span>Change</span><span>State</span><span>Age</span></div>
+                <ul class="ui-win__rows">
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">RS</span><span class="ui-win__who">src/main.rs</span><span class="ui-win__sub">font_size 56.0 · +3 −2</span><span class="ui-win__st is-done" data-st>Patched</span><span class="ui-win__age">now</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">TH</span><span class="ui-win__who">src/theme.rs</span><span class="ui-win__sub">OKLCH accent · +1 −1</span><span class="ui-win__st is-done" data-st>Patched</span><span class="ui-win__age">1m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">LS</span><span class="ui-win__who">src/list.rs</span><span class="ui-win__sub">VirtualList 1M rows</span><span class="ui-win__st is-done" data-st>Clean</span><span class="ui-win__age">4m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">DL</span><span class="ui-win__who">src/dialog.rs</span><span class="ui-win__sub">Focus trap + Esc</span><span class="ui-win__st is-done" data-st>Clean</span><span class="ui-win__age">9m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">FM</span><span class="ui-win__who">src/form.rs</span><span class="ui-win__sub">Field validation rules</span><span class="ui-win__st is-done" data-st>Clean</span><span class="ui-win__age">14m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">RT</span><span class="ui-win__who">src/router.rs</span><span class="ui-win__sub">Typed routes + history</span><span class="ui-win__st is-done" data-st>Clean</span><span class="ui-win__age">19m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">TR</span><span class="ui-win__who">src/tray.rs</span><span class="ui-win__sub">Menu bar icon + notify</span><span class="ui-win__st is-done" data-st>Clean</span><span class="ui-win__age">22m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">UP</span><span class="ui-win__who">src/updater.rs</span><span class="ui-win__sub">Ed25519 delta guard</span><span class="ui-win__st is-done" data-st>Clean</span><span class="ui-win__age">28m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">TS</span><span class="ui-win__who">tests/flow.velt</span><span class="ui-win__sub">click-id inc · assert 2</span><span class="ui-win__st is-done" data-st>Passed</span><span class="ui-win__age">31m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">CG</span><span class="ui-win__who">Cargo.toml</span><span class="ui-win__sub">velt 0.3 · feature kit</span><span class="ui-win__st is-done" data-st>Clean</span><span class="ui-win__age">35m</span></li>
+                </ul>
+              </div>
+            </div>
           </div>
-          <div class="patch-actions">
-            <button class="btn btn-outline" type="button" data-edit>Apply an edit</button>
-            <p class="patch-status" role="status" data-status>Changes the counter’s font size.</p>
+        </div>
+        <div class="app__pane app__pane--open">
+          <div class="ui ui-panel ui-diff is-applied" data-ui="diff-review" data-ui-still>
+            <div class="ui-diff__head">
+              <svg class="ui-icon ui-diff__fold" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.25 3.5 3.5 3.5-3.5"/></svg>
+              <span class="ui-diff__tool" aria-hidden="true"><img data-icon="rust" src="assets/icons/rust.svg" alt="" width="16" height="16" loading="lazy" decoding="async"></span>
+              <span class="ui-diff__repo">velt/counter</span><i class="ui-diff__slash" aria-hidden="true">/</i>
+              <span class="ui-diff__path"><span class="ui-diff__dir">src/</span><b>main.rs</b></span>
+              <span class="ui-spacer"></span>
+              <span class="ui-diff__stat"><b class="is-add"><span class="ui-diff__was">+3</span><span class="ui-diff__now">+4</span></b><b class="is-del"><span class="ui-diff__was">&minus;2</span><span class="ui-diff__now">&minus;3</span></b><span class="ui-diff__bar" aria-hidden="true"><i class="is-add"></i><i class="is-add"></i><i class="is-add"></i><i class="is-del"></i><i class="is-del"></i></span></span>
+            </div>
+            <div class="ui-diff__hunk"><span>@@ -4,18 +4,19 @@</span> <em class="ui-diff__sig">fn main() {</em></div>
+            <div class="ui-diff__lines">
+              <div class="ui-diff__ln"><i>4</i><i>4</i><span class="ui-diff__code" data-i="1"><span class="ui-diff__ind">  </span><span class="k">let</span> count = Signal::<span class="f">new</span>(<span class="n">0i32</span>);</span></div>
+              <div class="ui-diff__ln is-del"><i>5</i><i></i><span class="ui-diff__code" data-i="1"><span class="ui-diff__ind">  </span>App::<span class="f">new</span>(<span class="k">move</span> |_| <span class="f">col</span>().<span class="f">gap</span>(<mark class="ui-diff__w"><span class="n">8.0</span></mark>)</span></div>
+              <div class="ui-diff__ln is-add"><i></i><i>5</i><span class="ui-diff__code" data-i="1"><span class="ui-diff__ind">  </span>App::<span class="f">new</span>(<span class="k">move</span> |_| <span class="f">col</span>().<span class="f">tw</span>(<mark class="ui-diff__w"><span class="s">"size-full gap-4"</span></mark>)</span></div>
+              <div class="ui-diff__ln is-target" data-diff-target><i>6</i><i>6</i><span class="ui-diff__code" data-i="2"><span class="ui-diff__ind">    </span>.<span class="f">child</span>(<span class="f">text</span>(count).<span class="f">font_size</span>(<mark class="ui-diff__w"><span class="n">48.0</span></mark>))</span></div>
+              <div class="ui-diff__sug" data-diff-sug><div class="ui-diff__ln is-add"><i></i><i>6</i><span class="ui-diff__code" data-i="2"><span class="ui-diff__ind">    </span>.<span class="f">child</span>(<span class="f">text</span>(count).<span class="f">font_size</span>(<mark class="ui-diff__w"><span class="n">56.0</span></mark>).<span class="f">tabular</span>())</span></div></div>
+              <div class="ui-diff__thread">
+                <div class="ui-diff__by">
+                  <span class="ui-avatar" data-tone="4">VM</span>
+                  <span class="ui-diff__name">velt dev</span>
+                  <span class="ui-diff__time">live</span>
+                  <span class="ui-spacer"></span>
+                  <span class="ui-diff__act is-done" data-diff-act>
+                    <button class="ui-btn ui-btn--sm ui-diff__apply" type="button" tabindex="-1" data-diff-apply><span class="ui-diff__lbl">Apply patch</span><i class="ui-diff__spin" aria-hidden="true"></i></button>
+                    <span class="ui-chip ui-diff__done"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 8.4 2.6 2.6L12 5.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Patched</span>
+                  </span>
+                </div>
+                <div class="ui-diff__msg">Add <code>.tabular()</code> so digits hold steady width on click.</div>
+              </div>
+              <div class="ui-diff__ln"><i>7</i><i>7</i><span class="ui-diff__code" data-i="2"><span class="ui-diff__ind">    </span>.<span class="f">child</span>(<span class="f">row</span>().<span class="f">gap</span>(<span class="n">8.0</span>)</span></div>
+              <div class="ui-diff__ln is-del"><i>8</i><i></i><span class="ui-diff__code" data-i="3"><span class="ui-diff__ind">      </span>.<span class="f">child</span>(<span class="f">button</span>(<span class="s">"-1"</span>).<span class="f">on_click</span>(count.<span class="f">dec</span>()))</span></div>
+              <div class="ui-diff__ln is-add"><i></i><i>8</i><span class="ui-diff__code" data-i="3"><span class="ui-diff__ind">      </span>.<span class="f">child</span>(<span class="f">button</span>(<span class="s">"-1"</span>).<span class="f">test_id</span>(<span class="s">"dec"</span>))</span></div>
+              <div class="ui-diff__ln is-add"><i></i><i>9</i><span class="ui-diff__code" data-i="3"><span class="ui-diff__ind">      </span>.<span class="f">child</span>(<span class="f">button_primary</span>(<span class="s">"+1"</span>).<span class="f">test_id</span>(<span class="s">"inc"</span>))</span></div>
+              <div class="ui-diff__ln"><i>9</i><i>10</i><span class="ui-diff__code" data-i="2"><span class="ui-diff__ind">    </span>)</span></div>
+              <div class="ui-diff__ln"><i>10</i><i>11</i><span class="ui-diff__code" data-i="1"><span class="ui-diff__ind">  </span>)</span></div>
+              <div class="ui-diff__ln"><i>11</i><i>12</i><span class="ui-diff__code" data-i="1"><span class="ui-diff__ind">  </span>.<span class="f">title</span>(<span class="s">"Counter"</span>)</span></div>
+              <div class="ui-diff__ln"><i>12</i><i>13</i><span class="ui-diff__code" data-i="1"><span class="ui-diff__ind">  </span>.<span class="f">size</span>(<span class="n">480.0</span>, <span class="n">320.0</span>)</span></div>
+              <div class="ui-diff__ln"><i>13</i><i>14</i><span class="ui-diff__code" data-i="1"><span class="ui-diff__ind">  </span>.<span class="f">run</span>();</span></div>
+              <div class="ui-diff__ln"><i>14</i><i>15</i><span class="ui-diff__code" data-i="0">}</span></div>
+              <div class="ui-diff__ln"><i>15</i><i>16</i><span class="ui-diff__code" data-i="0"></span></div>
+              <div class="ui-diff__ln"><i>16</i><i>17</i><span class="ui-diff__code" data-i="0"><span class="c">// Headless: --script "click-id inc"</span></span></div>
+              <div class="ui-diff__ln"><i>17</i><i>18</i><span class="ui-diff__code" data-i="0"><span class="c">// Capture:  --screenshot after.png</span></span></div>
+              <div class="ui-diff__ln"><i>18</i><i>19</i><span class="ui-diff__code" data-i="0"><span class="c">// Profile:  VELT_BENCH=5 cargo run</span></span></div>
+            </div>
           </div>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="wrap resources" aria-labelledby="resources-title">
-    <h2 id="resources-title">Explore Velt</h2>
-    <ul class="resource-list">
-      <li><a href="/components.html"><strong>Components</strong><span>Core widgets and the optional component kit.</span></a></li>
-      <li><a href="/benchmarks.html"><strong>Benchmarks</strong><span>Frame times, virtual lists and how we measure.</span></a></li>
-      <li><a href="/docs.html#quickstart"><strong>Quickstart</strong><span>Build your first Velt app.</span></a></li>
-    </ul>
+  <!-- SECTION 3: features-2x2 (#features, .g2 = 2 screens), card ground painterly-landscape (still) -->
+  <section class="section g2" id="features" aria-labelledby="features-h">
+    <div class="wrap">
+      <div class="group">
+        <div class="section-head">
+          <h2 id="features-h">Four Velt crates in one binary. <span class="muted">Renderer, widgets, MCP tools and packager ship together.</span></h2>
+        </div>
+        <div class="grid">
+          <article class="card card--row card--open span-6">
+            <h3>Patches Velt windows in place</h3>
+            <p>Edit a label, number or Tailwind class and <code>velt dev</code> updates the live window while keeping signal state.</p>
+            <div class="panel" data-fx="painterly-landscape" data-fx-seed="21" data-fx-palette='{"bg":"#d9ccb7","surface":"#e9e0d2","ink":"#2a2622","accent":"#a8794a"}' data-fx-params='{"speed":0,"drift":0,"blur":1,"brush":0.35,"slope":0,"hillY":0.3,"horizon":0.62}'>
+              <div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:380px;--ax:max(24px, 50% - 190px);--ay:48px;--ay-sm:16px" data-ui-loop>
+                <div class="ui ui-notify" data-ui="notify">
+                  <ul class="ui-notify__list" data-notify-list>
+                    <li class="ui-note"><span class="ui-agent ui-note__av" aria-hidden="true"></span><span class="ui-note__text"><span class="ui-note__title">Patched src/main.rs<time>now</time></span><span class="ui-note__body">font_size 48.0 to 56.0 in running app</span></span><span class="ui-btn ui-btn--sm ui-note__btn">View</span></li>
+                    <li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg></span><span class="ui-note__text"><span class="ui-note__title">Screenshot captured<time>12s</time></span><span class="ui-note__body">overview-dark.png · 1320 x 900</span></span></li>
+                    <li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg></span><span class="ui-note__text"><span class="ui-note__title">Script assertions passed<time>1m</time></span><span class="ui-note__body">click-id inc · assert-text 2</span></span></li>
+                  </ul>
+                </div>
+              </div></div>
+            </div>
+          </article>
+          <article class="card card--row card--open span-6">
+            <h3>Ships desktop essentials built in</h3>
+            <p>AccessKit screen readers, OS keychain secrets, panic recovery banners and signed macOS delta updates come with Velt.</p>
+            <div class="panel" data-fx="painterly-landscape" data-fx-seed="22" data-fx-palette='{"bg":"#c6d3df","surface":"#d6e0e9","ink":"#25303a","accent":"#3f6a92"}' data-fx-params='{"speed":0,"drift":0,"blur":1,"brush":0.35,"slope":0,"hillY":0.3,"horizon":0.62}'>
+              <div class="stage stage--fade-b"><div class="at-right to-edge" style="--ax:32px;--ay:44px;--ay-sm:16px">
+                <div class="ui ui-panel ui-toggles" data-ui="toggles" data-ui-still>
+                  <div class="ui-head">
+                    <svg class="ui-icon ui-toggles__ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 13 4v3.6c0 3-2.1 5.4-5 6.6-2.9-1.2-5-3.6-5-6.6V4z"/><path d="m5.8 8 1.6 1.6 3-3.2"/></svg>
+                    <div class="ui-title">Runtime modules</div>
+                    <span class="ui-spacer"></span>
+                    <div class="ui-meta" data-tg-count>4 of 5 on</div>
+                  </div>
+                  <ul class="ui-toggles__list">
+                    <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">AccessKit bridge</span><span class="ui-tg__sub">VoiceOver, Narrator and Orca</span></span><button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="AccessKit bridge"><i></i></button></li>
+                    <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">Panic recovery banner</span><span class="ui-tg__sub">Keeps last good UI state</span></span><button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="Panic recovery banner"><i></i></button></li>
+                    <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">OS keychain secrets</span><span class="ui-tg__sub">Tokens stored in system keychain</span></span><button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="OS keychain secrets"><i></i></button></li>
+                    <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">Ed25519 delta updater</span><span class="ui-tg__sub">Signed rollback on macOS</span></span><button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="Ed25519 delta updater"><i></i></button></li>
+                    <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">Mesa software GPU</span><span class="ui-tg__sub">Headless CI fallback</span></span><button class="ui-switch" type="button" role="switch" aria-checked="false" aria-label="Mesa software GPU"><i></i></button></li>
+                  </ul>
+                </div>
+              </div></div>
+            </div>
+          </article>
+        </div>
+      </div>
+      <div class="grid">
+        <article class="card card--row card--open span-6">
+          <h3>Draws 1,000,000 rows inside 120&nbsp;Hz</h3>
+          <p>Virtualised lists, analytic shadows and frosted glass run on Metal, DirectX&nbsp;12 and Vulkan at 0.48&nbsp;ms CPU per frame.</p>
+          <div class="panel" data-fx="painterly-landscape" data-fx-seed="23" data-fx-palette='{"bg":"#cdd6c6","surface":"#dce3d6","ink":"#262d24","accent":"#6c8e63"}' data-fx-params='{"speed":0,"drift":0,"blur":1,"brush":0.35,"slope":0,"hillY":0.3,"horizon":0.62}'>
+            <div class="stage stage--fade-b"><div class="at-rise fit to-edge" style="--fit-max:420px;--ax:max(24px, 50% - 210px);--ay:44px;--ay-sm:16px">
+              <div class="ui ui-panel ui-stat" data-ui="stat" data-ui-still data-ui-opts='{"fill":true}' data-values="52,48,50,47,49,48,46,51,48,47,49,48,47,48" data-prev="68,64,66,62,65,63,61,67,64,62,65,63,62,64">
+                <div class="ui-stat__head">
+                  <div class="ui-stat__top">
+                    <span class="ui-stat__label">1M virtual list</span>
+                    <span class="ui-stat__range">M1 · 120 Hz</span>
+                  </div>
+                  <div class="ui-stat__line">
+                    <span class="ui-stat__num" data-stat-num>0.48 ms</span>
+                    <span class="ui-chip ui-chip--plain ui-stat__delta">5.8%</span>
+                    <span class="ui-stat__sub">of 8.33 ms budget</span>
+                  </div>
+                </div>
+                <div class="ui-stat__chart">
+                  <svg class="ui-stat__svg" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true">
+                    <path class="ui-stat__grid" d="M0 30.5H400M0 60.5H400M0 90.5H400"/>
+                    <path class="ui-stat__cover" fill-rule="evenodd" d=""/>
+                    <g class="ui-stat__bars"><rect rx="3" x="0.00" y="68" width="21.14" height="52"/><rect rx="3" x="29.14" y="72" width="21.14" height="48"/><rect rx="3" x="58.29" y="70" width="21.14" height="50"/><rect rx="3" x="87.43" y="73" width="21.14" height="47"/><rect rx="3" x="116.57" y="71" width="21.14" height="49"/><rect rx="3" x="145.71" y="72" width="21.14" height="48"/><rect rx="3" x="174.86" y="74" width="21.14" height="46"/><rect rx="3" x="204.00" y="69" width="21.14" height="51"/><rect rx="3" x="233.14" y="72" width="21.14" height="48"/><rect rx="3" x="262.29" y="73" width="21.14" height="47"/><rect rx="3" x="291.43" y="71" width="21.14" height="49"/><rect rx="3" x="320.57" y="72" width="21.14" height="48"/><rect rx="3" x="349.71" y="73" width="21.14" height="47"/><rect rx="3" x="378.86" y="72" width="21.14" height="48"/></g>
+                  </svg>
+                  <div class="ui-stat__axis" aria-hidden="true"><span>Frame 1</span><span>253 elements</span><span>945 instances</span></div>
+                </div>
+              </div>
+            </div></div>
+          </div>
+        </article>
+        <article class="card card--row card--open span-6">
+          <h3>Connects Velt MCP to editors and CI</h3>
+          <p>One stdio MCP server connects Claude Code, Codex, Cursor, Rust, Tailwind classes and GitHub Actions to your app.</p>
+          <div class="panel">
+            <div class="dg" data-diagram><script type="application/json">{
+              "layout": "hub",
+              "ground": "rings",
+              "motion": { "pulse": "none" },
+              "alt": "Velt MCP connects Claude Code, Cursor, OpenAI Codex, Rust, Tailwind CSS and GitHub Actions.",
+              "center": { "label": "Velt", "icon": "ui:terminal" },
+              "spokes": [
+                { "label": "Claude", "icon": "claude" },
+                { "label": "Cursor", "icon": "cursor" },
+                { "label": "Codex", "icon": "openai" },
+                { "label": "Rust", "icon": "rust" },
+                { "label": "Tailwind", "icon": "tailwindcss" },
+                { "label": "Actions", "icon": "github-actions" }
+              ]
+            }</script></div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 4: tabs-tour (#workflow, .ground-inverse = dealt dark-band), 1 screen -->
+  <section class="section ground-inverse" id="workflow" style="--h: 1" aria-labelledby="workflow-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5">
+          <div class="section-head">
+            <h2 id="workflow-h">Give your coding agent a Velt window</h2>
+            <p>The <code>velt</code> CLI ships an MCP server over stdio with 19 tools. It attaches to your <code>velt dev</code> window or runs headless in CI.</p>
+          </div>
+          <div class="tabs wf-tabs" role="tablist" aria-label="Agent workflow steps">
+            <button type="button" class="tab" role="tab" id="t-build" aria-selected="true" aria-controls="p-build s-build">Build</button>
+            <button type="button" class="tab" role="tab" id="t-tree" aria-selected="false" aria-controls="p-tree s-tree">Tree</button>
+            <button type="button" class="tab" role="tab" id="t-script" aria-selected="false" aria-controls="p-script s-script">Scripts</button>
+            <button type="button" class="tab" role="tab" id="t-bundle" aria-selected="false" aria-controls="p-bundle s-bundle">Bundle</button>
+          </div>
+          <div class="wf-panel" id="p-build" role="tabpanel" aria-labelledby="t-build">
+            <p><code>velt_build</code> compiles your Cargo project and returns compiler diagnostics as file, line and column blocks with source context.</p>
+            <a class="link" href="ai.html#tools-title">See all 19 MCP tools</a>
+          </div>
+          <div class="wf-panel" id="p-tree" role="tabpanel" aria-labelledby="t-tree" hidden>
+            <p><code>velt_tree</code> dumps every visible widget with its role, label, test id, current value and screen bounds.</p>
+            <a class="link" href="ai.html#steps-title">See how agents verify apps</a>
+          </div>
+          <div class="wf-panel" id="p-script" role="tabpanel" aria-labelledby="t-script" hidden>
+            <p><code>velt_run_script</code> replays clicks, keystrokes, dark-mode toggles and text assertions in a clean headless instance.</p>
+            <a class="link" href="docs/guide/testing-and-headless/">Read testing docs</a>
+          </div>
+          <div class="wf-panel" id="p-bundle" role="tabpanel" aria-labelledby="t-bundle" hidden>
+            <p><code>velt bundle</code> packages signed macOS disk images, Windows installers and Linux <code>.deb</code> or AppImage builds.</p>
+            <a class="link" href="packages.html">See templates and plugins</a>
+          </div>
+        </div>
+        <div class="frame frame--split frame--lit span-6 start-7" role="img" aria-label="Interactive preview of Velt Rust code, UI tree dump, headless script runner and multi-platform bundling">
+          <div class="wf-screen" id="s-build">
+            <div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max:440px;--ax:max(20px, 50% - 220px);--ay:96px;--ay-sm:16px" data-ui-loop>
+              <div class="ui ui-panel ui-code" data-ui="code">
+                <div class="ui-code__tabs">
+                  <span class="ui-code__tab is-on"><i class="ui-code__lang">RS</i>main.rs</span>
+                  <span class="ui-code__tab"><i class="ui-code__lang">RS</i>Cargo.toml</span>
+                  <span class="ui-spacer"></span>
+                  <span class="ui-chip ui-chip--plain ui-code__chip" data-code-chip>0 errors</span>
+                </div>
+                <pre class="ui-code__pre"><code><span class="ui-code__ln" data-n="1"><span class="k">use</span> velt::prelude::*;</span>
+<span class="ui-code__ln" data-n="2"><span class="k">fn</span> <span class="f">main</span>() {</span>
+<span class="ui-code__ln" data-n="3" data-note="8-byte Copy Signal handle."> <span class="k">let</span> n = Signal::<span class="f">new</span>(<span class="n">0i32</span>);</span>
+<span class="ui-code__ln" data-n="4"> App::<span class="f">new</span>(<span class="k">move</span> |_|</span>
+<span class="ui-code__ln is-mark" data-n="5">  <span class="f">col</span>().<span class="f">tw</span>(<span class="s">"size-full gap-4"</span>)</span>
+<span class="ui-code__ln" data-n="6">  .<span class="f">child</span>(<span class="f">text</span>(n).<span class="f">font_size</span>(<span class="n">56.0</span>))</span>
+<span class="ui-code__ln" data-n="7" data-note="test_id targets clicks in CI.">  .<span class="f">child</span>(<span class="f">button_primary</span>(<span class="s">"+1"</span>)</span>
+<span class="ui-code__ln" data-n="8">   .<span class="f">test_id</span>(<span class="s">"inc"</span>))</span>
+<span class="ui-code__ln" data-n="9"> ).<span class="f">title</span>(<span class="s">"Counter"</span>).<span class="f">run</span>();</span>
+<span class="ui-code__ln" data-n="10">}</span></code></pre>
+                <div class="ui-code__hint" data-code-hint><span class="ui-dot"></span><span data-code-text>Tailwind .tw() parses once and caches.</span></div>
+              </div>
+            </div></div>
+          </div>
+          <div class="wf-screen" id="s-tree" hidden>
+            <div class="stage stage--fade-br"><div class="at-corner to-edge" style="--ax:36px;--ay:44px;--ay-sm:16px">
+              <div class="ui ui-panel ui-win" data-ui="window" data-ui-still data-open="Focus" data-work="Reading" data-done="Visible">
+                <div class="ui-win__bar">
+                  <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="ui-win__crumb">velt_tree <i>/</i> <b>1320 x 900</b></span>
+                  <span class="ui-spacer"></span>
+                </div>
+                <div class="ui-win__body">
+                  <nav class="ui-win__side" aria-hidden="true">
+                    <span class="ui-win__nav is-on">Nodes<em>253</em></span>
+                    <span class="ui-win__nav">Roles<em>14</em></span>
+                    <span class="ui-win__nav">Test IDs<em>18</em></span>
+                  </nav>
+                  <div class="ui-win__main">
+                    <div class="ui-win__cols" aria-hidden="true"><span>Selector</span><span>Role and value</span><span>State</span><span>Box</span></div>
+                    <ul class="ui-win__rows">
+                      <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">#1</span><span class="ui-win__who">#count</span><span class="ui-win__sub">text "2" · 56px</span><span class="ui-win__st is-done" data-st>Visible</span><span class="ui-win__age">212,110</span></li>
+                      <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">#2</span><span class="ui-win__who">#inc</span><span class="ui-win__sub">button "+1"</span><span class="ui-win__st is-done" data-st>Visible</span><span class="ui-win__age">244,188</span></li>
+                      <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">#3</span><span class="ui-win__who">#dec</span><span class="ui-win__sub">button "-1"</span><span class="ui-win__st is-done" data-st>Visible</span><span class="ui-win__age">152,188</span></li>
+                      <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">#4</span><span class="ui-win__who">#theme</span><span class="ui-win__sub">switch · dark</span><span class="ui-win__st is-done" data-st>Visible</span><span class="ui-win__age">416,24</span></li>
+                      <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">#5</span><span class="ui-win__who">#rows</span><span class="ui-win__sub">list · 1,000,000</span><span class="ui-win__st is-done" data-st>Visible</span><span class="ui-win__age">24,256</span></li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div></div>
+          </div>
+          <div class="wf-screen" id="s-script" hidden>
+            <div class="stage"><div class="at-rise fit" style="--fit-max:440px;--ax:max(20px, 50% - 220px);--ay:44px;--ay-sm:16px">
+              <div class="ui ui-panel ui-term" data-ui="terminal-run" data-ui-still>
+                <div class="ui-term__head">
+                  <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="ui-term__title">velt/counter</span>
+                  <span class="ui-meta">headless</span>
+                  <span class="ui-spacer"></span>
+                  <span class="ui-chip ui-chip--plain ui-term__branch">main</span>
+                </div>
+                <div class="ui-term__screen" data-term-screen>
+                  <div class="ui-term__track" data-term-track>
+                    <div class="ui-term__ln ui-term__cmd"><span class="ui-term__cwd">~/<span class="ui-term__up">velt/</span>counter</span><span class="ui-term__sig">$</span><span class="ui-term__typed" data-term-cmd>cargo run -- --script flow.velt</span></div>
+                    <div class="ui-term__ln ui-term__meter" data-term-out data-term-meter><span class="ui-term__bar" style="--p:1"><i></i></span><span class="ui-term__count" data-term-count>4 of 4 steps</span></div>
+                    <div class="ui-term__ln ui-term__log" data-term-out data-term-step><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">click-id inc (x2)</span><span class="ui-term__n">2 clicks</span><span class="ui-term__t">14ms</span></div>
+                    <div class="ui-term__ln ui-term__log" data-term-out data-term-step><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">assert-text 2</span><span class="ui-term__n">matched</span><span class="ui-term__t">1ms</span></div>
+                    <div class="ui-term__ln ui-term__log" data-term-out data-term-step><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">theme dark; wait 10</span><span class="ui-term__n">10 frames</span><span class="ui-term__t">8ms</span></div>
+                    <div class="ui-term__ln ui-term__log" data-term-out data-term-step><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">screenshot flow.png</span><span class="ui-term__n">1320x900</span><span class="ui-term__t">42ms</span></div>
+                    <div class="ui-term__ln ui-term__gap" data-term-out aria-hidden="true"></div>
+                    <div class="ui-term__ln ui-term__sum" data-term-out><span class="ui-term__key">Steps</span><span class="ui-term__val">4 passed</span><span class="ui-term__dim">(4)</span></div>
+                    <div class="ui-term__ln ui-term__done" data-term-out data-term-done><span class="ui-term__ok"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 8.3 2.4 2.4 4.6-5"/></svg></span><b>Exit 0</b><span class="ui-term__dim">in 65ms</span></div>
+                    <div class="ui-term__ln ui-term__cmd" data-term-next><span class="ui-term__cwd">~/<span class="ui-term__up">velt/</span>counter</span><span class="ui-term__sig">$</span><span class="ui-term__typed"></span><i class="ui-term__caret" aria-hidden="true"></i></div>
+                  </div>
+                </div>
+              </div>
+            </div></div>
+          </div>
+          <div class="wf-screen" id="s-bundle" hidden>
+            <div class="stage"><div class="at-rise fit" style="--fit-max:440px;--ax:max(20px, 50% - 220px);--ay:36px;--ay-sm:16px">
+              <div class="ui ui-panel ui-pipe" data-ui="pipeline-board" data-ui-still>
+                <div class="ui-pipe__head">
+                  <span class="ui-pipe__repo">velt bundle</span><i class="ui-pipe__slash">/</i><code class="ui-pipe__ref">dist</code>
+                  <span class="ui-spacer"></span>
+                  <span class="ui-chip ui-chip--ink ui-pipe__chip" data-pipe-chip data-done="Signed">Signed</span>
+                </div>
+                <ol class="ui-pipe__steps">
+                  <li class="ui-pipe__step is-done" data-step="compile"><span class="ui-pipe__ico"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-pipe__name"><span class="ui-pipe__tool" aria-hidden="true"><img data-icon="rust" src="assets/icons/rust.svg" alt="" width="16" height="16" loading="lazy" decoding="async"></span><span class="ui-pipe__nm">Compile</span></span><code class="ui-pipe__cmd">cargo build --profile dist</code><span class="ui-pipe__time" data-time>6.3 MB</span><span class="ui-pipe__bar"><i></i></span></li>
+                  <li class="ui-pipe__step is-done" data-step="macos"><span class="ui-pipe__ico"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-pipe__name"><span class="ui-pipe__tool" aria-hidden="true"><img data-icon="apple" src="assets/icons/apple.svg" alt="" width="16" height="16" loading="lazy" decoding="async"></span><span class="ui-pipe__nm">macOS</span></span><code class="ui-pipe__cmd">.app + .dmg --notarize</code><span class="ui-pipe__time" data-time>Done</span><span class="ui-pipe__bar"><i></i></span></li>
+                  <li class="ui-pipe__step is-done" data-step="windows"><span class="ui-pipe__ico"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-pipe__name"><span class="ui-pipe__tool" aria-hidden="true"><img data-icon="windows" src="assets/icons/windows.svg" alt="" width="16" height="16" loading="lazy" decoding="async"></span><span class="ui-pipe__nm">Windows</span></span><code class="ui-pipe__cmd">.zip + Inno Setup</code><span class="ui-pipe__time" data-time>CI</span><span class="ui-pipe__bar"><i></i></span></li>
+                  <li class="ui-pipe__step is-done" data-step="linux"><span class="ui-pipe__ico"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-pipe__name"><span class="ui-pipe__tool" aria-hidden="true"><img data-icon="linux-tux" src="assets/icons/linux-tux.svg" alt="" width="16" height="16" loading="lazy" decoding="async"></span><span class="ui-pipe__nm">Linux</span></span><code class="ui-pipe__cmd">.deb + AppImage</code><span class="ui-pipe__time" data-time>CI</span><span class="ui-pipe__bar"><i></i></span></li>
+                </ol>
+              </div>
+            </div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 5: dealt moment liquid-type (#statement), 1 screen -->
+  <section class="section" id="statement" style="--h: 1" data-moment="liquid-type" data-moment-opts='{"strength": 1}' aria-labelledby="statement-h">
+    <div class="wrap">
+      <h2 class="mo-lt__type" id="statement-h">Velt draws 0 idle frames</h2>
+      <p class="stmt-sub">Velt rebuilds your view tree only when a signal changes. When nothing moves, the window submits zero GPU draw calls and waits for the next input event.</p>
+      <div class="stmt-panel fill">
+        <div class="dg" data-diagram><script type="application/json">{
+          "layout": "lanes",
+          "curve": "curve",
+          "size": "band",
+          "ground": "dots",
+          "alt": "A Signal update enters Velt's reactive layout and paint core, then submits GPU scenes to Metal on macOS, DirectX 12 on Windows or Vulkan on Linux.",
+          "input": { "label": "Signal update", "icon": "rust", "sub": "8-byte Copy" },
+          "core": { "label": "Velt wgpu", "icon": "ui:cpu" },
+          "lanes": [
+            { "label": "Metal", "icon": "apple", "meta": "macOS daily", "done": true },
+            { "label": "DirectX 12", "icon": "windows", "meta": "Windows CI", "done": true },
+            { "label": "Vulkan", "icon": "linux-tux", "meta": "Linux & Mesa", "done": true }
+          ],
+          "output": { "label": "120 Hz frame", "icon": "ui:monitor", "meta": "0.48 ms", "done": true }
+        }</script></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 6: Benchmarks (#benchmarks, bg-dots without .section override), 1 screen desktop, 2 screens phone (.g2m) -->
+  <section class="bg-dots g2m" id="benchmarks" style="--h: 1" aria-labelledby="benchmarks-h">
+    <div class="wrap grid">
+      <div class="span-5">
+          <h2 id="benchmarks-h">Velt frame benchmarks on MacBook Air M1</h2>
+          <p class="t-lead" style="margin-top:var(--s-4)">Median CPU per frame in a Retina window (2640&nbsp;&times;&nbsp;1680) against the 8.33&nbsp;ms budget at 120&nbsp;Hz.</p>
+          <ul class="rows bm-rows">
+            <li><span class="rows__name">1,000,000-row virtual list (253 elements)</span><span class="rows__value">0.48 ms</span></li>
+            <li><span class="rows__name">Overview dashboard with glass chip</span><span class="rows__value">0.64 ms</span></li>
+            <li><span class="rows__name">Frosted glass, two live blur chains</span><span class="rows__value">1.27 ms</span></li>
+            <li><span class="rows__name">Full rebuild stress (2,188 elements)</span><span class="rows__value">1.39 ms</span></li>
+          </ul>
+          <p class="bm-note">Velt 0.1 release build (6.3 MB hello binary, 180–300 ms warm start). Memory and GPU time remain unpublished until measured.</p>
+          <div class="bm-foot"><a class="link" href="benchmarks.html">See method and commands</a></div>
+        </div>
+        <div class="frame frame--split frame--lit span-6 start-7" role="img" aria-label="Terminal output of VELT_BENCH=5 measuring four Velt showcase scenes on MacBook Air M1">
+          <div class="stage"><div class="at-rise fit bm-term" style="--fit-max:440px;--ax:max(20px, 50% - 220px)">
+            <div class="ui ui-panel ui-term" data-ui="terminal-run" data-ui-still>
+              <div class="ui-term__head">
+                <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="ui-term__title">showcase</span>
+                <span class="ui-meta">release</span>
+                <span class="ui-spacer"></span>
+                <span class="ui-chip ui-chip--plain ui-term__branch">M1 Retina</span>
+              </div>
+              <div class="ui-term__screen" data-term-screen>
+                <div class="ui-term__track" data-term-track>
+                  <div class="ui-term__ln ui-term__cmd"><span class="ui-term__cwd">~/velt</span><span class="ui-term__sig">$</span><span class="ui-term__typed" data-term-cmd>VELT_BENCH=5 cargo run</span></div>
+                  <div class="ui-term__ln ui-term__meter" data-term-out data-term-meter><span class="ui-term__bar" style="--p:1"><i></i></span><span class="ui-term__count" data-term-count>4 of 4 scenes</span></div>
+                  <div class="ui-term__ln ui-term__log" data-term-out data-term-step><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">lists (1M virtual rows)</span><span class="ui-term__n">253 el</span><span class="ui-term__t">0.48ms</span></div>
+                  <div class="ui-term__ln ui-term__log" data-term-out data-term-step><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">overview (glass chip)</span><span class="ui-term__n">216 el</span><span class="ui-term__t">0.64ms</span></div>
+                  <div class="ui-term__ln ui-term__log" data-term-out data-term-step><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">glass (2 blur chains)</span><span class="ui-term__n">106 el</span><span class="ui-term__t">1.27ms</span></div>
+                  <div class="ui-term__ln ui-term__log" data-term-out data-term-step><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">stress (full rebuild)</span><span class="ui-term__n">2,188 el</span><span class="ui-term__t">1.39ms</span></div>
+                  <div class="ui-term__ln ui-term__gap" data-term-out aria-hidden="true"></div>
+                  <div class="ui-term__ln ui-term__sum" data-term-out><span class="ui-term__key">Budget</span><span class="ui-term__val">8.33 ms</span><span class="ui-term__dim">120 Hz M1</span></div>
+                  <div class="ui-term__ln ui-term__sum" data-term-out><span class="ui-term__key">Layout</span><span class="ui-term__val">25–250 µs</span><span class="ui-term__dim">paint ~85 µs</span></div>
+                  <div class="ui-term__ln ui-term__sum" data-term-out><span class="ui-term__key">Binary</span><span class="ui-term__val">6.3 MB</span><span class="ui-term__dim">hello release</span></div>
+                  <div class="ui-term__ln ui-term__done" data-term-out data-term-done><span class="ui-term__ok"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 8.3 2.4 2.4 4.6-5"/></svg></span><b>Recorded</b><span class="ui-term__dim">5.0s run</span></div>
+                  <div class="ui-term__ln ui-term__cmd" data-term-next><span class="ui-term__cwd">~/velt</span><span class="ui-term__sig">$</span><span class="ui-term__typed"></span><i class="ui-term__caret" aria-hidden="true"></i></div>
+                </div>
+              </div>
+            </div>
+          </div></div>
+        </div>
+    </div>
+  </section>
+
+  <!-- SECTION 7: FAQ (#faq), 1 screen across all viewports -->
+  <section class="section" id="faq" style="--h: 1" aria-labelledby="faq-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5 stack-4">
+          <h2 id="faq-h">Questions about Velt</h2>
+          <p class="t-lead">Platform status, current limits and licensing before you start a project.</p>
+        </div>
+        <div class="span-6 start-7 stack-4 faq-head-meta">
+          <div class="faq-icons" aria-label="Supported toolchain and operating systems">
+            <span class="ic-tile"><img class="ic ic-24 ic-ink" data-icon="rust" src="assets/icons/rust.svg" alt="Rust" width="24" height="24" loading="lazy" decoding="async"></span>
+            <span class="ic-tile"><img class="ic ic-24 ic-ink" data-icon="apple" src="assets/icons/apple.svg" alt="macOS" width="20" height="24" loading="lazy" decoding="async"></span>
+            <span class="ic-tile"><img class="ic ic-24" data-icon="windows" src="assets/icons/windows.svg" alt="Windows" width="24" height="24" loading="lazy" decoding="async"></span>
+            <span class="ic-tile"><img class="ic ic-24" data-icon="linux-tux" src="assets/icons/linux-tux.svg" alt="Linux" width="20" height="24" loading="lazy" decoding="async"></span>
+          </div>
+          <a class="link" href="blog/velt-0-2.html">Read the 0.2 release notes</a>
+        </div>
+      </div>
+      <div class="grid faq-grid">
+        <div class="faq-item span-6">
+          <h3>Which operating systems run Velt daily?</h3>
+          <p>macOS 11+ is used every day, including signing and delta updates. Windows and Linux build and pass headless tests in CI.</p>
+        </div>
+        <div class="faq-item span-6">
+          <h3>What does live patching cover in velt dev?</h3>
+          <p>Edited strings, numbers and Tailwind classes patch directly into the open window. Structural Rust edits rebuild and relaunch.</p>
+        </div>
+        <div class="faq-item span-6">
+          <h3>Can Velt headless tests run in CI with no GPU?</h3>
+          <p>Yes. Set <code>VELT_GPU=software</code> with Mesa lavapipe on Linux to capture PNGs, dump the UI tree and run click scripts.</p>
+        </div>
+        <div class="faq-item span-6">
+          <h3>What is missing before Velt 1.0?</h3>
+          <p>No web view, video player or rich text editor yet, warm start measures 180 to 300&nbsp;ms, and minor releases may change APIs.</p>
+        </div>
+      </div>
+      <p class="faq-foot">Dual-licensed MIT or Apache-2.0 for stable Rust 1.89+ (edition 2024). Connect Claude Code, Codex or Cursor with <code>velt mcp</code>.</p>
+    </div>
   </section>
 </main>
 
-<footer class="wrap site-footer">
-  <p>Velt · MIT or Apache-2.0</p>
-  <nav aria-label="Footer">
-    <a href="/blog/velt-0-2.html">Velt 0.2</a>
-    <a href="/packages.html">Packages</a>
-    <a href="/llms.txt">llms.txt</a>
-    <a href="https://edgarkessler.de/impressum">Legal notice</a>
-    <a href="https://edgarkessler.de/datenschutz">Privacy</a>
-  </nav>
+<!-- SECTION 8: footer.closing (dealt footer-statement + close-type on lit sage ground), 1 screen -->
+<footer class="footer closing footer--statement" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--type">
+      <div class="section-head">
+        <h2 id="close-h">Install Velt in one command</h2>
+        <p>Prebuilt CLI for macOS, Linux and Windows. MIT or Apache-2.0.</p>
+      </div>
+      <a class="btn btn--primary btn--xl btn--wide" href="install.html">Download Velt<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="nav__logo" href="#top" aria-label="Velt home">
+            <svg class="velt-mark" viewBox="14.57 0 1495.2 1000" aria-hidden="true"><path d="M450 250C697.18 44.02 817.63 0 1050 0L1450 0C1567.78 0 1490.58 35.71 1398 100C1086 316.67 886.67 533.33 800 750C715.52 961.2 759.69 1000 500 1000L250 1000C81.12 1000 -51.66 1004.16 50 750C116.67 583.33 250 416.67 450 250Z"/></svg>
+            <span>Velt</span>
+          </a>
+          <p class="footer__lede">GPU-native desktop UI in pure Rust.</p>
+        </div>
+        <div class="span-2 footer__col">
+          <h3>Product</h3>
+          <ul>
+            <li><a href="components.html">Components</a></li>
+            <li><a href="packages.html">Packages</a></li>
+          </ul>
+        </div>
+        <div class="span-2 footer__col">
+          <h3>Agents</h3>
+          <ul>
+            <li><a href="ai.html">AI guide</a></li>
+            <li><a href="llms.txt">llms.txt</a></li>
+          </ul>
+        </div>
+        <div class="span-2 footer__col">
+          <h3>Benchmarks</h3>
+          <ul>
+            <li><a href="benchmarks.html">Full numbers</a></li>
+            <li><a href="blog/velt-0-2.html">Release 0.2</a></li>
+          </ul>
+        </div>
+        <div class="span-2 footer__col">
+          <h3>Resources</h3>
+          <ul>
+            <li><a href="docs/">Docs</a></li>
+            <li><a href="https://github.com/velt-rs/velt">GitHub</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer__legal">
+        <div class="footer__legal-links">
+          <span>&copy; 2026 Velt</span>
+          <a href="https://edgarkessler.de/impressum">Legal notice</a>
+          <a href="https://edgarkessler.de/datenschutz">Privacy</a>
+        </div>
+        <span class="credits">Product names and logos are trademarks of their owners.</span>
+      </div>
+    </div>
+  </div>
 </footer>
+
+<script type="module" src="assets/system.js"></script>
+<script type="module" src="assets/motion/motion.js"></script>
+<script type="module" src="assets/layout/layout.js"></script>
+<script type="module" src="assets/diagrams/mount.js"></script>
 </body>
 </html>
