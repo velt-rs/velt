@@ -569,6 +569,12 @@ pub fn div() -> Element {
     col()
 }
 
+/// Ausgeblendeter Platzhalter für ein bedingtes Kind ([`Element::child_if`], [`Element::child_opt`]):
+/// hält den Index für die Pfad-IDs der Geschwister frei, wird aber weder gemessen noch gezeichnet.
+fn placeholder() -> Element {
+    div().hidden(true)
+}
+
 /// Dehnbarer Abstandhalter.
 pub fn spacer() -> Element {
     col().grow(1.0)
@@ -804,16 +810,18 @@ impl Element {
         self.children(iter)
     }
 
-    /// Kind nur, wenn `cond` wahr ist.
+    /// Kind nur, wenn `cond` wahr ist. Ein ausgeblendeter Platzhalter hält den Platz in der
+    /// Kindliste frei – die Pfad-IDs der Geschwister (und damit Scrollstand, Fokus und Eingaben)
+    /// bleiben beim Ein- und Ausblenden unverändert (wie ein `false` in einer React-Kindliste).
     pub fn child_if(self, cond: bool, f: impl FnOnce() -> Element) -> Self {
-        if cond { self.child(f()) } else { self }
+        if cond { self.child(f()) } else { self.child(placeholder()) }
     }
 
-    /// Optionales Kind.
+    /// Optionales Kind; hält wie [`Element::child_if`] den Platz für die Geschwister frei.
     pub fn child_opt(self, c: Option<impl Into<Element>>) -> Self {
         match c {
             Some(c) => self.child(c),
-            None => self,
+            None => self.child(placeholder()),
         }
     }
 

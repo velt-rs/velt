@@ -60,9 +60,10 @@ pub(crate) struct Slot {
 }
 
 /// So lange nach dem letzten `Resized` gilt eine Zoom-Animation noch als laufend. Die Schritte
-/// einer Zoom- oder Kachel-Animation kommen alle 8–16 ms; 100 ms Ruhe heißt: sie ist vorbei.
-/// Länger zu warten kostet sichtbar – bis dahin kann das gestreckte Bild von macOS stehen.
-const RESIZE_SETTLE: Duration = Duration::from_millis(100);
+/// einer Zoom- oder Kachel-Animation kommen alle 8–16 ms; 40 ms Ruhe (zwei bis drei Schritte)
+/// heißt: sie ist vorbei. Länger zu warten kostet sichtbar – bis dahin kann das gestreckte Bild
+/// von macOS stehen, bevor der erste Frame ohne Transaktion gezeigt wird.
+const RESIZE_SETTLE: Duration = Duration::from_millis(40);
 
 /// Im Takt eines Bildes nachfassen, wenn macOS während einer Größenänderung keine Zeichenfläche
 /// gab (Fenster kurz als verdeckt gemeldet).

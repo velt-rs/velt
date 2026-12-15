@@ -1883,7 +1883,9 @@ impl Ui {
         // Shift+Mausrad scrollt waagerecht (macOS liefert das schon so, Windows/Linux nicht).
         let delta = if self.modifiers.shift && !precise && delta.x == 0.0 { Point::new(delta.y, 0.0) } else { delta };
         let found = match self.pointer {
-            Some(p) if precise || delta != Point::ZERO => self.scroll_target(p, delta, precise),
+            Some(p) if precise || delta != Point::ZERO => {
+                self.scroll_target(p, delta, precise).or_else(|| self.page_scroll_target(p, delta, precise))
+            }
             // Zeiger schon weg: die Geste bleibt bei dem Bereich, auf dem sie anfing.
             None => provisional.map(|t| (t, if t.horizontal { delta.x } else { delta.y })),
             Some(_) => None,
@@ -2119,6 +2121,41 @@ impl Ui {
             }
         }
         None
+    }
+
+    /// Kein Scrollbereich unter dem Zeiger (Seitenleiste, Titelleiste, fester Kopf, Kartenrand):
+    /// dann scrollt senkrecht die größte sichtbare senkrechte Scroll-Fläche der Seite – wie im
+    /// Browser, wo das Mausrad über festen Flächen die Seite mitnimmt. Über einem Modal oder
+    /// einer undurchlässigen Fläche bleibt es aus, und eine waagerechte Geste scrollt nichts an.
+    fn page_scroll_target(&self, p: Point, delta: Point, _precise: bool) -> Option<(ScrollTarget, f32)> {
+        let dy = delta.y;
+        if self.modal_id.is_some() || dy == 0.0 {
+            return None;
+        }
+        if self.chain(self.hit(p)).iter().any(|&i| self.regions[i].opaque) {
+            return None;
+        }
+        let viewport = Rect::new(0.0, 0.0, self.viewport.w, self.viewport.h);
+        let mut best: Option<(f32, ScrollTarget)> = None;
+        for r in &self.regions {
+            if !r.scroll || r.scroll_x {
+                continue;
+            }
+            let visible = r.rect.intersect(&viewport);
+            let area = visible.w.max(0.0) * visible.h.max(0.0);
+            if area <= 1.0 || best.is_some_and(|(a, _)| area <= a) {
+                continue;
+            }
+            let scrollable = self.store.peek(r.id).and_then(|e| e.scroll.as_ref()).is_some_and(|s| s.max > 0.5);
+            if !scrollable {
+                continue;
+            }
+            best = Some((
+                area,
+                ScrollTarget { id: r.id, horizontal: false, virtual_list: r.scroll_virtual, provisional: false },
+            ));
+        }
+        best.map(|(_, target)| (target, dy))
     }
 
     fn send_scroll(&mut self, target: ScrollTarget, delta: f32, precise: bool, phase: ScrollPhase, now: Instant) {
@@ -2923,6 +2960,7 @@ mod tests {
     use crate::component::{memo, use_state};
     use crate::element::{col, div, grid, row, scroll, text};
     use crate::overlay::anchored_portal;
+    use crate::scroll_handle::ScrollHandle;
     use crate::widgets::{Dialog, button_ghost, button_outline, button_primary, input, progress};
     use std::cell::Cell;
     use std::rc::Rc;
@@ -5144,5 +5182,132 @@ mod tests {
         typ(&mut ui, "hi");
         assert_eq!(name.get(), "hi");
         assert_eq!(keys.get().len(), 5, "Tasten fürs Textfeld gehen nicht an den Editor");
+    }
+
+    /// Mausrad über einer festen Fläche (Seitenleiste, Titelleiste, ohne Scrollbereich): scrollt
+    /// die größte sichtbare senkrechte Scroll-Fläche der Seite – wie im Browser. Ein Modal oder
+    /// eine undurchlässige Fläche fängt das Rad ab.
+    #[test]
+    fn wheel_over_fixed_chrome_scrolls_the_page() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        velt_core::clock::freeze();
+        let frame = Duration::from_micros(8333);
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(frame.as_secs_f32());
+        ui.set_viewport(Size::new(500.0, 400.0), 1.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let blocked = Signal::new(false);
+        let h = ScrollHandle::new();
+        let mut view = move |_: &mut Cx| {
+            col()
+                .full()
+                .child(
+                    row().full().child(col().w(140.0).h_full().test_id("sidebar")).child(
+                        col().grow(1.0).h_full().min_w(0.0).child(
+                            scroll()
+                                .grow(1.0)
+                                .w_full()
+                                .scroll_handle(h)
+                                .test_id("page")
+                                .child(col().w_full().child(div().h(200.0)).child(div().h(900.0))),
+                        ),
+                    ),
+                )
+                .child_if(blocked.get(), || div().absolute().left(0.0).top(0.0).size(500.0, 400.0).opaque())
+        };
+        let mut tick = |ui: &mut Ui| {
+            velt_core::clock::advance(frame);
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        };
+        tick(&mut ui);
+        // Mausrad über der festen Seitenleiste: die Seite scrollt.
+        ui.pointer_move(Point::new(60.0, 200.0));
+        ui.scroll(Point::new(0.0, -120.0), false, ScrollPhase::None);
+        for _ in 0..40 {
+            tick(&mut ui);
+        }
+        let moved = h.offset();
+        assert!(moved > 50.0, "Seite scrollt über der Seitenleiste: {moved}");
+        // Trackpad-Geste am festen Rand (kein Scrollbereich): scrollt ebenfalls.
+        ui.pointer_move(Point::new(250.0, 5.0));
+        ui.scroll(Point::ZERO, true, ScrollPhase::Started);
+        for _ in 0..4 {
+            ui.scroll(Point::new(0.0, -24.0), true, ScrollPhase::Moved);
+            tick(&mut ui);
+        }
+        ui.scroll(Point::ZERO, true, ScrollPhase::Ended);
+        for _ in 0..40 {
+            tick(&mut ui);
+        }
+        let after = h.offset();
+        assert!(after > moved + 50.0, "Geste über festem Rand scrollt die Seite: {moved} → {after}");
+        // Undurchlässige Fläche (Modal) unter dem Zeiger: nichts dahinter scrollt.
+        blocked.set(true);
+        tick(&mut ui);
+        let held = h.offset();
+        ui.pointer_move(Point::new(250.0, 200.0));
+        ui.scroll(Point::new(0.0, -160.0), false, ScrollPhase::None);
+        for _ in 0..40 {
+            tick(&mut ui);
+        }
+        assert_eq!(h.offset(), held, "hinter dem Modal bleibt die Seite stehen");
+        velt_core::clock::unfreeze();
+    }
+
+    /// Ein bedingtes Geschwisterkind (`child_if` / `child_opt`) darf die Pfad-IDs und damit den
+    /// Scrollstand der übrigen Seite nicht verschieben (z. B. beim Ein-/Ausblenden der Seitenleiste).
+    #[test]
+    fn toggling_a_conditional_child_keeps_the_scroll_state_of_siblings() {
+        let _guard = HOT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        velt_core::clock::freeze();
+        let frame = Duration::from_micros(8333);
+        let mut ui = Ui::new(TextSystem::new_fast());
+        ui.fixed_dt = Some(frame.as_secs_f32());
+        ui.set_viewport(Size::new(500.0, 400.0), 1.0);
+        let mut scene = Scene::new();
+        let mut atlas = GlyphAtlas::new();
+        let sidebar = Signal::new(true);
+        let h = ScrollHandle::new();
+        let mut view = move |_: &mut Cx| {
+            row().full().child_if(sidebar.get(), || col().w(140.0).h_full().child(text("Menü"))).child(
+                col().grow(1.0).h_full().min_w(0.0).child(
+                    scroll()
+                        .grow(1.0)
+                        .w_full()
+                        .scroll_handle(h)
+                        .test_id("page")
+                        .child(col().w_full().child(div().h(300.0).test_id("top")).child(div().h(900.0))),
+                ),
+            )
+        };
+        let mut tick = |ui: &mut Ui| {
+            velt_core::clock::advance(frame);
+            ui.frame(&mut view, &mut scene, &mut atlas);
+        };
+        tick(&mut ui);
+        let rect = ui.find_by_test_id("page").unwrap();
+        ui.pointer_move(rect.center());
+        ui.scroll(Point::new(0.0, -140.0), false, ScrollPhase::None);
+        for _ in 0..40 {
+            tick(&mut ui);
+        }
+        let scrolled = h.offset();
+        assert!(scrolled > 50.0, "Seite ist gescrollt: {scrolled}");
+        let top = ui.find_by_test_id("top").unwrap().y;
+        // Seitenleiste aus- und wieder einblenden: der Stand bleibt.
+        sidebar.set(false);
+        for _ in 0..5 {
+            tick(&mut ui);
+        }
+        assert_eq!(h.offset(), scrolled, "Scrollstand bleibt beim Ausblenden");
+        assert_eq!(ui.find_by_test_id("top").unwrap().y, top);
+        sidebar.set(true);
+        for _ in 0..5 {
+            tick(&mut ui);
+        }
+        assert_eq!(h.offset(), scrolled, "Scrollstand bleibt beim Einblenden");
+        assert_eq!(ui.find_by_test_id("top").unwrap().y, top);
+        velt_core::clock::unfreeze();
     }
 }
